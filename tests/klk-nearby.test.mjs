@@ -5,7 +5,7 @@ import vm from "node:vm";
 
 const source = await readFile(new URL("../klk-nearby.js", import.meta.url), "utf8");
 
-function createBridge() {
+function createBridge({ conversationKnown = true, acceptedContacts = [] } = {}) {
   const store = new Map();
   const pluginListeners = new Map();
   const sent = [];
@@ -31,8 +31,9 @@ function createBridge() {
     setInterval() { return 1; },
     clearInterval() {},
     auth: { currentUser: { uid: "uidReceiver" } },
+    klkIsAcceptedContact: peerUid => acceptedContacts.includes(peerUid),
     db: {
-      collection: () => ({ doc: () => ({ get: async () => ({ exists: true, data: () => ({ members: ["uidReceiver", "uidSender"] }) }) }) })
+      collection: () => ({ doc: () => ({ get: async () => ({ exists: conversationKnown, data: () => ({ members: ["uidReceiver", "uidSender"] }) }) }) })
     }
   };
   class CustomEvent { constructor(name, options) { this.type = name; this.detail = options.detail; } }
@@ -88,4 +89,27 @@ test("incoming offline message is persisted once and ACKed on retries", async ()
   assert.equal(inbox[0].text, "llegó sin internet");
   assert.equal(bridge.sent.filter(item => item.kind === "ack").length, 2);
   assert.equal(bridge.events.filter(event => event.type === "klk:nearby-message").length, 1);
+});
+
+test("accepted contact can receive while its conversation is missing from Firestore cache", async () => {
+  const bridge = createBridge({ conversationKnown: false, acceptedContacts: ["uidSender"] });
+  await bridge.window.klkNearbyStart("uidReceiver");
+  const payload = bridge.pluginListeners.get("payload");
+  await payload({
+    endpointId: "endpoint-1",
+    data: JSON.stringify({ protocol: "klk-offline-v1", kind: "hello", fromUid: "uidSender" })
+  });
+  await payload({
+    endpointId: "endpoint-1",
+    data: JSON.stringify({
+      protocol: "klk-offline-v1", kind: "message", messageId: "message_offline_01",
+      conversationId: "uidReceiver__uidSender", fromUid: "uidSender", toUid: "uidReceiver",
+      message: { type: "text", text: "sin internet", uid: "uidSender", createdAtMs: 7890 }
+    })
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  const inbox = JSON.parse(bridge.store.get("klk-nearby-inbox-v1:uidReceiver"));
+  assert.equal(inbox.length, 1);
+  assert.equal(inbox[0].text, "sin internet");
+  assert.equal(bridge.sent.filter(item => item.kind === "ack").length, 1);
 });
