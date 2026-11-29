@@ -31,6 +31,9 @@ jobs:
       - name: Instalar dependencias
         run: npm install --no-audit --no-fund
 
+      - name: Probar cola y deduplicación de KLK Puente
+        run: npm run test:offline
+
       - name: Probar reglas de seguridad de Firestore
         run: npm run test:rules
 
@@ -38,7 +41,7 @@ jobs:
         run: |
           set -e
           mkdir -p www
-          cp index.html klk-call-theme.css calls.js group-calls.js chat-camera.js qr-contacts.js sticker-studio.js icon.svg manifest.webmanifest sw.js www/
+          cp index.html klk-call-theme.css calls.js group-calls.js chat-camera.js qr-contacts.js sticker-studio.js klk-puente.js klk-puente-core.js icon.svg manifest.webmanifest sw.js www/
           if [ -d assets ]; then cp -R assets www/; fi
           # Evitar generar una APK incompleta si falta un recurso esencial.
           test -s www/group-calls.js
@@ -88,6 +91,8 @@ jobs:
           node --check group-calls.js
           node --check chat-camera.js
           node --check qr-contacts.js
+          node --check klk-puente.js
+          node --check klk-puente-core.js
 
       - name: Generar proyecto Android
         run: npx cap add android
@@ -132,6 +137,9 @@ jobs:
           if plugin not in app_text:
               app.write_text(app_text.rstrip() + chr(10) + chr(10) + plugin + chr(10))
           PY
+
+      - name: Instalar motor nativo Nearby Connections
+        run: python3 scripts/install-nearby-android.py
 
       - name: Instalar herramienta para iconos Android
         run: python3 -m pip install --user Pillow
