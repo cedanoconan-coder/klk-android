@@ -2818,7 +2818,7 @@ function loadMessages() {
   retry.addEventListener("click", loadMessages);
   $("messages").append(notice, retry);
  }, 15000);
- unsubscribe = messagesCollection().orderBy("createdAt", "desc").limit(100).onSnapshot(async snapshot => {
+ unsubscribe = messagesCollection().orderBy("createdAt", "desc").limit(100).onSnapshot({includeMetadataChanges:true},async snapshot => {
   if (messagesLoadingTimeout) clearTimeout(messagesLoadingTimeout);
   messagesLoadingTimeout = null;
   const changes = snapshot.docChanges();
@@ -2831,7 +2831,7 @@ function loadMessages() {
   window.klkMessageRecords = new Map();
   if (snapshot.empty) { $("messages").textContent = "Todavía no hay mensajes. ¡Envía el primero!"; return; }
   for (const doc of snapshot.docs.slice().reverse()) {
-   const data = doc.data(), item = document.createElement("div");
+   const data = doc.data({serverTimestamps:"estimate"}), item = document.createElement("div");
    if (data.expiresAt && typeof data.expiresAt.toDate === "function" && data.expiresAt.toDate().getTime() <= Date.now()) continue;
    if (Array.isArray(data.deletedFor) && auth.currentUser && data.deletedFor.includes(auth.currentUser.uid)) continue;
    item.className = "msg" + (auth.currentUser && data.uid === auth.currentUser.uid ? " mine" : "");
@@ -2948,7 +2948,7 @@ function loadMessages() {
    }
 const meta=document.createElement("div");meta.className="messageMeta";
    const time=document.createElement("time");time.dateTime=data.createdAt&&typeof data.createdAt.toDate==="function"?data.createdAt.toDate().toISOString():"";time.textContent=formatMessageTime(data.createdAt);meta.appendChild(time);
-   if(item.classList.contains("mine")){const tick=document.createElement("span");const peerUid=activeConversationPeerUid||activeConversationId.split("__").find(uid=>uid!==auth.currentUser.uid);const isRead=Array.isArray(data.readBy)&&data.readBy.includes(peerUid);tick.className="messageTick"+(isRead?" read":"");tick.setAttribute("aria-label",isRead?"Leído":"Enviado");tick.textContent=isRead?"✓✓":"✓";meta.appendChild(tick);}
+   if(item.classList.contains("mine")){const tick=document.createElement("span");const peerUid=activeConversationPeerUid||activeConversationId.split("__").find(uid=>uid!==auth.currentUser.uid);const isRead=Array.isArray(data.readBy)&&data.readBy.includes(peerUid);tick.className="messageTick"+(isRead?" read":"");tick.setAttribute("aria-label",doc.metadata.hasPendingWrites?"Pendiente":isRead?"Leído":"Enviado");tick.textContent=doc.metadata.hasPendingWrites?"◷":isRead?"✓✓":"✓";meta.appendChild(tick);}
    item.appendChild(meta);
    $("messages").appendChild(item);
    if(data.uid!==auth.currentUser.uid&&(!Array.isArray(data.readBy)||!data.readBy.includes(auth.currentUser.uid))){doc.ref.update({readBy:firebase.firestore.FieldValue.arrayUnion(auth.currentUser.uid)}).catch(error=>console.warn("No se pudo guardar la confirmación de lectura:",error));}
@@ -3082,7 +3082,7 @@ $("send").onclick = async () => {
    email:user.email||"",
    displayName:(peopleCache.get(user.uid)||{}).displayName||(user.email||"Miembro").split("@")[0],
    uid:user.uid,
-   createdAt:firebase.firestore.FieldValue.serverTimestamp(),
+   createdAt:firebase.firestore.Timestamp.now(),
    ...(activeDisappearingHours ? {expiresAt:firebase.firestore.Timestamp.fromDate(new Date(Date.now()+activeDisappearingHours*60*60*1000))} : {})
   });
   if (!navigator.onLine) {
