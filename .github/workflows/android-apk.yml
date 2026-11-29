@@ -113,6 +113,16 @@ jobs:
           if not root.exists() or not app.exists():
               raise SystemExit("No se encontraron los archivos Gradle generados por Capacitor.")
           root_text = root.read_text()
+          # play-services-nearby 19.5.1 requires Android API 24 or newer.
+          import re
+          root_text, min_sdk_updates = re.subn(
+              r'(minSdkVersion\s*=\s*)\d+',
+              r'\g<1>24',
+              root_text,
+              count=1
+          )
+          if min_sdk_updates != 1:
+              raise SystemExit("No se encontró minSdkVersion en android/build.gradle")
           # Add independent repository endpoints for Gradle buildscript dependencies.
           # Google Services transitively requires kotlin-stdlib-jdk8:1.9.20.
           repository_fallback = """
@@ -121,7 +131,6 @@ jobs:
           """
           if "https://repo1.maven.org/maven2" not in root_text:
               # Insert fallback into the first repositories block (buildscript).
-              import re
               root_text, replacements = re.subn(
                   r'(repositories\s*\{)',
                   lambda match: match.group(1) + repository_fallback,
@@ -135,7 +144,7 @@ jobs:
               if anchor not in root_text:
                   raise SystemExit("No se encontró dependencies en android/build.gradle.")
               root_text = root_text.replace(anchor, anchor + chr(10) + "        " + classpath, 1)
-              root.write_text(root_text)
+          root.write_text(root_text)
           app_text = app.read_text()
           plugin = "apply plugin: 'com.google.gms.google-services'"
           if plugin not in app_text:
@@ -168,8 +177,7 @@ jobs:
           p = Path("android/app/src/main/AndroidManifest.xml")
           s = p.read_text()
           marker = '<application'
-          permissions = '''    <uses-permission android:name="android.permission.INTERNET" />
-              <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+          permissions = '''    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
               <uses-permission android:name="android.permission.CAMERA" />
               <uses-permission android:name="android.permission.RECORD_AUDIO" />
               <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
