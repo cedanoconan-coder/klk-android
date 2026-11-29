@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: ["main"]
   push:
-    branches: ["main", "market-readiness", "integrar-supabase-storage", "features/notificaciones-ajustes", "build/klk-ajustes-apk", "feature/complete-interface-settings", "feature/invitation-only-registration", "fix/integral-klk-reliability"]
+    branches: ["main", "market-readiness", "integrar-supabase-storage", "features/notificaciones-ajustes", "build/klk-ajustes-apk", "feature/complete-interface-settings", "feature/invitation-only-registration", "fix/integral-klk-reliability", "fix/klk-puente-nearby-delivery"]
   workflow_dispatch:
 
 permissions:
@@ -34,17 +34,28 @@ jobs:
       - name: Probar reglas de seguridad de Firestore
         run: npm run test:rules
 
+      - name: Probar cola y deduplicación de KLK Puente
+        run: npm run test:offline
+
       - name: Preparar archivos web
         run: |
           set -e
           mkdir -p www
-          cp index.html klk-call-theme.css calls.js group-calls.js chat-camera.js qr-contacts.js sticker-studio.js icon.svg manifest.webmanifest sw.js www/
+          cp index.html klk-call-theme.css calls.js group-calls.js chat-camera.js qr-contacts.js sticker-studio.js klk-nearby.js navigation.js status-camera-effects.js status-music-picker.js icon.svg manifest.webmanifest sw.js www/
+          cp node_modules/@capacitor/core/dist/capacitor.js www/capacitor.js
+          cp node_modules/@klk/capacitor-nearby/index.js www/klk-nearby-plugin.js
           if [ -d assets ]; then cp -R assets www/; fi
           # Evitar generar una APK incompleta si falta un recurso esencial.
           test -s www/group-calls.js
           test -s www/chat-camera.js
           test -s www/qr-contacts.js
           test -s www/index.html
+          test -s www/klk-nearby.js
+          test -s www/navigation.js
+          test -s www/status-camera-effects.js
+          test -s www/status-music-picker.js
+          test -s www/capacitor.js
+          test -s www/klk-nearby-plugin.js
 
       - name: Verificar sintaxis JavaScript
         run: |
@@ -88,6 +99,7 @@ jobs:
           node --check group-calls.js
           node --check chat-camera.js
           node --check qr-contacts.js
+          node --check klk-nearby.js
 
       - name: Generar proyecto Android
         run: npx cap add android
@@ -104,6 +116,20 @@ jobs:
           if not root.exists() or not app.exists():
               raise SystemExit("No se encontraron los archivos Gradle generados por Capacitor.")
           root_text = root.read_text()
+          # play-services-nearby 19.5.1 requires Android API 24 or newer.
+          variables = Path("android/variables.gradle")
+          if not variables.exists():
+              raise SystemExit("No se encontró android/variables.gradle")
+          import re
+          variables_text, min_sdk_updates = re.subn(
+              r'(minSdkVersion\s*=\s*)\d+',
+              r'\g<1>24',
+              variables.read_text(),
+              count=1
+          )
+          if min_sdk_updates != 1:
+              raise SystemExit("No se encontró minSdkVersion en android/variables.gradle")
+          variables.write_text(variables_text)
           # Add independent repository endpoints for Gradle buildscript dependencies.
           # Google Services transitively requires kotlin-stdlib-jdk8:1.9.20.
           repository_fallback = """
@@ -112,7 +138,6 @@ jobs:
           """
           if "https://repo1.maven.org/maven2" not in root_text:
               # Insert fallback into the first repositories block (buildscript).
-              import re
               root_text, replacements = re.subn(
                   r'(repositories\s*\{)',
                   lambda match: match.group(1) + repository_fallback,
@@ -126,7 +151,7 @@ jobs:
               if anchor not in root_text:
                   raise SystemExit("No se encontró dependencies en android/build.gradle.")
               root_text = root_text.replace(anchor, anchor + chr(10) + "        " + classpath, 1)
-              root.write_text(root_text)
+          root.write_text(root_text)
           app_text = app.read_text()
           plugin = "apply plugin: 'com.google.gms.google-services'"
           if plugin not in app_text:

@@ -1718,6 +1718,9 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),textarea,se
 <script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-messaging-compat.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="./capacitor.js"></script>
+<script src="./klk-nearby-plugin.js"></script>
+<script src="./klk-nearby.js?v=1"></script>
 <script>
 // Selector global disponible antes de ejecutar cualquier módulo clásico de KLK.
 window.$ = function(id) { return document.getElementById(id); };
@@ -1835,6 +1838,10 @@ function klkWatchActivity(){
  },e=>{console.warn("No se pudo observar actividad del contacto; verifica las reglas publicadas en Firebase",e);klkPresenceError=true;klkPeerActivityState=null;klkRenderPeerPresence()});
 }
 let activeConversationId = null, activeConversationName = null, activeConversationPeerUid = null, peopleUnsubscribe = null, incomingRequestsUnsubscribe = null, outgoingRequestsUnsubscribe = null, conversationListUnsubscribe = null;
+window.addEventListener("klk:nearby-message",event=>{if(event.detail?.conversationId===activeConversationId)loadMessages();});
+window.addEventListener("klk:nearby-outbox",event=>{if(!event.detail?.conversationId||event.detail.conversationId===activeConversationId)loadMessages();});
+window.addEventListener("klk:nearby-delivered",event=>{if(event.detail?.conversationId===activeConversationId&&$("chatStatus"))$("chatStatus").textContent="Entregado al teléfono cercano. Se sincronizará con Firebase al recuperar internet.";});
+window.addEventListener("klk:nearby-error",event=>{if($("chatStatus"))$("chatStatus").textContent="KLK Puente no pudo conectarse: "+(event.detail?.message||"revisa el permiso Dispositivos cercanos del teléfono.");});
 const incomingRequests = new Map(), outgoingRequests = new Map(), peopleCache = new Map(), conversationSubscriptions = new Map(), conversationCache = new Map();
 window.klkGetCallInviteContacts=()=>[...peopleCache.entries()].filter(([id])=>id!==auth.currentUser?.uid&&!blockedUsers.has(id)).map(([uid,p])=>({uid,name:p.displayName||p.name||'Contacto',photoURL:p.photoURL||p.photoUrl||p.avatarUrl||p.profilePhotoURL||p.profilePhoto||'',photoPath:p.photoPath||''}));
 const blockedUsers = new Set();
@@ -2180,6 +2187,7 @@ auth && auth.onAuthStateChanged(async user => {
   try{const biometric=JSON.parse(localStorage.getItem(KLK_BIOMETRIC_KEY)||"null");if(biometric&&biometric.uid===user.uid)showKlkBiometricLock();else hideKlkBiometricLock();}catch(e){hideKlkBiometricLock();}
   if ("Notification" in window && Notification.permission === "granted") registerKlkWebPush(user,false).catch(error=>console.warn("Registro push:",error));
   window.klkSetCurrentUid && window.klkSetCurrentUid(user.uid);
+  if (window.klkNearbyStart) void window.klkNearbyStart(user.uid);
   $("who").textContent = ""; $("who").hidden=true;
   activeConversationId = null; activeConversationName = null;
   $("chat").classList.remove("room-open");
@@ -2208,6 +2216,7 @@ auth && auth.onAuthStateChanged(async user => {
  } else {
   hideKlkBiometricLock();
   window.klkSetCurrentUid && window.klkSetCurrentUid(null);
+  if (window.klkNearbyStop) void window.klkNearbyStop();
   if (unsubscribe) unsubscribe(); unsubscribe = null;
   if (peopleUnsubscribe) peopleUnsubscribe(); peopleUnsubscribe = null;
   if (blockedUsersUnsubscribe) blockedUsersUnsubscribe(); blockedUsersUnsubscribe = null; blockedUsersListenerOwnerUid = null;
@@ -2228,6 +2237,8 @@ function messagesCollection() {
 }
 function isAcceptedContact(uid) { return Boolean(peopleCache.has(uid)); }
 function isInvitedContact(uid) { return Boolean(peopleCache.has(uid)); }
+window.klkIsBlockedUser = uid => blockedUsers.has(uid);
+window.klkIsAcceptedContact = uid => isAcceptedContact(uid);
 let myProfileUnsubscribe = null;
 function loadMyProfile() {
  if (myProfileUnsubscribe) myProfileUnsubscribe();
@@ -2826,17 +2837,34 @@ function loadMessages() {
   else window.klkNotificationsReady = true;
   $("messages").innerHTML = "";
   if(disappearingExpiryTimer)clearTimeout(disappearingExpiryTimer);
-  const nextExpiry=snapshot.docs.map(doc=>doc.data().expiresAt).filter(value=>value&&typeof value.toDate==="function").map(value=>value.toDate().getTime()).filter(time=>time>Date.now()).sort((a,b)=>a-b)[0];
+  const nearbyInbox=window.klkNearbyGetInbox?window.klkNearbyGetInbox(activeConversationId):[];
+  const serverIds=new Set(snapshot.docs.map(doc=>doc.id));
+  const nearbyOutbox=window.klkNearbyGetOutbox?window.klkNearbyGetOutbox(activeConversationId,[...serverIds]):[];
+  const nextExpiry=[...snapshot.docs.map(doc=>{const value=doc.data().expiresAt;return value&&typeof value.toDate==="function"?value.toDate().getTime():0;}),...nearbyInbox.map(message=>message.expiresAtMs||0),...nearbyOutbox.map(message=>message.expiresAtMs||0)].filter(time=>time>Date.now()).sort((a,b)=>a-b)[0];
   if(nextExpiry)disappearingExpiryTimer=setTimeout(()=>{if(activeConversationId)loadMessages();},Math.min(nextExpiry-Date.now()+250,2147483000));
+  const renderDocs=snapshot.docs.map(doc=>({id:doc.id,ref:doc.ref,data:doc.data(),local:false}));
+  for(const message of nearbyInbox){
+   if(serverIds.has(message.messageId)){window.klkNearbyForgetInboxMessage?.(activeConversationId,message.messageId);continue;}
+   if(message.expiresAtMs&&message.expiresAtMs<=Date.now()){window.klkNearbyForgetInboxMessage?.(activeConversationId,message.messageId);continue;}
+   renderDocs.push({id:message.messageId,ref:null,local:true,data:{type:"text",text:message.text,uid:message.fromUid,displayName:message.displayName,conversationId:message.conversationId,createdAt:firebase.firestore.Timestamp.fromMillis(message.createdAtMs),...(message.replyTo?{replyTo:message.replyTo}:{}),...(message.expiresAtMs?{expiresAt:firebase.firestore.Timestamp.fromMillis(message.expiresAtMs)}:{})}});
+  }
+  for(const message of nearbyOutbox){
+   renderDocs.push({id:message.messageId,ref:null,local:true,data:{type:message.type||"text",text:message.text,uid:message.fromUid,displayName:message.displayName,conversationId:message.conversationId,createdAt:firebase.firestore.Timestamp.fromMillis(message.createdAtMs),nearbyDelivered:message.delivered===true,...(message.replyTo?{replyTo:message.replyTo}:{}),...(message.expiresAtMs?{expiresAt:firebase.firestore.Timestamp.fromMillis(message.expiresAtMs)}:{})}});
+  }
+  renderDocs.sort((a,b)=>{
+   const ms=value=>value&&typeof value.toMillis==="function"?value.toMillis():0;
+   return ms(a.data.createdAt)-ms(b.data.createdAt);
+  });
   window.klkMessageRecords = new Map();
-  if (snapshot.empty) { $("messages").textContent = "Todavía no hay mensajes. ¡Envía el primero!"; return; }
-  for (const doc of snapshot.docs.slice().reverse()) {
-   const data = doc.data(), item = document.createElement("div");
+  if (!renderDocs.length) { $("messages").textContent = "Todavía no hay mensajes. ¡Envía el primero!"; return; }
+  for (const doc of renderDocs) {
+   const data = doc.data, item = document.createElement("div");
    if (data.expiresAt && typeof data.expiresAt.toDate === "function" && data.expiresAt.toDate().getTime() <= Date.now()) continue;
    if (Array.isArray(data.deletedFor) && auth.currentUser && data.deletedFor.includes(auth.currentUser.uid)) continue;
    item.className = "msg" + (auth.currentUser && data.uid === auth.currentUser.uid ? " mine" : "");
    item.dataset.messageId=doc.id;
-   window.klkMessageRecords.set(doc.id,{ref:doc.ref,data,conversationId:activeConversationId});
+   const recordRef=doc.ref||{delete:async()=>window.klkNearbyForgetInboxMessage?.(activeConversationId,doc.id),update:async()=>window.klkNearbyForgetInboxMessage?.(activeConversationId,doc.id)};
+   window.klkMessageRecords.set(doc.id,{ref:recordRef,data,conversationId:activeConversationId,local:doc.local===true});
    const senderProfile = data.uid ? peopleCache.get(data.uid) : null;
    if(data.replyTo&&data.replyTo.text){const quote=document.createElement("div");quote.className="klkQuotedMessage";const who=document.createElement("strong");who.textContent=data.replyTo.name||"Mensaje";const excerpt=document.createElement("span");excerpt.textContent=data.replyTo.text;quote.append(who,excerpt);item.appendChild(quote);}
 
@@ -2948,10 +2976,11 @@ function loadMessages() {
    }
 const meta=document.createElement("div");meta.className="messageMeta";
    const time=document.createElement("time");time.dateTime=data.createdAt&&typeof data.createdAt.toDate==="function"?data.createdAt.toDate().toISOString():"";time.textContent=formatMessageTime(data.createdAt);meta.appendChild(time);
+   if(doc.local&&item.classList.contains("mine")){const pending=document.createElement("span");pending.className="nearbyPendingMeta";pending.textContent=data.nearbyDelivered?" · Entregado cerca":" · Pendiente";meta.appendChild(pending);}
    if(item.classList.contains("mine")){const tick=document.createElement("span");const peerUid=activeConversationPeerUid||activeConversationId.split("__").find(uid=>uid!==auth.currentUser.uid);const isRead=Array.isArray(data.readBy)&&data.readBy.includes(peerUid);tick.className="messageTick"+(isRead?" read":"");tick.setAttribute("aria-label",isRead?"Leído":"Enviado");tick.textContent=isRead?"✓✓":"✓";meta.appendChild(tick);}
    item.appendChild(meta);
    $("messages").appendChild(item);
-   if(data.uid!==auth.currentUser.uid&&(!Array.isArray(data.readBy)||!data.readBy.includes(auth.currentUser.uid))){doc.ref.update({readBy:firebase.firestore.FieldValue.arrayUnion(auth.currentUser.uid)}).catch(error=>console.warn("No se pudo guardar la confirmación de lectura:",error));}
+   if(doc.ref&&data.uid!==auth.currentUser.uid&&(!Array.isArray(data.readBy)||!data.readBy.includes(auth.currentUser.uid))){doc.ref.update({readBy:firebase.firestore.FieldValue.arrayUnion(auth.currentUser.uid)}).catch(error=>console.warn("No se pudo guardar la confirmación de lectura:",error));}
   }
   // Mantener visible el mensaje más reciente al entrar y al actualizar el chat.
   const messagePane=$("messages");
@@ -3071,11 +3100,15 @@ $("send").onclick = async () => {
  sending=true;
  input.value="";
  syncComposerMode();
- $("chatStatus").textContent=navigator.onLine?"Enviando mensaje...":"Sin conexión. Esperando conexión para enviar...";
+ const nativeNearby=Boolean(window.Capacitor&&typeof window.Capacitor.isNativePlatform==="function"&&window.Capacitor.isNativePlatform());
+ $("chatStatus").textContent=navigator.onLine?"Enviando mensaje...":nativeNearby?"Sin conexión. Enviando por KLK Puente…":"Sin conexión. Se sincronizará al recuperar internet.";
  try {
-  // Escribir en la conversación capturada y esperar la confirmación del servidor.
+  // El ID se conserva para que el transporte cercano y Firebase representen
+  // el mismo mensaje, sin crear una copia al volver la conexión.
   const messageRef=db.collection("conversations").doc(conversationId).collection("messages").doc();
-  const pendingWrite=messageRef.set({
+  const createdAtMs=Date.now();
+  const expiresAtMs=activeDisappearingHours?createdAtMs+activeDisappearingHours*60*60*1000:null;
+  const messageData={
    type:"text",
    text,
    ...(reply?{replyTo:reply}:{}),
@@ -3083,17 +3116,23 @@ $("send").onclick = async () => {
    displayName:(peopleCache.get(user.uid)||{}).displayName||(user.email||"Miembro").split("@")[0],
    uid:user.uid,
    createdAt:firebase.firestore.FieldValue.serverTimestamp(),
-   ...(activeDisappearingHours ? {expiresAt:firebase.firestore.Timestamp.fromDate(new Date(Date.now()+activeDisappearingHours*60*60*1000))} : {})
+   ...(expiresAtMs ? {expiresAt:firebase.firestore.Timestamp.fromMillis(expiresAtMs)} : {})
+  };
+  window.klkQueueNearbyMessage?.({
+   messageId:messageRef.id,conversationId,fromUid:user.uid,toUid:activeConversationPeerUid,
+   message:{type:"text",text,uid:user.uid,displayName:messageData.displayName,createdAtMs,...(reply?{replyTo:reply}:{}),...(expiresAtMs?{expiresAtMs}:{})}
   });
-  if (!navigator.onLine) {
-   pendingWrite.then(()=>{if(auth.currentUser?.uid===user.uid)void sendKlkPushForMessage(conversationId,messageRef.id);}).catch(error=>{if(auth.currentUser?.uid===user.uid&&activeConversationId===conversationId){if(!input.value.trim())input.value=text;showError("chatStatus",error);syncComposerMode();}else console.error("Envío pendiente rechazado",error);});
-   if(reply&&klkReplyTarget&&klkReplyTarget.id===reply.id)klkClearReply();
-   return;
-  }
-  await pendingWrite;
+  const pendingWrite=messageRef.set(messageData);
   if(reply&&klkReplyTarget&&klkReplyTarget.id===reply.id)klkClearReply();
-  void sendKlkPushForMessage(conversationId,messageRef.id);
-  if(activeConversationId===conversationId)$("chatStatus").textContent="";
+  pendingWrite.then(()=>{
+   window.klkNearbyMessageSynced?.(messageRef.id,user.uid);
+   if(auth.currentUser?.uid===user.uid)void sendKlkPushForMessage(conversationId,messageRef.id);
+   if(activeConversationId===conversationId)$("chatStatus").textContent="";
+  }).catch(error=>{
+   // Firestore puede fallar durante una desconexión; conserva el mensaje en la cola Nearby.
+   if(auth.currentUser?.uid===user.uid&&activeConversationId===conversationId){if(!input.value.trim())input.value=text;showError("chatStatus",error);syncComposerMode();}
+   else console.error("Envío pendiente rechazado",error);
+  });
  } catch(error) {
   // No perder el texto cuando Firestore rechaza o no puede completar el envío.
   if(activeConversationId===conversationId){
