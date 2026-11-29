@@ -1929,6 +1929,7 @@ try {
 window.auth = auth || null;
 if(auth)auth.onAuthStateChanged(user=>{const allowed=user?.uid==="BMJ63X7P9oSvv9NuxtNogZ20FIH2";const panel=document.getElementById("klkDataPanel");if(panel)panel.hidden=!allowed;if(allowed)klkRenderDataUsage();for(const id of ["klkAdminRegistrationLink"]){const el=document.getElementById(id);if(el)el.style.display=allowed?"block":"none";}});
 window.db = db || null;
+if(auth)auth.onAuthStateChanged(user=>{if(user)void klkNearbyStart();else{klkNearbyStartedFor='';if(klkNearby)void klkNearby.stop().catch(()=>{});}});
 $("authForm").addEventListener("submit", async event => {
  event.preventDefault(); $("status").textContent = "";
  if (!auth) { $("status").textContent = "Firebase no está disponible. " + (firebaseInitError && firebaseInitError.message ? firebaseInitError.message : "Comprueba tu conexión a Internet y vuelve a abrir klk."); return; }
@@ -2800,6 +2801,57 @@ function formatMessageTime(value) {
  if (Number.isNaN(date.getTime())) return "";
  return new Intl.DateTimeFormat("es-DO",{hour:"2-digit",minute:"2-digit"}).format(date);
 }
+// Native peer-to-peer text transport. Firebase remains the eventual cloud sync.
+let klkNearby=null,klkNearbyStartedFor="";
+async function klkNearbyStart(){
+ const user=auth?.currentUser;if(!user||!window.Capacitor?.isNativePlatform?.())return;
+ if(klkNearbyStartedFor===user.uid)return;
+ try{
+  klkNearby=window.Capacitor.registerPlugin("KlkNearby");
+  await klkNearby.addListener("message",async event=>{
+   try{
+    const m=JSON.parse(event.message||"{}");
+    if(!m.id||!m.conversationId||!m.text||m.uid!==event.uid||!m.conversationId.split("__").includes(user.uid)||!m.conversationId.split("__").includes(m.uid))return;
+    const inboxKey="klk-nearby-inbox:"+user.uid+":"+m.conversationId;
+    try{const previous=JSON.parse(localStorage.getItem(inboxKey)||"[]");localStorage.setItem(inboxKey,JSON.stringify([...previous.filter(x=>x.id!==m.id),m].slice(-100)));}catch(error){console.warn("KLK Nearby inbox storage failed",error);}
+    klkShowOutbox(m.conversationId);
+    const ref=db.collection("conversations").doc(m.conversationId).collection("messages").doc(m.id);
+    await ref.set({type:"text",text:m.text,uid:m.uid,displayName:m.displayName||"Contacto",createdAt:firebase.firestore.Timestamp.fromMillis(m.at||Date.now())});
+   }catch(error){console.warn("KLK Nearby incoming message failed",error);}
+  });
+  await klkNearby.addListener("peer",event=>{void klkNearbyFlush(event.uid);});
+  await klkNearby.start({uid:user.uid});klkNearbyStartedFor=user.uid;
+ }catch(error){console.warn("KLK Nearby unavailable",error);}
+}
+async function klkNearbyFlush(peerUid){
+ const user=auth?.currentUser;if(!user||!klkNearby||!peerUid)return;
+ const cid=[user.uid,peerUid].sort().join("__");
+ for(const m of klkOutbox(user.uid,cid)){
+  try{await klkNearby.send({uid:peerUid,message:JSON.stringify({id:m.id,conversationId:cid,uid:user.uid,text:m.text,at:m.at,displayName:(peopleCache.get(user.uid)||{}).displayName||"Contacto"})});}
+  catch(error){console.warn("KLK Nearby delivery pending",error);break;}
+ }
+}
+function klkOutboxKey(uid,cid){return "klk-outbox-v1:"+uid+":"+cid;}
+function klkOutbox(uid,cid){try{const a=JSON.parse(localStorage.getItem(klkOutboxKey(uid,cid))||"[]");return Array.isArray(a)?a:[];}catch(e){return [];}}
+function klkStoreOutbox(uid,cid,items){try{localStorage.setItem(klkOutboxKey(uid,cid),JSON.stringify(items.slice(-100)));return true;}catch(e){console.warn("Local outbox storage failed",e);return false;}}
+function klkShowOutbox(cid,serverIds=new Set()){
+ const pane=$("messages"),uid=auth?.currentUser?.uid;if(!pane||!uid||cid!==activeConversationId)return;
+ const items=klkOutbox(uid,cid).filter(m=>!serverIds.has(m.id));
+ let incoming=[];try{incoming=JSON.parse(localStorage.getItem("klk-nearby-inbox:"+uid+":"+cid)||"[]").filter(m=>!serverIds.has(m.id));}catch(error){}
+ if(!items.length&&!incoming.length)return;
+ if(["Cargando mensajes...","Todavía no hay mensajes. ¡Envía el primero!"].includes(pane.textContent.trim()))pane.replaceChildren();
+ for(const m of items){if(Array.from(pane.querySelectorAll("[data-message-id]")).some(el=>el.dataset.messageId===m.id))continue;
+ const el=document.createElement("div");el.className="msg mine";el.dataset.messageId=m.id;
+ const body=document.createElement("p");body.textContent=m.text;
+ const meta=document.createElement("div");meta.className="messageMeta";const time=document.createElement("time");time.textContent=new Date(m.at).toLocaleTimeString("es-DO",{hour:"2-digit",minute:"2-digit"});
+ const tick=document.createElement("span");tick.className="messageTick";tick.textContent="◷";tick.setAttribute("aria-label","Pendiente de sincronización");meta.append(time,tick);el.append(body,meta);pane.append(el);}
+ for(const m of incoming){if(Array.from(pane.querySelectorAll("[data-message-id]")).some(el=>el.dataset.messageId===m.id))continue;
+ const el=document.createElement("div");el.className="msg";el.dataset.messageId=m.id;
+ const body=document.createElement("p");body.textContent=m.text;const meta=document.createElement("div");meta.className="messageMeta";
+ const time=document.createElement("time");time.textContent=new Date(m.at).toLocaleTimeString("es-DO",{hour:"2-digit",minute:"2-digit"});
+ meta.append(time);el.append(body,meta);pane.append(el);}
+ pane.scrollTop=pane.scrollHeight;
+}
 function loadMessages() {
  if (messagesLoadingTimeout) clearTimeout(messagesLoadingTimeout);
  window.klkNotificationsReady = false;
@@ -2829,7 +2881,7 @@ function loadMessages() {
   const nextExpiry=snapshot.docs.map(doc=>doc.data().expiresAt).filter(value=>value&&typeof value.toDate==="function").map(value=>value.toDate().getTime()).filter(time=>time>Date.now()).sort((a,b)=>a-b)[0];
   if(nextExpiry)disappearingExpiryTimer=setTimeout(()=>{if(activeConversationId)loadMessages();},Math.min(nextExpiry-Date.now()+250,2147483000));
   window.klkMessageRecords = new Map();
-  if (snapshot.empty) { $("messages").textContent = "Todavía no hay mensajes. ¡Envía el primero!"; return; }
+  if (snapshot.empty) { $("messages").textContent = "Todavía no hay mensajes. ¡Envía el primero!"; klkShowOutbox(activeConversationId); return; }
   for (const doc of snapshot.docs.slice().reverse()) {
    const data = doc.data({serverTimestamps:"estimate"}), item = document.createElement("div");
    if (data.expiresAt && typeof data.expiresAt.toDate === "function" && data.expiresAt.toDate().getTime() <= Date.now()) continue;
@@ -2953,6 +3005,7 @@ const meta=document.createElement("div");meta.className="messageMeta";
    $("messages").appendChild(item);
    if(data.uid!==auth.currentUser.uid&&(!Array.isArray(data.readBy)||!data.readBy.includes(auth.currentUser.uid))){doc.ref.update({readBy:firebase.firestore.FieldValue.arrayUnion(auth.currentUser.uid)}).catch(error=>console.warn("No se pudo guardar la confirmación de lectura:",error));}
   }
+  klkShowOutbox(activeConversationId,new Set(snapshot.docs.map(doc=>doc.id)));
   // Mantener visible el mensaje más reciente al entrar y al actualizar el chat.
   const messagePane=$("messages");
   const goToLatest=()=>{if(messagePane.isConnected)messagePane.scrollTop=messagePane.scrollHeight;};
@@ -2975,6 +3028,7 @@ const meta=document.createElement("div");meta.className="messageMeta";
   retry.textContent = "Reintentar";
   retry.addEventListener("click", loadMessages);
   messages.append(notice, retry);
+  klkShowOutbox(activeConversationId);
   showError("chatStatus", error);
  });
 }
@@ -3075,6 +3129,11 @@ $("send").onclick = async () => {
  try {
   // Escribir en la conversación capturada y esperar la confirmación del servidor.
   const messageRef=db.collection("conversations").doc(conversationId).collection("messages").doc();
+  const outboxEntry={id:messageRef.id,text,at:Date.now()};
+  const stored=klkStoreOutbox(user.uid,conversationId,[...klkOutbox(user.uid,conversationId).filter(m=>m.id!==messageRef.id),outboxEntry]);
+  klkShowOutbox(conversationId);
+  void klkNearbyStart().then(()=>klkNearbyFlush(activeConversationPeerUid));
+  if(!stored)$("chatStatus").textContent="No se pudo guardar el mensaje localmente.";
   const pendingWrite=messageRef.set({
    type:"text",
    text,
@@ -3086,11 +3145,12 @@ $("send").onclick = async () => {
    ...(activeDisappearingHours ? {expiresAt:firebase.firestore.Timestamp.fromDate(new Date(Date.now()+activeDisappearingHours*60*60*1000))} : {})
   });
   if (!navigator.onLine) {
-   pendingWrite.then(()=>{if(auth.currentUser?.uid===user.uid)void sendKlkPushForMessage(conversationId,messageRef.id);}).catch(error=>{if(auth.currentUser?.uid===user.uid&&activeConversationId===conversationId){if(!input.value.trim())input.value=text;showError("chatStatus",error);syncComposerMode();}else console.error("Envío pendiente rechazado",error);});
+   pendingWrite.then(()=>{klkStoreOutbox(user.uid,conversationId,klkOutbox(user.uid,conversationId).filter(m=>m.id!==messageRef.id));if(auth.currentUser?.uid===user.uid)void sendKlkPushForMessage(conversationId,messageRef.id);}).catch(error=>{if(auth.currentUser?.uid===user.uid&&activeConversationId===conversationId){if(!input.value.trim())input.value=text;showError("chatStatus",error);syncComposerMode();}else console.error("Envío pendiente rechazado",error);});
    if(reply&&klkReplyTarget&&klkReplyTarget.id===reply.id)klkClearReply();
    return;
   }
   await pendingWrite;
+  klkStoreOutbox(user.uid,conversationId,klkOutbox(user.uid,conversationId).filter(m=>m.id!==messageRef.id));
   if(reply&&klkReplyTarget&&klkReplyTarget.id===reply.id)klkClearReply();
   void sendKlkPushForMessage(conversationId,messageRef.id);
   if(activeConversationId===conversationId)$("chatStatus").textContent="";
