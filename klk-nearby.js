@@ -186,6 +186,24 @@
     if (packet.kind === "message") return handleMessage(event.endpointId, packet);
   }
 
+  let recovering = false;
+  async function recoverTransport() {
+    if (recovering || !uid) return;
+    recovering = true;
+    try {
+      const api = activePlugin();
+      if (!api) return;
+      await api.start({ uid });
+      const result = await api.getConnectedEndpoints();
+      for (const id of (result?.endpointIds || [])) {
+        endpoints.add(id);
+        await identifyEndpoint(id);
+      }
+      await flushAll();
+    } catch (error) { emit("klk:nearby-error", { message: String(error?.message || error) }); }
+    finally { recovering = false; }
+  }
+
   async function start(nextUid) {
     const api = activePlugin();
     if (!api || !global.Capacitor.isNativePlatform || !global.Capacitor.isNativePlatform()) return false;
@@ -205,7 +223,7 @@
       await api.addListener("error", event => emit("klk:nearby-error", event));
       listenersReady = true;
     }
-    if (!retryTimer) retryTimer = global.setInterval(() => { void flushAll(); }, 7000);
+    if (!retryTimer) retryTimer = global.setInterval(() => { void recoverTransport(); }, 7000);
     try {
       await api.start({ uid });
       const result = await api.getConnectedEndpoints();
