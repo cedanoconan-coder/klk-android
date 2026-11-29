@@ -4,6 +4,18 @@ import shutil
 
 root = Path(__file__).resolve().parents[1]
 android = root / "android"
+variables_gradle = android / "variables.gradle"
+variables_text = variables_gradle.read_text(encoding="utf-8")
+variables_text, min_sdk_updates = re.subn(
+    r"(?m)^(\s*minSdkVersion\s*=\s*)\d+",
+    r"\g<1>24",
+    variables_text,
+    count=1,
+)
+if min_sdk_updates != 1:
+    raise SystemExit("No se pudo actualizar minSdkVersion a 24 para Nearby Connections.")
+variables_gradle.write_text(variables_text, encoding="utf-8")
+
 main_activity = next((android / "app/src/main/java").rglob("MainActivity.java"), None)
 if main_activity is None:
     raise SystemExit("No se encontró MainActivity.java generado por Capacitor.")
