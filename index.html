@@ -1929,6 +1929,7 @@ try {
 window.auth = auth || null;
 if(auth)auth.onAuthStateChanged(user=>{const allowed=user?.uid==="BMJ63X7P9oSvv9NuxtNogZ20FIH2";const panel=document.getElementById("klkDataPanel");if(panel)panel.hidden=!allowed;if(allowed)klkRenderDataUsage();for(const id of ["klkAdminRegistrationLink"]){const el=document.getElementById(id);if(el)el.style.display=allowed?"block":"none";}});
 window.db = db || null;
+if(auth)auth.onAuthStateChanged(user=>{if(user)void klkNearbyStart();else{klkNearbyStartedFor='';if(klkNearby)void klkNearby.stop().catch(()=>{});}});
 $("authForm").addEventListener("submit", async event => {
  event.preventDefault(); $("status").textContent = "";
  if (!auth) { $("status").textContent = "Firebase no está disponible. " + (firebaseInitError && firebaseInitError.message ? firebaseInitError.message : "Comprueba tu conexión a Internet y vuelve a abrir klk."); return; }
@@ -2800,6 +2801,33 @@ function formatMessageTime(value) {
  if (Number.isNaN(date.getTime())) return "";
  return new Intl.DateTimeFormat("es-DO",{hour:"2-digit",minute:"2-digit"}).format(date);
 }
+// Native peer-to-peer text transport. Firebase remains the eventual cloud sync.
+let klkNearby=null,klkNearbyStartedFor="";
+async function klkNearbyStart(){
+ const user=auth?.currentUser;if(!user||!window.Capacitor?.isNativePlatform?.())return;
+ if(klkNearbyStartedFor===user.uid)return;
+ try{
+  klkNearby=window.Capacitor.registerPlugin("KlkNearby");
+  await klkNearby.addListener("message",async event=>{
+   try{
+    const m=JSON.parse(event.message||"{}");
+    if(!m.id||!m.conversationId||!m.text||m.uid!==event.uid||!m.conversationId.split("__").includes(user.uid)||!m.conversationId.split("__").includes(m.uid))return;
+    const ref=db.collection("conversations").doc(m.conversationId).collection("messages").doc(m.id);
+    await ref.set({type:"text",text:m.text,uid:m.uid,displayName:m.displayName||"Contacto",createdAt:firebase.firestore.Timestamp.fromMillis(m.at||Date.now())});
+   }catch(error){console.warn("KLK Nearby incoming message failed",error);}
+  });
+  await klkNearby.addListener("peer",event=>{void klkNearbyFlush(event.uid);});
+  await klkNearby.start({uid:user.uid});klkNearbyStartedFor=user.uid;
+ }catch(error){console.warn("KLK Nearby unavailable",error);}
+}
+async function klkNearbyFlush(peerUid){
+ const user=auth?.currentUser;if(!user||!klkNearby||!peerUid)return;
+ const cid=[user.uid,peerUid].sort().join("__");
+ for(const m of klkOutbox(user.uid,cid)){
+  try{await klkNearby.send({uid:peerUid,message:JSON.stringify({id:m.id,conversationId:cid,uid:user.uid,text:m.text,at:m.at,displayName:(peopleCache.get(user.uid)||{}).displayName||"Contacto"})});}
+  catch(error){console.warn("KLK Nearby delivery pending",error);break;}
+ }
+}
 function klkOutboxKey(uid,cid){return "klk-outbox-v1:"+uid+":"+cid;}
 function klkOutbox(uid,cid){try{const a=JSON.parse(localStorage.getItem(klkOutboxKey(uid,cid))||"[]");return Array.isArray(a)?a:[];}catch(e){return [];}}
 function klkStoreOutbox(uid,cid,items){try{localStorage.setItem(klkOutboxKey(uid,cid),JSON.stringify(items.slice(-100)));return true;}catch(e){console.warn("Local outbox storage failed",e);return false;}}
@@ -3094,6 +3122,7 @@ $("send").onclick = async () => {
   const outboxEntry={id:messageRef.id,text,at:Date.now()};
   const stored=klkStoreOutbox(user.uid,conversationId,[...klkOutbox(user.uid,conversationId).filter(m=>m.id!==messageRef.id),outboxEntry]);
   klkShowOutbox(conversationId);
+  void klkNearbyStart().then(()=>klkNearbyFlush(activeConversationPeerUid));
   if(!stored)$("chatStatus").textContent="No se pudo guardar el mensaje localmente.";
   const pendingWrite=messageRef.set({
    type:"text",
