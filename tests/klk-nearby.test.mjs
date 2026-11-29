@@ -68,7 +68,11 @@ test("offline retries keep one ID and matching ACK clears the outbox", async () 
     data: JSON.stringify({ protocol: "klk-offline-v1", kind: "ack", messageId: message.messageId, conversationId: message.conversationId, fromUid: "uidReceiver" })
   });
   const outbox = JSON.parse(bridge.store.get("klk-nearby-outbox-v1:uidSender"));
-  assert.equal(outbox.length, 0);
+  assert.equal(outbox.length, 1);
+  assert.equal(outbox[0].delivered, true);
+  assert.equal(bridge.window.klkNearbyGetOutbox(message.conversationId).length, 1);
+  bridge.window.klkNearbyMessageSynced(message.messageId, "uidSender");
+  assert.equal(JSON.parse(bridge.store.get("klk-nearby-outbox-v1:uidSender")).length, 0);
 });
 
 test("incoming offline message is persisted once and ACKed on retries", async () => {
