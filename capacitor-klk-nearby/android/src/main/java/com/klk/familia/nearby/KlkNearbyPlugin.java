@@ -208,11 +208,20 @@ public class KlkNearbyPlugin extends Plugin {
         running = true;
         AdvertisingOptions advertising = new AdvertisingOptions.Builder().setStrategy(STRATEGY).build();
         DiscoveryOptions discovering = new DiscoveryOptions.Builder().setStrategy(STRATEGY).build();
-        client.startAdvertising(endpointName, SERVICE_ID, lifecycle, advertising)
-            .addOnFailureListener(error -> { stopTransport(); emitError(error); if (call != null) call.reject(error.getMessage()); });
-        client.startDiscovery(SERVICE_ID, discovery, discovering)
-            .addOnFailureListener(error -> { stopTransport(); emitError(error); if (call != null) call.reject(error.getMessage()); });
-        if (call != null) { JSObject result = new JSObject(); result.put("started", true); call.resolve(result); }
+        com.google.android.gms.tasks.Tasks.whenAll(
+            client.startAdvertising(endpointName, SERVICE_ID, lifecycle, advertising),
+            client.startDiscovery(SERVICE_ID, discovery, discovering)
+        ).addOnSuccessListener(unused -> {
+            if (call != null) {
+                JSObject result = new JSObject();
+                result.put("started", true);
+                call.resolve(result);
+            }
+        }).addOnFailureListener(error -> {
+            stopTransport();
+            emitError(error);
+            if (call != null) call.reject(error.getMessage());
+        });
     }
 
     private synchronized void stopTransport() {
