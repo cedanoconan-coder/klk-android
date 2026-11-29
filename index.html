@@ -3122,7 +3122,7 @@ $("send").onclick = async () => {
    if(auth.currentUser?.uid===user.uid)void sendKlkPushForMessage(conversationId,messageRef.id);
    if(activeConversationId===conversationId)$("chatStatus").textContent="";
   }).catch(error=>{
-   window.klkNearbyMessageSynced?.(messageRef.id,user.uid);
+   // Firestore puede fallar durante una desconexión; conserva el mensaje en la cola Nearby.
    if(auth.currentUser?.uid===user.uid&&activeConversationId===conversationId){if(!input.value.trim())input.value=text;showError("chatStatus",error);syncComposerMode();}
    else console.error("Envío pendiente rechazado",error);
   });
