@@ -44,13 +44,17 @@
     const items = read("outbox");
     if (!items.some(item => item.messageId === message.messageId)) items.push(message);
     const saved = write("outbox", items);
-    if (saved) void flushAll();
+    if (saved) {
+      emit("klk:nearby-outbox", { conversationId: message.conversationId, messageId: message.messageId });
+      void flushAll();
+    }
     return saved;
   }
 
   function removeOutbox(messageId, owner = uid) {
     if (!owner || !messageId) return;
     write("outbox", read("outbox", owner).filter(item => item.messageId !== messageId), owner);
+    emit("klk:nearby-outbox", { messageId });
   }
 
   function getInbox(conversationId) {
@@ -58,6 +62,18 @@
     const valid = inbox.filter(item => !item.expiresAtMs || item.expiresAtMs > now);
     if (valid.length !== inbox.length) write("inbox", valid);
     return valid.filter(item => item.conversationId === conversationId);
+  }
+
+  function getOutbox(conversationId, serverIds = []) {
+    const now = Date.now(), known = new Set(serverIds);
+    return read("outbox")
+      .filter(item => item.conversationId === conversationId && !known.has(item.messageId))
+      .filter(item => !Number.isFinite(item.message?.expiresAtMs) || item.message.expiresAtMs > now)
+      .map(item => ({
+        messageId: item.messageId, conversationId: item.conversationId,
+        fromUid: item.fromUid, toUid: item.toUid,
+        delivered: item.delivered === true, ...(item.message || {})
+      }));
   }
 
   function removeInbox(conversationId, messageId) {
@@ -77,7 +93,7 @@
   async function flushEndpoint(endpointId) {
     const peerUid = endpointOwners.get(endpointId);
     if (!peerUid) return;
-    const batch = read("outbox").filter(item => item.toUid === peerUid);
+    const batch = read("outbox").filter(item => item.toUid === peerUid && item.delivered !== true);
     for (const item of batch) {
       await sendPacket(endpointId, { protocol: PROTOCOL, kind: "message", ...item });
     }
@@ -96,7 +112,12 @@
     if (endpointOwners.get(packet.endpointId) !== packet.fromUid) return;
     const sent = read("outbox").find(item => item.messageId === packet.messageId);
     if (sent && sent.toUid === packet.fromUid && sent.conversationId === packet.conversationId) {
-      removeOutbox(packet.messageId);
+      const outbox = read("outbox");
+      const index = outbox.findIndex(item => item.messageId === packet.messageId);
+      if (index >= 0 && outbox[index].delivered !== true) {
+        outbox[index] = { ...outbox[index], delivered: true, deliveredAtMs: Date.now() };
+        write("outbox", outbox);
+      }
       emit("klk:nearby-delivered", { conversationId: packet.conversationId, messageId: packet.messageId });
     }
   }
@@ -211,6 +232,7 @@
   global.klkQueueNearbyMessage = queueMessage;
   global.klkNearbyMessageSynced = removeOutbox;
   global.klkNearbyGetInbox = getInbox;
+  global.klkNearbyGetOutbox = getOutbox;
   global.klkNearbyForgetInboxMessage = removeInbox;
 
   if (global.document && global.document.addEventListener) {
