@@ -28,6 +28,17 @@
   }
   function emit(name, detail) { global.dispatchEvent(new CustomEvent(name, { detail })); }
 
+  async function isKnownConversationOrContact(conversationId, userUid, peerUid) {
+    try {
+      if (global.db) {
+        const conversation = await global.db.collection("conversations").doc(conversationId).get({ source: "cache" });
+        const members = conversation.exists && conversation.data().members;
+        if (Array.isArray(members) && members.includes(userUid) && members.includes(peerUid)) return true;
+      }
+    } catch (_) { }
+    return typeof global.klkIsAcceptedContact === "function" && global.klkIsAcceptedContact(peerUid) === true;
+  }
+
   function queueMessage(message) {
     if (!message || !uid || !message.messageId || !message.conversationId || !message.toUid) return false;
     const items = read("outbox");
@@ -103,13 +114,9 @@
     if (!Number.isFinite(source.createdAtMs)) return;
     if (global.klkIsBlockedUser && global.klkIsBlockedUser(packet.fromUid)) return;
 
-    // Accept only chats already known on this device. This prevents nearby
-    // devices from creating arbitrary conversations while offline.
-    try {
-      const conversation = await appDb.collection("conversations").doc(packet.conversationId).get({ source: "cache" });
-      const members = conversation.exists && conversation.data().members;
-      if (!Array.isArray(members) || !members.includes(user.uid) || !members.includes(packet.fromUid)) return;
-    } catch (_) { return; }
+    // Prefer the locally cached conversation, then fall back to the already
+    // accepted contact list when Firestore has no cached conversation document.
+    if (!await isKnownConversationOrContact(packet.conversationId, user.uid, packet.fromUid)) return;
 
     const inbox = read("inbox");
     const existed = inbox.some(item => item.messageId === packet.messageId);
@@ -149,13 +156,9 @@
       const peerUid = packet.fromUid;
       if (!user || !peerUid || peerUid === user.uid || (global.klkIsBlockedUser && global.klkIsBlockedUser(peerUid))) return;
       const conversationId = [user.uid, peerUid].sort().join("__");
-      try {
-        const conversation = await global.db.collection("conversations").doc(conversationId).get({ source: "cache" });
-        const members = conversation.exists && conversation.data().members;
-        if (!Array.isArray(members) || !members.includes(user.uid) || !members.includes(peerUid)) return;
-        endpointOwners.set(event.endpointId, peerUid);
-        void flushEndpoint(event.endpointId);
-      } catch (_) { }
+      if (!await isKnownConversationOrContact(conversationId, user.uid, peerUid)) return;
+      endpointOwners.set(event.endpointId, peerUid);
+      void flushEndpoint(event.endpointId);
       return;
     }
     if (packet.kind === "ack") return handleAck({ ...packet, endpointId: event.endpointId });
