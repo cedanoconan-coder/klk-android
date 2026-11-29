@@ -1839,6 +1839,7 @@ function klkWatchActivity(){
 }
 let activeConversationId = null, activeConversationName = null, activeConversationPeerUid = null, peopleUnsubscribe = null, incomingRequestsUnsubscribe = null, outgoingRequestsUnsubscribe = null, conversationListUnsubscribe = null;
 window.addEventListener("klk:nearby-message",event=>{if(event.detail?.conversationId===activeConversationId)loadMessages();});
+window.addEventListener("klk:nearby-outbox",event=>{if(!event.detail?.conversationId||event.detail.conversationId===activeConversationId)loadMessages();});
 window.addEventListener("klk:nearby-delivered",event=>{if(event.detail?.conversationId===activeConversationId&&$("chatStatus"))$("chatStatus").textContent="Entregado al teléfono cercano. Se sincronizará con Firebase al recuperar internet.";});
 window.addEventListener("klk:nearby-error",event=>{if($("chatStatus"))$("chatStatus").textContent="KLK Puente no pudo conectarse: "+(event.detail?.message||"revisa el permiso Dispositivos cercanos del teléfono.");});
 const incomingRequests = new Map(), outgoingRequests = new Map(), peopleCache = new Map(), conversationSubscriptions = new Map(), conversationCache = new Map();
@@ -2837,14 +2838,18 @@ function loadMessages() {
   $("messages").innerHTML = "";
   if(disappearingExpiryTimer)clearTimeout(disappearingExpiryTimer);
   const nearbyInbox=window.klkNearbyGetInbox?window.klkNearbyGetInbox(activeConversationId):[];
-  const nextExpiry=[...snapshot.docs.map(doc=>{const value=doc.data().expiresAt;return value&&typeof value.toDate==="function"?value.toDate().getTime():0;}),...nearbyInbox.map(message=>message.expiresAtMs||0)].filter(time=>time>Date.now()).sort((a,b)=>a-b)[0];
-  if(nextExpiry)disappearingExpiryTimer=setTimeout(()=>{if(activeConversationId)loadMessages();},Math.min(nextExpiry-Date.now()+250,2147483000));
   const serverIds=new Set(snapshot.docs.map(doc=>doc.id));
+  const nearbyOutbox=window.klkNearbyGetOutbox?window.klkNearbyGetOutbox(activeConversationId,[...serverIds]):[];
+  const nextExpiry=[...snapshot.docs.map(doc=>{const value=doc.data().expiresAt;return value&&typeof value.toDate==="function"?value.toDate().getTime():0;}),...nearbyInbox.map(message=>message.expiresAtMs||0),...nearbyOutbox.map(message=>message.expiresAtMs||0)].filter(time=>time>Date.now()).sort((a,b)=>a-b)[0];
+  if(nextExpiry)disappearingExpiryTimer=setTimeout(()=>{if(activeConversationId)loadMessages();},Math.min(nextExpiry-Date.now()+250,2147483000));
   const renderDocs=snapshot.docs.map(doc=>({id:doc.id,ref:doc.ref,data:doc.data(),local:false}));
   for(const message of nearbyInbox){
    if(serverIds.has(message.messageId)){window.klkNearbyForgetInboxMessage?.(activeConversationId,message.messageId);continue;}
    if(message.expiresAtMs&&message.expiresAtMs<=Date.now()){window.klkNearbyForgetInboxMessage?.(activeConversationId,message.messageId);continue;}
    renderDocs.push({id:message.messageId,ref:null,local:true,data:{type:"text",text:message.text,uid:message.fromUid,displayName:message.displayName,conversationId:message.conversationId,createdAt:firebase.firestore.Timestamp.fromMillis(message.createdAtMs),...(message.replyTo?{replyTo:message.replyTo}:{}),...(message.expiresAtMs?{expiresAt:firebase.firestore.Timestamp.fromMillis(message.expiresAtMs)}:{})}});
+  }
+  for(const message of nearbyOutbox){
+   renderDocs.push({id:message.messageId,ref:null,local:true,data:{type:message.type||"text",text:message.text,uid:message.fromUid,displayName:message.displayName,conversationId:message.conversationId,createdAt:firebase.firestore.Timestamp.fromMillis(message.createdAtMs),nearbyDelivered:message.delivered===true,...(message.replyTo?{replyTo:message.replyTo}:{}),...(message.expiresAtMs?{expiresAt:firebase.firestore.Timestamp.fromMillis(message.expiresAtMs)}:{})}});
   }
   renderDocs.sort((a,b)=>{
    const ms=value=>value&&typeof value.toMillis==="function"?value.toMillis():0;
@@ -2971,6 +2976,7 @@ function loadMessages() {
    }
 const meta=document.createElement("div");meta.className="messageMeta";
    const time=document.createElement("time");time.dateTime=data.createdAt&&typeof data.createdAt.toDate==="function"?data.createdAt.toDate().toISOString():"";time.textContent=formatMessageTime(data.createdAt);meta.appendChild(time);
+   if(doc.local&&item.classList.contains("mine")){const pending=document.createElement("span");pending.className="nearbyPendingMeta";pending.textContent=data.nearbyDelivered?" · Entregado cerca":" · Pendiente";meta.appendChild(pending);}
    if(item.classList.contains("mine")){const tick=document.createElement("span");const peerUid=activeConversationPeerUid||activeConversationId.split("__").find(uid=>uid!==auth.currentUser.uid);const isRead=Array.isArray(data.readBy)&&data.readBy.includes(peerUid);tick.className="messageTick"+(isRead?" read":"");tick.setAttribute("aria-label",isRead?"Leído":"Enviado");tick.textContent=isRead?"✓✓":"✓";meta.appendChild(tick);}
    item.appendChild(meta);
    $("messages").appendChild(item);
