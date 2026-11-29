@@ -168,10 +168,10 @@
     if (!nextUid) return false;
     if (uid && uid !== nextUid) {
       try { await api.stop(); } catch (_) { }
-      endpoints.clear();
-      endpointOwners.clear();
     }
     uid = nextUid;
+    endpoints.clear();
+    endpointOwners.clear();
     if (!listenersReady) {
       await api.addListener("connected", event => {
         if (event && event.endpointId) { endpoints.add(event.endpointId); return identifyEndpoint(event.endpointId); }
@@ -209,4 +209,10 @@
   global.klkNearbyMessageSynced = removeOutbox;
   global.klkNearbyGetInbox = getInbox;
   global.klkNearbyForgetInboxMessage = removeInbox;
+
+  if (global.document && global.document.addEventListener) {
+    global.document.addEventListener("visibilitychange", () => {
+      if (global.document.visibilityState === "visible" && uid) void start(uid);
+    });
+  }
 })(window);
