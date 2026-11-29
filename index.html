@@ -2812,6 +2812,9 @@ async function klkNearbyStart(){
    try{
     const m=JSON.parse(event.message||"{}");
     if(!m.id||!m.conversationId||!m.text||m.uid!==event.uid||!m.conversationId.split("__").includes(user.uid)||!m.conversationId.split("__").includes(m.uid))return;
+    const inboxKey="klk-nearby-inbox:"+user.uid+":"+m.conversationId;
+    try{const previous=JSON.parse(localStorage.getItem(inboxKey)||"[]");localStorage.setItem(inboxKey,JSON.stringify([...previous.filter(x=>x.id!==m.id),m].slice(-100)));}catch(error){console.warn("KLK Nearby inbox storage failed",error);}
+    klkShowOutbox(m.conversationId);
     const ref=db.collection("conversations").doc(m.conversationId).collection("messages").doc(m.id);
     await ref.set({type:"text",text:m.text,uid:m.uid,displayName:m.displayName||"Contacto",createdAt:firebase.firestore.Timestamp.fromMillis(m.at||Date.now())});
    }catch(error){console.warn("KLK Nearby incoming message failed",error);}
@@ -2833,13 +2836,20 @@ function klkOutbox(uid,cid){try{const a=JSON.parse(localStorage.getItem(klkOutbo
 function klkStoreOutbox(uid,cid,items){try{localStorage.setItem(klkOutboxKey(uid,cid),JSON.stringify(items.slice(-100)));return true;}catch(e){console.warn("Local outbox storage failed",e);return false;}}
 function klkShowOutbox(cid,serverIds=new Set()){
  const pane=$("messages"),uid=auth?.currentUser?.uid;if(!pane||!uid||cid!==activeConversationId)return;
- const items=klkOutbox(uid,cid).filter(m=>!serverIds.has(m.id));if(!items.length)return;
+ const items=klkOutbox(uid,cid).filter(m=>!serverIds.has(m.id));
+ let incoming=[];try{incoming=JSON.parse(localStorage.getItem("klk-nearby-inbox:"+uid+":"+cid)||"[]").filter(m=>!serverIds.has(m.id));}catch(error){}
+ if(!items.length&&!incoming.length)return;
  if(["Cargando mensajes...","Todavía no hay mensajes. ¡Envía el primero!"].includes(pane.textContent.trim()))pane.replaceChildren();
  for(const m of items){if(Array.from(pane.querySelectorAll("[data-message-id]")).some(el=>el.dataset.messageId===m.id))continue;
  const el=document.createElement("div");el.className="msg mine";el.dataset.messageId=m.id;
  const body=document.createElement("p");body.textContent=m.text;
  const meta=document.createElement("div");meta.className="messageMeta";const time=document.createElement("time");time.textContent=new Date(m.at).toLocaleTimeString("es-DO",{hour:"2-digit",minute:"2-digit"});
  const tick=document.createElement("span");tick.className="messageTick";tick.textContent="◷";tick.setAttribute("aria-label","Pendiente de sincronización");meta.append(time,tick);el.append(body,meta);pane.append(el);}
+ for(const m of incoming){if(Array.from(pane.querySelectorAll("[data-message-id]")).some(el=>el.dataset.messageId===m.id))continue;
+ const el=document.createElement("div");el.className="msg";el.dataset.messageId=m.id;
+ const body=document.createElement("p");body.textContent=m.text;const meta=document.createElement("div");meta.className="messageMeta";
+ const time=document.createElement("time");time.textContent=new Date(m.at).toLocaleTimeString("es-DO",{hour:"2-digit",minute:"2-digit"});
+ meta.append(time);el.append(body,meta);pane.append(el);}
  pane.scrollTop=pane.scrollHeight;
 }
 function loadMessages() {
