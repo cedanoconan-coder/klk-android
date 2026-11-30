@@ -35,10 +35,11 @@ class NearbyFake {
 const tick = () => new Promise(resolve => setTimeout(resolve, 0));
 const message = (id='firestoreId123') => ({id,cid,uid:alice,to:bob,text:'KLK sin internet',at:Date.now()});
 
-test('Nearby entrega el texto al segundo teléfono, confirma recepción y deduplica por ID', async () => {
+test('Nearby entrega el texto al segundo teléfono, confirma recepción y deduplica por ID', async t => {
   const nativeA=new NearbyFake(),nativeB=new NearbyFake();
   const bridgeA=create({storage:new MemoryStorage(),plugin:nativeA});
   const bridgeB=create({storage:new MemoryStorage(),plugin:nativeB});
+  t.after(async()=>{await bridgeA.stop();await bridgeB.stop();});
   await bridgeA.start(alice);await bridgeB.start(bob);
   bridgeA.queue(message()); // sin conexión física: queda en cola local
   assert.equal(bridgeB.list(cid).length,0);
@@ -58,15 +59,17 @@ test('Nearby entrega el texto al segundo teléfono, confirma recepción y dedupl
   await bridgeA.stop();await bridgeB.stop();
 });
 
-test('Mensajes pendientes sobreviven a reinicio local y se reenvían al reconectar', async()=>{
+test('Mensajes pendientes sobreviven a reinicio local y se reenvían al reconectar', async t=>{
   const storage=new MemoryStorage(),oldNative=new NearbyFake();
   const previous=create({storage,plugin:oldNative});
+  t.after(async()=>{await previous.stop();});
   await previous.start(alice);
   previous.queue(message('persistedId456'));
   await previous.stop();
   const newNative=new NearbyFake(),recipientNative=new NearbyFake();
   const restored=create({storage,plugin:newNative});
   const recipient=create({storage:new MemoryStorage(),plugin:recipientNative});
+  t.after(async()=>{await restored.stop();await recipient.stop();});
   await restored.start(alice);await recipient.start(bob);
   newNative.connect(recipientNative);
   await tick();await tick();
@@ -75,9 +78,10 @@ test('Mensajes pendientes sobreviven a reinicio local y se reenvían al reconect
   await restored.stop();await recipient.stop();
 });
 
-test('Rechaza remitentes falsos, destinatarios ajenos y conversaciones diferentes',async()=>{
+test('Rechaza remitentes falsos, destinatarios ajenos y conversaciones diferentes',async t=>{
   const device=new NearbyFake();
   const receiver=create({storage:new MemoryStorage(),plugin:device});
+  t.after(async()=>{await receiver.stop();});
   await receiver.start(bob);
   device.emit('connection',{uid:alice,connected:true});
   const valid=message('safeId123456');
