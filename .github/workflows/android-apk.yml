@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: ["main"]
   push:
-    branches: ["main", "market-readiness", "integrar-supabase-storage", "features/notificaciones-ajustes", "build/klk-ajustes-apk", "feature/complete-interface-settings", "feature/invitation-only-registration", "fix/integral-klk-reliability"]
+    branches: ["main", "market-readiness", "integrar-supabase-storage", "features/notificaciones-ajustes", "build/klk-ajustes-apk", "feature/complete-interface-settings", "feature/invitation-only-registration", "fix/integral-klk-reliability", "feature/native-nearby-chat-integration"]
   workflow_dispatch:
 
 permissions:
@@ -34,17 +34,24 @@ jobs:
       - name: Probar reglas de seguridad de Firestore
         run: npm run test:rules
 
+      - name: Probar entrega offline simulada y deduplicación
+        run: npm run test:nearby
+
       - name: Preparar archivos web
         run: |
           set -e
           mkdir -p www
-          cp index.html klk-call-theme.css calls.js group-calls.js chat-camera.js qr-contacts.js sticker-studio.js icon.svg manifest.webmanifest sw.js www/
+          cp index.html icon.svg manifest.webmanifest www/
+          # El HTML importa muchos módulos JS/CSS; empaquetarlos todos evita errores 404 en APK.
+          cp ./*.js ./*.css www/
           if [ -d assets ]; then cp -R assets www/; fi
           # Evitar generar una APK incompleta si falta un recurso esencial.
           test -s www/group-calls.js
           test -s www/chat-camera.js
           test -s www/qr-contacts.js
           test -s www/index.html
+          test -s www/navigation.js
+          test -s www/klk-nearby-chat.js
 
       - name: Verificar sintaxis JavaScript
         run: |
@@ -84,6 +91,7 @@ jobs:
           for script in /tmp/klk-inline-*.js; do
             node --check "$script"
           done
+          node --check klk-nearby-chat.js
           node --check calls.js
           node --check group-calls.js
           node --check chat-camera.js
@@ -91,6 +99,9 @@ jobs:
 
       - name: Generar proyecto Android
         run: npx cap add android
+
+      - name: Integrar KLK Puente nativo
+        run: python3 scripts/inject-nearby-android.py
 
       - name: Configurar Firebase y Google Services para Android
         run: |
@@ -159,8 +170,7 @@ jobs:
           p = Path("android/app/src/main/AndroidManifest.xml")
           s = p.read_text()
           marker = '<application'
-          permissions = '''    <uses-permission android:name="android.permission.INTERNET" />
-              <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+          permissions = '''              <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
               <uses-permission android:name="android.permission.CAMERA" />
               <uses-permission android:name="android.permission.RECORD_AUDIO" />
               <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
@@ -175,33 +185,87 @@ jobs:
       - name: Habilitar ventana flotante de videollamadas Android
         run: python3 scripts/enable-android-video-pip.py
 
+      - name: Asignar versionCode creciente para APK instalable
+        if: github.event_name != 'pull_request'
+        run: |
+          python3 - <<'PY'
+          from datetime import datetime, timezone
+          from pathlib import Path
+          import re
+          code = int(datetime.now(timezone.utc).timestamp()) - 1577836800
+          if code <= 157 or code > 2100000000:
+              raise SystemExit("versionCode fuera de rango")
+          gradle = Path('android/app/build.gradle')
+          data, count = re.subn(r'\bversionCode\s+\d+', f'versionCode {code}', gradle.read_text(), count=1)
+          if count != 1:
+              raise SystemExit("No se encontró versionCode en Gradle")
+          gradle.write_text(data)
+          web = Path('www/index.html')
+          source = web.read_text()
+          old_marker = 'const installedVersion=157; // KLK_NATIVE_VERSION_CODE: reemplazado en compilaciones release'
+          if old_marker not in source:
+              raise SystemExit("Falta marcador de versión de la app")
+          web.write_text(source.replace(old_marker, f'const installedVersion={code}; // KLK_NATIVE_VERSION_CODE: reemplazado en compilaciones release', 1))
+          print(f"VersionCode de esta APK: {code}")
+          PY
+
       - name: Sincronizar archivos
         run: npx cap sync android
 
-      - name: Compilar APK de prueba
-        working-directory: android
+      - name: Preparar firma persistente de publicación
+        if: github.event_name != 'pull_request'
+        env:
+          KEYSTORE_B64: ${{ secrets.KLK_RELEASE_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.KLK_RELEASE_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KLK_RELEASE_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KLK_RELEASE_KEY_PASSWORD }}
         run: |
-          chmod +x gradlew
-          # Maven Central puede fallar temporalmente al resolver kotlin-stdlib-jdk8.
-          # Reintentar solo errores de red/dependencias sin ocultar fallos persistentes.
-          for attempt in 1 2 3; do
-            if ./gradlew assembleDebug --no-daemon --refresh-dependencies; then
-              exit 0
-            fi
-            if [ "$attempt" -eq 3 ]; then
-              echo "Gradle falló tras tres intentos; revisar repositorios y dependencias."
-              exit 1
-            fi
-            sleep $((attempt * 15))
-          done
+          set -euo pipefail
+          if [ -z "$KEYSTORE_B64" ] || [ -z "$STORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo "::error::Faltan secretos de firma KLK_RELEASE_*. Se impide distribuir una APK con firma temporal."
+            exit 1
+          fi
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > android/klk-release.jks
+          cat >> android/app/build.gradle <<'GRADLE'
+          android {
+            signingConfigs {
+              klkRelease {
+                storeFile file('../klk-release.jks')
+                storePassword System.getenv('KLK_STORE_PASSWORD')
+                keyAlias System.getenv('KLK_KEY_ALIAS')
+                keyPassword System.getenv('KLK_KEY_PASSWORD')
+              }
+            }
+            buildTypes {
+              release {
+                signingConfig signingConfigs.klkRelease
+              }
+            }
+          }
+          GRADLE
+          echo "KLK_STORE_PASSWORD=$STORE_PASSWORD" >> "$GITHUB_ENV"
+          echo "KLK_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
+          echo "KLK_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
 
-      - name: Verificar APK generado
-        run: test -s android/app/build/outputs/apk/debug/app-debug.apk && ls -lh android/app/build/outputs/apk/debug/app-debug.apk
+      - name: Validar compilación Android en PR (no distribuible)
+        if: github.event_name == 'pull_request'
+        working-directory: android
+        run: chmod +x gradlew && ./gradlew assembleDebug --no-daemon
 
-      - name: Guardar APK
+      - name: Compilar APK firmada para actualizar
+        if: github.event_name != 'pull_request'
+        working-directory: android
+        run: chmod +x gradlew && ./gradlew assembleRelease --no-daemon
+
+      - name: Verificar APK firmada
+        if: github.event_name != 'pull_request'
+        run: test -s android/app/build/outputs/apk/release/app-release.apk && ls -lh android/app/build/outputs/apk/release/app-release.apk
+
+      - name: Guardar APK instalable con firma persistente
+        if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
         with:
-          name: klk-android-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: klk-familia-android-firmada
+          path: android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 30
