@@ -2988,7 +2988,8 @@ const meta=document.createElement("div");meta.className="messageMeta";
    $("messages").appendChild(item);
    if(data.uid!==auth.currentUser.uid&&(!Array.isArray(data.readBy)||!data.readBy.includes(auth.currentUser.uid))){doc.ref.update({readBy:firebase.firestore.FieldValue.arrayUnion(auth.currentUser.uid)}).catch(error=>console.warn("No se pudo guardar la confirmación de lectura:",error));}
   }
-  klkOffline.prune(activeConversationId,snapshot.docs.map(doc=>doc.id));
+  // No eliminar la cola P2P por mensajes que Firestore solo ha guardado localmente.
+  if(!snapshot.metadata.fromCache)klkOffline.prune(activeConversationId,snapshot.docs.filter(doc=>!doc.metadata.hasPendingWrites).map(doc=>doc.id));
   klkRenderOfflineMessages();
   // Mantener visible el mensaje más reciente al entrar y al actualizar el chat.
   const messagePane=$("messages");
