@@ -47,6 +47,16 @@ if dep not in script:
         raise SystemExit("No se encontró bloque dependencies de app/build.gradle")
 gradle.write_text(script)
 
+# Nearby 19.5.1 requires API 24; Capacitor 7 defaults to API 23.
+variables = android / "variables.gradle"
+if not variables.is_file():
+    raise SystemExit("Falta android/variables.gradle")
+values = variables.read_text()
+values, changed = re.subn(r'\bminSdkVersion\s*=\s*\d+', 'minSdkVersion = 24', values, count=1)
+if changed != 1:
+    raise SystemExit("No se encontró minSdkVersion en android/variables.gradle")
+variables.write_text(values)
+
 data = manifest.read_text()
 permissions = [
     ('android.permission.ACCESS_WIFI_STATE', ' android:maxSdkVersion="32"'),
