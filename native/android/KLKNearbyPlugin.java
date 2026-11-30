@@ -52,6 +52,8 @@ public class KLKNearbyPlugin extends Plugin {
     private ConnectionsClient connections;
     private String selfUid = null;
     private boolean running = false;
+    private boolean starting = false;
+    private long generation = 0;
     private final android.os.Handler retryHandler = new android.os.Handler(android.os.Looper.getMainLooper());
     private final Map<String, String> discovered = new HashMap<>();
     private final java.util.Set<String> requesting = new java.util.HashSet<>();
@@ -113,6 +115,7 @@ public class KLKNearbyPlugin extends Plugin {
             call.reject("UID de usuario inválido");
             return;
         }
+        if (starting && uid.equals(selfUid)) { call.reject("KLK Puente iniciándose; reintentar"); return; }
         if (running && uid.equals(selfUid)) {
             JSObject data = new JSObject();
             data.put("started", true);
@@ -148,9 +151,13 @@ public class KLKNearbyPlugin extends Plugin {
     private void begin(PluginCall call) {
         if (selfUid == null) { call.reject("No hay usuario autenticado"); return; }
         final String uid = selfUid;
+        starting = true;
+        final long attempt = ++generation;
         AtomicInteger started = new AtomicInteger(0);
         Runnable success = () -> {
+            if (attempt != generation) return;
             if (started.incrementAndGet() == 2 && uid.equals(selfUid)) {
+                starting = false;
                 running = true;
                 retryHandler.removeCallbacks(retryConnections);
                 retryHandler.postDelayed(retryConnections, 5000);
@@ -163,6 +170,7 @@ public class KLKNearbyPlugin extends Plugin {
             new AdvertisingOptions.Builder().setStrategy(STRATEGY).build())
             .addOnSuccessListener(ignored -> success.run())
             .addOnFailureListener(ex -> {
+                if (attempt != generation) return;
                 error("advertising", ex);
                 stopInternal();
                 call.reject("No se pudo anunciar KLK Puente: " + ex.getMessage());
@@ -171,6 +179,7 @@ public class KLKNearbyPlugin extends Plugin {
             new DiscoveryOptions.Builder().setStrategy(STRATEGY).build())
             .addOnSuccessListener(ignored -> success.run())
             .addOnFailureListener(ex -> {
+                if (attempt != generation) return;
                 error("discovery", ex);
                 stopInternal();
                 call.reject("No se pudo buscar teléfonos: " + ex.getMessage());
@@ -239,13 +248,15 @@ public class KLKNearbyPlugin extends Plugin {
                 peerByEndpoint.put(endpointId, peer);
                 endpointByPeer.put(peer, endpointId);
                 connectionEvent(peer, true);
-            } else if (peer != null) {
+            } else if (peer != null && !endpointByPeer.containsKey(peer)) {
                 connectionEvent(peer, false);
             }
         }
 
         @Override
         public void onDisconnected(String endpointId) {
+            requesting.remove(endpointId);
+            pendingPeer.remove(endpointId);
             String peer = peerByEndpoint.remove(endpointId);
             if (peer != null) {
                 if (endpointId.equals(endpointByPeer.get(peer))) {
@@ -300,6 +311,8 @@ public class KLKNearbyPlugin extends Plugin {
 
     private void stopInternal() {
         running = false;
+        starting = false;
+        generation++;
         retryHandler.removeCallbacks(retryConnections);
         discovered.clear();
         requesting.clear();
