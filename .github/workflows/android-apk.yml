@@ -34,6 +34,9 @@ jobs:
       - name: Probar reglas de seguridad de Firestore
         run: npm run test:rules
 
+      - name: Probar entrega offline simulada y deduplicación
+        run: npm run test:nearby
+
       - name: Preparar archivos web
         run: |
           set -e
@@ -84,6 +87,7 @@ jobs:
           for script in /tmp/klk-inline-*.js; do
             node --check "$script"
           done
+          node --check klk-nearby-chat.js
           node --check calls.js
           node --check group-calls.js
           node --check chat-camera.js
