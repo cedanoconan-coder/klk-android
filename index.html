@@ -1838,13 +1838,23 @@ function klkWatchActivity(){
 let activeConversationId = null, activeConversationName = null, activeConversationPeerUid = null, peopleUnsubscribe = null, incomingRequestsUnsubscribe = null, outgoingRequestsUnsubscribe = null, conversationListUnsubscribe = null;
 const incomingRequests = new Map(), outgoingRequests = new Map(), peopleCache = new Map(), conversationSubscriptions = new Map(), conversationCache = new Map();
 
-const klkOffline = window.KLKOfflineChat.create({
- onChange: () => { if(activeConversationId)klkRenderOfflineMessages(); },
+const klkOffline = window.KLKOfflineChat?.create?.({
+ onChange: () => {
+  if(activeConversationId)klkRenderOfflineMessages();
+  if(!navigator.onLine&&activeConversationPeerUid&&$("chatStatus")) {
+   $("chatStatus").textContent=klkOffline.connectedUsers().includes(activeConversationPeerUid)
+    ?"KLK Puente conectado: mensajes sin internet"
+    :"Buscando contacto cercano por KLK Puente...";
+  }
+ },
  onError: message => {
   console.warn(message);
   if(!navigator.onLine && $("chatStatus")) $("chatStatus").textContent=message;
  }
-});
+}) || {
+ start:async()=>false,stop:async()=>{},queue:()=>false,list:()=>[],prune:()=>{},
+ connectedUsers:()=>[]
+};
 function klkRenderOfflineMessages(){
  const pane=$("messages"),user=auth&&auth.currentUser;
  if(!pane||!user||!activeConversationId)return;
