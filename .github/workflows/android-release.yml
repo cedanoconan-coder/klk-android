@@ -40,7 +40,7 @@ jobs:
       - name: Preparar web
         run: |
           mkdir -p www
-          cp index.html klk-call-theme.css calls.js group-calls.js chat-camera.js qr-contacts.js sticker-studio.js icon.svg manifest.webmanifest sw.js www/
+          cp index.html klk-call-theme.css calls.js group-calls.js chat-camera.js qr-contacts.js sticker-studio.js icon.svg manifest.webmanifest sw.js klk-nearby-chat.js www/
           if [ -d assets ]; then cp -R assets www/; fi
       - name: Incrustar versión instalada en la aplicación Android
         run: |
@@ -58,6 +58,8 @@ jobs:
           p.write_text(s.replace(old,f'const installedVersion={code}; // KLK_NATIVE_VERSION_CODE: reemplazado en compilaciones release',1))
           PY
       - run: npx cap add android
+      - name: Integrar KLK Puente nativo
+        run: python3 scripts/inject-nearby-android.py
       - name: Configurar Firebase y versión
         env:
           VERSION_NAME: ${{ inputs.version_name }}
