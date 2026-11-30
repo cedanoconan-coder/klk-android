@@ -2848,9 +2848,11 @@ function loadMessages() {
  window.klkNotificationsReady = false;
  if (unsubscribe) unsubscribe();
  if (!activeConversationId) { $("messages").textContent = "Abre una conversación con una persona a la que hayas invitado o que te haya invitado."; return; }
+ const conversationId = activeConversationId;
  $("messages").textContent = "Cargando mensajes...";
  klkRenderOfflineMessages();
  messagesLoadingTimeout = setTimeout(() => {
+  if (activeConversationId !== conversationId) return;
   if ($("messages").textContent !== "Cargando mensajes...") return;
   $("messages").innerHTML = "";
   const notice = document.createElement("p");
@@ -2864,6 +2866,9 @@ function loadMessages() {
   klkRenderOfflineMessages();
  }, 15000);
  unsubscribe = messagesCollection().orderBy("createdAt", "desc").limit(100).onSnapshot({includeMetadataChanges:true},async snapshot => {
+  // Una respuesta tardía del chat anterior no debe vaciar la pantalla ni
+  // interferir con la bandeja local del chat que el usuario acaba de abrir.
+  if (activeConversationId !== conversationId) return;
   if (messagesLoadingTimeout) clearTimeout(messagesLoadingTimeout);
   messagesLoadingTimeout = null;
   const changes = snapshot.docChanges();
@@ -2876,12 +2881,13 @@ function loadMessages() {
   window.klkMessageRecords = new Map();
   if (snapshot.empty) { $("messages").textContent = "Todavía no hay mensajes. ¡Envía el primero!"; klkRenderOfflineMessages(); return; }
   for (const doc of snapshot.docs.slice().reverse()) {
+   if (activeConversationId !== conversationId) return;
    const data = doc.data({serverTimestamps:"estimate"}), item = document.createElement("div");
    if (data.expiresAt && typeof data.expiresAt.toDate === "function" && data.expiresAt.toDate().getTime() <= Date.now()) continue;
    if (Array.isArray(data.deletedFor) && auth.currentUser && data.deletedFor.includes(auth.currentUser.uid)) continue;
    item.className = "msg" + (auth.currentUser && data.uid === auth.currentUser.uid ? " mine" : "");
    item.dataset.messageId=doc.id;
-   window.klkMessageRecords.set(doc.id,{ref:doc.ref,data,conversationId:activeConversationId});
+   window.klkMessageRecords.set(doc.id,{ref:doc.ref,data,conversationId});
    const senderProfile = data.uid ? peopleCache.get(data.uid) : null;
    if(data.replyTo&&data.replyTo.text){const quote=document.createElement("div");quote.className="klkQuotedMessage";const who=document.createElement("strong");who.textContent=data.replyTo.name||"Mensaje";const excerpt=document.createElement("span");excerpt.textContent=data.replyTo.text;quote.append(who,excerpt);item.appendChild(quote);}
 
@@ -2906,6 +2912,7 @@ function loadMessages() {
        continue;
       }
       const url = data.storagePath ? await getMediaUrl(data.storagePath,mediaConversationId) : data.mediaUrl;
+     if(activeConversationId!==conversationId)return;
      placeholder.remove();
      if (data.type === "image") {
       if((data.mimeType||"").startsWith("video/")){const video=document.createElement("video");video.src=url;video.controls=true;video.preload="none";video.playsInline=true;item.appendChild(video);}
@@ -2916,7 +2923,7 @@ function loadMessages() {
       const layout=document.createElement("div");layout.className="voiceMessageLayout";
       const avatar=document.createElement("img");avatar.className="voiceMessageAvatar";avatar.alt="Foto de perfil del remitente";
       avatar.src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='32' fill='%23e7eeeb'/%3E%3Ctext x='32' y='44' text-anchor='middle' font-size='34'%3E%F0%9F%91%A4%3C/text%3E%3C/svg%3E";
-      if(senderProfile&&senderProfile.photoPath){try{const avatarUrl=await getMediaUrl(senderProfile.photoPath);if(avatarUrl)avatar.src=avatarUrl;}catch(e){console.warn("No se pudo cargar el avatar de la nota de voz:",e);}}
+      if(senderProfile&&senderProfile.photoPath){try{const avatarUrl=await getMediaUrl(senderProfile.photoPath);if(activeConversationId!==conversationId)return;if(avatarUrl)avatar.src=avatarUrl;}catch(e){if(activeConversationId!==conversationId)return;console.warn("No se pudo cargar el avatar de la nota de voz:",e);}}
       const player=document.createElement("div");player.className="voicePlayer";
       const audio=document.createElement("audio");audio.preload="none";audio.src=url;
       const play=document.createElement("button");play.type="button";play.className="voicePlayButton";play.textContent="▶";play.setAttribute("aria-label","Reproducir nota de voz");
@@ -2940,6 +2947,7 @@ function loadMessages() {
       player.append(play,main,speed);layout.append(avatar,player,audio);item.appendChild(layout);updateProgress();
      }
     } catch(error) {
+     if(activeConversationId!==conversationId)return;
      // Preserve the message in Firestore; a temporary media outage must not replace its content.
      console.warn("KLK media unavailable", {type:data.type, conversationId:activeConversationId, error});
      placeholder.textContent="";
@@ -2991,6 +2999,7 @@ function loadMessages() {
    if (data.type === "location" && Number.isFinite(data.latitude) && Number.isFinite(data.longitude)) {
     const mapLink=document.createElement("a");mapLink.href="https://www.google.com/maps?q="+encodeURIComponent(data.latitude+","+data.longitude);mapLink.target="_blank";mapLink.rel="noopener";mapLink.textContent="📍 Ver ubicación compartida";item.appendChild(mapLink);
    }
+   if(activeConversationId!==conversationId)return;
 const meta=document.createElement("div");meta.className="messageMeta";
    const time=document.createElement("time");time.dateTime=data.createdAt&&typeof data.createdAt.toDate==="function"?data.createdAt.toDate().toISOString():"";time.textContent=formatMessageTime(data.createdAt);meta.appendChild(time);
    if(item.classList.contains("mine")){const tick=document.createElement("span");const peerUid=activeConversationPeerUid||activeConversationId.split("__").find(uid=>uid!==auth.currentUser.uid);const isRead=Array.isArray(data.readBy)&&data.readBy.includes(peerUid);tick.className="messageTick"+(isRead?" read":"");tick.setAttribute("aria-label",doc.metadata.hasPendingWrites?"Pendiente":isRead?"Leído":"Enviado");tick.textContent=doc.metadata.hasPendingWrites?"◷":isRead?"✓✓":"✓";meta.appendChild(tick);}
@@ -2999,7 +3008,7 @@ const meta=document.createElement("div");meta.className="messageMeta";
    if(data.uid!==auth.currentUser.uid&&(!Array.isArray(data.readBy)||!data.readBy.includes(auth.currentUser.uid))){doc.ref.update({readBy:firebase.firestore.FieldValue.arrayUnion(auth.currentUser.uid)}).catch(error=>console.warn("No se pudo guardar la confirmación de lectura:",error));}
   }
   // No eliminar la cola P2P por mensajes que Firestore solo ha guardado localmente.
-  if(!snapshot.metadata.fromCache)klkOffline.prune(activeConversationId,snapshot.docs.filter(doc=>!doc.metadata.hasPendingWrites).map(doc=>doc.id));
+  if(!snapshot.metadata.fromCache)klkOffline.prune(conversationId,snapshot.docs.filter(doc=>!doc.metadata.hasPendingWrites).map(doc=>doc.id));
   klkRenderOfflineMessages();
   // Mantener visible el mensaje más reciente al entrar y al actualizar el chat.
   const messagePane=$("messages");
@@ -3011,6 +3020,7 @@ const meta=document.createElement("div");meta.className="messageMeta";
    if(media.tagName==="VIDEO")media.addEventListener("loadedmetadata",goToLatest,{once:true});
   });
  }, error => {
+  if (activeConversationId !== conversationId) return;
   if (messagesLoadingTimeout) clearTimeout(messagesLoadingTimeout);
   messagesLoadingTimeout = null;
   const messages = $("messages");
@@ -3118,12 +3128,23 @@ $("send").onclick = async () => {
  const conversationId=activeConversationId;
  const reply=klkReplyTarget&&klkReplyTarget.conversationId===conversationId?{...klkReplyTarget}:null;
  klkTextSending=true;
- input.value="";
- syncComposerMode();
- $("chatStatus").textContent=navigator.onLine?"Enviando mensaje...":"Sin conexión. Esperando conexión para enviar...";
+ $("chatStatus").textContent=navigator.onLine?"Enviando mensaje...":"Sin conexión. Guardando mensaje en este teléfono...";
  try {
-  // Escribir en la conversación capturada y esperar la confirmación del servidor.
+  // Persistir primero el mensaje localmente para que cambiar de chat, cerrar la
+  // conversación o fallar el arranque de Nearby no lo borre de la pantalla.
   const messageRef=db.collection("conversations").doc(conversationId).collection("messages").doc();
+  const peer=activeConversationPeerUid || conversationId.split("__").find(uid=>uid!==user.uid);
+  const queued=peer&&klkOffline.queue({
+   id:messageRef.id,cid:conversationId,uid:user.uid,to:peer,text,at:Date.now(),
+   ...(activeDisappearingHours?{expiresAt:Date.now()+activeDisappearingHours*60*60*1000}:{})
+  });
+  if(!queued&&!navigator.onLine){
+   $("chatStatus").textContent="No se pudo guardar el mensaje en este teléfono. El texto sigue en el cuadro para que no se pierda.";
+   return;
+  }
+  input.value="";
+  syncComposerMode();
+  // Enviar la misma ID a Firebase y Nearby para deduplicar al sincronizar.
   const pendingWrite=messageRef.set({
    type:"text",
    text,
@@ -3134,15 +3155,6 @@ $("send").onclick = async () => {
    createdAt:firebase.firestore.FieldValue.serverTimestamp(),
    ...(activeDisappearingHours ? {expiresAt:firebase.firestore.Timestamp.fromDate(new Date(Date.now()+activeDisappearingHours*60*60*1000))} : {})
   });
-  // Mismo ID de Firestore y Nearby: entrega local y deduplicación al reconectar.
-  const peer=activeConversationPeerUid || conversationId.split("__").find(uid=>uid!==user.uid);
-  // El transporte local no puede interrumpir la confirmación de Firebase.
-  if(peer)try {
-   klkOffline.queue({
-    id:messageRef.id,cid:conversationId,uid:user.uid,to:peer,text,at:Date.now(),
-    ...(activeDisappearingHours?{expiresAt:Date.now()+activeDisappearingHours*60*60*1000}:{})
-   });
-  } catch(bridgeError) { console.warn("KLK Puente:",bridgeError); }
   // navigator.onLine puede estar activo aunque no exista internet real.
   // No bloquear indefinidamente el botón Enviar esperando al servidor de Firebase.
   const confirmation=pendingWrite.then(()=>({ok:true}),error=>({ok:false,error}));

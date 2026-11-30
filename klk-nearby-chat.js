@@ -174,10 +174,12 @@
       onChange();
     }
     function queue(message) {
-      // La web/PWA no debe presentar como disponible un transporte exclusivo de Android.
-      if (!getNative()) return false;
-      if (!selfUid || message.uid !== selfUid || !UID.test(message.to)
-        || !MSG_ID.test(message.id) || message.cid !== [selfUid, message.to].sort().join("__")
+      // La bandeja local es la fuente duradera del mensaje pendiente. Nearby es
+      // un transporte opcional: la falta del plugin nunca debe descartar el texto.
+      if (!message || !UID.test(message.uid || "")) return false;
+      if (!selfUid) selfUid = message.uid;
+      if (message.uid !== selfUid || !UID.test(message.to || "")
+        || !MSG_ID.test(message.id || "") || message.cid !== [selfUid, message.to].sort().join("__")
         || typeof message.text !== "string" || !message.text.trim()) return false;
       const data = read();
       if (data.outbox.some(item => item.id === message.id)) return true;
@@ -185,7 +187,9 @@
         uid: selfUid, to: message.to, text: message.text, at: Number(message.at) || now(),
         ...(message.expiresAt ? { expiresAt: message.expiresAt } : {}), delivered: false });
       if (!write(data)) return false;
-      void flush(message.to);
+      // Si Nearby no está disponible, el outbox permanece hasta que Firebase
+      // confirme la escritura o el transporte local pueda iniciarse.
+      if (getNative()) void flush(message.to);
       return true;
     }
     function list(conversationId) {
