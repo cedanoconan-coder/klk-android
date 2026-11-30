@@ -1,0 +1,186 @@
+/* KLK Puente: transporte nativo del chat y bandeja local por usuario.
+ * Sin internet, el remitente conserva su escritura en Firestore local y en esta
+ * bandeja; Nearby entrega el mismo ID, que evita duplicados al sincronizar.
+ * No funciona como transporte web: requiere APK Android y Google Play services.
+ */
+(function (root, factory) {
+  const api = factory(root);
+  root.KLKOfflineChat = api;
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
+})(typeof window === "undefined" ? globalThis : window, function (root) {
+  "use strict";
+  const LIMIT = 400, MAX_AGE = 90 * 86400000;
+  const UID = /^[A-Za-z0-9_-]{6,128}$/;
+  const MSG_ID = /^[A-Za-z0-9_-]{6,128}$/;
+  const clean = value => String(value || "").trim();
+
+  function create(options = {}) {
+    const storage = options.storage || root.localStorage;
+    const now = options.now || (() => Date.now());
+    const onChange = options.onChange || (() => {});
+    const onError = options.onError || (() => {});
+    let selfUid = null, native = options.plugin || null, started = false;
+    let listeners = [], timer = null;
+    const connected = new Set(), inflight = new Set();
+
+    const storeKey = () => "klk-nearby-mail-v1-" + selfUid;
+    function read() {
+      if (!selfUid) return { inbox: [], outbox: [] };
+      try {
+        const data = JSON.parse(storage.getItem(storeKey()) || "{}");
+        return {
+          inbox: Array.isArray(data.inbox) ? data.inbox : [],
+          outbox: Array.isArray(data.outbox) ? data.outbox : []
+        };
+      } catch (_) { return { inbox: [], outbox: [] }; }
+    }
+    function write(data) {
+      if (!selfUid) return;
+      const valid = item => item && Number.isFinite(item.at) && item.at > now() - MAX_AGE
+        && (!item.expiresAt || item.expiresAt > now());
+      data.inbox = data.inbox.filter(valid).slice(-LIMIT);
+      data.outbox = data.outbox.filter(valid).slice(-LIMIT);
+      try { storage.setItem(storeKey(), JSON.stringify(data)); }
+      catch (error) { onError("No se pudo guardar el mensaje sin internet: " + error.message); }
+      onChange();
+    }
+    function getNative() {
+      if (native) return native;
+      const cap = root.Capacitor;
+      if (!cap || (cap.isNativePlatform && !cap.isNativePlatform())) return null;
+      native = cap.Plugins && cap.Plugins.KLKNearby;
+      if (!native && typeof cap.registerPlugin === "function") native = cap.registerPlugin("KLKNearby");
+      return native;
+    }
+    function validMessage(p, source) {
+      if (!p || p.v !== 1 || p.kind !== "text" || p.to !== selfUid || p.uid !== source
+        || !UID.test(source) || !MSG_ID.test(p.id) || typeof p.text !== "string"
+        || !p.text.trim() || p.text.length > 4000 || !Number.isFinite(p.at)) return false;
+      if (p.cid !== [selfUid, source].sort().join("__")) return false;
+      if (p.expiresAt && (!Number.isFinite(p.expiresAt) || p.expiresAt <= now())) return false;
+      return true;
+    }
+    async function transmit(peer, packet) {
+      if (!started || !connected.has(peer) || !getNative()) return false;
+      try {
+        await native.send({ uid: peer, packet: JSON.stringify(packet) });
+        return true;
+      } catch (_) { return false; }
+    }
+    async function flush(peer) {
+      if (!selfUid || !started) return;
+      const items = read().outbox.filter(p => !p.delivered && (!peer || p.to === peer));
+      for (const item of items) {
+        const key = item.id + "|" + item.to;
+        if (inflight.has(key) || !connected.has(item.to)) continue;
+        inflight.add(key);
+        try {
+          await transmit(item.to, { v: 1, kind: "text", id: item.id,
+            cid: item.cid, uid: item.uid, to: item.to, text: item.text,
+            at: item.at, ...(item.expiresAt ? { expiresAt: item.expiresAt } : {}) });
+        } finally { inflight.delete(key); }
+      }
+    }
+    async function receive(event) {
+      if (!event || !connected.has(event.uid) || !selfUid) return;
+      let packet;
+      try { packet = JSON.parse(event.packet); } catch (_) { return; }
+      if (packet && packet.v === 1 && packet.kind === "ack"
+        && packet.from === event.uid && packet.to === selfUid && MSG_ID.test(packet.id)) {
+        const data = read();
+        let touched = false;
+        data.outbox.forEach(item => {
+          if (item.id === packet.id && item.to === packet.from && !item.delivered) {
+            item.delivered = true;
+            touched = true;
+          }
+        });
+        if (touched) write(data);
+        return;
+      }
+      if (!validMessage(packet, event.uid)) return;
+      const data = read();
+      if (!data.inbox.some(p => p.id === packet.id && p.uid === packet.uid)) {
+        data.inbox.push(packet);
+        write(data);
+      }
+      await transmit(event.uid, { v: 1, kind: "ack", from: selfUid, to: event.uid, id: packet.id });
+    }
+    async function start(uid) {
+      if (!UID.test(uid)) return false;
+      if (started && selfUid === uid) return true;
+      if (selfUid && selfUid !== uid) await stop();
+      selfUid = uid;
+      const plug = getNative();
+      if (!plug || typeof plug.start !== "function") return false;
+      try {
+        listeners = [
+          await plug.addListener("connection", event => {
+            if (!selfUid || !UID.test(event.uid)) return;
+            if (event.connected) { connected.add(event.uid); void flush(event.uid); }
+            else connected.delete(event.uid);
+            onChange();
+          }),
+          await plug.addListener("packet", event => { void receive(event); }),
+          await plug.addListener("bridgeError", event => onError("KLK Puente: " + (event.message || "Error nativo")))
+        ];
+        await plug.start({ uid });
+        started = true;
+        timer = setInterval(() => { void flush(); }, 15000);
+        await flush();
+        return true;
+      } catch (error) {
+        onError("KLK Puente no disponible: " + (error.message || error));
+        for (const handle of listeners) await handle.remove().catch(() => {});
+        listeners = [];
+        return false;
+      }
+    }
+    async function stop() {
+      if (timer) { clearInterval(timer); timer = null; }
+      started = false;
+      connected.clear();
+      inflight.clear();
+      for (const handle of listeners) await handle.remove().catch(() => {});
+      listeners = [];
+      if (native && typeof native.stop === "function") await native.stop().catch(() => {});
+      selfUid = null;
+      onChange();
+    }
+    function queue(message) {
+      if (!selfUid || message.uid !== selfUid || !UID.test(message.to)
+        || !MSG_ID.test(message.id) || message.cid !== [selfUid, message.to].sort().join("__")
+        || typeof message.text !== "string" || !message.text.trim()) return false;
+      const data = read();
+      if (data.outbox.some(item => item.id === message.id)) return true;
+      data.outbox.push({ v: 1, kind: "text", id: message.id, cid: message.cid,
+        uid: selfUid, to: message.to, text: message.text, at: Number(message.at) || now(),
+        ...(message.expiresAt ? { expiresAt: message.expiresAt } : {}), delivered: false });
+      write(data);
+      void flush(message.to);
+      return true;
+    }
+    function list(conversationId) {
+      if (!selfUid) return [];
+      const data = read();
+      return data.inbox.concat(data.outbox).filter(item =>
+        item.cid === conversationId && (!item.expiresAt || item.expiresAt > now())
+      ).sort((a,b) => a.at - b.at);
+    }
+    function prune(conversationId, ids) {
+      if (!selfUid || !Array.isArray(ids) || !ids.length) return;
+      const set = new Set(ids);
+      const data = read();
+      const inbox = data.inbox.length, outbox = data.outbox.length;
+      data.inbox = data.inbox.filter(item => item.cid !== conversationId || !set.has(item.id));
+      data.outbox = data.outbox.filter(item => item.cid !== conversationId || !set.has(item.id));
+      if (data.inbox.length !== inbox || data.outbox.length !== outbox) write(data);
+    }
+    return {
+      start, stop, queue, list, prune, flush,
+      connectedUsers: () => Array.from(connected),
+      isAvailable: () => Boolean(getNative())
+    };
+  }
+  return { create };
+});
