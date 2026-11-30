@@ -59,8 +59,8 @@ variables.write_text(values)
 
 data = manifest.read_text()
 permissions = [
-    ('android.permission.ACCESS_WIFI_STATE', ' android:maxSdkVersion="32"'),
-    ('android.permission.CHANGE_WIFI_STATE', ' android:maxSdkVersion="32"'),
+    ('android.permission.ACCESS_WIFI_STATE', ''),
+    ('android.permission.CHANGE_WIFI_STATE', ''),
     ('android.permission.BLUETOOTH', ' android:maxSdkVersion="30"'),
     ('android.permission.BLUETOOTH_ADMIN', ' android:maxSdkVersion="30"'),
     ('android.permission.ACCESS_COARSE_LOCATION', ' android:maxSdkVersion="32"'),
