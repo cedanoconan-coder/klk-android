@@ -3134,7 +3134,7 @@ $("send").onclick = async () => {
    ...(activeDisappearingHours ? {expiresAt:firebase.firestore.Timestamp.fromDate(new Date(Date.now()+activeDisappearingHours*60*60*1000))} : {})
   });
   // Mismo ID de Firestore y Nearby: entrega local y deduplicación al reconectar.
-  const peer=conversationId.split("__").find(uid=>uid!==user.uid);
+  const peer=activeConversationPeerUid || conversationId.split("__").find(uid=>uid!==user.uid);
   if(peer)klkOffline.queue({
    id:messageRef.id,cid:conversationId,uid:user.uid,to:peer,text,at:Date.now(),
    ...(activeDisappearingHours?{expiresAt:Date.now()+activeDisappearingHours*60*60*1000}:{})
