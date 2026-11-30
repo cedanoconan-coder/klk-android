@@ -3131,7 +3131,7 @@ $("send").onclick = async () => {
    email:user.email||"",
    displayName:(peopleCache.get(user.uid)||{}).displayName||(user.email||"Miembro").split("@")[0],
    uid:user.uid,
-   createdAt:firebase.firestore.Timestamp.now(),
+   createdAt:firebase.firestore.FieldValue.serverTimestamp(),
    ...(activeDisappearingHours ? {expiresAt:firebase.firestore.Timestamp.fromDate(new Date(Date.now()+activeDisappearingHours*60*60*1000))} : {})
   });
   // Mismo ID de Firestore y Nearby: entrega local y deduplicación al reconectar.
