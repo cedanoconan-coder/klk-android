@@ -20,7 +20,7 @@
     const onChange = options.onChange || (() => {});
     const onError = options.onError || (() => {});
     let selfUid = null, native = options.plugin || null, started = false;
-    let listeners = [], timer = null;
+    let listeners = [], timer = null, starting = null, retry = null;
     const connected = new Set(), inflight = new Set(), ackPending = new Map();
 
     const storeKey = () => "klk-nearby-mail-v1-" + selfUid;
@@ -121,13 +121,18 @@
       }
       await sendAck(event.uid, packet.id);
     }
-    async function start(uid) {
+    function start(uid) {
+      if (starting) return starting;
+      starting = startInternal(uid).finally(() => { starting = null; });
+      return starting;
+    }
+    async function startInternal(uid) {
       if (!UID.test(uid)) return false;
       if (started && selfUid === uid) return true;
       if (selfUid && selfUid !== uid) await stop();
       selfUid = uid;
       const plug = getNative();
-      if (!plug || typeof plug.start !== "function") return false;
+      if (!plug || typeof plug.start !== "function") { onError("KLK Puente: plugin Android no disponible"); return false; }
       try {
         listeners = [
           await plug.addListener("connection", event => {
@@ -149,10 +154,14 @@
         onError("KLK Puente no disponible: " + (error.message || error));
         for (const handle of listeners) await handle.remove().catch(() => {});
         listeners = [];
+        connected.clear();
+        if (retry) clearTimeout(retry);
+        retry = setTimeout(() => { retry = null; if (selfUid === uid && !started) void start(uid); }, 15000);
         return false;
       }
     }
     async function stop() {
+      if (retry) { clearTimeout(retry); retry = null; }
       if (timer) { clearInterval(timer); timer = null; }
       started = false;
       connected.clear();
