@@ -38,7 +38,7 @@ jobs:
         run: |
           set -e
           mkdir -p www
-          cp index.html klk-call-theme.css calls.js group-calls.js chat-camera.js qr-contacts.js sticker-studio.js icon.svg manifest.webmanifest sw.js www/
+          cp index.html klk-call-theme.css calls.js group-calls.js chat-camera.js qr-contacts.js sticker-studio.js icon.svg manifest.webmanifest sw.js klk-nearby-chat.js www/
           if [ -d assets ]; then cp -R assets www/; fi
           # Evitar generar una APK incompleta si falta un recurso esencial.
           test -s www/group-calls.js
@@ -91,6 +91,9 @@ jobs:
 
       - name: Generar proyecto Android
         run: npx cap add android
+
+      - name: Integrar KLK Puente nativo
+        run: python3 scripts/inject-nearby-android.py
 
       - name: Configurar Firebase y Google Services para Android
         run: |
