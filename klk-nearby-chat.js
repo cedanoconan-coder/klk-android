@@ -160,6 +160,13 @@
         return false;
       }
     }
+    async function reconnect() {
+      if (starting) await starting;
+      const uid = selfUid;
+      if (!uid) return false;
+      await stop();
+      return start(uid);
+    }
     async function stop() {
       if (retry) { clearTimeout(retry); retry = null; }
       if (timer) { clearInterval(timer); timer = null; }
@@ -209,7 +216,7 @@
       if (data.inbox.length !== inbox || data.outbox.length !== outbox) write(data);
     }
     return {
-      start, stop, queue, list, prune, flush,
+      start, stop, reconnect, queue, list, prune, flush,
       connectedUsers: () => Array.from(connected),
       isAvailable: () => Boolean(getNative())
     };
