@@ -41,8 +41,9 @@
       data.inbox = data.inbox.filter(valid).slice(-LIMIT);
       data.outbox = data.outbox.filter(valid).slice(-LIMIT);
       try { storage.setItem(storeKey(), JSON.stringify(data)); }
-      catch (error) { onError("No se pudo guardar el mensaje sin internet: " + error.message); }
+      catch (error) { onError("No se pudo guardar el mensaje sin internet: " + error.message); return false; }
       onChange();
+      return true;
     }
     function getNative() {
       if (native) return native;
@@ -102,7 +103,7 @@
       const data = read();
       if (!data.inbox.some(p => p.id === packet.id && p.uid === packet.uid)) {
         data.inbox.push(packet);
-        write(data);
+        if (!write(data)) return; // No confirmar una entrega que no quedó guardada.
       }
       await transmit(event.uid, { v: 1, kind: "ack", from: selfUid, to: event.uid, id: packet.id });
     }
@@ -158,7 +159,7 @@
       data.outbox.push({ v: 1, kind: "text", id: message.id, cid: message.cid,
         uid: selfUid, to: message.to, text: message.text, at: Number(message.at) || now(),
         ...(message.expiresAt ? { expiresAt: message.expiresAt } : {}), delivered: false });
-      write(data);
+      if (!write(data)) return false;
       void flush(message.to);
       return true;
     }
