@@ -66,7 +66,7 @@
       try {
         await native.send({ uid: peer, packet: JSON.stringify(packet) });
         return true;
-      } catch (_) { return false; }
+      } catch (error) { onError("KLK Puente envío: " + (error.message || error)); return false; }
     }
     async function flush(peer) {
       if (!selfUid || !started) return;
@@ -141,7 +141,8 @@
         ];
         await plug.start({ uid });
         started = true;
-        timer = setInterval(() => { void flush(); }, 15000);
+        timer = setInterval(() => { for (const peer of connected) void flushAcks(peer); void flush(); }, 5000);
+        for (const peer of connected) void flushAcks(peer);
         await flush();
         return true;
       } catch (error) {
