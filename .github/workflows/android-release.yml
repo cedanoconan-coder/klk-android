@@ -5,9 +5,6 @@ on:
       version_name:
         description: 'Versión (por ejemplo 1.0.1)'
         required: true
-      version_code:
-        description: 'Número entero creciente mayor que 157 (por ejemplo 158)'
-        required: true
 permissions:
   contents: write
 jobs:
@@ -31,21 +28,28 @@ jobs:
             npm install --no-audit --no-fund
           fi
       - run: npm run test:rules
+      - name: Asignar un versionCode monotónico entre flujos de APK
+        run: |
+          VERSION_CODE=$(( $(date -u +%s) - 1577836800 ))
+          if [ "$VERSION_CODE" -le 157 ] || [ "$VERSION_CODE" -gt 2100000000 ]; then
+            echo "::error::versionCode automático fuera de rango"
+            exit 1
+          fi
+          echo "VERSION_CODE=$VERSION_CODE" >> "$GITHUB_ENV"
+          echo "versionCode: $VERSION_CODE"
       - name: Preparar web
         run: |
           mkdir -p www
           cp index.html klk-call-theme.css calls.js group-calls.js chat-camera.js qr-contacts.js sticker-studio.js icon.svg manifest.webmanifest sw.js www/
           if [ -d assets ]; then cp -R assets www/; fi
       - name: Incrustar versión instalada en la aplicación Android
-        env:
-          VERSION_CODE: ${{ inputs.version_code }}
         run: |
           python3 - <<'PY'
           import os,re
           from pathlib import Path
           code=int(os.environ['VERSION_CODE'])
           if code <= 157:
-              raise SystemExit('version_code debe ser mayor que 157 para actualizar KLK')
+              raise SystemExit('versionCode automático inválido')
           p=Path('www/index.html')
           s=p.read_text()
           old='const installedVersion=157; // KLK_NATIVE_VERSION_CODE: reemplazado en compilaciones release'
@@ -57,7 +61,6 @@ jobs:
       - name: Configurar Firebase y versión
         env:
           VERSION_NAME: ${{ inputs.version_name }}
-          VERSION_CODE: ${{ inputs.version_code }}
         run: |
           test -s google-services.json
           cp google-services.json android/app/google-services.json
@@ -127,4 +130,4 @@ jobs:
         run: |
           test -s android/app/build/outputs/apk/release/app-release.apk
           cp android/app/build/outputs/apk/release/app-release.apk klk-manin.apk
-          gh release create "v$VERSION_NAME" klk-manin.apk --title "KLK Manin v$VERSION_NAME" --notes "Actualización Android firmada. KLK_VERSION_CODE=${{ inputs.version_code }}" --latest
+          gh release create "v$VERSION_NAME" klk-manin.apk --title "KLK Manin v$VERSION_NAME" --notes "Actualización Android firmada. KLK_VERSION_CODE=$VERSION_CODE" --latest
