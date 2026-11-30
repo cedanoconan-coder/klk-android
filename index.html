@@ -3139,12 +3139,29 @@ $("send").onclick = async () => {
    id:messageRef.id,cid:conversationId,uid:user.uid,to:peer,text,at:Date.now(),
    ...(activeDisappearingHours?{expiresAt:Date.now()+activeDisappearingHours*60*60*1000}:{})
   });
-  if (!navigator.onLine) {
-   pendingWrite.then(()=>{if(auth.currentUser?.uid===user.uid)void sendKlkPushForMessage(conversationId,messageRef.id);}).catch(error=>{if(auth.currentUser?.uid===user.uid&&activeConversationId===conversationId){if(!input.value.trim())input.value=text;showError("chatStatus",error);syncComposerMode();}else console.error("Envío pendiente rechazado",error);});
+  // navigator.onLine puede estar activo aunque no exista internet real.
+  // No bloquear indefinidamente el botón Enviar esperando al servidor de Firebase.
+  const confirmation=pendingWrite.then(()=>({ok:true}),error=>({ok:false,error}));
+  const result=navigator.onLine
+   ?await Promise.race([confirmation,new Promise(resolve=>setTimeout(()=>resolve(null),2500))])
+   :null;
+  if(result===null){
+   void confirmation.then(outcome=>{
+    if(auth.currentUser?.uid!==user.uid)return;
+    if(outcome.ok)void sendKlkPushForMessage(conversationId,messageRef.id);
+    else if(activeConversationId===conversationId){
+     if(!input.value.trim())input.value=text;
+     showError("chatStatus",outcome.error);syncComposerMode();
+    }else console.error("Envío pendiente rechazado",outcome.error);
+   });
    if(reply&&klkReplyTarget&&klkReplyTarget.id===reply.id)klkClearReply();
+   if(activeConversationId===conversationId)$("chatStatus").textContent=
+    peer&&klkOffline.connectedUsers().includes(peer)
+     ?"KLK Puente conectado: mensaje enviado, pendiente sincronización"
+     :"Mensaje pendiente: esperando Firebase o contacto cercano";
    return;
   }
-  await pendingWrite;
+  if(!result.ok)throw result.error;
   if(reply&&klkReplyTarget&&klkReplyTarget.id===reply.id)klkClearReply();
   void sendKlkPushForMessage(conversationId,messageRef.id);
   if(activeConversationId===conversationId)$("chatStatus").textContent="";
