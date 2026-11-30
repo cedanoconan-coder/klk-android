@@ -21,7 +21,7 @@
     const onError = options.onError || (() => {});
     let selfUid = null, native = options.plugin || null, started = false;
     let listeners = [], timer = null;
-    const connected = new Set(), inflight = new Set();
+    const connected = new Set(), inflight = new Set(), ackPending = new Map();
 
     const storeKey = () => "klk-nearby-mail-v1-" + selfUid;
     function read() {
@@ -82,8 +82,22 @@
         } finally { inflight.delete(key); }
       }
     }
+    async function sendAck(peer, id) {
+      if (!connected.has(peer) || !(await transmit(peer, { v: 1, kind: "ack", from: selfUid, to: peer, id }))) {
+        if (!ackPending.has(peer)) ackPending.set(peer, new Set());
+        ackPending.get(peer).add(id);
+      }
+    }
+    async function flushAcks(peer) {
+      const ids = ackPending.get(peer);
+      if (!ids) return;
+      ackPending.delete(peer);
+      for (const id of ids) await sendAck(peer, id);
+    }
     async function receive(event) {
-      if (!event || !connected.has(event.uid) || !selfUid) return;
+      // La recepción puede adelantarse al evento de conexión en el otro Android.
+      // El plugin nativo sólo emite paquetes de un enlace Nearby aceptado.
+      if (!event || !selfUid || !UID.test(event.uid)) return;
       let packet;
       try { packet = JSON.parse(event.packet); } catch (_) { return; }
       if (packet && packet.v === 1 && packet.kind === "ack"
@@ -105,7 +119,7 @@
         data.inbox.push(packet);
         if (!write(data)) return; // No confirmar una entrega que no quedó guardada.
       }
-      await transmit(event.uid, { v: 1, kind: "ack", from: selfUid, to: event.uid, id: packet.id });
+      await sendAck(event.uid, packet.id);
     }
     async function start(uid) {
       if (!UID.test(uid)) return false;
@@ -118,7 +132,7 @@
         listeners = [
           await plug.addListener("connection", event => {
             if (!selfUid || !UID.test(event.uid)) return;
-            if (event.connected) { connected.add(event.uid); void flush(event.uid); }
+            if (event.connected) { connected.add(event.uid); void flushAcks(event.uid); void flush(event.uid); }
             else connected.delete(event.uid);
             onChange();
           }),
@@ -142,6 +156,7 @@
       started = false;
       connected.clear();
       inflight.clear();
+      ackPending.clear();
       for (const handle of listeners) await handle.remove().catch(() => {});
       listeners = [];
       if (native && typeof native.stop === "function") await native.stop().catch(() => {});
