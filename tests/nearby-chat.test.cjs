@@ -78,6 +78,24 @@ test('Mensajes pendientes sobreviven a reinicio local y se reenvían al reconect
   await restored.stop();await recipient.stop();
 });
 
+test('La bandeja local conserva mensajes aunque el plugin Nearby no esté disponible', async t=>{
+  const storage=new MemoryStorage();
+  const errors=[];
+  const first=create({storage,plugin:null,onError:message=>errors.push(message)});
+  t.after(async()=>{await first.stop();});
+  assert.equal(await first.start(alice),false);
+  assert.equal(first.queue(message('savedWithoutNearby789')),true);
+  assert.equal(first.list(cid).length,1);
+  await first.stop();
+
+  const restored=create({storage,plugin:null,onError:message=>errors.push(message)});
+  t.after(async()=>{await restored.stop();});
+  assert.equal(await restored.start(alice),false);
+  assert.equal(restored.list(cid).length,1);
+  assert.equal(restored.list(cid)[0].id,'savedWithoutNearby789');
+  assert.ok(errors.some(message=>message.includes('plugin Android no disponible')));
+});
+
 test('Rechaza remitentes falsos, destinatarios ajenos y conversaciones diferentes',async t=>{
   const device=new NearbyFake();
   const receiver=create({storage:new MemoryStorage(),plugin:device});
