@@ -148,6 +148,8 @@
       onChange();
     }
     function queue(message) {
+      // La web/PWA no debe presentar como disponible un transporte exclusivo de Android.
+      if (!getNative()) return false;
       if (!selfUid || message.uid !== selfUid || !UID.test(message.to)
         || !MSG_ID.test(message.id) || message.cid !== [selfUid, message.to].sort().join("__")
         || typeof message.text !== "string" || !message.text.trim()) return false;
