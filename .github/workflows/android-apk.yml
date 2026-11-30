@@ -41,13 +41,17 @@ jobs:
         run: |
           set -e
           mkdir -p www
-          cp index.html klk-call-theme.css calls.js group-calls.js chat-camera.js qr-contacts.js sticker-studio.js icon.svg manifest.webmanifest sw.js klk-nearby-chat.js www/
+          cp index.html icon.svg manifest.webmanifest www/
+          # El HTML importa muchos módulos JS/CSS; empaquetarlos todos evita errores 404 en APK.
+          cp ./*.js ./*.css www/
           if [ -d assets ]; then cp -R assets www/; fi
           # Evitar generar una APK incompleta si falta un recurso esencial.
           test -s www/group-calls.js
           test -s www/chat-camera.js
           test -s www/qr-contacts.js
           test -s www/index.html
+          test -s www/navigation.js
+          test -s www/klk-nearby-chat.js
 
       - name: Verificar sintaxis JavaScript
         run: |
