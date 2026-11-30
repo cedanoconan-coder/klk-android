@@ -52,6 +52,31 @@ public class KLKNearbyPlugin extends Plugin {
     private ConnectionsClient connections;
     private String selfUid = null;
     private boolean running = false;
+    private final android.os.Handler retryHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Map<String, String> discovered = new HashMap<>();
+    private final java.util.Set<String> requesting = new java.util.HashSet<>();
+    private final java.util.Set<String> declined = new java.util.HashSet<>();
+
+    private final Runnable retryConnections = new Runnable() {
+        @Override public void run() {
+            if (!running || selfUid == null) return;
+            for (Map.Entry<String, String> entry : new HashMap<>(discovered).entrySet()) {
+                requestPeer(entry.getKey(), entry.getValue());
+            }
+            retryHandler.postDelayed(this, 5000);
+        }
+    };
+
+    private void requestPeer(String endpointId, String peer) {
+        if (selfUid == null || selfUid.compareTo(peer) > 0 || declined.contains(peer)
+            || endpointByPeer.containsKey(peer) || pendingPeer.containsValue(peer)
+            || !requesting.add(endpointId)) return;
+        client().requestConnection(selfUid, endpointId, lifecycle)
+            .addOnFailureListener(ex -> {
+                requesting.remove(endpointId);
+                error("requestConnection", ex);
+            });
+    }
     private final Map<String, String> pendingPeer = new HashMap<>();
     private final Map<String, String> peerByEndpoint = new HashMap<>();
     private final Map<String, String> endpointByPeer = new HashMap<>();
@@ -127,6 +152,8 @@ public class KLKNearbyPlugin extends Plugin {
         Runnable success = () -> {
             if (started.incrementAndGet() == 2 && uid.equals(selfUid)) {
                 running = true;
+                retryHandler.removeCallbacks(retryConnections);
+                retryHandler.postDelayed(retryConnections, 5000);
                 JSObject value = new JSObject();
                 value.put("started", true);
                 call.resolve(value);
@@ -157,12 +184,11 @@ public class KLKNearbyPlugin extends Plugin {
             if (selfUid == null || peer == null || !peer.matches("[A-Za-z0-9_-]{6,128}")
                 || peer.equals(selfUid)) return;
             // Each pair makes only one request even if both devices advertise and discover.
-            if (selfUid.compareTo(peer) > 0) return;
-            client().requestConnection(selfUid, endpointId, lifecycle)
-                .addOnFailureListener(ex -> error("requestConnection", ex));
+            discovered.put(endpointId, peer);
+            requestPeer(endpointId, peer);
         }
 
-        @Override public void onEndpointLost(String endpointId) { }
+        @Override public void onEndpointLost(String endpointId) { discovered.remove(endpointId); requesting.remove(endpointId); }
     };
 
     private final ConnectionLifecycleCallback lifecycle = new ConnectionLifecycleCallback() {
@@ -174,6 +200,8 @@ public class KLKNearbyPlugin extends Plugin {
                 client().rejectConnection(endpointId);
                 return;
             }
+            requesting.remove(endpointId);
+            if (declined.contains(peer)) { client().rejectConnection(endpointId); return; }
             pendingPeer.put(endpointId, peer);
             // Nearby's token authenticates the transport; no messages are exchanged
             // before both people compare the digits and explicitly accept.
@@ -186,10 +214,12 @@ public class KLKNearbyPlugin extends Plugin {
                     client().acceptConnection(endpointId, receivedPayloads)
                         .addOnFailureListener(ex -> error("acceptConnection", ex)))
                 .setNegativeButton("Rechazar", (dialog, which) -> {
+                    declined.add(peer);
                     pendingPeer.remove(endpointId);
                     client().rejectConnection(endpointId);
                 })
                 .setOnCancelListener(dialog -> {
+                    declined.add(peer);
                     pendingPeer.remove(endpointId);
                     client().rejectConnection(endpointId);
                 })
@@ -198,7 +228,9 @@ public class KLKNearbyPlugin extends Plugin {
 
         @Override
         public void onConnectionResult(String endpointId, ConnectionResolution resolution) {
+            requesting.remove(endpointId);
             String peer = pendingPeer.remove(endpointId);
+            if (peer != null && resolution.getStatus().getStatusCode() == ConnectionsStatusCodes.STATUS_CONNECTION_REJECTED) declined.add(peer);
             if (resolution.getStatus().getStatusCode() == ConnectionsStatusCodes.STATUS_OK
                 && peer != null) {
                 peerByEndpoint.put(endpointId, peer);
@@ -263,6 +295,10 @@ public class KLKNearbyPlugin extends Plugin {
 
     private void stopInternal() {
         running = false;
+        retryHandler.removeCallbacks(retryConnections);
+        discovered.clear();
+        requesting.clear();
+        declined.clear();
         selfUid = null;
         if (connections != null) {
             connections.stopAdvertising();
