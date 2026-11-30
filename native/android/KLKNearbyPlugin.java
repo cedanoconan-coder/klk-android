@@ -230,6 +230,8 @@ public class KLKNearbyPlugin extends Plugin {
         @Override
         public void onPayloadReceived(String endpointId, Payload payload) {
             String peer = peerByEndpoint.get(endpointId);
+            // Nearby puede entregar bytes justo antes del callback onConnectionResult.
+            if (peer == null) peer = pendingPeer.get(endpointId);
             if (peer == null || payload.getType() != Payload.Type.BYTES) return;
             byte[] bytes = payload.asBytes();
             if (bytes == null || bytes.length == 0 || bytes.length > MAX_PACKET_BYTES) return;
