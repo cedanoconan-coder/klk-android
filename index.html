@@ -3048,8 +3048,8 @@ $("shareLocation").addEventListener("click",()=>{
 function syncComposerMode(){
  const hasText=$("message").value.trim().length>0;
  ["pickPhoto","takePhoto","recordAudio"].forEach(id=>{const control=$(id);if(control)control.disabled=hasText||sending;});
- $("send").disabled=!hasText||sending;
- $("send").setAttribute("aria-disabled",String(!hasText||sending));
+ $("send").disabled=!hasText||klkTextSending;
+ $("send").setAttribute("aria-disabled",String(!hasText||klkTextSending));
 }
 $("message").addEventListener("input",syncComposerMode);
 $("message").addEventListener("input",()=>{
@@ -3110,13 +3110,14 @@ if(window.visualViewport)window.visualViewport.addEventListener("resize",klkEnsu
 new MutationObserver(()=>{if(klkReplyTarget)klkEnsureReplyVisible()}).observe($("chat"),{childList:true,subtree:true,attributes:true,attributeFilter:["hidden","class"]});
 
 window.klkSetReply=function(item){if(!item||item.conversationId!==activeConversationId)return;const d=item.data||{};klkReplyTarget={id:item.id,conversationId:item.conversationId,uid:d.uid||"",name:d.displayName||"Contacto",text:(d.text||({"image":"📷 Foto","audio":"🎤 Audio","file":"📎 Archivo","sticker":"Sticker"}[d.type])||"Mensaje").slice(0,180)};klkReplyPreview.querySelector(".klkReplyName").textContent="Responder a "+klkReplyTarget.name;klkReplyPreview.querySelector(".klkReplyText").textContent=klkReplyTarget.text;klkReplyPreview.hidden=false;klkReplyPreview.style.setProperty("display","flex","important");klkReplyPreview.style.setProperty("visibility","visible","important");klkReplyPreview.style.setProperty("opacity","1","important");klkSaveReplyDraft();klkEnsureReplyVisible();};
+let klkTextSending=false;
 $("send").onclick = async () => {
  const input=$("message"), text=input.value.trim(), user=auth&&auth.currentUser;
  if (!user || !activeConversationId) { $("chatStatus").textContent = "Abre una conversación privada antes de enviar mensajes."; return; }
- if (!text || sending) return;
+ if (!text || klkTextSending) return;
  const conversationId=activeConversationId;
  const reply=klkReplyTarget&&klkReplyTarget.conversationId===conversationId?{...klkReplyTarget}:null;
- sending=true;
+ klkTextSending=true;
  input.value="";
  syncComposerMode();
  $("chatStatus").textContent=navigator.onLine?"Enviando mensaje...":"Sin conexión. Esperando conexión para enviar...";
@@ -3177,7 +3178,7 @@ $("send").onclick = async () => {
    console.error("No se pudo enviar el mensaje:",error);
   }
  } finally {
-  sending=false;
+  klkTextSending=false;
   syncComposerMode();
   if(activeConversationId===conversationId)input.focus({preventScroll:true});
  }
@@ -3296,7 +3297,7 @@ async function uploadMedia(file, type, durationSeconds = null) {
  if(type==="file" && file.size>20*1024*1024){$("chatStatus").textContent="El documento no puede superar 20 MB.";return;}
  sending = true;
  $("chatStatus").textContent = type === "image" ? "Optimizando foto..." : type==="audio"?"Preparando audio...":isVideo?"Preparando video...":"Preparando documento...";
- $("send").disabled = true; $("pickPhoto").disabled = true; $("takePhoto").disabled = true; $("recordAudio").disabled = true; $("sendAudio").disabled = true;
+ syncComposerMode(); $("pickPhoto").disabled = true; $("takePhoto").disabled = true; $("recordAudio").disabled = true; $("sendAudio").disabled = true;
  try {
   const uploadFile = type === "image" ? await compressImage(normalizedFile) : normalizedFile;
   const maxBytes = type === "image" ? 10 * 1024 * 1024 : 20 * 1024 * 1024;
@@ -3328,7 +3329,7 @@ async function uploadMedia(file, type, durationSeconds = null) {
   $("chatStatus").textContent = "No se pudo enviar el archivo: " + (error.message || "Error desconocido");
   throw error;
  } finally {
-  sending = false; $("send").disabled = false; $("pickPhoto").disabled = false; $("takePhoto").disabled = false; $("recordAudio").disabled = false; $("sendAudio").disabled = !audioBlob;
+  sending = false; syncComposerMode(); $("pickPhoto").disabled = false; $("takePhoto").disabled = false; $("recordAudio").disabled = false; $("sendAudio").disabled = !audioBlob;
  }
 }
 $("pickPhoto").onclick = () => { const panel=$("attachmentPanel"); const opening=!panel.classList.contains("open"); panel.classList.toggle("open",opening); panel.setAttribute("aria-hidden",String(!opening)); $("pickPhoto").setAttribute("aria-expanded",String(opening)); closeStickersPanel(); };
@@ -3424,8 +3425,7 @@ async function startVoiceHold() {
    const ext=type.includes("mp4")?"m4a":"webm";
    const voiceFile=new File([blob],"nota-de-voz."+ext,{type});
    $("recordStatus").textContent="Enviando nota de voz ("+formatVoiceTime(seconds)+")…";
-   await uploadMedia(voiceFile,"audio",seconds);
-   audioBlob=null;
+   try { await uploadMedia(voiceFile,"audio",seconds); audioBlob=null; } catch(error) { audioBlob=blob; $("sendAudio").disabled=false; $("recordStatus").textContent="Audio no enviado. Reintenta con internet."; return; }
    if($("chatStatus").textContent)$("recordStatus").textContent=$("chatStatus").textContent;
   };
   recorder.start(250);
