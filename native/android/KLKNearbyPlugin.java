@@ -68,7 +68,7 @@ public class KLKNearbyPlugin extends Plugin {
     };
 
     private void requestPeer(String endpointId, String peer) {
-        if (selfUid == null || selfUid.compareTo(peer) > 0 || declined.contains(peer)
+        if (selfUid == null || declined.contains(peer)
             || endpointByPeer.containsKey(peer) || pendingPeer.containsValue(peer)
             || !requesting.add(endpointId)) return;
         client().requestConnection(selfUid, endpointId, lifecycle)
@@ -183,9 +183,12 @@ public class KLKNearbyPlugin extends Plugin {
             String peer = info.getEndpointName();
             if (selfUid == null || peer == null || !peer.matches("[A-Za-z0-9_-]{6,128}")
                 || peer.equals(selfUid)) return;
-            // Each pair makes only one request even if both devices advertise and discover.
+            // Prefer one initiator, but allow the other device to recover asymmetric discovery.
             discovered.put(endpointId, peer);
-            requestPeer(endpointId, peer);
+            if (selfUid.compareTo(peer) < 0) requestPeer(endpointId, peer);
+            else retryHandler.postDelayed(() -> {
+                if (running && peer.equals(discovered.get(endpointId))) requestPeer(endpointId, peer);
+            }, 3500);
         }
 
         @Override public void onEndpointLost(String endpointId) { discovered.remove(endpointId); requesting.remove(endpointId); }
@@ -230,7 +233,7 @@ public class KLKNearbyPlugin extends Plugin {
         public void onConnectionResult(String endpointId, ConnectionResolution resolution) {
             requesting.remove(endpointId);
             String peer = pendingPeer.remove(endpointId);
-            if (peer != null && resolution.getStatus().getStatusCode() == ConnectionsStatusCodes.STATUS_CONNECTION_REJECTED) declined.add(peer);
+            // Explicit local rejection is tracked by the dialog; transient remote failures can retry.
             if (resolution.getStatus().getStatusCode() == ConnectionsStatusCodes.STATUS_OK
                 && peer != null) {
                 peerByEndpoint.put(endpointId, peer);
@@ -245,8 +248,10 @@ public class KLKNearbyPlugin extends Plugin {
         public void onDisconnected(String endpointId) {
             String peer = peerByEndpoint.remove(endpointId);
             if (peer != null) {
-                endpointByPeer.remove(peer);
-                connectionEvent(peer, false);
+                if (endpointId.equals(endpointByPeer.get(peer))) {
+                    endpointByPeer.remove(peer);
+                    connectionEvent(peer, false);
+                }
             }
         }
     };
