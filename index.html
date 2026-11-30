@@ -2816,7 +2816,7 @@ async function klkNearbyStart(){
     try{const previous=JSON.parse(localStorage.getItem(inboxKey)||"[]");localStorage.setItem(inboxKey,JSON.stringify([...previous.filter(x=>x.id!==m.id),m].slice(-100)));}catch(error){console.warn("KLK Nearby inbox storage failed",error);}
     klkShowOutbox(m.conversationId);
     const ref=db.collection("conversations").doc(m.conversationId).collection("messages").doc(m.id);
-    await ref.set({type:"text",text:m.text,uid:m.uid,displayName:m.displayName||"Contacto",createdAt:firebase.firestore.Timestamp.fromMillis(m.at||Date.now())});
+    // The sending device owns the Firestore write. Keep the local inbox for immediate display; its sender syncs this same ID when online.
    }catch(error){console.warn("KLK Nearby incoming message failed",error);}
   });
   await klkNearby.addListener("peer",event=>{void klkNearbyFlush(event.uid);});
@@ -3141,7 +3141,7 @@ $("send").onclick = async () => {
    email:user.email||"",
    displayName:(peopleCache.get(user.uid)||{}).displayName||(user.email||"Miembro").split("@")[0],
    uid:user.uid,
-   createdAt:firebase.firestore.Timestamp.now(),
+   createdAt:firebase.firestore.FieldValue.serverTimestamp(),
    ...(activeDisappearingHours ? {expiresAt:firebase.firestore.Timestamp.fromDate(new Date(Date.now()+activeDisappearingHours*60*60*1000))} : {})
   });
   if (!navigator.onLine) {
