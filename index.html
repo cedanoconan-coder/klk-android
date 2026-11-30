@@ -1840,7 +1840,7 @@ const incomingRequests = new Map(), outgoingRequests = new Map(), peopleCache = 
 
 const klkOffline = window.KLKOfflineChat?.create?.({
  onChange: () => {
-  if(activeConversationId)klkRenderOfflineMessages();
+  if(activeConversationId)try{klkRenderOfflineMessages();}catch(error){console.warn("KLK Puente render:",error);}
   if(!navigator.onLine&&activeConversationPeerUid&&$("chatStatus")) {
    $("chatStatus").textContent=klkOffline.connectedUsers().includes(activeConversationPeerUid)
     ?"KLK Puente conectado: mensajes sin internet"
@@ -3135,10 +3135,13 @@ $("send").onclick = async () => {
   });
   // Mismo ID de Firestore y Nearby: entrega local y deduplicación al reconectar.
   const peer=activeConversationPeerUid || conversationId.split("__").find(uid=>uid!==user.uid);
-  if(peer)klkOffline.queue({
-   id:messageRef.id,cid:conversationId,uid:user.uid,to:peer,text,at:Date.now(),
-   ...(activeDisappearingHours?{expiresAt:Date.now()+activeDisappearingHours*60*60*1000}:{})
-  });
+  // El transporte local no puede interrumpir la confirmación de Firebase.
+  if(peer)try {
+   klkOffline.queue({
+    id:messageRef.id,cid:conversationId,uid:user.uid,to:peer,text,at:Date.now(),
+    ...(activeDisappearingHours?{expiresAt:Date.now()+activeDisappearingHours*60*60*1000}:{})
+   });
+  } catch(bridgeError) { console.warn("KLK Puente:",bridgeError); }
   // navigator.onLine puede estar activo aunque no exista internet real.
   // No bloquear indefinidamente el botón Enviar esperando al servidor de Firebase.
   const confirmation=pendingWrite.then(()=>({ok:true}),error=>({ok:false,error}));
