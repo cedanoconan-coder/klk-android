@@ -58,6 +58,7 @@ public class KLKNearbyPlugin extends Plugin {
     private final Map<String, String> discovered = new HashMap<>();
     private final java.util.Set<String> requesting = new java.util.HashSet<>();
     private final java.util.Set<String> declined = new java.util.HashSet<>();
+    private final java.util.Set<String> requestedPeers = new java.util.HashSet<>();
 
     private final Runnable retryConnections = new Runnable() {
         @Override public void run() {
@@ -194,6 +195,7 @@ public class KLKNearbyPlugin extends Plugin {
                 || peer.equals(selfUid)) return;
             // Prefer one initiator, but allow the other device to recover asymmetric discovery.
             discovered.put(endpointId, peer);
+            if (requestedPeers.contains(peer)) { requestPeer(endpointId, peer); return; }
             if (selfUid.compareTo(peer) < 0) requestPeer(endpointId, peer);
             else retryHandler.postDelayed(() -> {
                 if (running && peer.equals(discovered.get(endpointId))) requestPeer(endpointId, peer);
@@ -245,6 +247,7 @@ public class KLKNearbyPlugin extends Plugin {
             // Explicit local rejection is tracked by the dialog; transient remote failures can retry.
             if (resolution.getStatus().getStatusCode() == ConnectionsStatusCodes.STATUS_OK
                 && peer != null) {
+                requestedPeers.remove(peer);
                 peerByEndpoint.put(endpointId, peer);
                 endpointByPeer.put(peer, endpointId);
                 connectionEvent(peer, true);
@@ -292,6 +295,32 @@ public class KLKNearbyPlugin extends Plugin {
     };
 
     @PluginMethod
+    public void connectPeer(PluginCall call) {
+        String peer = call.getString("uid");
+        if (selfUid == null || peer == null || !peer.matches("[A-Za-z0-9_-]{6,128}") || peer.equals(selfUid)) {
+            call.reject("Identificador de contacto inválido");
+            return;
+        }
+        if (!running) {
+            call.reject("KLK Puente todavía está iniciando la búsqueda");
+            return;
+        }
+        declined.remove(peer);
+        requestedPeers.add(peer);
+        boolean discoveredPeer = false;
+        for (Map.Entry<String, String> entry : new HashMap<>(discovered).entrySet()) {
+            if (peer.equals(entry.getValue())) {
+                discoveredPeer = true;
+                requestPeer(entry.getKey(), peer);
+            }
+        }
+        JSObject result = new JSObject();
+        result.put("connecting", true);
+        result.put("discovered", discoveredPeer);
+        call.resolve(result);
+    }
+
+    @PluginMethod
     public void send(PluginCall call) {
         String peer = call.getString("uid");
         String packet = call.getString("packet");
@@ -317,6 +346,7 @@ public class KLKNearbyPlugin extends Plugin {
         discovered.clear();
         requesting.clear();
         declined.clear();
+        requestedPeers.clear();
         selfUid = null;
         if (connections != null) {
             connections.stopAdvertising();
