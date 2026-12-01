@@ -3424,10 +3424,12 @@ function clearPendingVoice(){
 }
 async function keepPendingVoice(blob,seconds,conversationId,error){
  audioBlob=blob;pendingAudioDurationSeconds=seconds;pendingAudioConversationId=conversationId;pendingAudioOwnerUid=auth&&auth.currentUser&&auth.currentUser.uid;
- try{await savePendingVoiceDraft();}catch(saveError){console.warn("La nota seguirá disponible mientras KLK permanezca abierta:",saveError);}
+ let savedLocally=false;
+ try{await savePendingVoiceDraft();savedLocally=true;}catch(saveError){console.warn("La nota seguirá disponible mientras KLK permanezca abierta:",saveError);}
  $("retryVoiceSend").hidden=false;$("discardVoiceSend").hidden=false;$("sendAudio").disabled=false;
  const detail=error&&error.message?error.message:"servicio multimedia no disponible";
- $("recordStatus").textContent="No se envió la nota: "+detail+". La nota se conserva en este teléfono hasta enviarla o descartarla. Pulsa «Reintentar nota de voz».";
+ const recovery=savedLocally?"La nota quedó guardada en este teléfono hasta enviarla o descartarla.":"La nota sigue disponible mientras KLK permanezca abierta; no cierres la app.";
+ $("recordStatus").textContent="No se envió la nota: "+detail+". "+recovery+" Pulsa «Reintentar nota de voz».";
 }
 async function retryPendingVoice(){
  if(!audioBlob)return;
