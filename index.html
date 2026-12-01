@@ -3209,34 +3209,57 @@ function applyRoomWallpaper(){
  area.style.setProperty("background-size",choice.size,"important");
  document.querySelectorAll("[data-room-wallpaper]").forEach(button=>{const selected=button.dataset.roomWallpaper===choiceId;button.setAttribute("aria-pressed",String(selected));button.style.borderColor=selected?"#8062b5":"#e3e6e5";});
 }
+function klkNearbyNotice(message,kind="info"){
+ let notice=document.getElementById("klkNearbyNotice");
+ if(!notice){
+  notice=document.createElement("div");notice.id="klkNearbyNotice";notice.setAttribute("role","status");notice.setAttribute("aria-live","polite");
+  notice.style.cssText="position:fixed;top:calc(176px + env(safe-area-inset-top));left:12px;right:12px;z-index:9000;padding:13px 16px;border-radius:14px;box-shadow:0 5px 22px #0003;font:600 14px/1.4 Arial,sans-serif";
+  document.body.appendChild(notice);
+ }
+ notice.textContent=message;
+ notice.style.background=kind==="error"?"#fee2e2":kind==="success"?"#dcfce7":"#f4edff";
+ notice.style.color=kind==="error"?"#7f1d1d":kind==="success"?"#14532d":"#382451";
+ notice.hidden=false;
+ if(notice._hideTimer)clearTimeout(notice._hideTimer);
+ notice._hideTimer=setTimeout(()=>{notice.hidden=true;},kind==="error"?9000:6500);
+}
 const klkNearbyConnectButton=$("klkNearbyConnect");
 if(klkNearbyConnectButton)klkNearbyConnectButton.addEventListener("click",async()=>{
  const status=$("chatStatus"),user=auth&&auth.currentUser,peer=activeConversationPeerUid;
- if(!user||!peer){if(status)status.textContent="Abre una conversación privada antes de conectar con ese contacto.";return;}
- if(!klkOffline.isAvailable()){if(status)status.textContent="La conexión sin internet requiere la APK Android de KLK.";return;}
- if(klkOffline.connectedUsers().includes(peer)){if(status)status.textContent="KLK Puente ya está conectado con este contacto.";return;}
+ if(!user||!peer){const message="Abre una conversación privada antes de conectar.";if(status)status.textContent=message;klkNearbyNotice(message,"error");return;}
+ if(!klkOffline.isAvailable()){const message="KLK Puente no está disponible en esta instalación. Usa la APK Android actualizada.";if(status)status.textContent=message;klkNearbyNotice(message,"error");return;}
+ if(klkOffline.connectedUsers().includes(peer)){const message="Este contacto ya está conectado por KLK Puente.";if(status)status.textContent=message;klkNearbyNotice(message,"success");return;}
  klkNearbyConnectButton.disabled=true;klkNearbyConnectButton.textContent="…";
+ const seeking="Buscando a "+(activeConversationName||"este contacto")+". Mantengan KLK abierto y Bluetooth y Wi-Fi activos en ambos teléfonos.";
+ if(status)status.textContent=seeking;klkNearbyNotice(seeking);
  try{
   const ready=await klkOffline.reconnect(peer);
-  if(!ready)throw new Error("No se pudieron iniciar los permisos o la búsqueda de Nearby.");
-  if(status)status.textContent="Solicitando conexión con "+(activeConversationName||"este contacto")+". Mantengan KLK abierto, activen Bluetooth y Wi-Fi en ambos teléfonos y acepten el aviso en los dos.";
+  if(!ready)throw new Error("Nearby no pudo iniciar. Revisa permisos de Bluetooth y dispositivos cercanos.");
+  const prompt="Solicitud iniciada. Si ambos tocaron 🔗 en este chat, se conectarán al aceptar la solicitud; si no, acepta el aviso de KLK Puente en el otro teléfono.";
+  if(status)status.textContent=prompt;klkNearbyNotice(prompt);
   const deadline=Date.now()+20000;
   while(Date.now()<deadline&&activeConversationPeerUid===peer){
    if(klkOffline.connectedUsers().includes(peer)){
-    if(status)status.textContent="Conectado por KLK Puente. Ya pueden enviarse mensajes de texto sin internet.";
+    const connected="Conectado con "+(activeConversationName||"este contacto")+". Los mensajes pendientes se están entregando.";
+    if(status)status.textContent=connected;klkNearbyNotice(connected,"success");
     klkNearbyConnectButton.textContent="✓";
     return;
    }
    await new Promise(resolve=>setTimeout(resolve,500));
   }
-  if(status&&activeConversationPeerUid===peer)status.textContent="Aún no se enlaza con "+(activeConversationName||"este contacto")+". Mantengan KLK abierto, activen Bluetooth y Wi-Fi en ambos y acepten el aviso en los dos teléfonos.";
+  if(activeConversationPeerUid===peer){
+   const pending="Todavía no se enlaza. Confirma que ambos teléfonos tengan Bluetooth y Wi-Fi activados, KLK abierto y que aceptaron la conexión.";
+   if(status)status.textContent=pending;klkNearbyNotice(pending,"error");
+  }
  }catch(error){
-  if(status)status.textContent="No se pudo iniciar la conexión: "+(error.message||error);
+  const message="Conexión KLK Puente: "+(error.message||error);
+  if(status)status.textContent=message;klkNearbyNotice(message,"error");
  }finally{
   klkNearbyConnectButton.disabled=false;
   if(!klkNearbyConnectButton.textContent||klkNearbyConnectButton.textContent==="…")klkNearbyConnectButton.textContent=klkOffline.connectedUsers().includes(peer)?"✓":"🔗";
  }
 });
+
 $("roomWallpaperToggle").addEventListener("click",()=>{
  if(!activeConversationId){$("chatStatus").textContent="Abre un chat para cambiar su fondo.";return;}
  const panel=$("roomWallpaperPanel");panel.hidden=!panel.hidden;
