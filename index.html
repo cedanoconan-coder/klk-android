@@ -3912,7 +3912,16 @@ window.$("createInvite").addEventListener("click",async()=>{
   window.crypto.getRandomValues(bytes);
   latestInviteCode=Array.from(bytes,b=>alphabet[b%alphabet.length]).join("");
   const expiresAt=firebase.firestore.Timestamp.fromDate(new Date(Date.now()+7*24*60*60*1000));
-  await db.collection("invitations").doc(latestInviteCode).set({createdBy:user.uid,createdAt:firebase.firestore.FieldValue.serverTimestamp(),expiresAt,redeemedBy:null,redeemedAt:null});
+  const invitationRef=db.collection("invitations").doc(latestInviteCode);
+  const rateLimitRef=db.collection("inviteRateLimits").doc(user.uid);
+  await db.runTransaction(async transaction=>{
+   const limitSnapshot=await transaction.get(rateLimitRef);
+   const nextAllowedAt=limitSnapshot.exists&&limitSnapshot.data().nextAllowedAt;
+   const waitMs=nextAllowedAt&&typeof nextAllowedAt.toMillis==="function"?nextAllowedAt.toMillis()-Date.now():0;
+   if(waitMs>0)throw new Error("Por seguridad, espera "+Math.max(1,Math.ceil(waitMs/60000))+" minuto(s) antes de crear otra invitación.");
+   transaction.set(invitationRef,{createdBy:user.uid,createdAt:firebase.firestore.FieldValue.serverTimestamp(),expiresAt,redeemedBy:null,redeemedAt:null});
+   transaction.set(rateLimitRef,{createdBy:user.uid,lastCreatedAt:firebase.firestore.FieldValue.serverTimestamp(),nextAllowedAt:firebase.firestore.Timestamp.fromDate(new Date(Date.now()+5*60*1000))});
+  });
   window.$("inviteCodeDisplay").textContent=latestInviteCode;
   const inviteUrl="https://cedanoconan-coder.github.io/klk-android/?invite="+encodeURIComponent(latestInviteCode);
   const qrBox=window.$("inviteQr");qrBox.replaceChildren();qrBox.style.display="block";
