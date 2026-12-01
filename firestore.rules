@@ -275,6 +275,9 @@ service cloud.firestore {
       allow create: if signedIn()
         && request.auth.uid == reporterUid
         && targetUid != reporterUid
+        && reporterUid.size() <= 128
+        && targetUid.size() <= 128
+        && exists(/databases/$(database)/documents/publicProfiles/$(targetUid))
         && request.resource.data.keys().hasOnly(['reporterUid','targetUid','category','details','createdAt'])
         && request.resource.data.keys().hasAll(['reporterUid','targetUid','category','details','createdAt'])
         && request.resource.data.reporterUid == request.auth.uid
