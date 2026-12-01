@@ -216,6 +216,14 @@ public class KLKNearbyPlugin extends Plugin {
             }
             requesting.remove(endpointId);
             if (declined.contains(peer)) { client().rejectConnection(endpointId); return; }
+            // Si ambos tocaron Conectar en el chat con este contacto, ya dieron
+            // consentimiento explícito: aceptar ese enlace sin repetir el diálogo.
+            if (requestedPeers.contains(peer)) {
+                pendingPeer.put(endpointId, peer);
+                client().acceptConnection(endpointId, receivedPayloads)
+                    .addOnFailureListener(ex -> error("acceptConnection", ex));
+                return;
+            }
             pendingPeer.put(endpointId, peer);
             // Nearby's token authenticates the transport; no messages are exchanged
             // before both people compare the digits and explicitly accept.
