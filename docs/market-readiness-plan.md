@@ -16,6 +16,8 @@
 
 **Bloqueo actual:** requiere una acción del propietario en la organización de Supabase; el código de la app no puede quitar una restricción de facturación/servicio.
 
+**Seguridad:** las nuevas reglas de reportes están en esta rama y deben publicarse en Firebase antes de que el formulario funcione en producción.
+
 ### P1 — Fiabilidad y pruebas de uso real
 - Verificar texto, fotos, audio, llamadas, notificaciones con la app en segundo plano, botón Atrás y actualización del APK sin perder la sesión.
 - Comprobar cada flujo con dos cuentas y registrar errores sin guardar contenido privado.
@@ -29,7 +31,8 @@
 - Definir copias de seguridad y recuperación de cuenta sin exponer claves ni contenido.
 
 ### P3 — Protección de miembros
-- Completar bloqueo, denuncia, límites contra invitaciones y mensajes abusivos, y controles de privacidad.
+- El bloqueo de contactos ya existe en el código. En esta rama se añadió un formulario de denuncia privado: cada miembro puede reportar una vez a cada perfil, y el reporte solo puede consultarlo quien lo creó; la moderación requiere acceso administrativo.
+- Antes de habilitar crecimiento, completar límites contra invitaciones y mensajes abusivos, y revisar los controles de privacidad.
 - Añadir eliminación de cuenta y datos con un flujo comprensible.
 - Publicar política de privacidad, términos y un canal de soporte.
 
