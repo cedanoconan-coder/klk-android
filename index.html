@@ -1425,7 +1425,8 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),textarea,se
 <button id="contactProfileVideo" type="button"><span><svg viewBox="0 0 24 24" width="29" height="29" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="13" height="14" rx="2"/><path d="m16 10 5-3v10l-5-3"/></svg></span><span>Video</span></button>
 <button id="contactProfileShare" type="button"><span><svg viewBox="0 0 24 24" width="29" height="29" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.7 10.7 6.6-4.4M8.7 13.3l6.6 4.4"/></svg></span><span>Compartir</span></button>
 </div>
-<div class="contactProfileSection" id="contactSafetySection"><h3>Privacidad y seguridad</h3><button id="contactBlockButton" class="profileAction" type="button"><span><strong>🚫 Bloquear contacto</strong><small>Esta persona no podrá enviarte mensajes ni llamarte.</small></span><span>›</span></button><p id="contactBlockStatus" class="hint" role="status" aria-live="polite"></p></div>
+<div class="contactProfileSection" id="contactSafetySection"><h3>Privacidad y seguridad</h3><button id="contactBlockButton" class="profileAction" type="button"><span><strong>🚫 Bloquear contacto</strong><small>Esta persona no podrá enviarte mensajes ni llamarte.</small></span><span>›</span></button><p id="contactBlockStatus" class="hint" role="status" aria-live="polite"></p><button id="contactReportButton" class="profileAction" type="button"><span><strong>🚩 Denunciar contacto</strong><small>Envía un informe privado para revisión.</small></span><span>›</span></button><p id="contactReportStatus" class="hint" role="status" aria-live="polite"></p></div>
+<dialog id="contactReportDialog" aria-labelledby="contactReportTitle"><form id="contactReportForm"><h2 id="contactReportTitle">Denunciar contacto</h2><p>El equipo de KLK recibirá el motivo y la explicación. No incluyas contraseñas ni datos financieros.</p><label for="contactReportReason">Motivo</label><select id="contactReportReason" required><option value="">Elige un motivo</option><option value="spam">Spam o fraude</option><option value="harassment">Acoso o amenazas</option><option value="impersonation">Suplantación de identidad</option><option value="inappropriate">Contenido inapropiado</option><option value="safety">Riesgo para la seguridad</option><option value="other">Otro</option></select><label for="contactReportDetails">Detalles (opcional)</label><textarea id="contactReportDetails" maxlength="800" rows="4" placeholder="Describe brevemente lo ocurrido"></textarea><p id="contactReportFormStatus" role="status" aria-live="polite"></p><div><button id="contactReportCancel" type="button" class="secondary">Cancelar</button><button id="contactReportSubmit" type="submit">Enviar denuncia</button></div></form></dialog>
 <div class="contactProfileSection"><h3>Archivos, enlaces y contenido multimedia</h3><button id="roomMediaToggle" class="contactMediaGalleryButton" type="button" hidden>▧ Abrir galería de fotos y videos</button><div class="contactMediaTabs"><button type="button" data-media-tab="image" class="active">Fotos</button><button type="button" data-media-tab="file">Documentos</button><button type="button" data-media-tab="all">Todo</button></div><div id="contactSharedMedia" class="contactSharedMedia">Selecciona una conversación.</div></div>
 <div class="contactProfileSection"><h3>Información</h3><div class="contactInfoRow"><span class="contactInfoIcon">ℹ</span><div class="contactInfoText"><small>Info. / Acerca de</small><strong id="contactProfileAboutDetail">Miembro de klk</strong></div></div></div>
 <p class="contactProfileInfo">Este es el perfil de contacto de klk. Aquí puedes iniciar una conversación, llamar y consultar el contenido compartido.</p><p id="contactProfileStatus" class="hint" role="status" aria-live="polite"></p></section>
@@ -1654,7 +1655,7 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),textarea,se
  <div class="settingRow"><span>Importar ajustes</span><button id="importSettings" type="button" style="width:auto;margin:0;padding:9px 12px">Restaurar copia</button></div>
  <input id="settingsBackupFile" type="file" accept="application/json,.json" hidden>
  </div></details><p id="settingsStatus" class="hint" role="status" aria-live="polite">Los cambios se guardan automáticamente en este teléfono.</p>
- <button id="resetSettings" class="secondary" type="button">Restablecer ajustes</button><p class="hint"><a href="./privacidad.html">Privacidad, datos y cifrado de KLK</a></p>
+ <details class="settingsGroup"><summary><span class="settingsGroupIcon">🗑️</span><span>Cuenta y datos</span></summary><p>Solicita la eliminación de tu cuenta. La solicitud queda pendiente hasta que el administrador complete la revisión y el borrado.</p><button id="requestAccountDeletion" class="secondary" type="button">Solicitar eliminación de cuenta y datos</button><p id="accountDeletionStatus" class="hint" role="status" aria-live="polite"></p></details><button id="resetSettings" class="secondary" type="button">Restablecer ajustes</button><p class="hint"><a href="./privacidad.html">Privacidad, datos y cifrado de KLK</a></p>
  
 </section>
 <div class="chatFoot"><p id="chatStatus" class="hint" role="status" aria-live="polite"></p><button id="logout" class="secondary" type="button">Cerrar sesión</button></div>
@@ -1716,6 +1717,7 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),textarea,se
 <script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-functions-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-messaging-compat.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
@@ -1935,6 +1937,44 @@ async function renderContactBlockButton(uid){
 }
 
 let activeHomeFilter = "chats";
+function bindAbuseReportButton(uid){
+ const button=$("contactReportButton");if(!button)return;
+ button.onclick=()=>{const dialog=$("contactReportDialog"),form=$("contactReportForm");if(!dialog||!form)return;form.dataset.targetUid=uid;form.reset();$("contactReportFormStatus").textContent="";dialog.showModal();};
+}
+$("contactReportCancel").addEventListener("click",()=> $("contactReportDialog").close());
+$("contactReportForm").addEventListener("submit",async event=>{
+ event.preventDefault();
+ const form=$("contactReportForm"),button=$("contactReportSubmit"),status=$("contactReportFormStatus");
+ const targetUid=form.dataset.targetUid,reason=$("contactReportReason").value,details=$("contactReportDetails").value;
+ if(!auth?.currentUser||!targetUid){status.textContent="Inicia sesión y vuelve a abrir el perfil.";return;}
+ button.disabled=true;status.textContent="Enviando denuncia…";
+ try{
+  const submit=firebase.app().functions("us-central1").httpsCallable("submitAbuseReport");
+  await submit({targetUid,reason,details});
+  $("contactReportDialog").close();
+  $("contactReportStatus").textContent="Denuncia enviada. El equipo la revisará.";
+ }catch(error){
+  status.textContent=error?.message||"No se pudo enviar. Inténtalo más tarde.";
+ }finally{button.disabled=false;}
+});
+$("requestAccountDeletion").addEventListener("click",async()=>{
+ const status=$("accountDeletionStatus"),user=auth?.currentUser;
+ if(!user||!user.email){status.textContent="Vuelve a iniciar sesión con el correo de esta cuenta.";return;}
+ if(!window.confirm("Vas a enviar una solicitud para eliminar esta cuenta y sus datos. No se borrará hasta que un administrador la procese. ¿Continuar?"))return;
+ const password=window.prompt("Por seguridad, escribe la contraseña de tu cuenta para confirmar.");
+ if(!password)return;
+ const button=$("requestAccountDeletion");button.disabled=true;status.textContent="Confirmando identidad…";
+ try{
+  const credential=firebase.auth.EmailAuthProvider.credential(user.email,password);
+  await user.reauthenticateWithCredential(credential);
+  const submit=firebase.app().functions("us-central1").httpsCallable("requestAccountDeletion");
+  const response=await submit({});
+  status.textContent=response.data?.alreadyPending?"Ya existe una solicitud pendiente.":"Solicitud recibida. El administrador debe completar el borrado; la cuenta sigue activa hasta entonces.";
+ }catch(error){
+  status.textContent=error?.message||"No se pudo enviar la solicitud.";
+ }finally{button.disabled=false;}
+});
+
 function showError(target, error) {
  console.error("Error de klk/Firebase:", error);
  const messages = {
