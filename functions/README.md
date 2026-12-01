@@ -8,3 +8,17 @@ firebase deploy --only functions:notifyIncomingCall --project klk-familia
 ```
 
 The trigger sends a high-priority data push to registered FCM tokens when a new ringing call is created. Verify that the existing client stores valid FCM tokens at `users/{uid}/pushTokens/{deviceId}` with a `token` field. It does not force a native Android ringtone or bypass OS restrictions. Test web/PWA and Android APK separately. Never put server credentials in the client.
+
+
+## Safety and account-deletion functions
+
+Deploy the report intake and deletion-request queue with:
+
+```sh
+cd functions
+npm install
+cd ..
+firebase deploy --only functions:submitAbuseReport,functions:requestAccountDeletion --project klk-familia
+```
+
+Both callables require a signed-in Firebase user. Reports are limited to five per account in a rolling 24-hour window and are visible only to project administrators in Firestore Console. Review each report promptly; do not treat a report alone as proof. Deletion requests require recent reauthentication and are queued for an administrator. **The callable does not erase data or close the Firebase account.** An administrator must follow the published retention/deletion procedure and record completion before this can be advertised as self-service deletion. Enable Firebase App Check before opening registration beyond a closed beta.
