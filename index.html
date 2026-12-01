@@ -1499,7 +1499,11 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),textarea,se
 <p><strong>13.62 GB</strong> de 5 GB (272 %) · <strong>8.62 GB</strong> por encima del límite</p>
 <p><strong>Origen principal:</strong> Supabase Storage ≈ 99.1 % del tráfico según la última revisión. Este porcentaje agrupa archivos; no identifica por sí solo si fueron fotos, videos o audios.</p>
 <p class="hint">Umbrales recomendados para la próxima cuota: 3 GB (60 %), 4 GB (80 %), 4.5 GB (90 %). Son referencias, no alertas automáticas.</p>
-</div><p class="hint">Los contadores de arriba son solo de este dispositivo y no incluyen el tráfico de otros usuarios, videos, llamadas ni todo el tráfico facturable. Para cifras oficiales y actuales, consulta Supabase.</p><button id="klkDataRefresh" type="button" class="secondary">Actualizar</button><button id="klkDataReset" type="button" class="secondary">Reiniciar contador local</button><a href="https://supabase.com/dashboard/org/nnaozqsizqyggbndfciq/usage" target="_blank" rel="noopener noreferrer">Consumo oficial de Supabase ↗</a></section>
+</div><p class="hint">Los contadores de arriba son solo de este dispositivo y no incluyen el tráfico de otros usuarios, videos, llamadas ni todo el tráfico facturable. Para cifras oficiales y actuales, consulta Supabase.</p><button id="klkDataRefresh" type="button" class="secondary">Actualizar</button><button id="klkDataReset" type="button" class="secondary">Reiniciar contador local</button><a href="https://supabase.com/dashboard/org/nnaozqsizqyggbndfciq/usage" target="_blank" rel="noopener noreferrer">Consumo oficial de Supabase ↗</a>
+<div id="klkModerationQueue" style="margin-top:18px;padding:14px;border:1px solid #b9ccc5;border-radius:14px">
+<h3>🛡️ Revisión de reportes</h3><p class="hint">Solo la cuenta administradora puede consultar estos reportes. Revisa el caso y marca el resultado para dejar constancia.</p>
+<button id="klkModerationRefresh" type="button" class="secondary">Actualizar reportes</button><p id="klkModerationStatus" class="hint" role="status" aria-live="polite"></p><div id="klkModerationList" aria-live="polite"></div>
+</div></section>
  <section id="assistantPanel" class="homeUtilityPanel" aria-label="Asistente inteligente" hidden>
   <button type="button" class="secondary" data-tool-action="back-tools" aria-label="Volver a herramientas">‹ Volver a herramientas</button>
   <h2>🦁 León · Asistente de KLK</h2>
@@ -1960,7 +1964,7 @@ try {
 } catch (error) { firebaseInitError = error; $("klkSessionLoading").style.display="none"; $("login").style.display="block"; $("status").textContent = "No se pudo iniciar Firebase. Comprueba la conexión a Internet y vuelve a abrir klk. Detalle: " + error.message; }
 // Compartir Firebase con los módulos externos de KLK.
 window.auth = auth || null;
-if(auth)auth.onAuthStateChanged(user=>{const allowed=user?.uid==="BMJ63X7P9oSvv9NuxtNogZ20FIH2";const panel=document.getElementById("klkDataPanel");if(panel)panel.hidden=!allowed;if(allowed)klkRenderDataUsage();for(const id of ["klkAdminRegistrationLink"]){const el=document.getElementById(id);if(el)el.style.display=allowed?"block":"none";}});
+if(auth)auth.onAuthStateChanged(user=>{const allowed=user?.uid==="BMJ63X7P9oSvv9NuxtNogZ20FIH2";const panel=document.getElementById("klkDataPanel");if(panel)panel.hidden=!allowed;if(allowed){klkRenderDataUsage();if(typeof klkRenderReportQueue==="function")void klkRenderReportQueue();}for(const id of ["klkAdminRegistrationLink"]){const el=document.getElementById(id);if(el)el.style.display=allowed?"block":"none";}});
 window.db = db || null;
 $("authForm").addEventListener("submit", async event => {
  event.preventDefault(); $("status").textContent = "";
@@ -2755,6 +2759,39 @@ const KLK_DATA_OWNER="BMJ63X7P9oSvv9NuxtNogZ20FIH2";
 function klkDataKey(){return "klk-owner-usage-v1-"+KLK_DATA_OWNER;}
 function klkReadDataUsage(){try{const d=JSON.parse(localStorage.getItem(klkDataKey())||"{}");return {uploads:Number(d.uploads)||0,downloads:Number(d.downloads)||0,hits:Number(d.hits)||0,files:Number(d.files)||0,since:d.since||new Date().toISOString()};}catch{return {uploads:0,downloads:0,hits:0,files:0,since:new Date().toISOString()};}}
 function klkRenderDataUsage(){if(auth?.currentUser?.uid!==KLK_DATA_OWNER)return;const d=klkReadDataUsage(),format=n=>(n/1048576).toFixed(2)+" MB";for(const [id,value] of Object.entries({klkDataUploads:format(d.uploads),klkDataDownloads:format(d.downloads),klkDataCacheHits:String(d.hits),klkDataFiles:String(d.files),klkDataPeriod:"Contador desde "+new Date(d.since).toLocaleDateString("es-DO")})){const el=document.getElementById(id);if(el)el.textContent=value;}}
+async function klkRenderReportQueue(){
+ const status=document.getElementById("klkModerationStatus"),list=document.getElementById("klkModerationList");
+ if(auth?.currentUser?.uid!==KLK_DATA_OWNER||!db||!list)return;
+ status.textContent="Cargando reportes…";list.replaceChildren();
+ try{
+  const snapshot=await db.collectionGroup("reports").orderBy("createdAt","desc").limit(50).get();
+  if(snapshot.empty){status.textContent="No hay reportes pendientes.";return;}
+  status.textContent=snapshot.size===50?"Mostrando los 50 reportes más recientes.":"Reportes: "+snapshot.size;
+  const labels={spam:"Spam",harassment:"Acoso o amenazas",impersonation:"Suplantación",inappropriate:"Contenido inapropiado",other:"Otro"};
+  for(const doc of snapshot.docs){
+   const data=doc.data(),card=document.createElement("article");
+   card.style.cssText="margin:10px 0;padding:12px;border:1px solid #ddd;border-radius:12px";
+   const title=document.createElement("strong");title.textContent=(labels[data.category]||"Reporte")+" · "+(data.reviewStatus||"pendiente");card.append(title);
+   const meta=document.createElement("p");meta.className="hint";const date=data.createdAt&&data.createdAt.toDate?data.createdAt.toDate().toLocaleString("es-DO"):"fecha no disponible";meta.textContent="Reportado: "+date+" · Persona reportada: "+(data.targetUid||"sin ID")+" · Cuenta que reportó: "+(data.reporterUid||"sin ID");card.append(meta);
+   if(data.details){const detail=document.createElement("p");detail.textContent=data.details;card.append(detail);}
+   const actions=document.createElement("div");actions.style.cssText="display:flex;gap:8px;flex-wrap:wrap";
+   for(const [value,label] of [["reviewed","Revisado"],["actioned","Acción tomada"],["dismissed","Descartado"]]){
+    const button=document.createElement("button");button.type="button";button.className="secondary";button.textContent=label;button.disabled=data.reviewStatus===value;
+    button.addEventListener("click",async()=>{
+     button.disabled=true;
+     try{await doc.ref.update({reviewStatus:value,reviewedAt:firebase.firestore.FieldValue.serverTimestamp(),reviewedBy:auth.currentUser.uid});await klkRenderReportQueue();}
+     catch(error){button.disabled=false;status.textContent=error.code==="permission-denied"?"Publica las reglas de revisión de reportes para habilitar esta acción.":"No se pudo guardar la revisión: "+(error.message||"error desconocido");}
+    });
+    actions.append(button);
+   }
+   card.append(actions);list.append(card);
+  }
+ }catch(error){
+  console.error("No se pudo cargar la bandeja de reportes:",error);
+  status.textContent=error.code==="permission-denied"?"Acceso denegado. Publica las reglas actualizadas de Firestore.":"No se pudieron cargar los reportes: "+(error.message||"error desconocido");
+ }
+}
+document.getElementById("klkModerationRefresh")?.addEventListener("click",()=>void klkRenderReportQueue());
 function klkRecordDataUsage(field,amount){if(auth?.currentUser?.uid!==KLK_DATA_OWNER||!["uploads","downloads","hits","files"].includes(field))return;try{const d=klkReadDataUsage();d[field]+=Math.max(0,Number(amount)||0);localStorage.setItem(klkDataKey(),JSON.stringify(d));klkRenderDataUsage();}catch{}}
 function klkRenderDataBreakdown(){
  if(auth?.currentUser?.uid!==KLK_DATA_OWNER)return;
