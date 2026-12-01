@@ -6,11 +6,11 @@ Este plan cubre la aplicación y Firebase. La recuperación de servicios externo
 
 ## Ya implementado en esta rama
 
-- Los mensajes de voz fallidos pueden reintentarse sin volver a grabarlos mientras la app siga abierta.
+- Los mensajes de voz fallidos se conservan en almacenamiento local del dispositivo y pueden reintentarse después de cerrar y volver a abrir KLK, sin volver a grabarlos.
 - Cada archivo multimedia conserva el chat donde comenzó la carga; un error de notificación no convierte en fallida una carga terminada.
 - Se añadió “Reportar contacto” al perfil, con categorías de spam, acoso, suplantación, contenido inapropiado y otros.
 - Las reglas mantienen los reportes privados: el usuario solo puede crear y consultar su propio reporte, una vez por contacto; no puede editarlo ni borrarlo desde la app.
-- Las invitaciones ahora tienen un enfriamiento de cinco minutos por cuenta, protegido por una escritura atómica en Firestore. Las reglas rechazan invitaciones sin el documento de límite correspondiente.
+- Las invitaciones ahora tienen un enfriamiento de cinco minutos por cuenta, protegido por una escritura atómica en Firestore. Las reglas exigen que el próximo permiso quede entre cuatro y seis minutos desde la hora del servidor para tolerar diferencias de reloj.
 - Se agregó una lista para comprobar la experiencia con dos teléfonos.
 
 ## Pendiente antes de habilitar estas mejoras en producción
