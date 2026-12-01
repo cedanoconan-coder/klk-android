@@ -18,6 +18,17 @@
 
 **Seguridad:** las nuevas reglas de reportes están en esta rama y deben publicarse en Firebase antes de que el formulario funcione en producción.
 
+### Lista de verificación con dos teléfonos
+1. Instalar la misma APK firmada en ambos teléfonos e iniciar sesión con dos cuentas diferentes.
+2. Enviar mensajes de texto en ambas direcciones; comprobar que aparecen una sola vez y permanecen al cerrar y volver a abrir el chat.
+3. Probar notificaciones con KLK abierta, en segundo plano y con la pantalla bloqueada.
+4. Abrir y cerrar conversaciones con el botón Atrás; comprobar que regresa a la lista.
+5. Bloquear un contacto y confirmar en el otro teléfono que no puede iniciar conversación ni llamada; desbloquear y repetir.
+6. Enviar un reporte y verificar que el usuario no reportado no puede leerlo; los reportes se revisan con acceso administrativo.
+7. Probar llamadas de voz/video y recuperación tras cortar la conexión.
+8. Instalar la siguiente APK sobre la anterior sin desinstalar y confirmar que la cuenta y los chats siguen disponibles.
+9. Tras restablecer el servicio multimedia, repetir los pasos de foto y nota de voz en ambas direcciones.
+
 ### P1 — Fiabilidad y pruebas de uso real
 - Verificar texto, fotos, audio, llamadas, notificaciones con la app en segundo plano, botón Atrás y actualización del APK sin perder la sesión.
 - Comprobar cada flujo con dos cuentas y registrar errores sin guardar contenido privado.
