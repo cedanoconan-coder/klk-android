@@ -286,7 +286,7 @@ service cloud.firestore {
         && request.resource.data.createdBy == request.auth.uid
         && request.resource.data.lastCreatedAt == request.time
         && request.resource.data.nextAllowedAt is timestamp
-        && request.resource.data.nextAllowedAt > request.time
+        && request.resource.data.nextAllowedAt >= request.time + duration.value(4, 'm')
         && request.resource.data.nextAllowedAt <= request.time + duration.value(6, 'm');
       allow update: if signedIn()
         && request.auth.uid == userId
@@ -297,7 +297,7 @@ service cloud.firestore {
         && request.resource.data.createdBy == request.auth.uid
         && request.resource.data.lastCreatedAt == request.time
         && request.resource.data.nextAllowedAt is timestamp
-        && request.resource.data.nextAllowedAt > request.time
+        && request.resource.data.nextAllowedAt >= request.time + duration.value(4, 'm')
         && request.resource.data.nextAllowedAt <= request.time + duration.value(6, 'm');
       allow delete: if false;
     }
