@@ -2191,6 +2191,7 @@ $("unlockBiometric").addEventListener("click",unlockKlkBiometric);
 try{const savedBiometric=JSON.parse(localStorage.getItem(KLK_BIOMETRIC_KEY)||"null");if(savedBiometric)$("enableBiometric").textContent="Activada";}catch(e){}
 auth && auth.onAuthStateChanged(async user => {
  $("klkSessionLoading").style.display="none";
+ if(user)void restorePendingVoice(user.uid);
  if (user && !invitationActivationInProgress) {
   const activated = await klkAutoActivateVerifiedInvite(user);
   if (activated) { $("login").style.display="block"; $("chat").style.display="none"; return; }
@@ -3382,15 +3383,51 @@ function stopVoiceTimer() {
  if(voiceTimerInterval){clearInterval(voiceTimerInterval);voiceTimerInterval=null;}
  $("voiceTimer").hidden=true;
 }
+function openPendingVoiceDb(){
+ return new Promise((resolve,reject)=>{
+  if(!window.indexedDB){reject(new Error("Almacenamiento local no disponible"));return;}
+  const request=indexedDB.open("klk-pending-voice",1);
+  request.onupgradeneeded=()=>{const db=request.result;if(!db.objectStoreNames.contains("drafts"))db.createObjectStore("drafts");};
+  request.onsuccess=()=>resolve(request.result);
+  request.onerror=()=>reject(request.error||new Error("No se pudo abrir el almacenamiento local"));
+ });
+}
+async function savePendingVoiceDraft(){
+ const uid=auth&&auth.currentUser&&auth.currentUser.uid;
+ if(!uid||!audioBlob||!pendingAudioConversationId)return;
+ const localDb=await openPendingVoiceDb();
+ try{await new Promise((resolve,reject)=>{const tx=localDb.transaction("drafts","readwrite");tx.objectStore("drafts").put({blob:audioBlob,seconds:pendingAudioDurationSeconds,conversationId:pendingAudioConversationId,mimeType:audioBlob.type||"audio/webm",savedAt:Date.now()},uid);tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error||new Error("No se pudo guardar la nota"));tx.onabort=()=>reject(tx.error||new Error("No se pudo guardar la nota"));});}finally{localDb.close();}
+}
+async function loadPendingVoiceDraft(uid){
+ const localDb=await openPendingVoiceDb();
+ try{return await new Promise((resolve,reject)=>{const tx=localDb.transaction("drafts","readonly");const request=tx.objectStore("drafts").get(uid);request.onsuccess=()=>resolve(request.result||null);request.onerror=()=>reject(request.error||new Error("No se pudo recuperar la nota"));});}finally{localDb.close();}
+}
+async function deletePendingVoiceDraft(uid){
+ if(!uid||!window.indexedDB)return;
+ const localDb=await openPendingVoiceDb();
+ try{await new Promise((resolve,reject)=>{const tx=localDb.transaction("drafts","readwrite");tx.objectStore("drafts").delete(uid);tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error||new Error("No se pudo borrar la nota"));tx.onabort=()=>reject(tx.error||new Error("No se pudo borrar la nota"));});}finally{localDb.close();}
+}
+async function restorePendingVoice(uid){
+ if(!uid||audioBlob)return;
+ try{
+  const draft=await loadPendingVoiceDraft(uid);
+  if(!draft||!draft.blob)return;
+  audioBlob=draft.blob;pendingAudioDurationSeconds=Number(draft.seconds)||0;pendingAudioConversationId=draft.conversationId||null;
+  $("retryVoiceSend").hidden=false;$("discardVoiceSend").hidden=false;$("sendAudio").disabled=false;
+  $("recordStatus").textContent="Tienes una nota de voz pendiente guardada en este teléfono. Vuelve al chat original y pulsa «Reintentar nota de voz» o descártala.";
+ }catch(error){console.warn("No se pudo recuperar la nota de voz pendiente:",error);}
+}
 function clearPendingVoice(){
  audioBlob=null;pendingAudioDurationSeconds=0;pendingAudioConversationId=null;
  $("retryVoiceSend").hidden=true;$("discardVoiceSend").hidden=true;$("sendAudio").disabled=true;
+ const uid=auth&&auth.currentUser&&auth.currentUser.uid;if(uid)void deletePendingVoiceDraft(uid).catch(error=>console.warn("No se pudo borrar la nota pendiente:",error));
 }
 function keepPendingVoice(blob,seconds,conversationId,error){
  audioBlob=blob;pendingAudioDurationSeconds=seconds;pendingAudioConversationId=conversationId;
+ void savePendingVoiceDraft().catch(saveError=>console.warn("La nota seguirá disponible mientras KLK permanezca abierta:",saveError));
  $("retryVoiceSend").hidden=false;$("discardVoiceSend").hidden=false;$("sendAudio").disabled=false;
  const detail=error&&error.message?error.message:"servicio multimedia no disponible";
- $("recordStatus").textContent="No se envió la nota: "+detail+". La nota sigue disponible mientras KLK permanezca abierta. Pulsa «Reintentar nota de voz».";
+ $("recordStatus").textContent="No se envió la nota: "+detail+". La nota se conserva en este teléfono hasta enviarla o descartarla. Pulsa «Reintentar nota de voz».";
 }
 async function retryPendingVoice(){
  if(!audioBlob)return;
