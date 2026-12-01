@@ -2,6 +2,7 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() { return request.auth != null; }
+    function isKlkAdmin() { return signedIn() && request.auth.uid == 'BMJ63X7P9oSvv9NuxtNogZ20FIH2'; }
     function inviteRateLimitWritten() {
       let path = /databases/$(database)/documents/inviteRateLimits/$(request.auth.uid);
       return existsAfter(path)
@@ -321,7 +322,16 @@ service cloud.firestore {
         && request.resource.data.details is string
         && request.resource.data.details.size() <= 500
         && request.resource.data.createdAt == request.time;
-      allow update, delete: if false;
+      allow update: if isKlkAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reviewStatus','reviewedAt','reviewedBy'])
+        && request.resource.data.reviewStatus in ['reviewed','actioned','dismissed']
+        && request.resource.data.reviewedAt == request.time
+        && request.resource.data.reviewedBy == request.auth.uid;
+      allow delete: if false;
+    }
+    // Solo la cuenta administradora puede consultar reportes mediante collectionGroup.
+    match /{path=**}/reports/{targetUid} {
+      allow list: if isKlkAdmin();
     }
 
     // Lista de bloqueos privada: solo el propietario puede consultar y administrar sus bloqueos.
