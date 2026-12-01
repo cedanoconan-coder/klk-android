@@ -1425,7 +1425,9 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),textarea,se
 <button id="contactProfileVideo" type="button"><span><svg viewBox="0 0 24 24" width="29" height="29" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="13" height="14" rx="2"/><path d="m16 10 5-3v10l-5-3"/></svg></span><span>Video</span></button>
 <button id="contactProfileShare" type="button"><span><svg viewBox="0 0 24 24" width="29" height="29" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.7 10.7 6.6-4.4M8.7 13.3l6.6 4.4"/></svg></span><span>Compartir</span></button>
 </div>
-<div class="contactProfileSection" id="contactSafetySection"><h3>Privacidad y seguridad</h3><button id="contactBlockButton" class="profileAction" type="button"><span><strong>🚫 Bloquear contacto</strong><small>Esta persona no podrá enviarte mensajes ni llamarte.</small></span><span>›</span></button><p id="contactBlockStatus" class="hint" role="status" aria-live="polite"></p></div>
+<div class="contactProfileSection" id="contactSafetySection"><h3>Privacidad y seguridad</h3><button id="contactBlockButton" class="profileAction" type="button"><span><strong>🚫 Bloquear contacto</strong><small>Esta persona no podrá enviarte mensajes ni llamarte.</small></span><span>›</span></button><p id="contactBlockStatus" class="hint" role="status" aria-live="polite"></p>
+<button id="contactReportButton" class="profileAction" type="button"><span><strong>⚑ Reportar contacto</strong><small>Avísanos de spam, acoso o suplantación.</small></span><span>›</span></button>
+<div id="contactReportForm" hidden><label for="contactReportCategory">Motivo del reporte</label><select id="contactReportCategory"><option value="spam">Spam o mensajes no deseados</option><option value="harassment">Acoso o amenazas</option><option value="impersonation">Suplantación de identidad</option><option value="inappropriate">Contenido inapropiado</option><option value="other">Otro motivo</option></select><label for="contactReportDetails">Detalles (opcional)</label><textarea id="contactReportDetails" maxlength="500" placeholder="Describe brevemente lo ocurrido. No incluyas contraseñas ni datos financieros."></textarea><div class="profileButtons"><button id="contactReportCancel" class="secondary" type="button">Cancelar</button><button id="contactReportSubmit" type="button">Enviar reporte</button></div></div><p id="contactReportStatus" class="hint" role="status" aria-live="polite"></p></div>
 <div class="contactProfileSection"><h3>Archivos, enlaces y contenido multimedia</h3><button id="roomMediaToggle" class="contactMediaGalleryButton" type="button" hidden>▧ Abrir galería de fotos y videos</button><div class="contactMediaTabs"><button type="button" data-media-tab="image" class="active">Fotos</button><button type="button" data-media-tab="file">Documentos</button><button type="button" data-media-tab="all">Todo</button></div><div id="contactSharedMedia" class="contactSharedMedia">Selecciona una conversación.</div></div>
 <div class="contactProfileSection"><h3>Información</h3><div class="contactInfoRow"><span class="contactInfoIcon">ℹ</span><div class="contactInfoText"><small>Info. / Acerca de</small><strong id="contactProfileAboutDetail">Miembro de klk</strong></div></div></div>
 <p class="contactProfileInfo">Este es el perfil de contacto de klk. Aquí puedes iniciar una conversación, llamar y consultar el contenido compartido.</p><p id="contactProfileStatus" class="hint" role="status" aria-live="polite"></p></section>
@@ -1881,6 +1883,34 @@ async function setContactBlocked(uid,shouldBlock){
  }catch(error){if(status)showError("contactBlockStatus",error);}
  finally{if(button)button.disabled=false;}
 }
+async function submitContactReport(){
+ const user=auth&&auth.currentUser,targetUid=activeContactProfileUid;
+ const status=$("contactReportStatus"),button=$("contactReportSubmit");
+ if(!user||!targetUid||targetUid===user.uid){if(status)status.textContent="No se puede reportar este perfil.";return;}
+ const category=$("contactReportCategory").value;
+ const details=$("contactReportDetails").value.trim().slice(0,500);
+ if(button)button.disabled=true;
+ if(status)status.textContent="Enviando reporte…";
+ try{
+  const reportRef=db.collection("userReports").doc(user.uid).collection("reports").doc(targetUid);
+  const existing=await reportRef.get();
+  if(existing.exists){status.textContent="Ya enviaste un reporte sobre este contacto.";return;}
+  await reportRef.set({reporterUid:user.uid,targetUid,category,details,createdAt:firebase.firestore.FieldValue.serverTimestamp()});
+  $("contactReportForm").hidden=true;
+  $("contactReportDetails").value="";
+  status.textContent="Reporte recibido. Gracias por ayudarnos a mantener klk segura.";
+ }catch(error){
+  console.error("No se pudo enviar el reporte de contacto:",error);
+  status.textContent=error.code==="permission-denied"?"No se pudo autorizar el reporte. Las reglas de seguridad actualizadas deben estar publicadas.":"No se pudo enviar el reporte. Comprueba la conexión e inténtalo de nuevo.";
+ }finally{if(button)button.disabled=false;}
+}
+$("contactReportButton").addEventListener("click",()=>{
+ const form=$("contactReportForm");form.hidden=!form.hidden;
+ if(!form.hidden)$("contactReportCategory").focus();
+});
+$("contactReportCancel").addEventListener("click",()=>{$("contactReportForm").hidden=true;});
+$("contactReportSubmit").addEventListener("click",()=>void submitContactReport());
+
 async function renderContactBlockButton(uid){
  const button=$("contactBlockButton");if(!button)return;
  button.disabled=true;
