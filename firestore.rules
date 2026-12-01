@@ -2,6 +2,12 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() { return request.auth != null; }
+    function inviteRateLimitWritten() {
+      let path = /databases/$(database)/documents/inviteRateLimits/$(request.auth.uid);
+      return existsAfter(path)
+        && getAfter(path).data.createdBy == request.auth.uid
+        && getAfter(path).data.lastCreatedAt == request.time;
+    }
     function validMessageExpiry(conversationId) {
       let settingsPath = /databases/$(database)/documents/conversations/$(conversationId)/settings/disappearingMessages;
       return (!exists(settingsPath) && !request.resource.data.keys().hasAny(['expiresAt']))
@@ -76,6 +82,7 @@ service cloud.firestore {
       allow get: if resource.data.redeemedBy == null;
       allow list: if false;
       allow create: if signedIn()
+        && inviteRateLimitWritten()
         && request.resource.data.keys().hasOnly(['createdBy','createdAt','expiresAt','redeemedBy','redeemedAt'])
         && request.resource.data.keys().hasAll(['createdBy','createdAt','expiresAt','redeemedBy','redeemedAt'])
         && request.resource.data.createdBy == request.auth.uid
@@ -267,6 +274,34 @@ service cloud.firestore {
     match /contactRequests/{requestId} {
       allow read, write: if false;
     }
+    // Límite de creación de invitaciones: un código cada cinco minutos por cuenta.
+    // La invitación solo se crea si ambos documentos se escriben atómicamente.
+    match /inviteRateLimits/{userId} {
+      allow get: if signedIn() && request.auth.uid == userId;
+      allow list: if false;
+      allow create: if signedIn()
+        && request.auth.uid == userId
+        && request.resource.data.keys().hasOnly(['createdBy','lastCreatedAt','nextAllowedAt'])
+        && request.resource.data.keys().hasAll(['createdBy','lastCreatedAt','nextAllowedAt'])
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.lastCreatedAt == request.time
+        && request.resource.data.nextAllowedAt is timestamp
+        && request.resource.data.nextAllowedAt > request.time
+        && request.resource.data.nextAllowedAt <= request.time + duration.value(6, 'm');
+      allow update: if signedIn()
+        && request.auth.uid == userId
+        && resource.data.nextAllowedAt is timestamp
+        && resource.data.nextAllowedAt <= request.time
+        && request.resource.data.keys().hasOnly(['createdBy','lastCreatedAt','nextAllowedAt'])
+        && request.resource.data.keys().hasAll(['createdBy','lastCreatedAt','nextAllowedAt'])
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.lastCreatedAt == request.time
+        && request.resource.data.nextAllowedAt is timestamp
+        && request.resource.data.nextAllowedAt > request.time
+        && request.resource.data.nextAllowedAt <= request.time + duration.value(6, 'm');
+      allow delete: if false;
+    }
+
     // Reportes privados: una persona puede crear un reporte por contacto y consultar solo el suyo.
     // La revisión administrativa se realiza con acceso privilegiado, nunca desde el cliente.
     match /userReports/{reporterUid}/reports/{targetUid} {
