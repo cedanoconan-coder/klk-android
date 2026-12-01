@@ -49,7 +49,7 @@ exports.submitAbuseReport = onCall({region:"us-central1",maxInstances:10}, async
   const data = request.data || {};
   const targetUid = typeof data.targetUid === "string" ? data.targetUid : "";
   const reason = typeof data.reason === "string" ? data.reason : "";
-  const details = typeof data.details === "string" ? data.details.replace(/[\\u0000-\\u001f\\u007f]/g, "").trim() : "";
+  const details = typeof data.details === "string" ? data.details.replace(/[\u0000-\u001f\u007f]/g, "").trim() : "";
   if (!/^[A-Za-z0-9_-]{1,128}$/.test(targetUid) || targetUid === reporterUid || !REPORT_REASONS.has(reason) || details.length > 800) {
     throw new HttpsError("invalid-argument", "La denuncia no contiene datos válidos.");
   }
