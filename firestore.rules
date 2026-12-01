@@ -721,11 +721,11 @@ service cloud.firestore {
     match /messages/{messageId} {
       allow read, write: if false;
     }
-  }
-
     // Reports and deletion requests are server-only; clients cannot read or forge them.
     match /abuseReports/{reportId} { allow read, write: if false; }
     match /abuseReportRateLimits/{uid} { allow read, write: if false; }
     match /accountDeletionRequests/{requestId} { allow read, write: if false; }
     match /accountDeletionStatus/{uid} { allow read, write: if false; }
+  }
+
 }
