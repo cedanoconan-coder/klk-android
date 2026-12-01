@@ -3345,7 +3345,7 @@ function closeAttachmentPanel(){const panel=$("attachmentPanel");if(panel){panel
 
 let voiceHoldActive = false;
 let klkVoiceLocked=false,klkVoiceDiscard=false,klkVoiceStartY=0;
-let voiceConversationId=null,pendingAudioDurationSeconds=0,pendingAudioConversationId=null;
+let voiceConversationId=null,pendingAudioDurationSeconds=0,pendingAudioConversationId=null,pendingAudioOwnerUid=null;
 let voiceStartPending = false;
 let voiceTimerInterval = null;
 let voiceFeedbackAudioContext=null;
@@ -3393,7 +3393,7 @@ function openPendingVoiceDb(){
  });
 }
 async function savePendingVoiceDraft(){
- const uid=auth&&auth.currentUser&&auth.currentUser.uid;
+ const uid=pendingAudioOwnerUid||(auth&&auth.currentUser&&auth.currentUser.uid);
  if(!uid||!audioBlob||!pendingAudioConversationId)return;
  const localDb=await openPendingVoiceDb();
  try{await new Promise((resolve,reject)=>{const tx=localDb.transaction("drafts","readwrite");tx.objectStore("drafts").put({blob:audioBlob,seconds:pendingAudioDurationSeconds,conversationId:pendingAudioConversationId,mimeType:audioBlob.type||"audio/webm",savedAt:Date.now()},uid);tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error||new Error("No se pudo guardar la nota"));tx.onabort=()=>reject(tx.error||new Error("No se pudo guardar la nota"));});}finally{localDb.close();}
@@ -3412,19 +3412,19 @@ async function restorePendingVoice(uid){
  try{
   const draft=await loadPendingVoiceDraft(uid);
   if(!draft||!draft.blob)return;
-  audioBlob=draft.blob;pendingAudioDurationSeconds=Number(draft.seconds)||0;pendingAudioConversationId=draft.conversationId||null;
+  audioBlob=draft.blob;pendingAudioDurationSeconds=Number(draft.seconds)||0;pendingAudioConversationId=draft.conversationId||null;pendingAudioOwnerUid=uid;
   $("retryVoiceSend").hidden=false;$("discardVoiceSend").hidden=false;$("sendAudio").disabled=false;
   $("recordStatus").textContent="Tienes una nota de voz pendiente guardada en este teléfono. Vuelve al chat original y pulsa «Reintentar nota de voz» o descártala.";
  }catch(error){console.warn("No se pudo recuperar la nota de voz pendiente:",error);}
 }
 function clearPendingVoice(){
- audioBlob=null;pendingAudioDurationSeconds=0;pendingAudioConversationId=null;
+ const ownerUid=pendingAudioOwnerUid;audioBlob=null;pendingAudioDurationSeconds=0;pendingAudioConversationId=null;pendingAudioOwnerUid=null;
  $("retryVoiceSend").hidden=true;$("discardVoiceSend").hidden=true;$("sendAudio").disabled=true;
- const uid=auth&&auth.currentUser&&auth.currentUser.uid;if(uid)void deletePendingVoiceDraft(uid).catch(error=>console.warn("No se pudo borrar la nota pendiente:",error));
+ if(ownerUid)void deletePendingVoiceDraft(ownerUid).catch(error=>console.warn("No se pudo borrar la nota pendiente:",error));
 }
-function keepPendingVoice(blob,seconds,conversationId,error){
- audioBlob=blob;pendingAudioDurationSeconds=seconds;pendingAudioConversationId=conversationId;
- void savePendingVoiceDraft().catch(saveError=>console.warn("La nota seguirá disponible mientras KLK permanezca abierta:",saveError));
+async function keepPendingVoice(blob,seconds,conversationId,error){
+ audioBlob=blob;pendingAudioDurationSeconds=seconds;pendingAudioConversationId=conversationId;pendingAudioOwnerUid=auth&&auth.currentUser&&auth.currentUser.uid;
+ try{await savePendingVoiceDraft();}catch(saveError){console.warn("La nota seguirá disponible mientras KLK permanezca abierta:",saveError);}
  $("retryVoiceSend").hidden=false;$("discardVoiceSend").hidden=false;$("sendAudio").disabled=false;
  const detail=error&&error.message?error.message:"servicio multimedia no disponible";
  $("recordStatus").textContent="No se envió la nota: "+detail+". La nota se conserva en este teléfono hasta enviarla o descartarla. Pulsa «Reintentar nota de voz».";
@@ -3482,7 +3482,7 @@ async function startVoiceHold() {
    const voiceFile=new File([blob],"nota-de-voz."+ext,{type});
    pendingAudioDurationSeconds=seconds;pendingAudioConversationId=voiceConversationId||activeConversationId;
    $("recordStatus").textContent="Enviando nota de voz ("+formatVoiceTime(seconds)+")…";
-   try { await uploadMedia(voiceFile,"audio",seconds,pendingAudioConversationId); clearPendingVoice(); } catch(error) { keepPendingVoice(blob,seconds,pendingAudioConversationId,error); return; }
+   try { await uploadMedia(voiceFile,"audio",seconds,pendingAudioConversationId); clearPendingVoice(); } catch(error) { await keepPendingVoice(blob,seconds,pendingAudioConversationId,error); return; }
    if($("chatStatus").textContent)$("recordStatus").textContent=$("chatStatus").textContent;
   };
   recorder.start(250);
