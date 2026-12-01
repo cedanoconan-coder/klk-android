@@ -1612,6 +1612,8 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),textarea,se
 <input id="documentInput" class="filePickerInput" type="file" aria-label="Seleccionar cualquier archivo">
 <input id="musicInput" class="filePickerInput" type="file" accept="audio/*,.mp3,.m4a,.wav,.ogg" aria-label="Seleccionar audio">
 <p id="recordStatus" class="hint" role="status" aria-live="polite"></p>
+<button id="retryVoiceSend" type="button" class="secondary" hidden>↻ Reintentar nota de voz</button>
+<button id="discardVoiceSend" type="button" class="secondary" hidden>Descartar nota de voz</button>
 <section id="settingsPanel" aria-label="Configuración de klk"><details id="klkPhoneSecurity" style="margin:14px 0;padding:14px;border:1px solid #b9c9c5;border-radius:16px"><summary style="font-weight:700;cursor:pointer">🪪 Mi identidad KLK · invitación QR</summary><p class="hint">Tu identidad y tus conversaciones se conservan en la cuenta con la que ya iniciaste sesión. Para invitar a alguien, utiliza un código o QR de KLK. No necesitas SMS.</p><button id="klkIdentityInvite" type="button">Crear mi invitación QR</button><p class="hint">Para recuperar el acceso, usa el correo y contraseña de tu cuenta actual. No cierres sesión hasta comprobar tu método de acceso.</p><div hidden aria-hidden="true"><p class="hint">Primero inicia sesión con tu cuenta actual. Verificaremos tu número sin crear otra cuenta ni cambiar tus conversaciones.</p><label for="klkPhoneNumber">Número internacional</label><input id="klkPhoneNumber" type="tel" inputmode="tel" autocomplete="tel" placeholder="+18091234567"><div id="klkPhoneRecaptcha" style="margin:10px 0"></div><button id="klkPhoneSend" type="button">Enviar código SMS</button><label for="klkPhoneCode">Código recibido</label><input id="klkPhoneCode" inputmode="numeric" autocomplete="one-time-code" placeholder="6 dígitos"><button id="klkPhoneVerify" type="button" disabled>Verificar y vincular</button><p id="klkPhoneStatus" role="status" aria-live="polite"></p></div></details>
  <div class="settingsHeader"><div><h2>Configuración</h2><p>Todo organizado para que encuentres rápido lo que necesitas.</p></div><button id="closeSettings" class="settingsClose" type="button" aria-label="Cerrar ajustes">×</button></div>
  <button id="settingsDisappearingToggle" type="button" class="secondary" style="width:100%;margin:8px 0 14px">◷ Configurar mensajes temporales de este chat</button>
@@ -3237,9 +3239,10 @@ function getMediaMimeType(file){
  const byExtension={jpg:"image/jpeg",jpeg:"image/jpeg",png:"image/png",gif:"image/gif",webp:"image/webp",heic:"image/heic",heif:"image/heif",mp4:"video/mp4",m4v:"video/x-m4v",mov:"video/quicktime",webm:"video/webm","3gp":"video/3gpp",mp3:"audio/mpeg",m4a:"audio/mp4",aac:"audio/aac",wav:"audio/wav",ogg:"audio/ogg",opus:"audio/ogg",pdf:"application/pdf",txt:"text/plain",csv:"text/csv",doc:"application/msword",docx:"application/vnd.openxmlformats-officedocument.wordprocessingml.document",xls:"application/vnd.ms-excel",xlsx:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",ppt:"application/vnd.ms-powerpoint",pptx:"application/vnd.openxmlformats-officedocument.presentationml.presentation",zip:"application/zip"};
  return (!declared||declared==="application/octet-stream")?(byExtension[extension]||declared||"application/octet-stream"):declared;
 }
-async function uploadMedia(file, type, durationSeconds = null) {
+async function uploadMedia(file, type, durationSeconds = null, targetConversationId = activeConversationId) {
  const user = auth && auth.currentUser;
- if (!user || !activeConversationId) { throw new Error("Abre una conversación privada antes de compartir archivos."); }
+ const conversationId = targetConversationId;
+ if (!user || !conversationId) { throw new Error("Abre una conversación privada antes de compartir archivos."); }
  if (!file) throw new Error("Selecciona un archivo para enviar.");
  if (sending) throw new Error("Espera a que termine el envío anterior.");
  const detectedMime=getMediaMimeType(file);
@@ -3260,7 +3263,7 @@ async function uploadMedia(file, type, durationSeconds = null) {
   const response = await fetch(SUPABASE_URL + "/functions/v1/media", {
    method: "POST",
    headers: { "Content-Type": "application/json", "apikey": SUPABASE_PUBLISHABLE_KEY, "Authorization": "Bearer " + idToken },
-   body: JSON.stringify({ action: "create-upload", type, size: uploadFile.size, mimeType, ...(activeConversationId ? {conversationId:activeConversationId} : {}) })
+   body: JSON.stringify({ action: "create-upload", type, size: uploadFile.size, mimeType, conversationId })
   });
   const signed = await response.json().catch(() => ({}));
   if (!response.ok || !signed.path || !signed.token) throw new Error(signed.error || "No se pudo preparar la carga en Supabase.");
@@ -3268,13 +3271,13 @@ async function uploadMedia(file, type, durationSeconds = null) {
   const { error: uploadError } = await getSupabaseClient().storage.from("Chat-media").uploadToSignedUrl(signed.path, signed.token, uploadFile, { contentType: mimeType });
   if (uploadError) throw uploadError;
   klkRecordDataUsage("uploads",uploadFile.size);klkRecordDataUsage("files",1);
-  const sentMessage = await messagesCollection().add({
-   type, storagePath: signed.path, ...(activeConversationId ? {conversationId:activeConversationId} : {}), mimeType, fileName: uploadFile.name || (type === "image" ? "foto" : "nota-de-voz"),
+  const sentMessage = await db.collection("conversations").doc(conversationId).collection("messages").add({
+   type, storagePath: signed.path, conversationId, mimeType, fileName: uploadFile.name || (type === "image" ? "foto" : "nota-de-voz"),
    size: uploadFile.size, ...(durationSeconds === null ? {} : {duration:durationSeconds}),
    email:user.email || "", displayName:(peopleCache.get(user.uid) || {}).displayName || (user.email || "Miembro").split("@")[0], uid:user.uid, createdAt:firebase.firestore.FieldValue.serverTimestamp()
   });
   if(type==="audio")void playVoiceFeedbackSound("sent");
-  await sendKlkPushForMessage(activeConversationId,sentMessage.id);
+  void sendKlkPushForMessage(conversationId,sentMessage.id).catch(error=>console.warn("No se pudo enviar la notificación del archivo:",error));
   $("chatStatus").textContent = type === "image" ? "Foto enviada." : type==="file"?(isVideo?"Video enviado.":"Documento enviado."):"Audio enviado.";
   return sentMessage.id;
  } catch(error) {
@@ -3311,6 +3314,7 @@ function closeAttachmentPanel(){const panel=$("attachmentPanel");if(panel){panel
 
 let voiceHoldActive = false;
 let klkVoiceLocked=false,klkVoiceDiscard=false,klkVoiceStartY=0;
+let voiceConversationId=null,pendingAudioDurationSeconds=0,pendingAudioConversationId=null;
 let voiceStartPending = false;
 let voiceTimerInterval = null;
 let voiceFeedbackAudioContext=null;
@@ -3348,6 +3352,38 @@ function stopVoiceTimer() {
  if(voiceTimerInterval){clearInterval(voiceTimerInterval);voiceTimerInterval=null;}
  $("voiceTimer").hidden=true;
 }
+function clearPendingVoice(){
+ audioBlob=null;pendingAudioDurationSeconds=0;pendingAudioConversationId=null;
+ $("retryVoiceSend").hidden=true;$("discardVoiceSend").hidden=true;$("sendAudio").disabled=true;
+}
+function keepPendingVoice(blob,seconds,conversationId,error){
+ audioBlob=blob;pendingAudioDurationSeconds=seconds;pendingAudioConversationId=conversationId;
+ $("retryVoiceSend").hidden=false;$("discardVoiceSend").hidden=false;$("sendAudio").disabled=false;
+ const detail=error&&error.message?error.message:"servicio multimedia no disponible";
+ $("recordStatus").textContent="No se envió la nota: "+detail+". La nota sigue disponible mientras KLK permanezca abierta. Pulsa «Reintentar nota de voz».";
+}
+async function retryPendingVoice(){
+ if(!audioBlob)return;
+ const conversationId=pendingAudioConversationId||activeConversationId;
+ if(!conversationId){$("recordStatus").textContent="Abre el chat original para reintentar la nota.";return;}
+ const type=audioBlob.type||"audio/webm";
+ const file=new File([audioBlob],"nota-de-voz."+(type.includes("mp4")?"m4a":"webm"),{type});
+ $("retryVoiceSend").disabled=true;$("sendAudio").disabled=true;
+ $("recordStatus").textContent="Reintentando envío de la nota de voz…";
+ try{
+  await uploadMedia(file,"audio",pendingAudioDurationSeconds,conversationId);
+  clearPendingVoice();
+  $("recordStatus").textContent="Nota de voz enviada.";
+ }catch(error){
+  $("recordStatus").textContent="No se pudo enviar: "+(error.message||"servicio multimedia no disponible")+". La nota sigue disponible mientras KLK permanezca abierta.";
+ }finally{
+  $("retryVoiceSend").disabled=!audioBlob;$("sendAudio").disabled=!audioBlob;
+ }
+}
+$("retryVoiceSend").addEventListener("click",()=>void retryPendingVoice());
+$("discardVoiceSend").addEventListener("click",()=>{
+ clearPendingVoice();$("recordStatus").textContent="Nota de voz descartada.";
+});
 async function startVoiceHold() {
  if(mediaRecorder||voiceStartPending)return;
  if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder){
@@ -3377,8 +3413,9 @@ async function startVoiceHold() {
    if(!blob.size){$("recordStatus").textContent="No se capturó audio. Mantén presionado un poco más.";return;}
    const ext=type.includes("mp4")?"m4a":"webm";
    const voiceFile=new File([blob],"nota-de-voz."+ext,{type});
+   pendingAudioDurationSeconds=seconds;pendingAudioConversationId=voiceConversationId||activeConversationId;
    $("recordStatus").textContent="Enviando nota de voz ("+formatVoiceTime(seconds)+")…";
-   try { await uploadMedia(voiceFile,"audio",seconds); audioBlob=null; } catch(error) { audioBlob=blob; $("sendAudio").disabled=false; $("recordStatus").textContent="Audio no enviado. Reintenta con internet."; return; }
+   try { await uploadMedia(voiceFile,"audio",seconds,pendingAudioConversationId); clearPendingVoice(); } catch(error) { keepPendingVoice(blob,seconds,pendingAudioConversationId,error); return; }
    if($("chatStatus").textContent)$("recordStatus").textContent=$("chatStatus").textContent;
   };
   recorder.start(250);
@@ -3397,7 +3434,7 @@ function beginVoiceHold(event){
  if(event.cancelable)event.preventDefault();
  if(event.button!==undefined&&event.button!==0)return;
  if(voiceHoldActive)return;
- voiceHoldActive=true;klkVoiceLocked=false;klkVoiceDiscard=false;klkVoiceStartY=event.clientY||0;audioStartedAt=Date.now();
+ voiceHoldActive=true;klkVoiceLocked=false;klkVoiceDiscard=false;klkVoiceStartY=event.clientY||0;voiceConversationId=activeConversationId;audioStartedAt=Date.now();
  void playVoiceFeedbackSound("press");
  $("voiceTimer").hidden=false;updateVoiceTimer();
  voiceTimerInterval=setInterval(updateVoiceTimer,250);
@@ -3441,18 +3478,7 @@ voiceButton.addEventListener("pointercancel",stopVoiceHold);
 voiceButton.addEventListener("lostpointercapture",stopVoiceHold);
 voiceButton.addEventListener("contextmenu",event=>event.preventDefault());
 voiceButton.addEventListener("click",event=>event.preventDefault());
-$("sendAudio").onclick = async () => {
- if (!audioBlob) return;
- const ext = audioBlob.type.includes("mp4") ? "m4a" : "webm";
- const file = new File([audioBlob],"nota-de-voz." + ext,{type:audioBlob.type});
- const duration = Number($("sendAudio").dataset.duration || 0);
- $("sendAudio").disabled = true;
- await uploadMedia(file,"audio",duration);
- audioBlob = null;
- $("sendAudio").disabled = true;
- $("recordStatus").textContent = "";
- $("recordAudio").textContent = "🎙️ Grabar audio";
-};
+$("sendAudio").onclick = () => void retryPendingVoice();
 
 /* Enter envía; Shift+Enter conserva el salto de línea. */
 </script>
