@@ -267,6 +267,25 @@ service cloud.firestore {
     match /contactRequests/{requestId} {
       allow read, write: if false;
     }
+    // Reportes privados: una persona puede crear un reporte por contacto y consultar solo el suyo.
+    // La revisión administrativa se realiza con acceso privilegiado, nunca desde el cliente.
+    match /userReports/{reporterUid}/reports/{targetUid} {
+      allow get: if signedIn() && request.auth.uid == reporterUid;
+      allow list: if false;
+      allow create: if signedIn()
+        && request.auth.uid == reporterUid
+        && targetUid != reporterUid
+        && request.resource.data.keys().hasOnly(['reporterUid','targetUid','category','details','createdAt'])
+        && request.resource.data.keys().hasAll(['reporterUid','targetUid','category','details','createdAt'])
+        && request.resource.data.reporterUid == request.auth.uid
+        && request.resource.data.targetUid == targetUid
+        && request.resource.data.category in ['spam','harassment','impersonation','inappropriate','other']
+        && request.resource.data.details is string
+        && request.resource.data.details.size() <= 500
+        && request.resource.data.createdAt == request.time;
+      allow update, delete: if false;
+    }
+
     // Lista de bloqueos privada: solo el propietario puede consultar y administrar sus bloqueos.
     match /userBlocks/{userId}/blocked/{blockedUid} {
       allow get, list: if signedIn() && request.auth.uid == userId;
