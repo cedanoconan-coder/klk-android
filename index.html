@@ -1931,6 +1931,7 @@ async function renderContactBlockButton(uid){
   const isMine=mine.exists;
   button.innerHTML=isMine?'<span><strong>✓ Desbloquear contacto</strong><small>Permitir nuevamente el contacto</small></span><span>›</span>':'<span><strong>🚫 Bloquear contacto</strong><small>Esta persona no podrá enviarte mensajes ni llamarte.</small></span><span>›</span>';
   button.onclick=()=>setContactBlocked(uid,!isMine);
+  bindAbuseReportButton(uid);
 
  }catch(error){showError("contactBlockStatus",error);}
  finally{button.disabled=false;}
