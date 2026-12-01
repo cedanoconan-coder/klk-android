@@ -50,6 +50,19 @@ jobs:
           test -s www/qr-contacts.js
           test -s www/index.html
           test -s www/navigation.js
+          # El paquete App intercepta el botón Atrás físico en Android y evita cerrar la app desde un chat.
+          npx esbuild android-back-button-entry.js --bundle --minify --format=iife --outfile=www/android-back-button.bundle.js
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path('www/index.html')
+          html = path.read_text(encoding='utf-8')
+          marker = '</body>'
+          script = '<script src="./android-back-button.bundle.js" defer></script>'
+          if marker not in html:
+              raise SystemExit('No se encontró el cierre de body para registrar Atrás en Android')
+          if script not in html:
+              path.write_text(html.replace(marker, script + marker, 1), encoding='utf-8')
+          PY
 
       - name: Verificar sintaxis JavaScript
         run: |
