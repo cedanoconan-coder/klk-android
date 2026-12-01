@@ -10,7 +10,7 @@ class MemoryStorage {
   setItem(key, value) { this.map.set(key, value); }
 }
 class NearbyFake {
-  constructor() { this.handlers = new Map(); this.sent = []; this.uid = null; this.peer = null; }
+  constructor() { this.handlers = new Map(); this.sent = []; this.uid = null; this.peer = null; this.stopCalls = 0; this.requestedPeers = []; }
   async addListener(name, callback) {
     if (!this.handlers.has(name)) this.handlers.set(name, new Set());
     this.handlers.get(name).add(callback);
@@ -20,8 +20,9 @@ class NearbyFake {
     for (const callback of (this.handlers.get(name) || [])) callback(event);
   }
   async start({ uid }) { this.uid = uid; return { started: true }; }
-  async stop() { this.peer = null; }
-  connect(other) {
+  async stop() { this.stopCalls++; this.peer = null; }
+  async connectPeer({ uid }) { this.requestedPeers.push(uid); return { connecting: true }; }
+  pairWith(other) {
     this.peer = other; other.peer = this;
     this.emit('connection', { uid: other.uid, connected: true });
     other.emit('connection', { uid: this.uid, connected: true });
@@ -35,6 +36,16 @@ class NearbyFake {
 const tick = () => new Promise(resolve => setTimeout(resolve, 0));
 const message = (id='firestoreId123') => ({id,cid,uid:alice,to:bob,text:'KLK sin internet',at:Date.now()});
 
+test('El botón solicita conexión con el contacto elegido sin reiniciar Nearby', async t => {
+  const native = new NearbyFake();
+  const bridge = create({storage:new MemoryStorage(),plugin:native});
+  t.after(async()=>{await bridge.stop();});
+  await bridge.start(alice);
+  assert.equal(await bridge.reconnect(bob),true);
+  assert.deepEqual(native.requestedPeers,[bob]);
+  assert.equal(native.stopCalls,0);
+});
+
 test('Nearby entrega el texto al segundo teléfono, confirma recepción y deduplica por ID', async t => {
   const nativeA=new NearbyFake(),nativeB=new NearbyFake();
   const bridgeA=create({storage:new MemoryStorage(),plugin:nativeA});
@@ -43,7 +54,7 @@ test('Nearby entrega el texto al segundo teléfono, confirma recepción y dedupl
   await bridgeA.start(alice);await bridgeB.start(bob);
   bridgeA.queue(message()); // sin conexión física: queda en cola local
   assert.equal(bridgeB.list(cid).length,0);
-  nativeA.connect(nativeB);
+  nativeA.pairWith(nativeB);
   await tick();await tick();
   assert.equal(bridgeB.list(cid).length,1);
   assert.equal(bridgeB.list(cid)[0].text,'KLK sin internet');
@@ -71,7 +82,7 @@ test('Mensajes pendientes sobreviven a reinicio local y se reenvían al reconect
   const recipient=create({storage:new MemoryStorage(),plugin:recipientNative});
   t.after(async()=>{await restored.stop();await recipient.stop();});
   await restored.start(alice);await recipient.start(bob);
-  newNative.connect(recipientNative);
+  newNative.pairWith(recipientNative);
   await tick();await tick();
   assert.equal(recipient.list(cid).length,1);
   assert.equal(restored.list(cid)[0].delivered,true);

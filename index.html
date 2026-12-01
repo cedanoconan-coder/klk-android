@@ -1853,7 +1853,9 @@ const klkOffline = window.KLKOfflineChat?.create?.({
  }
 }) || {
  start:async()=>false,stop:async()=>{},queue:()=>false,list:()=>[],prune:()=>{},
- connectedUsers:()=>[]
+ connectedUsers:()=>[],
+ isAvailable:()=>false,
+ reconnect:async()=>false
 };
 function klkRenderOfflineMessages(){
  const pane=$("messages"),user=auth&&auth.currentUser;
@@ -3215,9 +3217,9 @@ if(klkNearbyConnectButton)klkNearbyConnectButton.addEventListener("click",async(
  if(klkOffline.connectedUsers().includes(peer)){if(status)status.textContent="KLK Puente ya está conectado con este contacto.";return;}
  klkNearbyConnectButton.disabled=true;klkNearbyConnectButton.textContent="…";
  try{
-  const ready=await klkOffline.reconnect();
+  const ready=await klkOffline.reconnect(peer);
   if(!ready)throw new Error("No se pudieron iniciar los permisos o la búsqueda de Nearby.");
-  if(status)status.textContent="Buscando al contacto. Si aparecen códigos en ambos teléfonos, compárenlos y pulsen «Coincide».";
+  if(status)status.textContent="Solicitando conexión con "+(activeConversationName||"este contacto")+". Mantengan KLK abierto, activen Bluetooth y Wi-Fi en ambos teléfonos y acepten el aviso en los dos.";
   const deadline=Date.now()+20000;
   while(Date.now()<deadline&&activeConversationPeerUid===peer){
    if(klkOffline.connectedUsers().includes(peer)){
@@ -3227,7 +3229,7 @@ if(klkNearbyConnectButton)klkNearbyConnectButton.addEventListener("click",async(
    }
    await new Promise(resolve=>setTimeout(resolve,500));
   }
-  if(status&&activeConversationPeerUid===peer)status.textContent="Aún no conecta. Abre KLK en ambos teléfonos, acércalos y revisa Bluetooth, Wi-Fi y permisos de Nearby.";
+  if(status&&activeConversationPeerUid===peer)status.textContent="Aún no se enlaza con "+(activeConversationName||"este contacto")+". Mantengan KLK abierto, activen Bluetooth y Wi-Fi en ambos y acepten el aviso en los dos teléfonos.";
  }catch(error){
   if(status)status.textContent="No se pudo iniciar la conexión: "+(error.message||error);
  }finally{

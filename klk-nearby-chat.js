@@ -160,12 +160,24 @@
         return false;
       }
     }
-    async function reconnect() {
+    async function reconnect(peer) {
       if (starting) await starting;
       const uid = selfUid;
       if (!uid) return false;
-      await stop();
-      return start(uid);
+      if (!started && !(await start(uid))) return false;
+      if (peer && connected.has(peer)) {
+        await flush(peer);
+        return true;
+      }
+      const plug = getNative();
+      if (!peer || !plug || typeof plug.connectPeer !== "function") return started;
+      try {
+        await plug.connectPeer({ uid: peer });
+        return true;
+      } catch (error) {
+        onError("No se pudo solicitar conexión con el contacto: " + (error.message || error));
+        return false;
+      }
     }
     async function stop() {
       if (retry) { clearTimeout(retry); retry = null; }
