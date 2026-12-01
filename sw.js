@@ -54,8 +54,8 @@ messaging.onBackgroundMessage(payload => {
     vibrate: [180, 80, 180]
   });
 });
-const CACHE_NAME = "klk-shell-chat-mirror-v435";
-const APP_SHELL = ["./klk-nearby-chat.js", "./", "./index.html", "./manifest.webmanifest", "./icon.svg", "./calls.js?v=231", "./klk-call-theme.css?v=3", "./navigation.js", "./chat-camera.js?v=233", "./sticker-studio.js?v=2", "./status-camera-effects.js?v=431", "./version.json"];
+const CACHE_NAME = "klk-shell-chat-mirror-v438";
+const APP_SHELL = ["./", "./index.html", "./manifest.webmanifest", "./icon.svg", "./calls.js?v=231", "./klk-call-theme.css?v=3", "./navigation.js", "./chat-camera.js?v=233", "./sticker-studio.js?v=2", "./version.json"];
 self.addEventListener("install", event => {
   event.waitUntil(caches.open(CACHE_NAME).then(cache => Promise.allSettled(APP_SHELL.map(path => cache.add(path)))));
   self.skipWaiting();
@@ -71,7 +71,7 @@ self.addEventListener("fetch", event => {
   if(url.origin !== self.location.origin)return;
   // No almacenar invitaciones ni respuestas de servicios privados.
   if(url.searchParams.has("invite"))return;
-  const isShell = request.mode === "navigate" || /\.(?:js|css|svg|webmanifest|html)$/.test(url.pathname) || url.pathname.endsWith("/");
+  const isShell = request.mode === "navigate" || /\.(?:js|css|svg|webmanifest|html|webp|png|gif)$/.test(url.pathname) || url.pathname.endsWith("/");
   if(!isShell)return;
   event.respondWith((async()=>{
     const cache=await caches.open(CACHE_NAME);
