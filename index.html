@@ -239,6 +239,19 @@ html[data-density="comfortable"] .chatRow,html[data-density="comfortable"] #peop
 #contactBlockButton{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;margin:0;padding:13px 4px;border:0;background:transparent;color:#b42318}
 #contactBlockButton small{display:block;margin-top:4px;color:var(--klk-muted);font-size:12px}
 #contactBlockStatus{margin:8px 0 0}
+.klkReportDialog{width:min(92vw,440px);max-height:min(86dvh,720px);padding:0;border:0;border-radius:20px;background:var(--klk-surface,#fff);color:var(--klk-text,#111b21);box-shadow:0 16px 50px #0005}
+.klkReportDialog::backdrop{background:#0008}
+.klkReportDialog form{padding:22px}
+.klkReportDialog h2{margin:0 0 8px;font-size:21px}
+.klkReportDialog p{line-height:1.45;color:var(--klk-muted,#66736f)}
+.klkReportDialog label{display:block;margin:15px 0 6px;font-weight:600}
+.klkReportDialog select,.klkReportDialog textarea{width:100%;box-sizing:border-box;padding:12px;border:1px solid var(--klk-line,#d6dce0);border-radius:12px;background:var(--klk-surface,#fff);color:var(--klk-text,#111b21);font:inherit}
+.klkReportDialog textarea{resize:vertical;min-height:95px}
+.klkReportButtons{display:flex;gap:10px;margin-top:16px}
+.klkReportButtons button{margin:0;flex:1;border-radius:12px}
+.klkReportButtons .cancel{background:var(--klk-soft,#e3f2ed);color:var(--klk-text,#111b21)}
+#contactReportButton{color:#b42318}
+#contactReportStatus{margin:8px 0 0}
 .contactProfileInfo{margin:9px 0 0;padding:15px 18px;background:var(--klk-surface);color:var(--klk-muted);font-size:13px;line-height:1.5}
 #contactProfileStatus{padding:12px 18px!important;margin:0;background:var(--klk-surface)}
 #chat.room-open .chatTop #chatTitle{cursor:pointer}
@@ -1425,7 +1438,7 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),textarea,se
 <button id="contactProfileVideo" type="button"><span><svg viewBox="0 0 24 24" width="29" height="29" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="13" height="14" rx="2"/><path d="m16 10 5-3v10l-5-3"/></svg></span><span>Video</span></button>
 <button id="contactProfileShare" type="button"><span><svg viewBox="0 0 24 24" width="29" height="29" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.7 10.7 6.6-4.4M8.7 13.3l6.6 4.4"/></svg></span><span>Compartir</span></button>
 </div>
-<div class="contactProfileSection" id="contactSafetySection"><h3>Privacidad y seguridad</h3><button id="contactBlockButton" class="profileAction" type="button"><span><strong>🚫 Bloquear contacto</strong><small>Esta persona no podrá enviarte mensajes ni llamarte.</small></span><span>›</span></button><p id="contactBlockStatus" class="hint" role="status" aria-live="polite"></p></div>
+<div class="contactProfileSection" id="contactSafetySection"><h3>Privacidad y seguridad</h3><button id="contactBlockButton" class="profileAction" type="button"><span><strong>🚫 Bloquear contacto</strong><small>Esta persona no podrá enviarte mensajes ni llamarte.</small></span><span>›</span></button><p id="contactBlockStatus" class="hint" role="status" aria-live="polite"></p><button id="contactReportButton" class="profileAction" type="button"><span><strong>🚩 Reportar cuenta</strong><small>Enviar una denuncia privada al equipo de KLK.</small></span><span>›</span></button><p id="contactReportStatus" class="hint" role="status" aria-live="polite"></p></div>
 <div class="contactProfileSection"><h3>Archivos, enlaces y contenido multimedia</h3><button id="roomMediaToggle" class="contactMediaGalleryButton" type="button" hidden>▧ Abrir galería de fotos y videos</button><div class="contactMediaTabs"><button type="button" data-media-tab="image" class="active">Fotos</button><button type="button" data-media-tab="file">Documentos</button><button type="button" data-media-tab="all">Todo</button></div><div id="contactSharedMedia" class="contactSharedMedia">Selecciona una conversación.</div></div>
 <div class="contactProfileSection"><h3>Información</h3><div class="contactInfoRow"><span class="contactInfoIcon">ℹ</span><div class="contactInfoText"><small>Info. / Acerca de</small><strong id="contactProfileAboutDetail">Miembro de klk</strong></div></div></div>
 <p class="contactProfileInfo">Este es el perfil de contacto de klk. Aquí puedes iniciar una conversación, llamar y consultar el contenido compartido.</p><p id="contactProfileStatus" class="hint" role="status" aria-live="polite"></p></section>
@@ -1894,6 +1907,42 @@ async function renderContactBlockButton(uid){
  finally{button.disabled=false;}
 }
 
+async function reportContactAccount(targetUid,targetName){
+ const reporter=auth&&auth.currentUser;
+ const status=$("contactReportStatus");
+ if(!reporter||!targetUid||targetUid===reporter.uid){if(status)status.textContent="No puedes reportar esta cuenta.";return;}
+ const prior=document.getElementById("klkAccountReportDialog");if(prior)prior.remove();
+ const dialog=document.createElement("dialog");dialog.id="klkAccountReportDialog";dialog.className="klkReportDialog";
+ dialog.innerHTML='<form><h2>Reportar cuenta</h2><p></p><label for="klkReportReason">Motivo</label><select id="klkReportReason" required><option value="">Selecciona un motivo</option><option value="spam">Spam o fraude</option><option value="harassment">Acoso o amenazas</option><option value="inappropriate">Contenido inapropiado</option><option value="impersonation">Suplantación de identidad</option><option value="other">Otro</option></select><label for="klkReportDetails">Detalles (opcional)</label><textarea id="klkReportDetails" maxlength="500" placeholder="Describe brevemente lo ocurrido. No incluyas contraseñas ni datos bancarios."></textarea><div class="klkReportButtons"><button type="button" class="cancel">Cancelar</button><button type="submit">Enviar denuncia</button></div><p class="reportStatus" role="status" aria-live="polite"></p></form>';
+ dialog.querySelector("form>p").textContent="Tu denuncia sobre "+(targetName||"esta cuenta")+" será privada. No se enviará una notificación al usuario reportado.";
+ const form=dialog.querySelector("form"),cancel=dialog.querySelector(".cancel"),submit=dialog.querySelector('button[type="submit"]');
+ cancel.addEventListener("click",()=>dialog.close());
+ dialog.addEventListener("click",event=>{if(event.target===dialog)dialog.close();});
+ dialog.addEventListener("close",()=>dialog.remove(),{once:true});
+ form.addEventListener("submit",async event=>{
+  event.preventDefault();
+  const reason=dialog.querySelector("#klkReportReason").value;
+  const details=dialog.querySelector("#klkReportDetails").value.trim();
+  const dialogStatus=dialog.querySelector(".reportStatus");
+  if(!reason){dialogStatus.textContent="Selecciona el motivo de la denuncia.";return;}
+  submit.disabled=true;cancel.disabled=true;dialogStatus.textContent="Enviando…";
+  try{
+   const relatedConversationId=contactProfileReturnTo==="chat"&&activeConversationPeerUid===targetUid&&activeConversationId?activeConversationId:"";
+   await db.collection("accountReports").doc(reporter.uid).collection("reports").doc(targetUid).set({
+    reporterUid:reporter.uid,targetUid,reason,details,relatedConversationId,
+    createdAt:firebase.firestore.FieldValue.serverTimestamp()
+   });
+   if(status)status.textContent="Denuncia enviada. Gracias por ayudar a mantener KLK segura.";
+   dialog.close();
+  }catch(error){
+   console.error("Error al enviar la denuncia:",error);
+   dialogStatus.textContent="No se pudo enviar. Comprueba tu conexión; quizá ya reportaste esta cuenta.";
+   submit.disabled=false;cancel.disabled=false;
+  }
+ });
+ document.body.append(dialog);dialog.showModal();
+}
+
 let activeHomeFilter = "chats";
 function showError(target, error) {
  console.error("Error de klk/Firebase:", error);
@@ -2320,6 +2369,7 @@ async function openContactProfile(uid,person,returnTo="people"){
  if(person.photoPath)try{$("contactProfilePhoto").src=await getMediaUrl(person.photoPath);}catch(e){}
  const canWrite=isInvitedContact(uid), accepted=isAcceptedContact(uid);
  await renderContactBlockButton(uid);
+ $("contactReportButton").onclick=()=>reportContactAccount(uid,displayName);
  const blockedEither=await isUserBlockedEitherWay(uid);
 
  $("contactProfileMessage").disabled=!canWrite||blockedEither;
