@@ -4003,19 +4003,16 @@ window.$("createInvite").addEventListener("click",async()=>{
  if(!user){window.$("inviteStatus").textContent="Inicia sesión para crear invitaciones.";return;}
  window.$("createInvite").disabled=true;window.$("inviteStatus").textContent="Creando código seguro...";
  try{
-  const alphabet="ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-  if(!window.crypto || typeof window.crypto.getRandomValues!=="function") throw new Error("Este dispositivo no permite generar códigos seguros. Abre klk desde Chrome actualizado e inténtalo de nuevo.");
-  const bytes=new Uint8Array(10);
-  window.crypto.getRandomValues(bytes);
-  latestInviteCode=Array.from(bytes,b=>alphabet[b%alphabet.length]).join("");
-  const expiresAt=firebase.firestore.Timestamp.fromDate(new Date(Date.now()+7*24*60*60*1000));
-  await db.collection("invitations").doc(latestInviteCode).set({createdBy:user.uid,createdAt:firebase.firestore.FieldValue.serverTimestamp(),expiresAt,redeemedBy:null,redeemedAt:null});
+  const issue=firebase.app().functions("us-central1").httpsCallable("createInvitation");
+  const response=await issue({});
+  latestInviteCode=typeof response.data?.code==="string"?response.data.code:"";
+  if(!/^[A-HJ-NP-Z2-9]{10}$/.test(latestInviteCode))throw new Error("El servidor devolvió un código de invitación no válido.");
   window.$("inviteCodeDisplay").textContent=latestInviteCode;
   const inviteUrl="https://cedanoconan-coder.github.io/klk-android/?invite="+encodeURIComponent(latestInviteCode);
   const qrBox=window.$("inviteQr");qrBox.replaceChildren();qrBox.style.display="block";
   if(window.QRCode){new QRCode(qrBox,{text:inviteUrl,width:180,height:180,colorDark:"#10201c",colorLight:"#ffffff",correctLevel:QRCode.CorrectLevel.M});window.$("inviteQrHint").textContent="Escanea el QR con la cámara del teléfono para abrir Klk y usar este código.";}else{window.$("inviteQrHint").textContent="No se pudo cargar el generador QR. Comparte el código manualmente."}
   window.$("shareInvite").hidden=false;
-  window.$("inviteStatus").textContent="Código creado. Solo puede utilizarse una vez y caduca en 7 días.";
+  window.$("inviteStatus").textContent="Código creado. Solo puede utilizarse una vez, caduca en 7 días y cada cuenta puede emitir cinco por cada 24 horas.";
  }catch(error){showError("inviteStatus",error);}
  finally{window.$("createInvite").disabled=false;}
 });
