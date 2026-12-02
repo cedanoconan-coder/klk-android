@@ -1910,7 +1910,8 @@ async function renderContactBlockButton(uid){
 async function reportContactAccount(targetUid,targetName){
  const reporter=auth&&auth.currentUser;
  const status=$("contactReportStatus");
- if(!reporter||!targetUid||targetUid===reporter.uid){if(status)status.textContent="No puedes reportar esta cuenta.";return;}
+ if(!reporter){if(status)status.textContent="Inicia sesión para poder reportar una cuenta.";return;}
+ if(!targetUid||targetUid===reporter.uid){if(status)status.textContent="No puedes reportar esta cuenta.";return;}
  const prior=document.getElementById("klkAccountReportDialog");if(prior)prior.remove();
  const dialog=document.createElement("dialog");dialog.id="klkAccountReportDialog";dialog.className="klkReportDialog";
  dialog.innerHTML='<form><h2>Reportar cuenta</h2><p></p><label for="klkReportReason">Motivo</label><select id="klkReportReason" required><option value="">Selecciona un motivo</option><option value="spam">Spam o fraude</option><option value="harassment">Acoso o amenazas</option><option value="inappropriate">Contenido inapropiado</option><option value="impersonation">Suplantación de identidad</option><option value="other">Otro</option></select><label for="klkReportDetails">Detalles (opcional)</label><textarea id="klkReportDetails" maxlength="500" placeholder="Describe brevemente lo ocurrido. No incluyas contraseñas ni datos bancarios."></textarea><div class="klkReportButtons"><button type="button" class="cancel">Cancelar</button><button type="submit">Enviar denuncia</button></div><p class="reportStatus" role="status" aria-live="polite"></p></form>';
@@ -1936,7 +1937,16 @@ async function reportContactAccount(targetUid,targetName){
    dialog.close();
   }catch(error){
    console.error("Error al enviar la denuncia:",error);
-   dialogStatus.textContent="No se pudo enviar. Comprueba tu conexión; quizá ya reportaste esta cuenta.";
+   const code=error&&error.code?error.code:"unknown";
+   const messages={
+    "permission-denied":"Firebase rechazó el reporte. Puede que ya hayas reportado esta cuenta, que el perfil no esté disponible o que falten permisos.",
+    "unauthenticated":"Tu sesión terminó. Inicia sesión de nuevo para reportar esta cuenta.",
+    "unavailable":"No hay conexión con Firebase. Revisa internet y vuelve a intentarlo.",
+    "deadline-exceeded":"Firebase tardó demasiado en responder. Revisa tu conexión y vuelve a intentarlo.",
+    "resource-exhausted":"Firebase no pudo procesar el reporte ahora. Inténtalo más tarde.",
+    "already-exists":"Ya reportaste esta cuenta."
+   };
+   dialogStatus.textContent=messages[code]||("No se pudo enviar el reporte. Código: "+code+". Revisa tu conexión o inténtalo más tarde.");
    submit.disabled=false;cancel.disabled=false;
   }
  });
