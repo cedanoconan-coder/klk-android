@@ -18,7 +18,7 @@ Deploy the report intake and deletion-request queue with:
 cd functions
 npm install
 cd ..
-firebase deploy --only functions:submitAbuseReport,functions:requestAccountDeletion --project klk-familia
+firebase deploy --only functions:submitAbuseReport,functions:requestAccountDeletion,functions:createInvitation --project klk-familia
 ```
 
 Both callables require a signed-in Firebase user. Reports are limited to five per account in a rolling 24-hour window and are visible only to project administrators in Firestore Console. Review each report promptly; do not treat a report alone as proof. Deletion requests require recent reauthentication and are queued for an administrator. **The callable does not erase data or close the Firebase account.** An administrator must follow the published retention/deletion procedure and record completion before this can be advertised as self-service deletion. Enable Firebase App Check before opening registration beyond a closed beta.
