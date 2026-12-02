@@ -75,16 +75,8 @@ service cloud.firestore {
       // Solo se permite consultar un código concreto; no se puede listar invitaciones.
       allow get: if resource.data.redeemedBy == null;
       allow list: if false;
-      allow create: if signedIn()
-        && request.resource.data.keys().hasOnly(['createdBy','createdAt','expiresAt','redeemedBy','redeemedAt'])
-        && request.resource.data.keys().hasAll(['createdBy','createdAt','expiresAt','redeemedBy','redeemedAt'])
-        && request.resource.data.createdBy == request.auth.uid
-        && request.resource.data.createdAt == request.time
-        && request.resource.data.expiresAt is timestamp
-        && request.resource.data.expiresAt > request.time
-        && request.resource.data.expiresAt <= request.time + duration.value(8, 'd')
-        && request.resource.data.redeemedBy == null
-        && request.resource.data.redeemedAt == null;
+      // Emission is server-only so quotas cannot be bypassed by direct client writes.
+      allow create: if false;
       allow update: if signedIn()
         && resource.data.redeemedBy == null
         && resource.data.expiresAt > request.time
@@ -92,6 +84,10 @@ service cloud.firestore {
         && request.resource.data.redeemedBy == request.auth.uid
         && request.resource.data.redeemedAt == request.time;
       allow delete: if false;
+    }
+
+    match /invitationRateLimits/{uid} {
+      allow read, write: if false;
     }
 
     match /users/{userId} {
