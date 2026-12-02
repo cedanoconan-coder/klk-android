@@ -145,20 +145,27 @@ test("bloquea la colección global heredada de mensajes y las solicitudes antigu
   await assertFails(setDoc(doc(db, "contactRequests/member-1__member-2"), {status:"pending"}));
 });
 
-test("permite iniciar una conversación directamente con un perfil visible", async () => {
+test("el cliente no puede crear conversaciones directamente aunque el perfil sea visible", async () => {
   await seedPublicProfile("member-2", true);
   const db = testEnv.authenticatedContext("member-1").firestore();
-  await assertSucceeds(setDoc(doc(db, "conversations/member-1__member-2"), {
+  await assertFails(setDoc(doc(db, "conversations/member-1__member-2"), {
     members:["member-1","member-2"], createdAt:serverTimestamp()
   }));
 });
 
-test("un miembro también puede iniciar el chat cuando su UID queda en la segunda posición", async () => {
+test("la regla tampoco permite crear desde la segunda posición de UID", async () => {
   await seedPublicProfile("member-1", true);
   const db = testEnv.authenticatedContext("member-2").firestore();
-  await assertSucceeds(setDoc(doc(db, "conversations/member-1__member-2"), {
+  await assertFails(setDoc(doc(db, "conversations/member-1__member-2"), {
     members:["member-1","member-2"], createdAt:serverTimestamp()
   }));
+});
+
+test("los clientes no pueden leer ni alterar cuotas de creación de conversaciones", async () => {
+  const db = testEnv.authenticatedContext("member-1").firestore();
+  const rate = doc(db, "conversationRateLimits/member-1");
+  await assertFails(getDoc(rate));
+  await assertFails(setDoc(rate, {count:0}));
 });
 
 test("cada miembro puede listar sus propias conversaciones", async () => {

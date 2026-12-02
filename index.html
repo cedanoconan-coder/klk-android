@@ -2711,6 +2711,16 @@ $("disappearingPanel").addEventListener("change",event=>{
  const input=event.target.closest('input[name="disappearingDuration"]');
  if(input)saveDisappearingDuration(Number(input.value));
 });
+async function klkEnsureConversation(peerUid) {
+ const user=auth?.currentUser;
+ if(!user)throw new Error("Inicia sesión para abrir una conversación.");
+ const expected=[user.uid,peerUid].sort().join("__");
+ const create=firebase.app().functions("us-central1").httpsCallable("createConversation");
+ const result=await create({peerUid});
+ if(result.data?.conversationId!==expected)throw new Error("El servidor devolvió una conversación inválida.");
+ return expected;
+}
+window.klkEnsureConversation=klkEnsureConversation;
 async function openPrivateConversation(otherUid, otherName) {
  const user = auth.currentUser;
  if (!user || !otherUid || otherUid === user.uid) return;
@@ -2727,7 +2737,7 @@ async function openPrivateConversation(otherUid, otherName) {
   } else {
    if(await isUserBlockedEitherWay(otherUid)){ $("chatStatus").textContent="No puedes abrir este chat porque uno de los dos miembros ha bloqueado al otro."; return; }
    const existing = await ref.get();
-   if (!existing.exists) await ref.set({members,createdAt:firebase.firestore.FieldValue.serverTimestamp()});
+   if (!existing.exists) await klkEnsureConversation(otherUid);
   }
   if (auth.currentUser?.uid !== user.uid) return;
   activeConversationId = conversationId; activeConversationName = otherName; activeConversationPeerUid = otherUid; klkWatchActivity(); klkStartPresence(); watchDisappearingSettings(); $("disappearingPanel").hidden=true;
@@ -4422,7 +4432,7 @@ window.$("assistantQuestion").addEventListener("keydown",event=>{
   const ids=[auth.currentUser.uid,target[0]].sort(),targetId=ids.join("__");
   try{
    const conversationRef=db.collection("conversations").doc(targetId);const conversationSnap=await conversationRef.get();
-   if(!conversationSnap.exists)await conversationRef.set({members:ids,createdAt:firebase.firestore.FieldValue.serverTimestamp()});
+   if(!conversationSnap.exists)await window.klkEnsureConversation(target[0]);
    for(const x of items){
     const response=await fetch(x.url);if(!response.ok)throw new Error("No se pudo descargar un archivo para reenviarlo.");
     const blob=await response.blob();const mimeType=x.data.mimeType||blob.type||"application/octet-stream";
@@ -4577,7 +4587,7 @@ window.$("assistantQuestion").addEventListener("keydown",event=>{
   try{
    const conversationRef=db.collection("conversations").doc(targetId);
    const conversationSnap=await conversationRef.get();
-   if(!conversationSnap.exists)await conversationRef.set({members:ids,createdAt:firebase.firestore.FieldValue.serverTimestamp()});
+   if(!conversationSnap.exists)await window.klkEnsureConversation(target[0]);
    for(const item of items){
     const d=item.data;
     const payload={type:d.type||"text",email:auth.currentUser.email||"",displayName:(peopleCache.get(auth.currentUser.uid)||{}).displayName||(auth.currentUser.email||"Miembro").split("@")[0],uid:auth.currentUser.uid,createdAt:firebase.firestore.FieldValue.serverTimestamp()};

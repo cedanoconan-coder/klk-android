@@ -724,9 +724,7 @@
    const offer=await peer.createOffer();await peer.setLocalDescription(offer);
    const members=[currentUid,uid].sort();
    const conversationId=members.join("__");
-   const conversationRef=window.db.collection("conversations").doc(conversationId);
-   const conversationSnap=await conversationRef.get();
-   if(!conversationSnap.exists)await conversationRef.set({members,createdAt:firebase.firestore.FieldValue.serverTimestamp()});
+   await window.klkEnsureConversation(uid);
    callRef=window.db.collection("calls").doc();
    await callRef.set({callerUid:currentUid,calleeUid:uid,conversationId,mode,status:"ringing",offer:{type:offer.type,sdp:offer.sdp},createdAt:firebase.firestore.FieldValue.serverTimestamp(),updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
    await flushLocalCandidates();
