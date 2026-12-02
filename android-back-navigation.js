@@ -21,10 +21,14 @@
     return !!element&&getComputedStyle(element).display!=="none"&&!element.hidden;
   }
 
-  function closeLayer(){
+  function closeTransientLayer(){
     if(visible("statusViewer")){document.getElementById("closeStatusViewer")?.click();return true;}
     if(visible("roomWallpaperPanel")){document.getElementById("closeRoomWallpapers")?.click();return true;}
     if(visible("disappearingPanel")){document.getElementById("closeDisappearing")?.click();return true;}
+    return false;
+  }
+
+  function closeRouteLayer(){
     if(visible("settingsPanel")){document.getElementById("closeSettings")?.click();return true;}
     if(visible("contactProfilePanel")){
       document.getElementById("closeContactProfile")?.click();
@@ -47,13 +51,15 @@
       return;
     }
 
-    if(closeLayer())return;
+    if(closeTransientLayer())return;
 
     const state=window.history.state;
     if(state&&state.klkView&&state.klkView!=="home"){
       window.history.back();
       return;
     }
+
+    if(closeRouteLayer())return;
 
     const chat=document.getElementById("chat");
     if(chat&&chat.classList.contains("room-open")){
