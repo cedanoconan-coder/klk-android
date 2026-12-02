@@ -717,6 +717,26 @@ service cloud.firestore {
       }
     }
 
+    // Los reportes solo se pueden crear; su contenido no es visible para usuarios.
+    // Cada miembro puede reportar una cuenta una sola vez. La revisión se hace con acceso administrativo.
+    match /accountReports/{reporterUid}/reports/{targetUid} {
+      allow create: if signedIn()
+        && request.auth.uid == reporterUid
+        && targetUid != reporterUid
+        && request.resource.data.keys().hasOnly(['reporterUid','targetUid','reason','details','relatedConversationId','createdAt'])
+        && request.resource.data.keys().hasAll(['reporterUid','targetUid','reason','details','relatedConversationId','createdAt'])
+        && request.resource.data.reporterUid == reporterUid
+        && request.resource.data.targetUid == targetUid
+        && request.resource.data.reason in ['spam','harassment','inappropriate','impersonation','other']
+        && request.resource.data.details is string
+        && request.resource.data.details.size() <= 500
+        && request.resource.data.relatedConversationId is string
+        && request.resource.data.relatedConversationId.size() <= 128
+        && request.resource.data.createdAt == request.time
+        && exists(/databases/$(database)/documents/publicProfiles/$(targetUid));
+      allow read, update, delete: if false;
+    }
+
     // The legacy global /messages collection is intentionally inaccessible.
     match /messages/{messageId} {
       allow read, write: if false;
