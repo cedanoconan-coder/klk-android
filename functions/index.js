@@ -112,7 +112,7 @@ exports.requestAccountDeletion = onCall({region:"us-central1",maxInstances:10}, 
   return result;
 });
 
-const {createInvitationCode,nextInvitationQuota} = require("./invitation-policy");
+const {createInvitationCode,nextInvitationQuota,nextConversationQuota} = require("./invitation-policy");
 
 exports.createInvitation = onCall({region:"us-central1",maxInstances:10}, async request => {
   if (!request.auth) throw new HttpsError("unauthenticated", "Inicia sesión para crear una invitación.");
@@ -153,4 +153,61 @@ exports.createInvitation = onCall({region:"us-central1",maxInstances:10}, async 
     }
   }
   throw new HttpsError("internal", "No se pudo generar un código único. Inténtalo otra vez.");
+});
+
+
+// Creating a new private conversation is server-mediated and rate-limited.
+// Existing conversations do not consume the quota.
+exports.createConversation = onCall({region:"us-central1",maxInstances:10}, async request => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Inicia sesión para abrir una conversación.");
+  const uid = request.auth.uid;
+  const peerUid = typeof request.data?.peerUid === "string" ? request.data.peerUid : "";
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(peerUid) || peerUid === uid) {
+    throw new HttpsError("invalid-argument", "El contacto seleccionado no es válido.");
+  }
+
+  const members = [uid,peerUid].sort();
+  const conversationId = members.join("__");
+  const db = getFirestore();
+  const conversationRef = db.collection("conversations").doc(conversationId);
+  const callerBlockRef = db.collection("userBlocks").doc(uid).collection("blocked").doc(peerUid);
+  const peerBlockRef = db.collection("userBlocks").doc(peerUid).collection("blocked").doc(uid);
+  const peerProfileRef = db.collection("publicProfiles").doc(peerUid);
+  const rateRef = db.collection("conversationRateLimits").doc(uid);
+
+  return db.runTransaction(async tx => {
+    const conversation = await tx.get(conversationRef);
+    const callerBlock = await tx.get(callerBlockRef);
+    const peerBlock = await tx.get(peerBlockRef);
+    if (callerBlock.exists || peerBlock.exists) {
+      throw new HttpsError("permission-denied", "No puedes iniciar esta conversación porque existe un bloqueo.");
+    }
+    if (conversation.exists) {
+      const storedMembers = conversation.data()?.members;
+      if (!Array.isArray(storedMembers) || storedMembers.length !== 2 || storedMembers[0] !== members[0] || storedMembers[1] !== members[1]) {
+        throw new HttpsError("failed-precondition", "La conversación existente no tiene participantes válidos.");
+      }
+      return {conversationId,created:false};
+    }
+
+    const peerProfile = await tx.get(peerProfileRef);
+    if (!peerProfile.exists || peerProfile.data()?.directoryVisible !== true) {
+      throw new HttpsError("permission-denied", "Este perfil no está disponible para iniciar una conversación.");
+    }
+    const rate = await tx.get(rateRef);
+    const previous = rate.data() || {};
+    const started = previous.windowStartedAt instanceof Timestamp ? previous.windowStartedAt.toMillis() : 0;
+    const now = Timestamp.now();
+    const quota = nextConversationQuota(Number(previous.count || 0),started,now.toMillis());
+    if (!quota.allowed) {
+      throw new HttpsError("resource-exhausted", "Alcanzaste el límite de diez conversaciones nuevas por cada 24 horas.");
+    }
+    tx.create(conversationRef,{members,createdAt:now});
+    tx.set(rateRef,{
+      windowStartedAt:Timestamp.fromMillis(quota.windowStartedAtMs),
+      count:quota.count,
+      updatedAt:now
+    });
+    return {conversationId,created:true};
+  });
 });
