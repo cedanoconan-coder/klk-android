@@ -392,3 +392,15 @@ test("denuncias y solicitudes de eliminación no se pueden consultar ni falsific
   await assertFails(setDoc(doc(owner, "accountDeletionRequests/request-1"), { uid:"member-1" }));
   await assertFails(getDoc(doc(outsider, "accountDeletionStatus/member-1")));
 });
+
+
+test("solo el backend puede crear invitaciones y leer sus cuotas", async () => {
+  const db = testEnv.authenticatedContext("member-1").firestore();
+  await assertFails(setDoc(doc(db, "invitations/ABCDEFGHJK"), {
+    createdBy:"member-1",createdAt:serverTimestamp(),
+    expiresAt:Timestamp.fromMillis(Date.now()+7*24*60*60*1000),
+    redeemedBy:null,redeemedAt:null
+  }));
+  await assertFails(getDoc(doc(db, "invitationRateLimits/member-1")));
+  await assertFails(setDoc(doc(db, "invitationRateLimits/member-1"), {count:999}));
+});
