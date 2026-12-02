@@ -1,60 +1,63 @@
-# Auditoría inicial de seguridad y acceso público
+# Revisión de seguridad para KLK Familia
 
-Fecha: 2026-11-09
-Rama: `market-readiness`
+Estado: revisión técnica de la rama de preparación comercial, 2 de diciembre de 2026. Los cambios descritos aquí siguen en un PR en borrador; no se consideran desplegados.
 
-## Hallazgos y cambios realizados en `market-readiness`
+## Controles preparados
 
-### 1. Directorio de usuarios — cambio aplicado en la rama
-- `loadPeople()` ahora consulta `publicProfiles` filtrando `directoryVisible == true`; ya no recorre `users`.
-- `users/{uid}` solo permite lectura al propietario.
-- `publicProfiles/{uid}` usa lista blanca de campos y no admite `email`.
-- La persona puede activar o desactivar voluntariamente su aparición en el directorio.
-- La función multimedia comprueba la visibilidad pública antes de emitir URL firmada de avatar o portada; el propietario conserva acceso a sus propios archivos.
-- Pendiente: probar con dos cuentas reales y verificar el servicio Supabase desplegado. Los cambios de Edge Function siguen solo en GitHub.
+### Perfiles y directorio
 
-### 2. Estados — audiencia de contactos aplicada en `market-readiness`
-- Decisión del producto: cada estado se comparte solamente con los contactos aceptados del propietario; el propio propietario siempre puede verlo.
-- La pantalla obtiene los estados del usuario y de los UID presentes en sus solicitudes entrantes/salientes con estado `accepted`; las invitaciones pendientes y los desconocidos quedan fuera.
-- Las reglas de Firestore limitan lectura, likes y creación de visualizaciones a propietario/contactos aceptados. Los likes ya no son legibles para desconocidos.
-- La función multimedia comprueba el vínculo aceptado antes de emitir URL firmada de una foto de estado; las cargas nuevas siguen bajo el UID autenticado.
-- Los nuevos estados no incluyen `email`; los estados antiguos pueden conservar datos históricos hasta que expiren (aproximadamente 24 horas).
-- Pendiente: ejecutar y aprobar las nuevas pruebas, y verificar la función Edge desplegada en Supabase antes de producción.
+- Los datos privados viven en `users/{uid}` y solo el propietario (más la cuenta administrativa heredada definida en reglas) puede leerlos.
+- El directorio consulta `publicProfiles` con `directoryVisible == true`.
+- La lista permitida del perfil público no admite correo electrónico.
+- Pendiente: revisar el permiso administrativo heredado antes del lanzamiento y validar el flujo con cuentas reales.
 
-### 3. Registro
-- La interfaz y las reglas exigen un código de invitación válido para crear el perfil.
-- Esto es útil para una beta cerrada, pero no es todavía un flujo de alta pública.
-- Acción requerida: diseñar alta abierta con verificación de correo, protección contra abuso, límites de creación y recuperación de cuenta. No quitar el requisito hasta probar el nuevo flujo completo.
+### Conversaciones y mensajes
 
-### 3. Registro
-- La interfaz y las reglas exigen un código de invitación válido para crear el perfil.
-- Esto es útil para una beta cerrada, pero no es todavía un flujo de alta pública.
-- Acción requerida: diseñar alta abierta con verificación de correo, protección contra abuso, límites de creación y recuperación de cuenta. No quitar el requisito hasta probar el nuevo flujo completo.
+- Las reglas de `conversations/{id}/messages` verifican que quien lee o escribe sea miembro y que el UID del remitente coincida con la sesión.
+- Las conversaciones nuevas se crean mediante `createConversation`, que verifica el perfil visible, los bloqueos en ambos sentidos y un límite de diez conversaciones nuevas por cuenta en 24 horas.
+- La regla Firestore impide crear conversaciones o modificar su límite directamente desde clientes.
+- Las pruebas automatizadas cubren acceso de miembros y denegación a terceros, mensajes manipulados y reglas de acceso a otras funciones del chat.
+- Pendiente: limitar también el envío masivo dentro de conversaciones ya existentes y probar llamadas/medios en dispositivos físicos.
 
-### 4. Contacto de desconocidos y abuso — pendiente crítico
-- No se encontraron colecciones ni reglas funcionales para bloqueo o denuncia.
-- Las invitaciones pueden crearse para otro UID sin límites de frecuencia en las reglas revisadas.
-- Para permitir conocer personas nuevas hacen falta controles de bloqueo, denuncia, límites de mensajes/invitaciones, prevención de spam y privacidad configurable.
-- Acción requerida: implementar esos controles antes de habilitar mensajes a desconocidos a escala.
+### Contactos y abuso
 
-### 5. Mensajes privados
-- Las reglas de `conversations/{id}/messages` comprueban que el usuario sea miembro de la conversación.
-- Existe una prueba automatizada que confirma que una persona ajena no puede leer mensajes de esa conversación.
-- Acción requerida: ampliar pruebas para escritura, adjuntos, borrado, recibos, llamadas, acceso cruzado y usuarios bloqueados.
+- El bloqueo impide el contacto desde los flujos de conversación y llamadas sujetos a las reglas actuales.
+- `submitAbuseReport` recibe denuncias autenticadas, limita cinco por cuenta cada 24 horas y las guarda en una colección privada para revisión humana.
+- `createInvitation` limita cinco invitaciones por cuenta cada 24 horas; los códigos expiran en siete días y se canjean una sola vez.
+- Pendiente: App Check, proceso de revisión humana, apelaciones y monitoreo de patrones de abuso antes de abrir el registro.
 
-### 6. Archivos multimedia
-- La Edge Function valida el token de Firebase y exige pertenencia a la conversación para archivos `dm/`.
-- En `market-readiness`, las URLs firmadas de avatar y portada ahora consultan el perfil público y respetan `directoryVisible`; el propietario puede acceder a sus propios medios.
-- Los estados siguen permitiendo descarga a cualquier usuario autenticado, en coherencia con la regla actual de lectura global.
-- Pendiente: ejecutar pruebas específicas de la Edge Function y confirmar que la versión desplegada en Supabase coincide con el código de esta rama.
+### Eliminación y recuperación
 
-## Orden recomendado de implementación
-1. Completar pruebas de reglas y del flujo de perfiles públicos con dos cuentas.
-2. Decidir y aplicar la audiencia de estados; comprobar likes, vistas y fotos.
-3. Implementar bloqueo, denuncia y límites anti-spam.
-4. Probar la Edge Function multimedia en staging y verificar su despliegue.
-5. Crear registro público protegido y probarlo en staging.
-6. Hacer pruebas de carga, monitoreo y revisión de costos.
+- `requestAccountDeletion` requiere reautenticación reciente y crea una solicitud privada pendiente.
+- La función no borra documentos, medios ni la cuenta Firebase. La eliminación manual debe seguir el mapa en `docs/account-deletion-data-map.md` hasta que exista un procesador completo e idempotente.
+- El restablecimiento de contraseña de Firebase recupera acceso a la cuenta; no sustituye una estrategia de exportación y restauración de conversaciones.
+- Pendiente: política de retención, recuperación segura entre teléfonos y pruebas de pérdida/restauración de cuenta.
 
-## No publicar todavía
-No desplegar reglas nuevas ni abrir el registro público basándose solo en esta auditoría. Los cambios deben tener pruebas automatizadas aprobadas y verificación con dos o más cuentas antes de producción.
+### Medios y llamadas
+
+- La aplicación usa un bucket privado Supabase y Edge Function para autorizar acceso a archivos de conversaciones.
+- El proyecto Supabase `Klk-familia` fue confirmado como inactivo/restringido. No se puede validar hoy la subida real de fotos ni notas de voz.
+- Pendiente: confirmar despliegue de la Edge Function, seguridad del bucket, enlaces temporales, consumo, llamadas y notificaciones al recuperar el acceso.
+
+## Cifrado
+
+KLK todavía no ofrece E2EE verificado para mensajes ni llamadas. Firestore almacena mensajes de texto; los medios están protegidos por autorización de almacenamiento, pero no se ha verificado cifrado de contenido con claves solo de participantes. Los administradores con permisos de infraestructura pueden tener acceso técnico al contenido.
+
+La evaluación para una futura integración está en `docs/e2ee-integration-assessment.md`. No añadir criptografía propia ni presentar TLS, reglas de base de datos, un bucket privado o enlaces firmados como E2EE. Antes de prometerlo, se necesita protocolo y biblioteca compatibles con Android/PWA, plan de claves y recuperación, migración y revisión independiente.
+
+## Pruebas automatizadas de esta rama
+
+- `npm run test:rules`: 48 pruebas aprobadas en Firestore Emulator.
+- `npm run test:functions`: 5 pruebas de generación de invitaciones y cuotas aprobadas.
+- `npm run test:nearby`: 5 pruebas de transporte local aprobadas.
+- 34 scripts inline de `index.html` y archivos JS revisados pasan `node --check`.
+
+Estas pruebas no confirman despliegues en Firebase/Supabase ni sustituyen pruebas con dos teléfonos reales y varias cuentas.
+
+## Bloqueos antes del lanzamiento
+
+1. Recuperar Supabase, verificar el bucket y probar fotos/notas de voz en dos teléfonos.
+2. Probar el conjunto de reglas y los callables en un proyecto Firebase de staging; desplegar Functions antes de reglas y cliente.
+3. Completar pruebas de abuso, notificaciones, llamadas, actualización del APK y recuperación de conversaciones.
+4. Decidir e implementar E2EE con revisión especializada o mantener visible que el servidor puede acceder técnicamente al contenido.
+5. Completar borrado de datos, monitoreo, soporte y documentos legales antes de abrir distribución amplia.
