@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: ["main"]
   push:
-    branches: ["main", "market-readiness", "integrar-supabase-storage", "features/notificaciones-ajustes", "build/klk-ajustes-apk", "feature/complete-interface-settings", "feature/invitation-only-registration", "fix/integral-klk-reliability", "feature/native-nearby-chat-integration"]
+    branches: ["main", "market-readiness", "integrar-supabase-storage", "features/notificaciones-ajustes", "build/klk-ajustes-apk", "feature/complete-interface-settings", "feature/invitation-only-registration", "fix/integral-klk-reliability", "fix/remove-klk-puente"]
   workflow_dispatch:
 
 permissions:
@@ -34,9 +34,6 @@ jobs:
       - name: Probar reglas de seguridad de Firestore
         run: npm run test:rules
 
-      - name: Probar entrega offline simulada y deduplicación
-        run: npm run test:nearby
-
       - name: Preparar archivos web
         run: |
           set -e
@@ -51,7 +48,6 @@ jobs:
           test -s www/qr-contacts.js
           test -s www/index.html
           test -s www/navigation.js
-          test -s www/klk-nearby-chat.js
 
       - name: Verificar sintaxis JavaScript
         run: |
@@ -91,7 +87,6 @@ jobs:
           for script in /tmp/klk-inline-*.js; do
             node --check "$script"
           done
-          node --check klk-nearby-chat.js
           node --check calls.js
           node --check group-calls.js
           node --check chat-camera.js
@@ -99,9 +94,6 @@ jobs:
 
       - name: Generar proyecto Android
         run: npx cap add android
-
-      - name: Integrar KLK Puente nativo
-        run: python3 scripts/inject-nearby-android.py
 
       - name: Configurar Firebase y Google Services para Android
         run: |

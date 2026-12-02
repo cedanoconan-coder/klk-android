@@ -37,8 +37,6 @@ jobs:
           fi
           echo "VERSION_CODE=$VERSION_CODE" >> "$GITHUB_ENV"
           echo "versionCode: $VERSION_CODE"
-      - name: Probar entrega offline simulada y deduplicación
-        run: npm run test:nearby
       - name: Preparar web
         run: |
           mkdir -p www
@@ -62,8 +60,6 @@ jobs:
           p.write_text(s.replace(old,f'const installedVersion={code}; // KLK_NATIVE_VERSION_CODE: reemplazado en compilaciones release',1))
           PY
       - run: npx cap add android
-      - name: Integrar KLK Puente nativo
-        run: python3 scripts/inject-nearby-android.py
       - name: Configurar Firebase y versión
         env:
           VERSION_NAME: ${{ inputs.version_name }}
