@@ -111,3 +111,48 @@ exports.requestAccountDeletion = onCall({region:"us-central1",maxInstances:10}, 
   });
   return result;
 });
+
+const {randomBytes} = require("node:crypto");
+const INVITATION_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const INVITATIONS_PER_24H = 5;
+
+exports.createInvitation = onCall({region:"us-central1",maxInstances:10}, async request => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Inicia sesión para crear una invitación.");
+  const uid = request.auth.uid;
+  const db = getFirestore();
+  const rateRef = db.collection("invitationRateLimits").doc(uid);
+
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const code = Array.from(randomBytes(10), byte => INVITATION_ALPHABET[byte & 31]).join("");
+    const invitationRef = db.collection("invitations").doc(code);
+    const now = Timestamp.now();
+    try {
+      await db.runTransaction(async tx => {
+        const rate = await tx.get(rateRef);
+        const previous = rate.data() || {};
+        const started = previous.windowStartedAt instanceof Timestamp ? previous.windowStartedAt.toMillis() : 0;
+        const count = now.toMillis() - started >= REPORT_WINDOW_MS ? 0 : Number(previous.count || 0);
+        if (count >= INVITATIONS_PER_24H) {
+          throw new HttpsError("resource-exhausted", "Alcanzaste el límite de cinco invitaciones por cada 24 horas.");
+        }
+        tx.create(invitationRef, {
+          createdBy:uid,
+          createdAt:now,
+          expiresAt:Timestamp.fromMillis(now.toMillis() + 7 * 24 * 60 * 60 * 1000),
+          redeemedBy:null,
+          redeemedAt:null
+        });
+        tx.set(rateRef, {
+          windowStartedAt: count === 0 ? now : previous.windowStartedAt,
+          count: count + 1,
+          updatedAt: now
+        });
+      });
+      return {code,expiresAt:now.toMillis() + 7 * 24 * 60 * 60 * 1000};
+    } catch (error) {
+      if (error?.code === 6 || error?.code === "already-exists") continue;
+      throw error;
+    }
+  }
+  throw new HttpsError("internal", "No se pudo generar un código único. Inténtalo otra vez.");
+});
