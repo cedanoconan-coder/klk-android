@@ -2,13 +2,13 @@
 (() => {
   "use strict";
   const tabs = ["chats", "contacts", "calls", "updates", "tools"];
-  const panelIds = ["chatsPanel", "requestsPanel", "peopleList", "callsPanel", "updatesPanel", "toolsPanel", "assistantPanel"];
+  const panelIds = ["chatsPanel", "requestsPanel", "peopleList", "contactProfilePanel", "callsPanel", "updatesPanel", "toolsPanel", "assistantPanel"];
 
   function navigate(tab) {
     if (!tabs.includes(tab)) return;
     const get = id => document.getElementById(id);
     const home = get("homeView");
-    if (home) home.style.display = "block";
+    if (home) { home.style.display = "block"; home.dataset.klkTab = tab; }
 
     panelIds.forEach(id => {
       const panel = get(id);

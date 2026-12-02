@@ -696,7 +696,7 @@
  }
  function watchRemoteCandidates(){
   const collection=callRef.collection(callRole==="caller"?"calleeCandidates":"callerCandidates");
-  remoteCandidatesUnsub=collection.onSnapshot(snapshot=>snapshot.docChanges().filter(c=>c.type==="added").forEach(c=>addRemoteCandidate(c.doc.data())),error=>{$("callStatus").textContent="Error recibiendo señal de llamada: "+error.message;});
+  remoteCandidatesUnsub=collection.onSnapshot(snapshot=>snapshot.docChanges().filter(c=>c.type==="added").forEach(c=>addRemoteCandidate(c.doc.data())),error=>{$("callStatus").textContent=error.code==="permission-denied"?"El acceso a la llamada dejó de estar autorizado.":"Error recibiendo señal de llamada: "+error.message;cleanup();});
  }
  function watchCallDocument(){
   activeCallUnsub=callRef.onSnapshot(async snap=>{
@@ -710,7 +710,7 @@
     try{await peer.setRemoteDescription(new RTCSessionDescription(data.answer));await flushCandidates();showActiveControls();$("callStatus").textContent="Conectando llamada...";}
     catch(error){$("callStatus").textContent="No se pudo conectar la llamada: "+error.message;}
    }
-  },error=>{$("callStatus").textContent="Se perdió la señal de la llamada: "+error.message;});
+  },error=>{$("callStatus").textContent=error.code==="permission-denied"?"La llamada se cerró porque ya no está autorizada.":"Se perdió la señal de la llamada: "+error.message;cleanup();});
  }
  function setTimeoutSafeCleanup(){window.setTimeout(cleanup,1600);}
  async function startCall(uid,name,mode){
@@ -783,7 +783,7 @@
    const doc=snapshot.docs.find(d=>d.data().status==="ringing"&&!callRef&&!incomingCall);
    if(!doc)return;
    const data=doc.data();incomingCall={ref:doc.ref,data};
-   incomingDocUnsub=doc.ref.onSnapshot(s=>{if(!s.exists||s.data().status!=="ringing"){if(incomingCall&&incomingCall.ref.id===doc.id){incomingCall=null;cleanup();}}},error=>{console.warn("No se pudo seguir la llamada entrante:",error);});
+   incomingDocUnsub=doc.ref.onSnapshot(s=>{if(!s.exists||s.data().status!=="ringing"){if(incomingCall&&incomingCall.ref.id===doc.id){incomingCall=null;cleanup();}}},error=>{console.warn("No se pudo seguir la llamada entrante:",error);if(error.code==="permission-denied")cleanup();});
    ringTimeout=window.setTimeout(async()=>{if(incomingCall&&incomingCall.ref.id===doc.id&&!callRef){try{await doc.ref.update({status:"ended",updatedAt:firebase.firestore.FieldValue.serverTimestamp()});}catch(error){console.warn("No se pudo cerrar la llamada sin respuesta:",error);}incomingCall=null;cleanup();}},45000);
    callMode=data.mode==="video"?"video":"audio";
    const person=callPeople.get(data.callerUid)||{};
@@ -848,6 +848,11 @@
  });
 
  window.klkStartCall=startCall;
+ window.klkEndCallWith=async uid=>{
+  if(incomingCall&&incomingCall.data&&incomingCall.data.callerUid===uid){await rejectCall();return true;}
+  if(callRef&&klkPeerUid===uid){await endCall();return true;}
+  return false;
+ };
  async function runCallDiagnostics(){
   const output=$("callDiagnosticsStatus");if(!output)return;
   const checks=[];
