@@ -382,3 +382,38 @@ test("admin can list activated users but other users cannot", async () => {
   await assertSucceeds(getDoc(doc(member, "users/member-a")));
   await assertFails(getDoc(doc(member, "users/member-b")));
 });
+
+
+test("permite un reporte válido y bloquea un segundo reporte de la misma cuenta", async () => {
+  await seedPublicProfile("reported-member", true);
+  const db = testEnv.authenticatedContext("reporter-member").firestore();
+  const reportRef = doc(db, "accountReports/reporter-member/reports/reported-member");
+  const report = {
+    reporterUid: "reporter-member",
+    targetUid: "reported-member",
+    reason: "spam",
+    details: "Mensaje no solicitado",
+    relatedConversationId: "",
+    createdAt: serverTimestamp()
+  };
+  await assertSucceeds(setDoc(reportRef, report));
+  await assertFails(setDoc(reportRef, { ...report, details: "Intento duplicado" }));
+});
+
+test("bloquea reportes sin sesión, contra uno mismo y de perfiles inexistentes", async () => {
+  const unauthenticated = testEnv.unauthenticatedContext().firestore();
+  await assertFails(setDoc(doc(unauthenticated, "accountReports/reporter-member/reports/reported-member"), {
+    reporterUid: "reporter-member", targetUid: "reported-member", reason: "spam",
+    details: "", relatedConversationId: "", createdAt: serverTimestamp()
+  }));
+
+  const db = testEnv.authenticatedContext("reporter-member").firestore();
+  await assertFails(setDoc(doc(db, "accountReports/reporter-member/reports/reporter-member"), {
+    reporterUid: "reporter-member", targetUid: "reporter-member", reason: "spam",
+    details: "", relatedConversationId: "", createdAt: serverTimestamp()
+  }));
+  await assertFails(setDoc(doc(db, "accountReports/reporter-member/reports/missing-profile"), {
+    reporterUid: "reporter-member", targetUid: "missing-profile", reason: "spam",
+    details: "", relatedConversationId: "", createdAt: serverTimestamp()
+  }));
+});
