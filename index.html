@@ -1877,6 +1877,7 @@ async function setContactBlocked(uid,shouldBlock){
  const button=$("contactBlockButton"),status=$("contactBlockStatus");
  if(button)button.disabled=true;
  try{
+  if(shouldBlock&&window.klkEndCallWith)await window.klkEndCallWith(uid);
   const ref=blockedUsersRef(user.uid).doc(uid);
   if(shouldBlock)await ref.set({blockedUid:uid,createdAt:firebase.firestore.FieldValue.serverTimestamp()});
   else await ref.delete();
@@ -2365,6 +2366,8 @@ $("profilePhotoInput").addEventListener("change", async event => {
 let activeContactProfileUid=null,contactProfileReturnTo="people";
 function closeContactProfile(){ $("contactProfilePanel").hidden=true; $("contactProfilePanel").style.display="none"; if(contactProfileReturnTo==="chat"&&activeConversationId){$("chat").classList.add("room-open");$("peopleList").style.display="none";}else{$("chat").classList.remove("room-open");$("peopleList").style.display="";document.querySelectorAll(".homeFilters").forEach(el=>el.style.display="");} }
 async function openContactProfile(uid,person,returnTo="people"){
+ if(window.klkNavigateTab)window.klkNavigateTab(returnTo==="chat"?"chats":"contacts");
+ else $("homeView").dataset.klkTab=returnTo==="chat"?"chats":"contacts";
  klkPushView("contact-profile");activeContactProfileUid=uid;contactProfileReturnTo=returnTo;const galleryShortcut=$("roomMediaToggle");if(galleryShortcut)galleryShortcut.hidden=!(returnTo==="chat"&&!!activeConversationId);
  $("homeProfilePanel").style.display="none";$("peopleList").style.display="none";
  document.querySelectorAll(".homeFilters").forEach(el=>el.style.display="none");
@@ -4662,9 +4665,9 @@ if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",
 #homeView:not([data-klk-tab="calls"]) #callsPanel,
 #homeView:not([data-klk-tab="tools"]) #toolsPanel,
 #homeView:not([data-klk-tab="chats"]) #chatsPanel,
-#homeView:not([data-klk-tab="chats"]) #requestsPanel,
-#homeView:not([data-klk-tab="chats"]) #peopleList,
-#homeView:not([data-klk-tab="chats"]) #contactProfilePanel {display:none!important;visibility:hidden!important}
+#homeView:not([data-klk-tab="chats"]):not([data-klk-tab="contacts"]) #requestsPanel,
+#homeView:not([data-klk-tab="chats"]):not([data-klk-tab="contacts"]) #peopleList,
+#homeView:not([data-klk-tab="chats"]):not([data-klk-tab="contacts"]) #contactProfilePanel {display:none!important;visibility:hidden!important}
 #homeView[data-klk-tab="chats"] #updatesPanel,
 #homeView[data-klk-tab="chats"] .klkUpdates {display:none!important;visibility:hidden!important}
 </style>
@@ -4674,7 +4677,7 @@ function enforce(){
 const home=document.getElementById("homeView");if(!home)return;
 const nav=home.querySelector(".homeBottom");if(!nav)return;
 let tab=home.dataset.klkTab||"chats";
-if(!["chats","calls","updates","tools"].includes(tab))tab="chats";
+if(!["chats","contacts","calls","updates","tools"].includes(tab))tab="chats";
 home.dataset.klkTab=tab;
 for(const [key,id] of Object.entries({chats:"chatsPanel",calls:"callsPanel",updates:"updatesPanel",tools:"toolsPanel"})){
 const panel=document.getElementById(id);if(!panel)continue;
@@ -4684,7 +4687,7 @@ if(panel.style.getPropertyValue("display")!==(show?"block":"none")||panel.style.
 }
 }
 function setup(){const home=document.getElementById("homeView");if(!home)return;home.dataset.klkTab="chats";const nav=home.querySelector(".homeBottom");if(!nav)return;
-nav.addEventListener("click",event=>{const btn=event.target.closest("[data-tab]");if(!btn)return;const tab=btn.dataset.tab;if(!["chats","calls","updates","tools"].includes(tab))return;home.dataset.klkTab=tab;enforce();},true);
+nav.addEventListener("click",event=>{const btn=event.target.closest("[data-tab]");if(!btn)return;const tab=btn.dataset.tab;if(!["chats","contacts","calls","updates","tools"].includes(tab))return;home.dataset.klkTab=tab;enforce();},true);
 const observer=new MutationObserver(()=>enforce());for(const id of ["chatsPanel","callsPanel","updatesPanel","toolsPanel"]){const panel=document.getElementById(id);if(panel)observer.observe(panel,{attributes:true,attributeFilter:["style","hidden"]});}
 enforce();
 }
