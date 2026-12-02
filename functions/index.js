@@ -112,9 +112,7 @@ exports.requestAccountDeletion = onCall({region:"us-central1",maxInstances:10}, 
   return result;
 });
 
-const {randomBytes} = require("node:crypto");
-const INVITATION_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-const INVITATIONS_PER_24H = 5;
+const {createInvitationCode,nextInvitationQuota} = require("./invitation-policy");
 
 exports.createInvitation = onCall({region:"us-central1",maxInstances:10}, async request => {
   if (!request.auth) throw new HttpsError("unauthenticated", "Inicia sesión para crear una invitación.");
@@ -123,7 +121,7 @@ exports.createInvitation = onCall({region:"us-central1",maxInstances:10}, async 
   const rateRef = db.collection("invitationRateLimits").doc(uid);
 
   for (let attempt = 0; attempt < 3; attempt++) {
-    const code = Array.from(randomBytes(10), byte => INVITATION_ALPHABET[byte & 31]).join("");
+    const code = createInvitationCode();
     const invitationRef = db.collection("invitations").doc(code);
     const now = Timestamp.now();
     try {
@@ -131,8 +129,8 @@ exports.createInvitation = onCall({region:"us-central1",maxInstances:10}, async 
         const rate = await tx.get(rateRef);
         const previous = rate.data() || {};
         const started = previous.windowStartedAt instanceof Timestamp ? previous.windowStartedAt.toMillis() : 0;
-        const count = now.toMillis() - started >= REPORT_WINDOW_MS ? 0 : Number(previous.count || 0);
-        if (count >= INVITATIONS_PER_24H) {
+        const quota = nextInvitationQuota(Number(previous.count || 0), started, now.toMillis());
+        if (!quota.allowed) {
           throw new HttpsError("resource-exhausted", "Alcanzaste el límite de cinco invitaciones por cada 24 horas.");
         }
         tx.create(invitationRef, {
@@ -143,8 +141,8 @@ exports.createInvitation = onCall({region:"us-central1",maxInstances:10}, async 
           redeemedAt:null
         });
         tx.set(rateRef, {
-          windowStartedAt: count === 0 ? now : previous.windowStartedAt,
-          count: count + 1,
+          windowStartedAt: Timestamp.fromMillis(quota.windowStartedAtMs),
+          count: quota.count,
           updatedAt: now
         });
       });
