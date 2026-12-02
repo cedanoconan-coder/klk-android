@@ -93,6 +93,31 @@ test("llamadas solo para participantes y sin suplantar al llamante", async () =>
   }));
 });
 
+test("bloquear durante una llamada revoca señalización y permite cerrarla", async () => {
+  await conversation();
+  await seed("calls/call", {
+    callerUid: "alice", calleeUid: "bob", conversationId: "alice__bob",
+    mode: "video", status: "active", offer: { type: "offer", sdp: "sdp" },
+    answer: { type: "answer", sdp: "answer-sdp" },
+    createdAt: Timestamp.now(), updatedAt: Timestamp.now()
+  });
+  await seed("calls/call/callerCandidates/one", {
+    candidate: "candidate:1 1 udp 1 127.0.0.1 1234 typ host"
+  });
+  await seed("userBlocks/alice/blocked/bob", { blockedUid: "bob", createdAt: Timestamp.now() });
+
+  await assertFails(getDoc(doc(db("alice"), "calls/call")));
+  await assertFails(getDoc(doc(db("bob"), "calls/call")));
+  await assertFails(getDoc(doc(db("bob"), "calls/call/callerCandidates/one")));
+  await assertFails(updateDoc(doc(db("bob"), "calls/call"), {
+    status: "active", answer: { type: "answer", sdp: "another-answer" },
+    updatedAt: serverTimestamp()
+  }));
+  await assertSucceeds(updateDoc(doc(db("alice"), "calls/call"), {
+    status: "ended", endedAt: serverTimestamp(), updatedAt: serverTimestamp()
+  }));
+});
+
 test("candidatos ICE solo pueden ser escritos por el participante correspondiente", async () => {
   await conversation();
   await seed("calls/call", {
