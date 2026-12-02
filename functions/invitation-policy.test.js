@@ -30,3 +30,10 @@ test("la cuota se renueva al cumplirse la ventana de 24 horas", () => {
   const next = nextInvitationQuota(5, started, started + INVITATION_WINDOW_MS);
   assert.deepEqual(next, {allowed:true,count:1,windowStartedAtMs:started + INVITATION_WINDOW_MS});
 });
+
+test("la cuota de conversaciones limita los chats nuevos a diez por cada 24 horas", () => {
+  const {nextConversationQuota} = require("./invitation-policy");
+  const started = 1_800_000_000_000;
+  assert.equal(nextConversationQuota(9,started,started+1000).allowed,true);
+  assert.equal(nextConversationQuota(10,started,started+2000).allowed,false);
+});
