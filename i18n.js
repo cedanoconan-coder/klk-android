@@ -225,6 +225,31 @@
     "KLK detectó un error que puede impedir el funcionamiento:": ["KLK detected an error that may prevent the app from working:", "KLK a détecté une erreur susceptible d’empêcher l’application de fonctionner :"],
     "La búsqueda y el envío de GIF se habilitarán al conectar un proveedor de GIF.": ["GIF search and sending will be available after connecting a GIF provider.", "La recherche et l’envoi de GIF seront disponibles après la connexion d’un fournisseur de GIF."],
     "Crea una clave de al menos 12 caracteres y guárdala: solo esa clave permite descifrar y restaurar los archivos.": ["Create and keep a password of at least 12 characters; it is required to decrypt and restore the files.", "Créez et gardez un mot de passe d’au moins 12 caractères ; il est nécessaire pour déchiffrer et restaurer les fichiers."]
+    "Conectando con tu cuenta Google…": ["Connecting to your Google account…", "Connexion à votre compte Google…"],
+    "No hay fotos, audios ni archivos activos para respaldar.": ["There are no active photos, audio files, or documents to back up.", "Aucune photo, aucun fichier audio ou document actif à sauvegarder."],
+    "Cifrando y guardando archivos en Drive…": ["Encrypting and saving files to Drive…", "Chiffrement et enregistrement des fichiers dans Drive…"],
+    "Google no autorizó el acceso a Drive.": ["Google did not authorize access to Drive.", "Google n’a pas autorisé l’accès à Drive."],
+    "Este teléfono no permite cifrar la copia de seguridad.": ["This phone cannot encrypt the backup.", "Ce téléphone ne peut pas chiffrer la sauvegarde."],
+    "Inicia sesión en KLK antes de respaldar tus archivos.": ["Sign in to KLK before backing up your files.", "Connectez-vous à KLK avant de sauvegarder vos fichiers."],
+    "El respaldo de Google Drive solo está disponible en el APK Android actualizado.": ["Google Drive backup is available only in the updated Android APK.", "La sauvegarde Google Drive est disponible uniquement dans l’APK Android mis à jour."],
+    "La clave debe tener al menos 12 caracteres.": ["The password must be at least 12 characters.", "Le mot de passe doit comporter au moins 12 caractères."],
+    "Vuelve a escribir la clave de respaldo.": ["Re-enter the backup password.", "Saisissez à nouveau le mot de passe de sauvegarde."],
+    "Las claves no coinciden.": ["The passwords do not match.", "Les mots de passe ne correspondent pas."],
+    "Escribe la clave que usaste al crear la copia de Google Drive.": ["Enter the password you used to create the Google Drive backup.", "Saisissez le mot de passe utilisé pour créer la sauvegarde Google Drive."],
+    "Crea una clave de respaldo de al menos 12 caracteres. Guárdala fuera del teléfono; KLK no puede recuperarla.": ["Create a backup password of at least 12 characters. Keep it somewhere outside this phone; KLK cannot recover it.", "Créez un mot de passe de sauvegarde d’au moins 12 caractères. Gardez-le ailleurs que sur ce téléphone ; KLK ne peut pas le récupérer."],
+    "Buscando tu copia en Google Drive…": ["Looking for your backup in Google Drive…", "Recherche de votre sauvegarde dans Google Drive…"],
+    "No encontré una copia de KLK en esta cuenta Google.": ["I could not find a KLK backup in this Google account.", "Aucune sauvegarde KLK n’a été trouvée dans ce compte Google."],
+    "El índice de la copia no se puede leer.": ["The backup index cannot be read.", "Impossible de lire l’index de la sauvegarde."],
+    "La copia pertenece a otra cuenta KLK o no tiene un formato compatible.": ["This backup belongs to another KLK account or uses an unsupported format.", "Cette sauvegarde appartient à un autre compte KLK ou son format n’est pas compatible."],
+    "No se pudo descifrar la copia. Comprueba la clave de respaldo.": ["Could not decrypt the backup. Check the backup password.", "Impossible de déchiffrer la sauvegarde. Vérifiez le mot de passe."],
+    "El contenido de la copia no corresponde a esta cuenta KLK.": ["The backup contents do not match this KLK account.", "Le contenu de la sauvegarde ne correspond pas à ce compte KLK."],
+    "Eliminando la copia guardada en Google Drive…": ["Deleting the backup stored in Google Drive…", "Suppression de la sauvegarde stockée dans Google Drive…"],
+    "Se eliminó la copia de KLK de Google Drive.": ["The KLK backup was deleted from Google Drive.", "La sauvegarde KLK a été supprimée de Google Drive."],
+    "Se desconectó Google Drive de KLK. La copia guardada no se borró.": ["Google Drive was disconnected from KLK. The stored backup was not deleted.", "Google Drive a été déconnecté de KLK. La sauvegarde stockée n’a pas été supprimée."],
+    "Google Drive no pudo devolver la dirección de carga reanudable.": ["Google Drive did not return the resumable upload address.", "Google Drive n’a pas renvoyé l’adresse de téléversement reprenable."],
+    "No se pudo leer un adjunto de Supabase.": ["Could not read an attachment from Supabase.", "Impossible de lire une pièce jointe depuis Supabase."],
+    "No se pudo preparar la restauración en Supabase.": ["Could not prepare the restore in Supabase.", "Impossible de préparer la restauration dans Supabase."],
+    "La copia cifrada de KLK de esta cuenta Google se eliminará permanentemente. Esta acción no borra tus chats ni los medios que sigan en KLK.": ["The encrypted KLK backup in this Google account will be permanently deleted. This does not delete your chats or media that remain in KLK.", "La sauvegarde chiffrée KLK de ce compte Google sera supprimée définitivement. Cette action ne supprime ni vos discussions ni les médias encore présents dans KLK."]
   };
 
   let language = "es";
@@ -307,6 +332,12 @@
     else if (language === "en") document.title = "KLK Familia";
     else document.title = "KLK Familia";
   }
+
+  window.klkTranslate = function (source) {
+    const match = translations[String(source).trim()];
+    if (!match) return String(source);
+    return language === "es" ? String(source) : match[language === "en" ? 0 : 1];
+  };
 
   function init() {
     const selector = document.getElementById("settingAppLanguage");
