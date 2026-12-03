@@ -1661,6 +1661,7 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),textarea,se
  </div></details><details class="settingsGroup"><summary><span class="settingsGroupIcon">♿</span><span><strong>Accesibilidad</strong><small>Contraste y movimiento</small></span><b>⌄</b></summary><div class="settingsGroupBody"><h3>♿ Accesibilidad</h3>
  <div class="settingRow"><span>Contraste alto</span><input id="settingHighContrast" type="checkbox"></div>
  <div class="settingRow"><span>Reducir animaciones</span><input id="settingReduceMotion" type="checkbox"></div>
+ <div class="settingRow"><span>Fondo animado en los chats</span><input id="settingLiveChatBackground" type="checkbox" checked></div>
  </div></details><details class="settingsGroup"><summary><span class="settingsGroupIcon">💾</span><span><strong>Copia de ajustes</strong><small>Guardar o restaurar preferencias</small></span><b>⌄</b></summary><div class="settingsGroupBody"><h3>💾 Copia de ajustes</h3>
  <p class="hint">En Android, KLK puede incluir las preferencias locales en la copia de seguridad del dispositivo asociada a tu cuenta de Google, si activas la copia de seguridad de Android en los ajustes del teléfono. Los chats se sincronizan al iniciar sesión en KLK; las fotos y otros archivos multimedia no se incluyen en esta copia local. También puedes exportar o importar tus preferencias manualmente.</p>
  <div class="settingRow"><span>Exportar ajustes</span><button id="exportSettings" type="button" style="width:auto;margin:0;padding:9px 12px">Guardar copia</button></div>
@@ -3723,7 +3724,7 @@ if (window.matchMedia("(display-mode: standalone)").matches || window.navigator.
 <script>
 (function(){
  const $=id=>document.getElementById(id);
- const defaults={sound:true,vibration:true,preview:true,messageTone:"classic",callTone:"bell",textSize:"15",theme:"light",accent:"teal",density:"comfortable",wallpaper:"pattern",bubbleStyle:"classic",outgoingColor:"green",lastSeen:true,readReceipts:true,autoDownload:false,highContrast:false,reduceMotion:false};
+ const defaults={sound:true,vibration:true,preview:true,messageTone:"classic",callTone:"bell",textSize:"15",theme:"light",accent:"teal",density:"comfortable",wallpaper:"pattern",bubbleStyle:"classic",outgoingColor:"green",lastSeen:true,readReceipts:true,autoDownload:false,highContrast:false,reduceMotion:false,liveChatBackground:true};
  let prefs={...defaults};
  try{prefs={...defaults,...JSON.parse(localStorage.getItem("klk-settings")||"{}")};}catch(e){}
 
@@ -3797,7 +3798,7 @@ if (window.matchMedia("(display-mode: standalone)").matches || window.navigator.
  function effectiveTheme(){return prefs.theme==="system"?(window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"):prefs.theme;}
  function apply(){
   const root=document.documentElement, dark=effectiveTheme()==="dark", accent=accents[prefs.accent]||accents.teal;
-  root.dataset.theme=dark?"dark":"light";root.dataset.density=prefs.density==="compact"?"compact":"comfortable";
+  root.dataset.theme=dark?"dark":"light";root.dataset.density=prefs.density==="compact"?"compact":"comfortable";root.dataset.futuristic="true";root.dataset.liveChatBackground=prefs.liveChatBackground?"true":"false";root.dataset.reduceMotion=prefs.reduceMotion?"true":"false";root.dataset.wallpaper=prefs.wallpaper||"pattern";
   root.style.setProperty("--klk-accent",dark?accent[0]:accent[0]);root.style.setProperty("--klk-soft",dark?accent[0]+"33":accent[1]);
   const wallpapers={pattern:"radial-gradient(#c9d2d0 0.7px,transparent 0.7px)",plain:"none",gradient:"linear-gradient(135deg,rgba(7,94,84,.10),rgba(120,150,180,.12))",blue:"radial-gradient(circle at 15% 20%,rgba(80,160,230,.18) 0 2px,transparent 3px),linear-gradient(135deg,#eaf5ff,#f7fbff)",sunset:"linear-gradient(135deg,rgba(255,174,120,.22),rgba(194,145,230,.20),rgba(255,225,170,.20))",hearts:"radial-gradient(circle at 20% 25%,rgba(220,90,130,.12) 0 5px,transparent 6px),radial-gradient(circle at 75% 70%,rgba(220,90,130,.10) 0 5px,transparent 6px)",nature:"radial-gradient(circle at 20% 30%,rgba(70,150,95,.15) 0 3px,transparent 4px),linear-gradient(135deg,#edf7ed,#f8fbf4)",night:"radial-gradient(circle at 20% 25%,rgba(170,180,255,.18) 0 1px,transparent 2px),linear-gradient(135deg,#26334d,#34445e)"};
   root.style.setProperty("--klk-wallpaper",wallpapers[prefs.wallpaper]||wallpapers.pattern);
@@ -3810,7 +3811,7 @@ if (window.matchMedia("(display-mode: standalone)").matches || window.navigator.
   $("settingMessageTone").value=prefs.messageTone||"classic";$("settingCallTone").value=prefs.callTone||"bell";
   $("settingTextSize").value=prefs.textSize;$("settingTheme").value=prefs.theme;$("settingAccent").value=prefs.accent;$("settingDensity").value=prefs.density;$("settingWallpaper").value=prefs.wallpaper;$("settingBubbleStyle").value=prefs.bubbleStyle||"classic";$("settingOutgoingColor").value=prefs.outgoingColor||"green";
   $("settingLastSeen").checked=!!prefs.lastSeen;$("settingReadReceipts").checked=!!prefs.readReceipts;$("settingAutoDownload").checked=!!prefs.autoDownload;
-  $("settingHighContrast").checked=!!prefs.highContrast;$("settingReduceMotion").checked=!!prefs.reduceMotion;
+  $("settingHighContrast").checked=!!prefs.highContrast;$("settingReduceMotion").checked=!!prefs.reduceMotion;$("settingLiveChatBackground").checked=!!prefs.liveChatBackground;
   root.dataset.contrast=prefs.highContrast?"high":"normal";
   let motionStyle=$("klkReduceMotionStyle");
   if(!motionStyle){motionStyle=document.createElement("style");motionStyle.id="klkReduceMotionStyle";document.head.appendChild(motionStyle);}
@@ -3819,7 +3820,7 @@ if (window.matchMedia("(display-mode: standalone)").matches || window.navigator.
   document.body.style.fontSize=prefs.textSize+"px";
  }
  function save(){try{localStorage.setItem("klk-settings",JSON.stringify(prefs));}catch(e){$("settingsStatus").textContent="No se pudieron guardar los cambios en este teléfono.";}apply();$("settingsStatus").textContent="Ajustes guardados automáticamente en este teléfono.";}
- [["settingSound","sound"],["settingVibration","vibration"],["settingPreview","preview"],["settingLastSeen","lastSeen"],["settingReadReceipts","readReceipts"],["settingAutoDownload","autoDownload"],["settingHighContrast","highContrast"],["settingReduceMotion","reduceMotion"]].forEach(([id,key])=>$(id).addEventListener("change",()=>{prefs[key]=$(id).checked;save();}));
+ [["settingSound","sound"],["settingVibration","vibration"],["settingPreview","preview"],["settingLastSeen","lastSeen"],["settingReadReceipts","readReceipts"],["settingAutoDownload","autoDownload"],["settingHighContrast","highContrast"],["settingReduceMotion","reduceMotion"],["settingLiveChatBackground","liveChatBackground"]].forEach(([id,key])=>$(id).addEventListener("change",()=>{prefs[key]=$(id).checked;save();}));
  [["settingTextSize","textSize"],["settingTheme","theme"],["settingAccent","accent"],["settingDensity","density"],["settingWallpaper","wallpaper"],["settingBubbleStyle","bubbleStyle"],["settingOutgoingColor","outgoingColor"],["settingMessageTone","messageTone"],["settingCallTone","callTone"]].forEach(([id,key])=>$(id).addEventListener("change",e=>{prefs[key]=e.target.value;save();}));
   $("closeSettings").addEventListener("click",()=>{$("settingsPanel").style.display="none";});
   $("settingsDisappearingToggle").addEventListener("click",()=>{if(!activeConversationId){$("settingsStatus").textContent="Abre primero una conversación para configurar mensajes temporales.";return;} $("settingsPanel").style.display="none";const panel=$("disappearingPanel");panel.hidden=false;watchDisappearingSettings();});
@@ -5400,4 +5401,5 @@ html body #chat.room-open .chatTop .muted,html body #chat.room-open .chatTop .kl
 <link rel="stylesheet" href="./status-preview-design.css?v=442">
 <link rel="stylesheet" href="./status-touch-ui.css?v=440">
 <script src="./status-music-picker.js?v=440"></script>
+<link rel="stylesheet" href="./futuristic-ui-v1.css?v=1">
 </body></html>
