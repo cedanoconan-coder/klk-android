@@ -6,14 +6,14 @@ if not manifest.is_file():
     raise SystemExit("No se encontró AndroidManifest.xml generado por Capacitor.")
 
 source = manifest.read_text(encoding="utf-8")
-match = re.search(r"<application\\b[^>]*>", source)
+match = re.search(r"<application\b[^>]*>", source)
 if not match:
     raise SystemExit("No se encontró la etiqueta <application> en AndroidManifest.xml.")
 
 application = match.group(0)
 
 def set_attribute(tag: str, name: str, value: str) -> str:
-    pattern = re.compile(rf'\\s{re.escape(name)}="[^"]*"')
+    pattern = re.compile(rf'\s{re.escape(name)}="[^"]*"')
     replacement = f' {name}="{value}"'
     if pattern.search(tag):
         return pattern.sub(replacement, tag, count=1)
@@ -30,7 +30,6 @@ xml_dir.mkdir(parents=True, exist_ok=True)
 
 backup_rules = """<?xml version="1.0" encoding="utf-8"?>
 <full-backup-content>
-    <!-- Respalda preferencias locales de la app y los ajustes guardados por Capacitor. -->
     <include domain="root" path="app_webview/Default/Local Storage/" />
     <include domain="sharedpref" path="." />
 </full-backup-content>
