@@ -20,7 +20,7 @@
 
   function setStatus(message) {
     const status = $("settingsStatus");
-    if (status) status.textContent = tr(message);
+    if (status) status.textContent = message;
   }
 
   function currentUser() {
