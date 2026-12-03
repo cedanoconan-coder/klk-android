@@ -1663,7 +1663,11 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),textarea,se
  <div class="settingRow"><span>Reducir animaciones</span><input id="settingReduceMotion" type="checkbox"></div>
  <div class="settingRow"><span>Fondo animado en los chats</span><input id="settingLiveChatBackground" type="checkbox" checked></div>
  </div></details><details class="settingsGroup"><summary><span class="settingsGroupIcon">💾</span><span><strong>Copia de ajustes</strong><small>Guardar o restaurar preferencias</small></span><b>⌄</b></summary><div class="settingsGroupBody"><h3>💾 Copia de ajustes</h3>
- <p class="hint">En Android, KLK puede incluir las preferencias locales en la copia de seguridad del dispositivo asociada a tu cuenta de Google, si activas la copia de seguridad de Android en los ajustes del teléfono. Los chats se sincronizan al iniciar sesión en KLK; las fotos y otros archivos multimedia no se incluyen en esta copia local. También puedes exportar o importar tus preferencias manualmente.</p>
+ <p class="hint">Android puede incluir tus preferencias en la copia del dispositivo de tu cuenta Google. Para guardar los adjuntos de tus chats en Drive, usa la copia cifrada de medios de KLK. Los mensajes siguen sincronizados con KLK.</p>
+ <p class="hint">La copia de Drive queda en la carpeta privada de KLK. Crea una clave de al menos 12 caracteres y guárdala: solo esa clave permite descifrar y restaurar los archivos. La copia es manual; restaurar medios requiere que el almacenamiento de KLK esté disponible.</p>
+ <div class="settingRow"><span>Respaldar fotos, audios y archivos</span><button id="backupMediaGoogleDrive" type="button" style="width:auto;margin:0;padding:9px 12px">Guardar en Drive</button></div>
+ <div class="settingRow"><span>Recuperar medios del respaldo</span><button id="restoreMediaGoogleDrive" type="button" style="width:auto;margin:0;padding:9px 12px">Restaurar medios</button></div>
+ <div class="settingRow"><span>Cuenta conectada</span><button id="disconnectMediaGoogleDrive" class="secondary" type="button" style="width:auto;margin:0;padding:9px 12px">Desconectar Drive</button></div>
  <div class="settingRow"><span>Exportar ajustes</span><button id="exportSettings" type="button" style="width:auto;margin:0;padding:9px 12px">Guardar copia</button></div>
  <div class="settingRow"><span>Importar ajustes</span><button id="importSettings" type="button" style="width:auto;margin:0;padding:9px 12px">Restaurar copia</button></div>
  <input id="settingsBackupFile" type="file" accept="application/json,.json" hidden>
@@ -2909,6 +2913,8 @@ function loadMessages() {
   for (const doc of snapshot.docs.slice().reverse()) {
    if (activeConversationId !== conversationId) return;
    const data = doc.data({serverTimestamps:"estimate"}), item = document.createElement("div");
+   const restoredMedia=window.klkDriveMediaOverrides&&window.klkDriveMediaOverrides[conversationId+":"+doc.id];
+   if(restoredMedia&&data.storagePath){data.storagePath=restoredMedia.storagePath||data.storagePath;data.mimeType=restoredMedia.mimeType||data.mimeType;data.fileName=restoredMedia.fileName||data.fileName;data.size=restoredMedia.size||data.size;}
    if (data.expiresAt && typeof data.expiresAt.toDate === "function" && data.expiresAt.toDate().getTime() <= Date.now()) continue;
    if (Array.isArray(data.deletedFor) && auth.currentUser && data.deletedFor.includes(auth.currentUser.uid)) continue;
    item.className = "msg" + (auth.currentUser && data.uid === auth.currentUser.uid ? " mine" : "");
@@ -5402,4 +5408,5 @@ html body #chat.room-open .chatTop .muted,html body #chat.room-open .chatTop .kl
 <link rel="stylesheet" href="./status-touch-ui.css?v=440">
 <script src="./status-music-picker.js?v=440"></script>
 <link rel="stylesheet" href="./futuristic-ui-v1.css?v=1">
+<script src="./google-drive-backup.js?v=1"></script>
 </body></html>
