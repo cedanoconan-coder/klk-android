@@ -2,7 +2,7 @@
 
 ## Estado
 
-Fundamento técnico en preparación. La rama feature/web-e2ee-bootstrap no activa cifrado en los chats y no debe publicarse como versión E2EE.
+Primer componente de servidor añadido en feature/web-e2ee-bootstrap: registro de dispositivo, listado de claves por conversación, reclamo atómico de clave de un solo uso y revocación de dispositivo. No está desplegado en Firebase; la rama no activa cifrado en los chats y no debe publicarse como versión E2EE.
 
 ## Decisión de arquitectura
 
@@ -14,15 +14,15 @@ Fundamento técnico en preparación. La rama feature/web-e2ee-bootstrap no activ
 
 ## Adaptación necesaria en Firebase
 
-Implementar operaciones autenticadas para:
+El primer corte ya implementa estas operaciones autenticadas:
 
-1. Registrar y rotar claves públicas y claves de un solo uso por dispositivo.
-2. Consultar dispositivos y reclamar una clave de un solo uso de forma atómica.
-3. Encolar, recibir y confirmar mensajes de dispositivo a dispositivo cifrados.
-4. Rechazar escrituras de otro usuario, claves duplicadas, solicitudes fuera de cuota y mensajes con destinatario que no sea miembro del chat.
-5. Expirar claves reclamadas y elementos de entrega temporales según una política explícita.
+1. Registrar claves públicas y claves de un solo uso por dispositivo; las claves de identidad se fijan por dispositivo y las preclaves repetidas se rechazan.
+2. Consultar dispositivos solo si ambos usuarios comparten conversación directa o grupo, y reclamar una clave de un solo uso dentro de una transacción.
+3. Revocar dispositivos propios.
+4. Pendiente: encolar, recibir y confirmar mensajes cifrados entre dispositivos.
+5. Pendiente: añadir límites de uso y política de expiración para claves y entregas.
 
-El cliente procesará las solicitudes salientes del motor criptográfico, enviará cada resultado a Firebase y confirmará el resultado al motor. Firebase no ejecutará operaciones criptográficas ni tendrá las claves privadas.
+El cliente procesará las solicitudes salientes del motor criptográfico, enviará cada resultado a Firebase y confirmará el resultado al motor. Firebase no ejecutará operaciones criptográficas ni tendrá las claves privadas. Los endpoints añadidos aún requieren revisión, despliegue y conexión desde el cliente web.
 
 ## Formato de mensajes
 
