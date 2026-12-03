@@ -9,6 +9,52 @@
  let callRole=null, callMode="audio", callState=null, callStarting=false, remoteCandidatesUnsub=null, localCandidatesUnsub=null, queuedCandidates=[];
  let incomingCall=null, incomingDocUnsub=null, ringTimeout=null, muted=false, cameraOff=false, cameraFacingMode="user", ending=false, pendingLocalCandidates=[];
  const overlay=$("callOverlay");
+ let callSecurityPoll=null;
+ function ensureCallSecurityStatus(){
+  let badge=$("callSecurityStatus");
+  if(!badge&&overlay){
+   badge=document.createElement("p");
+   badge.id="callSecurityStatus";
+   badge.setAttribute("role","status");
+   badge.setAttribute("aria-live","polite");
+   badge.style.cssText="margin:4px 12px;padding:7px 10px;border-radius:10px;background:#14251dcc;color:#fff;font-size:12px;text-align:center";
+   $("callStatus")?.insertAdjacentElement("afterend",badge);
+  }
+  return badge;
+ }
+ async function getCallEncryptionReport(active=peer){
+  if(!active||active.signalingState==="closed")return {ok:false,detail:"No hay una llamada activa para comprobar."};
+  if(active.connectionState!=="connected"||!["connected","completed"].includes(active.iceConnectionState)){
+   return {ok:false,detail:"La llamada todavía no está conectada; el estado del cifrado no se confirma."};
+  }
+  try{
+   const stats=await active.getStats();
+   const transports=[];
+   stats.forEach(item=>{if(item.type==="transport"&&typeof item.dtlsState==="string")transports.push(item.dtlsState);});
+   if(transports.length&&transports.every(state=>state==="connected")){
+    return {ok:true,detail:"Audio y video cifrados por DTLS-SRTP. La identidad del contacto no se verifica aquí."};
+   }
+   if(transports.includes("failed")||transports.includes("closed")){
+    return {ok:false,detail:"No se pudo confirmar un transporte DTLS activo."};
+   }
+   return {ok:false,detail:"El dispositivo no expone un estado DTLS conectado; no se puede confirmar el cifrado de esta llamada."};
+  }catch(error){
+   return {ok:false,detail:"No se pudo leer el estado de seguridad de esta llamada."};
+  }
+ }
+ async function refreshCallSecurityStatus(){
+  const badge=ensureCallSecurityStatus();
+  if(!badge)return;
+  const active=peer;
+  if(!active||active.signalingState==="closed"){badge.hidden=true;return;}
+  badge.hidden=false;
+  badge.textContent="Comprobando el cifrado de la llamada…";
+  const report=await getCallEncryptionReport(active);
+  if(peer!==active)return;
+  badge.textContent=(report.ok?"🔒 ":"⚠ ")+report.detail;
+  badge.style.background=report.ok?"#125c35e8":"#714008e8";
+ }
+ window.klkGetCallEncryptionReport=getCallEncryptionReport;
  // Keep the visual theme separate from call signaling and media handling.
  if(!document.getElementById("klkPurpleCallTheme")){
   const theme=document.createElement("link");
@@ -568,6 +614,8 @@
   $("localVideo").style.display=callMode==="video"?"block":"none";klkUpdateMirrorPreview();
  }
  function cleanup(){
+  if(callSecurityPoll!==null){window.clearInterval(callSecurityPoll);callSecurityPoll=null;}
+  const securityBadge=$("callSecurityStatus");if(securityBadge){securityBadge.hidden=true;securityBadge.textContent="";}
   klkRestore();
   if(klkLooksTimer){clearInterval(klkLooksTimer);klkLooksTimer=null}klkLooksRemote.style.display="none";klkLooksRemote.replaceChildren();klkLooksSelected="";klkLooksTray.style.display="none";klkLooksPreview.style.display="none";klkLooksButton.style.display="none";klkStopReactionRepeat();klkReactionBar.style.display="none";klkReactionLayer.replaceChildren();klkReactionChannel=null;
   klkSetIncomingSwipe(false);klkStopOutgoingRing();klkPeerUid=null;klkResetVideoLayout();callStarting=false;
@@ -594,6 +642,10 @@
  }
  function createPeer(){
   peer=new RTCPeerConnection(ICE_CONFIG);
+  ensureCallSecurityStatus();
+  if(callSecurityPoll!==null)window.clearInterval(callSecurityPoll);
+  callSecurityPoll=window.setInterval(()=>{if(peer)refreshCallSecurityStatus();},1800);
+  peer.oniceconnectionstatechange=()=>refreshCallSecurityStatus();
   peer.ondatachannel=event=>{if(event.channel.label==="klk-reactions")klkAttachReactionChannel(event.channel)};
   if(callRole==="caller"&&callMode==="video")klkAttachReactionChannel(peer.createDataChannel("klk-reactions"));
   localStream.getTracks().forEach(track=>{const sender=peer.addTrack(track,localStream);if(track.kind==="video"){klkTuneCallVideo(track);klkTuneCallSender(sender)}});
@@ -657,6 +709,7 @@
   const clearConnectionWarning=()=>{if(connectionWarningTimer!==null){clearTimeout(connectionWarningTimer);connectionWarningTimer=null;}};
   peer.onconnectionstatechange=()=>{
    const current=peer;if(!current)return;
+   refreshCallSecurityStatus();
    const state=current.connectionState;
    if(state==="connected"){clearConnectionWarning();$("callStatus").textContent=callMode==="video"?"Videollamada conectada":"Llamada conectada";return;}
    if(state==="disconnected"){
@@ -865,6 +918,8 @@
   }
   add("STUN",true,"servidores públicos configurados");
   add("TURN",configuredTurn.length>0,configuredTurn.length?"servidor TURN configurado":"no configurado; algunas redes pueden impedir la conexión");
+  const encryption=await getCallEncryptionReport();
+  add("Cifrado de llamada",encryption.ok,encryption.detail);
   output.textContent=checks.join("\n");
   output.style.whiteSpace="pre-line";
   setStatus("Diagnóstico terminado. Las llamadas todavía deben probarse entre dos teléfonos.");
