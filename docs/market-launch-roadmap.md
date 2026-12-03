@@ -62,3 +62,12 @@ Cuando vuelva el acceso al proyecto Supabase:
 ## Criterio de salida
 
 KLK no está lista para un lanzamiento comercial amplio mientras sigan pendientes el E2EE o una explicación y decisión de producto explícita sobre el acceso del servidor, el borrado efectivo, la recuperación de conversaciones, las pruebas físicas, el servicio de medios y los documentos de soporte/legal. Mantener la distribución cerrada hasta cerrar estos puntos.
+
+
+## Verificaciones manuales recientes
+
+- Conan probó llamadas de voz y video entre dos teléfonos Android: ambas funcionan. Esto confirma la función y la conexión, pero no inspecciona por sí solo el estado DTLS-SRTP. La rama de preparación ahora añade un indicador en la pantalla de llamada y al diagnóstico para mostrar el estado que expone WebRTC, sin declarar verificada la identidad del contacto.
+- En un teléfono se abrió el formulario de denuncia y se vieron las opciones de motivo. Aún no se envió una denuncia de prueba ni se confirmó el procesamiento administrativo.
+- Conan confirmó que las fotos y notas de voz funcionaban antes de la restricción de Supabase. No se deben contar como funciones inexistentes; falta repetir la carga y recepción cuando el proyecto vuelva a estar activo.
+- La solicitud de eliminación sigue siendo una cola de revisión: todavía no existe borrado automatizado. Antes de implementarlo se deben decidir retención de mensajes compartidos/grupales, tratamiento de denuncias y borrado de medios.
+- El cifrado de extremo a extremo de chats sigue pendiente de elegir una biblioteca/protocolo compatible, completar revisión de licencia, implementar y auditar. No se añade cifrado casero ni una etiqueta engañosa.
