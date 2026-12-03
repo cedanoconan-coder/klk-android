@@ -408,6 +408,16 @@
     setStatus("Restauración terminada: " + restored + " archivos recuperados" + (skipped ? " y " + skipped + " omitidos." : "."));
   }
 
+  async function deleteBackup() {
+    if (!window.confirm("¿Eliminar de forma permanente la copia cifrada de KLK de esta cuenta Google? Esta acción no borra tus chats ni los medios que sigan en KLK.")) return;
+    setStatus("Eliminando la copia guardada en Google Drive…");
+    const token = await authorize();
+    const media = await listFiles(token, "appProperties has { key='klkBackup' and value='media' }");
+    const manifests = await listFiles(token, "appProperties has { key='klkBackup' and value='manifest' }");
+    await Promise.all([...media, ...manifests].map(file => deleteFile(token, file.id)));
+    setStatus("Se eliminó la copia de KLK de Google Drive.");
+  }
+
   async function disconnectGoogle() {
     if (!plugin || typeof plugin.disconnect !== "function") throw new Error("Google Drive solo está disponible en el APK Android.");
     await plugin.disconnect();
@@ -418,6 +428,7 @@
     const backup = $("backupMediaGoogleDrive");
     const restore = $("restoreMediaGoogleDrive");
     const disconnect = $("disconnectMediaGoogleDrive");
+    const removeBackup = $("deleteMediaGoogleDrive");
     if (!backup || backup.dataset.ready === "true") return;
     backup.dataset.ready = "true";
     backup.addEventListener("click", async () => {
@@ -433,6 +444,12 @@
       try { await restoreMedia(); }
       catch (error) { setStatus("No se pudo restaurar la copia: " + (error?.message || "error desconocido")); }
       finally { restore.disabled = false; if (backup) backup.disabled = false; }
+    });
+    removeBackup?.addEventListener("click", async () => {
+      removeBackup.disabled = true;
+      try { await deleteBackup(); }
+      catch (error) { setStatus("No se pudo eliminar la copia: " + (error?.message || "error desconocido")); }
+      finally { removeBackup.disabled = false; }
     });
     disconnect?.addEventListener("click", async () => {
       disconnect.disabled = true;
