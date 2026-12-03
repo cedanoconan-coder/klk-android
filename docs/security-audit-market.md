@@ -47,9 +47,9 @@ La evaluación para una futura integración está en `docs/e2ee-integration-asse
 
 ## Pruebas automatizadas de esta rama
 
-- `npm run test:rules`: 48 pruebas aprobadas en Firestore Emulator.
+- `npm run test:rules`: 49 pruebas aprobadas en Firestore Emulator.
 - `npm run test:functions`: 5 pruebas de generación de invitaciones y cuotas aprobadas.
-- La mensajería Nearby se retiró del producto; esas cinco pruebas pertenecían al estado anterior y no se ejecutan en esta rama sincronizada.
+- La mensajería Nearby se retiró del producto; sus pruebas históricas ya no se ejecutan en esta rama sincronizada.
 - 34 scripts inline de `index.html` y archivos JS revisados pasan `node --check`.
 
 Estas pruebas no confirman despliegues en Firebase/Supabase ni sustituyen pruebas con dos teléfonos reales y varias cuentas.
