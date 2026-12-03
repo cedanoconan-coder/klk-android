@@ -23,7 +23,7 @@
   }
 
   function currentUser() {
-    const user = window.auth && window.auth.currentUser;
+    const user = typeof auth !== "undefined" && auth.currentUser;
     if (!user) throw new Error("Inicia sesión en KLK antes de respaldar tus archivos.");
     return user;
   }
@@ -404,7 +404,7 @@
       }
     }
     saveOverrides(overrides);
-    if (window.activeConversationId && typeof window.loadMessages === "function") window.loadMessages();
+    if (typeof window.loadMessages === "function") window.loadMessages();
     setStatus("Restauración terminada: " + restored + " archivos recuperados" + (skipped ? " y " + skipped + " omitidos." : "."));
   }
 
