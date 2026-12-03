@@ -11,9 +11,13 @@ Los cambios de seguridad siguientes están preparados en el PR de lanzamiento, q
 - Invitaciones y creación de conversaciones nuevas pasan por callables autenticadas con límites de cinco invitaciones y diez conversaciones por cuenta cada 24 horas. La regla de Firestore niega la creación directa del cliente.
 - Las solicitudes de eliminación exigen reautenticación reciente y quedan en una cola privada. La función actual **no elimina** la cuenta ni sus datos.
 - Aviso técnico visible: KLK no ofrece cifrado de extremo a extremo verificado. Firestore y Supabase pueden acceder técnicamente al contenido según los permisos de infraestructura.
-- Pruebas locales de esta rama: 48 reglas de Firestore, 5 pruebas de funciones, 5 pruebas de mensajería Nearby y sintaxis de 34 scripts inline aprobadas.
+- En el commit anterior a esta sincronización, CI pasó 48 reglas, 5 pruebas de funciones, 5 pruebas Nearby y sintaxis de 34 scripts inline. La función Nearby fue retirada por decisión de producto y sus pruebas ya no forman parte de esta rama sincronizada.
 
 Nada de lo anterior confirma que las Functions, las reglas o la Edge Function de Supabase estén desplegadas en producción.
+
+## Alcance actual
+
+La mensajería sin internet mediante KLK Puente/Nearby está pospuesta y se retiró del cliente y del flujo de compilación. Los mensajes usan Firebase y requieren conexión. No se debe contar Nearby como una función activa ni volver a integrarla sin una nueva decisión.
 
 ## Siguiente trabajo técnico
 

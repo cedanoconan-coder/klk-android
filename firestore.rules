@@ -575,7 +575,10 @@ service cloud.firestore {
       function callParticipant() {
         return signedIn() && (resource.data.callerUid == request.auth.uid || resource.data.calleeUid == request.auth.uid);
       }
-      allow get: if callParticipant();
+      function callConversationMember() {
+        return isConversationMember(resource.data.conversationId);
+      }
+      allow get: if callParticipant() && callConversationMember();
       allow list: if signedIn() && (resource.data.calleeUid == request.auth.uid || resource.data.callerUid == request.auth.uid);
       allow create: if signedIn()
         && request.resource.data.keys().hasOnly(['callerUid','calleeUid','conversationId','mode','status','offer','createdAt','updatedAt'])
@@ -602,6 +605,7 @@ service cloud.firestore {
         && request.resource.data.createdAt == resource.data.createdAt
         && (
           (request.auth.uid == resource.data.calleeUid
+            && callConversationMember()
             && resource.data.status == 'ringing'
             && request.resource.data.status == 'active'
             && request.resource.data.answer is map
@@ -610,6 +614,7 @@ service cloud.firestore {
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['answer','status','connectedAt','updatedAt']))
           ||
           (request.auth.uid == resource.data.calleeUid
+            && callConversationMember()
             && resource.data.status == 'ringing'
             && request.resource.data.status == 'rejected'
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','updatedAt']))
@@ -623,7 +628,8 @@ service cloud.firestore {
       match /{candidateCollection}/{candidateId} {
         function parentCallParticipant() {
           let parentCall = get(/databases/$(database)/documents/calls/$(callId)).data;
-          return signedIn() && (parentCall.callerUid == request.auth.uid || parentCall.calleeUid == request.auth.uid);
+          return signedIn() && (parentCall.callerUid == request.auth.uid || parentCall.calleeUid == request.auth.uid)
+            && isConversationMember(parentCall.conversationId);
         }
         allow read: if parentCallParticipant();
         allow create: if parentCallParticipant()
@@ -702,6 +708,12 @@ service cloud.firestore {
           && request.resource.data.createdAt == request.time;
         allow update, delete: if false;
       }
+    }
+
+    // La nueva cola de reportes se escribe exclusivamente mediante submitAbuseReport.
+    // Bloquea la ruta histórica para que ningún cliente evada sus límites ni cree reportes sin revisión.
+    match /accountReports/{reporterUid}/reports/{targetUid} {
+      allow read, write: if false;
     }
 
     // The legacy global /messages collection is intentionally inaccessible.

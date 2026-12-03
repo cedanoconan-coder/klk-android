@@ -391,15 +391,17 @@ test("admin can list activated users but other users cannot", async () => {
 });
 
 
-test("denuncias y solicitudes de eliminación no se pueden consultar ni falsificar desde clientes", async () => {
+test("las colas de denuncias y eliminación son privadas para clientes", async () => {
   const owner = testEnv.authenticatedContext("member-1").firestore();
   const outsider = testEnv.authenticatedContext("member-2").firestore();
   await assertFails(setDoc(doc(owner, "abuseReports/report-1"), { reporterUid:"member-1", targetUid:"member-2" }));
   await assertFails(getDoc(doc(owner, "abuseReports/report-1")));
   await assertFails(setDoc(doc(owner, "accountDeletionRequests/request-1"), { uid:"member-1" }));
   await assertFails(getDoc(doc(outsider, "accountDeletionStatus/member-1")));
+  await assertFails(setDoc(doc(owner, "accountReports/member-1/reports/member-2"), {
+    reporterUid:"member-1", targetUid:"member-2", reason:"spam", details:"", relatedConversationId:"", createdAt:serverTimestamp()
+  }));
 });
-
 
 test("solo el backend puede crear invitaciones y leer sus cuotas", async () => {
   const db = testEnv.authenticatedContext("member-1").firestore();
@@ -410,4 +412,5 @@ test("solo el backend puede crear invitaciones y leer sus cuotas", async () => {
   }));
   await assertFails(getDoc(doc(db, "invitationRateLimits/member-1")));
   await assertFails(setDoc(doc(db, "invitationRateLimits/member-1"), {count:999}));
+});
 });

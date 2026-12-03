@@ -19,7 +19,7 @@ El repositorio oficial de Signal contiene el protocolo Signal y lo expone median
 - Cifrar el contenido antes de escribirlo en Firestore o subirlo a Supabase. Los medios deben ser ciphertext; las URL firmadas solo deben transportar ciphertext.
 - Mantener notificaciones sin texto ni datos sensibles en claro.
 - Un flujo de recuperación con clave que el servidor no pueda descifrar; explicar con claridad el riesgo de perderla.
-- Compatibilidad documentada con texto, adjuntos, reintentos offline y deduplicación; no bajar silenciosamente a mensajes en claro si falla el cifrado.
+- Compatibilidad documentada con texto, adjuntos, reintentos y deduplicación; la mensajería sin internet está pospuesta en el producto actual. No bajar silenciosamente a mensajes en claro si falla el cifrado.
 - Protocolo de grupo separado y revisado antes de cifrar chats grupales.
 - Revisión independiente de diseño y pruebas de claves sustituidas, replay, manipulación, degradación, cambio de dispositivo y restauración.
 
@@ -33,4 +33,4 @@ El repositorio oficial de Signal contiene el protocolo Signal y lo expone median
 
 ## No declarar terminado
 
-Un cifrado local aislado, TLS, URLs firmadas, Firebase Rules o el código de verificación de Nearby no equivalen a E2EE. La función Nearby existente transporta texto pero no valida criptográficamente la identidad Firebase del par; esa identidad debe estar ligada al protocolo de claves.
+Un cifrado local aislado, TLS, URLs firmadas o Firebase Rules no equivalen a E2EE. La función Nearby se retiró del producto; cualquier transporte futuro necesitaría vincular la identidad autenticada del par al protocolo de claves.
