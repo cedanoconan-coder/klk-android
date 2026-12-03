@@ -1,0 +1,103 @@
+/* KLK futuristic visual layer: calm aurora motion and glass-like controls. */
+:root[data-futuristic="true"]{
+  --klk-future-purple:#7155e8;
+  --klk-future-blue:#4c86f7;
+  --klk-future-cyan:#42c9d6;
+  --klk-future-ink:#15233d;
+}
+html[data-futuristic="true"] body{
+  background:linear-gradient(145deg,#f8f7ff 0%,#f3f8ff 52%,#f3fbff 100%);
+}
+html[data-futuristic="true"] #chat:not(.room-open) #homeView .homeTitle{
+  background:linear-gradient(110deg,#fbfaff 0%,#f4f7ff 55%,#effaff 100%)!important;
+  border-bottom:1px solid #dce5fb!important;
+}
+html[data-futuristic="true"] #chat:not(.room-open) #homeView .homeBottom{
+  background:#ffffffd9!important;
+  border-top:1px solid #dce5f6!important;
+  box-shadow:0 -8px 28px #687dc31a!important;
+  backdrop-filter:blur(16px);
+}
+html[data-futuristic="true"] #chat:not(.room-open) #homeView .homeBottom button.active{
+  background:linear-gradient(135deg,#eee8ff,#e4f3ff)!important;
+  color:#563cc8!important;
+  box-shadow:inset 0 0 0 1px #cfc6ff,0 4px 16px #7155e826!important;
+}
+html[data-futuristic="true"] #chat.room-open .chatTop{
+  background:linear-gradient(110deg,#fbfaff 0%,#f3f1ff 48%,#eef8ff 100%)!important;
+  border-bottom:1px solid #d9e1fa!important;
+  box-shadow:0 5px 22px #5368a51c;
+}
+html[data-futuristic="true"] #chat.room-open .chatTop,
+html[data-futuristic="true"] #chat.room-open .chatTop #chatTitle,
+html[data-futuristic="true"] #chat.room-open .chatTop #who,
+html[data-futuristic="true"] #chat.room-open .chatTop button{
+  color:var(--klk-future-ink)!important;
+}
+html[data-futuristic="true"] #chat.room-open .composer{
+  background:linear-gradient(110deg,#faf9ff 0%,#f2f6ff 55%,#effaff 100%)!important;
+  border-top:1px solid #dbe4f8!important;
+  box-shadow:0 -8px 24px #5368a514;
+}
+html[data-futuristic="true"] #chat.room-open .composer input,
+html[data-futuristic="true"] #chat.room-open .composer textarea{
+  border:1px solid #d9e0f4!important;
+  box-shadow:0 2px 10px #586fa012;
+}
+html[data-futuristic="true"] #messages{
+  position:relative;
+  background-color:var(--klk-message-bg,#f6f7f7)!important;
+  background-image:
+    radial-gradient(ellipse at 14% 18%,#8b77f52c 0%,transparent 42%),
+    radial-gradient(ellipse at 87% 78%,#49b8d52b 0%,transparent 44%),
+    var(--klk-wallpaper,none)!important;
+  background-size:230% 230%,230% 230%,100% 100%!important;
+  background-position:0% 0%,100% 100%,center!important;
+  animation:klkFutureAurora 34s ease-in-out infinite alternate;
+}
+@keyframes klkFutureAurora{
+  0%{background-position:0% 0%,100% 100%,center}
+  100%{background-position:100% 100%,0% 0%,center}
+}
+html[data-futuristic="true"] #messages .msg{
+  border:1px solid #d9e4f04d;
+  box-shadow:0 4px 15px #52689a14,0 1px 2px #0000000a;
+  border-radius:16px;
+  backdrop-filter:blur(8px);
+}
+html[data-futuristic="true"] #messages .msg.mine{
+  background:linear-gradient(140deg,#e7e2ff 0%,#e1f2ff 100%)!important;
+  border-color:#cfc9f966;
+}
+html[data-futuristic="true"][data-theme="dark"] body{
+  background:linear-gradient(145deg,#101827 0%,#111b2b 55%,#10222c 100%);
+}
+html[data-futuristic="true"][data-theme="dark"] #chat.room-open .chatTop,
+html[data-futuristic="true"][data-theme="dark"] #chat.room-open .composer{
+  background:linear-gradient(110deg,#171c31 0%,#17243a 55%,#122b35 100%)!important;
+  border-color:#34405e!important;
+}
+html[data-futuristic="true"][data-theme="dark"] #chat.room-open .chatTop,
+html[data-futuristic="true"][data-theme="dark"] #chat.room-open .chatTop #chatTitle,
+html[data-futuristic="true"][data-theme="dark"] #chat.room-open .chatTop #who,
+html[data-futuristic="true"][data-theme="dark"] #chat.room-open .chatTop button{
+  color:#edf2ff!important;
+}
+html[data-futuristic="true"][data-theme="dark"] #messages{
+  background-color:#111c2a!important;
+  background-image:
+    radial-gradient(ellipse at 14% 18%,#866ff532 0%,transparent 42%),
+    radial-gradient(ellipse at 87% 78%,#37a9c52c 0%,transparent 44%),
+    var(--klk-wallpaper,none)!important;
+}
+html[data-futuristic="true"][data-theme="dark"] #messages .msg.mine{
+  background:linear-gradient(140deg,#39305a 0%,#233d58 100%)!important;
+  color:#f5f3ff!important;
+}
+html[data-live-chat-background="false"] #messages,
+html[data-reduce-motion="true"] #messages{
+  animation:none!important;
+}
+@media(prefers-reduced-motion:reduce){
+  html[data-futuristic="true"] #messages{animation:none!important}
+}
