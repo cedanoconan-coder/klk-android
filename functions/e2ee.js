@@ -38,7 +38,6 @@ function validateRoomInput(data) {
 }
 
 async function assertSharedRoom(db, uid, peerUid, roomType, roomId) {
-  if (uid === peerUid) throw new HttpsError("invalid-argument", "No se pueden consultar las claves del mismo usuario.");
   const path = roomType === "direct"
     ? db.collection("conversations").doc(roomId)
     : db.collection("klkGroups").doc(roomId);
