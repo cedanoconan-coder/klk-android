@@ -7,6 +7,7 @@
   const ITERATIONS = 240000;
   const OVERRIDE_KEY = "klk-drive-media-overrides-v1";
   const $ = (id) => document.getElementById(id);
+  const tr = (message) => typeof window.klkTranslate === "function" ? window.klkTranslate(message) : message;
   let plugin = null;
 
   try {
@@ -19,21 +20,21 @@
 
   function setStatus(message) {
     const status = $("settingsStatus");
-    if (status) status.textContent = message;
+    if (status) status.textContent = tr(message);
   }
 
   function currentUser() {
     const user = typeof auth !== "undefined" && auth.currentUser;
-    if (!user) throw new Error("Inicia sesión en KLK antes de respaldar tus archivos.");
+    if (!user) throw new Error(tr("Inicia sesión en KLK antes de respaldar tus archivos."));
     return user;
   }
 
   async function authorize() {
     if (!plugin || typeof plugin.authorize !== "function") {
-      throw new Error("El respaldo de Google Drive solo está disponible en el APK Android actualizado.");
+      throw new Error(tr("El respaldo de Google Drive solo está disponible en el APK Android actualizado."));
     }
     const result = await plugin.authorize();
-    if (!result || !result.accessToken) throw new Error("Google no autorizó el acceso a Drive.");
+    if (!result || !result.accessToken) throw new Error(tr("Google no autorizó el acceso a Drive."));
     return result.accessToken;
   }
 
@@ -152,12 +153,12 @@
     const promptText = confirmPassphrase
       ? "Crea una clave de respaldo de al menos 12 caracteres. Guárdala fuera del teléfono; KLK no puede recuperarla."
       : "Escribe la clave que usaste al crear la copia de Google Drive.";
-    const passphrase = window.prompt(promptText);
+    const passphrase = window.prompt(tr(promptText));
     if (!passphrase) return null;
     if (confirmPassphrase) {
-      if (passphrase.length < 12) throw new Error("La clave debe tener al menos 12 caracteres.");
-      const confirmation = window.prompt("Vuelve a escribir la clave de respaldo.");
-      if (confirmation !== passphrase) throw new Error("Las claves no coinciden.");
+      if (passphrase.length < 12) throw new Error(tr("La clave debe tener al menos 12 caracteres."));
+      const confirmation = window.prompt(tr("Vuelve a escribir la clave de respaldo."));
+      if (confirmation !== passphrase) throw new Error(tr("Las claves no coinciden."));
     }
     return passphrase;
   }
@@ -227,7 +228,7 @@
     const user = currentUser();
     const passphrase = passphraseFromUser(true);
     if (!passphrase) return;
-    if (!crypto.subtle || !crypto.getRandomValues) throw new Error("Este teléfono no permite cifrar la copia de seguridad.");
+    if (!crypto.subtle || !crypto.getRandomValues) throw new Error(tr("Este teléfono no permite cifrar la copia de seguridad."));
     setStatus("Conectando con tu cuenta Google…");
     token = await authorize();
 
@@ -357,16 +358,16 @@
     const token = await authorize();
     const manifests = await listFiles(token, "appProperties has { key='klkBackup' and value='manifest' }");
     manifests.sort((a, b) => String(b.modifiedTime || "").localeCompare(String(a.modifiedTime || "")));
-    if (!manifests.length) throw new Error("No encontré una copia de KLK en esta cuenta Google.");
+    if (!manifests.length) throw new Error(tr("No encontré una copia de KLK en esta cuenta Google."));
     const latest = manifests[0];
     let header;
     try {
       header = JSON.parse(latest.description || "{}");
     } catch {
-      throw new Error("El índice de la copia no se puede leer.");
+      throw new Error(tr("El índice de la copia no se puede leer."));
     }
     if (header.format !== "klk-drive-media-backup-v1" || header.ownerUid !== user.uid) {
-      throw new Error("La copia pertenece a otra cuenta KLK o no tiene un formato compatible.");
+      throw new Error(tr("La copia pertenece a otra cuenta KLK o no tiene un formato compatible."));
     }
 
     const salt = base64ToBytes(header.salt);
@@ -378,10 +379,10 @@
       const clear = await decryptBytes(key, encryptedManifest, iv);
       manifest = JSON.parse(new TextDecoder().decode(clear));
     } catch {
-      throw new Error("No se pudo descifrar la copia. Comprueba la clave de respaldo.");
+      throw new Error(tr("No se pudo descifrar la copia. Comprueba la clave de respaldo."));
     }
     if (manifest.ownerUid !== user.uid || !Array.isArray(manifest.files)) {
-      throw new Error("El contenido de la copia no corresponde a esta cuenta KLK.");
+      throw new Error(tr("El contenido de la copia no corresponde a esta cuenta KLK."));
     }
 
     const overrides = readOverrides();
@@ -409,7 +410,7 @@
   }
 
   async function deleteBackup() {
-    if (!window.confirm("¿Eliminar de forma permanente la copia cifrada de KLK de esta cuenta Google? Esta acción no borra tus chats ni los medios que sigan en KLK.")) return;
+    if (!window.confirm(tr("¿Eliminar de forma permanente la copia cifrada de KLK de esta cuenta Google? Esta acción no borra tus chats ni los medios que sigan en KLK."))) return;
     setStatus("Eliminando la copia guardada en Google Drive…");
     const token = await authorize();
     const media = await listFiles(token, "appProperties has { key='klkBackup' and value='media' }");
