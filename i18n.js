@@ -224,7 +224,7 @@
     "Cerrar aviso": ["Close notice", "Fermer l’avis"],
     "KLK detectó un error que puede impedir el funcionamiento:": ["KLK detected an error that may prevent the app from working:", "KLK a détecté une erreur susceptible d’empêcher l’application de fonctionner :"],
     "La búsqueda y el envío de GIF se habilitarán al conectar un proveedor de GIF.": ["GIF search and sending will be available after connecting a GIF provider.", "La recherche et l’envoi de GIF seront disponibles après la connexion d’un fournisseur de GIF."],
-    "Crea una clave de al menos 12 caracteres y guárdala: solo esa clave permite descifrar y restaurar los archivos.": ["Create and keep a password of at least 12 characters; it is required to decrypt and restore the files.", "Créez et gardez un mot de passe d’au moins 12 caractères ; il est nécessaire pour déchiffrer et restaurer les fichiers."]
+    "Crea una clave de al menos 12 caracteres y guárdala: solo esa clave permite descifrar y restaurar los archivos.": ["Create and keep a password of at least 12 characters; it is required to decrypt and restore the files.", "Créez et gardez un mot de passe d’au moins 12 caractères ; il est nécessaire pour déchiffrer et restaurer les fichiers."],
     "Conectando con tu cuenta Google…": ["Connecting to your Google account…", "Connexion à votre compte Google…"],
     "No hay fotos, audios ni archivos activos para respaldar.": ["There are no active photos, audio files, or documents to back up.", "Aucune photo, aucun fichier audio ou document actif à sauvegarder."],
     "Cifrando y guardando archivos en Drive…": ["Encrypting and saving files to Drive…", "Chiffrement et enregistrement des fichiers dans Drive…"],
