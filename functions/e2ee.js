@@ -90,6 +90,9 @@ exports.registerE2EEDevice = onCall(async request => {
   const previous = await ref.get();
   const priorData = previous.data() || {};
   if (priorData.revokedAt) throw new HttpsError("failed-precondition", "Este dispositivo fue revocado. Registra uno nuevo.");
+  if (previous.exists && (priorData.identityKey !== identityKey || priorData.signingKey !== signingKey)) {
+    throw new HttpsError("failed-precondition", "La identidad criptográfica de este dispositivo no puede cambiar sin una verificación.");
+  }
 
   const batch = db.batch();
   batch.set(ref, {
@@ -105,7 +108,7 @@ exports.registerE2EEDevice = onCall(async request => {
 
   for (const key of keys) {
     const keyRef = ref.collection("oneTimePreKeys").doc(key.keyId);
-    batch.set(keyRef, {
+    batch.create(keyRef, {
       keyId: key.keyId,
       publicKey: key.publicKey,
       createdAt: FieldValue.serverTimestamp(),
