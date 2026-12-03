@@ -32,3 +32,6 @@ exports.notifyIncomingCall = onDocumentCreated("calls/{callId}", async event => 
     await Promise.all(tokensSnap.docs.filter(doc => doc.data().token === invalid).map(doc => doc.ref.delete()));
   }));
 });
+
+// Authenticated web-client key management for the staged E2EE rollout.
+Object.assign(exports, require("./e2ee"));
