@@ -249,7 +249,7 @@
     "Google Drive no pudo devolver la dirección de carga reanudable.": ["Google Drive did not return the resumable upload address.", "Google Drive n’a pas renvoyé l’adresse de téléversement reprenable."],
     "No se pudo leer un adjunto de Supabase.": ["Could not read an attachment from Supabase.", "Impossible de lire une pièce jointe depuis Supabase."],
     "No se pudo preparar la restauración en Supabase.": ["Could not prepare the restore in Supabase.", "Impossible de préparer la restauration dans Supabase."],
-    "La copia cifrada de KLK de esta cuenta Google se eliminará permanentemente. Esta acción no borra tus chats ni los medios que sigan en KLK.": ["The encrypted KLK backup in this Google account will be permanently deleted. This does not delete your chats or media that remain in KLK.", "La sauvegarde chiffrée KLK de ce compte Google sera supprimée définitivement. Cette action ne supprime ni vos discussions ni les médias encore présents dans KLK."]
+    "¿Eliminar de forma permanente la copia cifrada de KLK de esta cuenta Google? Esta acción no borra tus chats ni los medios que sigan en KLK.": ["The encrypted KLK backup in this Google account will be permanently deleted. This does not delete your chats or media that remain in KLK.", "La sauvegarde chiffrée KLK de ce compte Google sera supprimée définitivement. Cette action ne supprime ni vos discussions ni les médias encore présents dans KLK."]
   };
 
   let language = "es";
@@ -328,9 +328,7 @@
     const selector = document.getElementById("settingAppLanguage");
     if (selector) selector.value = language;
     processTree(document.body);
-    if (language === "es") document.title = "KLK Familia";
-    else if (language === "en") document.title = "KLK Familia";
-    else document.title = "KLK Familia";
+    document.title = language === "en" ? "KLK Familia - Family chat" : language === "fr" ? "KLK Familia - Discussions familiales" : "KLK Familia - Chat familiar";
   }
 
   window.klkTranslate = function (source) {
