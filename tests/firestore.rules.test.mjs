@@ -413,4 +413,3 @@ test("solo el backend puede crear invitaciones y leer sus cuotas", async () => {
   await assertFails(getDoc(doc(db, "invitationRateLimits/member-1")));
   await assertFails(setDoc(doc(db, "invitationRateLimits/member-1"), {count:999}));
 });
-});
