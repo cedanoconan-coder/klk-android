@@ -60,6 +60,8 @@ jobs:
           p.write_text(s.replace(old,f'const installedVersion={code}; // KLK_NATIVE_VERSION_CODE: reemplazado en compilaciones release',1))
           PY
       - run: npx cap add android
+      - name: Activar copia de seguridad Android
+        run: python3 scripts/configure-android-backup.py
       - name: Configurar Firebase y versión
         env:
           VERSION_NAME: ${{ inputs.version_name }}
