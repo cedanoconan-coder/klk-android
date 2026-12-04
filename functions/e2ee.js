@@ -77,7 +77,8 @@ exports.registerE2EEDevice = onCall(async request => {
     }
     return {
       keyId: requiredString(item.keyId, "oneTimePreKeys.keyId", 80, KEY_ID_RE),
-      publicKey: validatePublicKey(item.publicKey, "oneTimePreKeys.publicKey")
+      publicKey: validatePublicKey(item.publicKey, "oneTimePreKeys.publicKey"),
+      signature: validatePublicKey(item.signature, "oneTimePreKeys.signature")
     };
   });
   if (new Set(keys.map(item => item.keyId)).size !== keys.length) {
@@ -112,6 +113,7 @@ exports.registerE2EEDevice = onCall(async request => {
       tx.create(keyRefs[index], {
         keyId: key.keyId,
         publicKey: key.publicKey,
+        signature: key.signature,
         createdAt: FieldValue.serverTimestamp(),
         claimedAt: null,
         claimedByUid: null,
@@ -175,7 +177,7 @@ exports.claimE2EEOneTimePreKey = onCall(async request => {
       claimedByUid: uid,
       claimedByDeviceId: requesterDeviceId
     });
-    return {oneTimePreKey: {keyId: selected.id, publicKey: selected.data().publicKey}};
+    return {oneTimePreKey: {keyId: selected.id, publicKey: selected.data().publicKey, signature: selected.data().signature}};
   });
 });
 
