@@ -422,7 +422,8 @@ service cloud.firestore {
           && validMessageExpiry(conversationId)
           && request.resource.data.keys().hasOnly([
             'type','text','storagePath','conversationId','mimeType','fileName',
-            'size','duration','latitude','longitude','email','uid','displayName','createdAt','expiresAt','replyTo'
+            'size','duration','latitude','longitude','email','uid','displayName','createdAt','expiresAt','replyTo',
+            'e2eeVersion','algorithm','ciphertext'
           ])
           && request.resource.data.keys().hasAll(['type','uid','createdAt'])
           && request.resource.data.uid == request.auth.uid
@@ -456,6 +457,22 @@ service cloud.firestore {
               && request.resource.data.text is string
               && request.resource.data.text.size() > 0
               && request.resource.data.text.size() <= 2000)
+            ||
+            (request.resource.data.type == 'encrypted'
+              && request.resource.data.keys().hasOnly(['type','e2eeVersion','algorithm','ciphertext','uid','createdAt','expiresAt'])
+              && request.resource.data.e2eeVersion == 1
+              && request.resource.data.algorithm == 'm.megolm.v1.aes-sha2'
+              && request.resource.data.ciphertext is map
+              && request.resource.data.ciphertext.keys().hasOnly(['algorithm','ciphertext','device_id','sender_key'])
+              && request.resource.data.ciphertext.keys().hasAll(['algorithm','ciphertext','device_id','sender_key'])
+              && request.resource.data.ciphertext.algorithm == 'm.megolm.v1.aes-sha2'
+              && request.resource.data.ciphertext.ciphertext is string
+              && request.resource.data.ciphertext.ciphertext.size() > 0
+              && request.resource.data.ciphertext.ciphertext.size() <= 200000
+              && request.resource.data.ciphertext.device_id is string
+              && request.resource.data.ciphertext.device_id.size() <= 80
+              && request.resource.data.ciphertext.sender_key is string
+              && request.resource.data.ciphertext.sender_key.size() <= 512)
             ||
             (request.resource.data.type == 'sticker'
               && request.resource.data.keys().hasAll(['text'])
