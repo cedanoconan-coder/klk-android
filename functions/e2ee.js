@@ -375,7 +375,7 @@ exports.ackE2EEInbox = onCall(async request => {
     throw new HttpsError("failed-precondition", "El dispositivo no está registrado o fue revocado.");
   }
   const refs = deliveryIds.map(id => db.collection("e2eeInbox").doc(uid)
-    .collection("devices").doc(deviceId).collection("items").doc(id));
+    .collection("devices").doc(deviceId).collection("e2eeInboxItems").doc(id));
   await db.runTransaction(async tx => {
     const snapshots = [];
     for (const ref of refs) snapshots.push(await tx.get(ref));
