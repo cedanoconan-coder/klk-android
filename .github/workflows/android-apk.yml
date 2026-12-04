@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: ["main"]
   push:
-    branches: ["main", "market-readiness", "integrar-supabase-storage", "features/notificaciones-ajustes", "build/klk-ajustes-apk", "feature/complete-interface-settings", "feature/invitation-only-registration", "fix/integral-klk-reliability", "fix/remove-klk-puente", "fix/android-back-button"]
+    branches: ["main", "market-readiness", "integrar-supabase-storage", "features/notificaciones-ajustes", "build/klk-ajustes-apk", "feature/complete-interface-settings", "feature/invitation-only-registration", "fix/integral-klk-reliability", "fix/remove-klk-puente", "fix/android-back-button", "market/privacy-transparency-20261201"]
   workflow_dispatch:
 
 permissions:
@@ -33,6 +33,9 @@ jobs:
 
       - name: Probar reglas de seguridad de Firestore
         run: npm run test:rules
+
+      - name: Probar cuotas de funciones del servidor
+        run: npm run test:functions
 
       - name: Preparar archivos web
         run: |
@@ -244,6 +247,15 @@ jobs:
         if: github.event_name == 'pull_request'
         working-directory: android
         run: chmod +x gradlew && ./gradlew assembleDebug --no-daemon
+
+      - name: Guardar APK de prueba del PR
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: klk-familia-debug-pr-${{ github.event.pull_request.number }}
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Compilar APK firmada para actualizar
         if: github.event_name != 'pull_request'

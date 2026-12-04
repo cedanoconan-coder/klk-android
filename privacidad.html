@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#ffffff">
+  <title>Privacidad y seguridad · KLK Familia</title>
+  <style>
+    :root{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:#18231f;background:#f5f7f6}
+    *{box-sizing:border-box}body{margin:0;padding:24px 16px 48px}
+    main{max-width:760px;margin:auto;background:#fff;border:1px solid #e1e8e4;border-radius:20px;padding:clamp(20px,5vw,40px);box-shadow:0 8px 28px #1b39200c}
+    h1{font-size:clamp(27px,6vw,38px);line-height:1.15;margin:0 0 8px}
+    h2{font-size:20px;margin:28px 0 8px}
+    p,li{font-size:16px;line-height:1.65}
+    .updated,.muted{color:#52615b;font-size:14px}
+    .notice{border-left:4px solid #9a4bc2;background:#faf5fc;padding:14px 16px;border-radius:8px}
+    .warning{border-left:4px solid #b54708;background:#fff8ed;padding:14px 16px;border-radius:8px}
+    a{color:#63358a}a.button{display:inline-block;margin-top:20px;padding:12px 16px;border-radius:12px;background:#713ba0;color:#fff;text-decoration:none;font-weight:650}
+  </style>
+</head>
+<body>
+<main>
+  <h1>Privacidad y seguridad</h1>
+  <p class="updated">Aviso técnico de transparencia · 1 de diciembre de 2026</p>
+  <p class="notice"><strong>Estado:</strong> Los chats no tienen cifrado de extremo a extremo verificado. Las llamadas usan WebRTC y la app puede indicar cuándo el transporte DTLS-SRTP aparece conectado; esto cifra el audio/video durante el transporte, pero no verifica la identidad del contacto ni sustituye una auditoría independiente. Este aviso técnico no sustituye la política legal de privacidad que debe publicarse antes del lanzamiento comercial.</p>
+
+  <h2>Qué puede ver el servicio</h2>
+  <p>Los mensajes de texto y sus datos de conversación se guardan en Firebase Firestore. Por eso, los proveedores de infraestructura y quienes administren el proyecto con permisos suficientes pueden tener acceso técnico a esos datos. Las reglas de acceso limitan quién puede leer cada conversación desde la aplicación, pero no convierten el almacenamiento en cifrado de extremo a extremo.</p>
+  <p>Las fotos y notas de voz se guardan en el bucket privado <code>Chat-media</code> de Supabase. KLK solicita enlaces temporales después de validar la sesión y los permisos de conversación. Un bucket privado y enlaces temporales controlan el acceso; por sí solos no son E2EE.</p>
+  <p>La cuenta y el uso de la app también pueden generar datos de perfil, identificadores de conversación, marcas de tiempo, datos de entrega, tokens de notificación y registros técnicos. Si envías ubicación como mensaje, esa ubicación forma parte del contenido compartido.</p>
+
+  <h2>Llamadas</h2>
+  <p>El audio y video usan WebRTC. Cuando la pantalla de la llamada muestra “DTLS-SRTP conectado”, el navegador o Android informa que el transporte de medios está cifrado entre los pares. Si el estado no aparece, KLK no confirma el cifrado. La app aún no verifica visualmente la identidad criptográfica del contacto ni cuenta con una auditoría independiente. El canal de señalización conserva datos técnicos de llamada en Firebase.</p>
+
+  <h2>Bloqueo, denuncias y recuperación</h2>
+  <p>La app incluye bloqueo de contactos, restablecimiento de contraseña y un formulario para denunciar perfiles. Las denuncias se guardan de forma privada para revisión manual por administradores del proyecto, con un límite de cinco por cuenta cada 24 horas. No se revisan automáticamente y una denuncia por sí sola no demuestra una infracción.</p>
+  <p>En Ajustes puedes solicitar la eliminación de la cuenta y los datos después de confirmar la contraseña. La solicitud queda en una cola administrativa: todavía no borra automáticamente la cuenta ni todos sus datos. La recuperación de contraseña tampoco garantiza recuperar conversaciones si se pierde el acceso. Aún falta una estrategia completa y verificada para exportar y restaurar conversaciones entre teléfonos.</p>
+
+  <h2>Qué falta antes del lanzamiento</h2>
+  <ul>
+    <li>Implementar E2EE con tecnología revisada por especialistas y verificar el intercambio, la identidad y la recuperación de claves; o mantener esta explicación de manera visible y sin prometer E2EE.</li>
+    <li>Publicar una política legal completa y términos que indiquen responsable, usos, conservación, derechos y un canal de ayuda real.</li>
+    <li>Completar denuncia de abusos, protección contra spam y eliminación de datos, y probarlos con varias cuentas.</li>
+    <li>Definir y probar una recuperación segura de conversaciones entre teléfonos.</li>
+  </ul>
+  <p class="warning"><strong>Recomendación:</strong> mientras E2EE y la revisión de seguridad no estén completos, evita compartir información financiera, contraseñas, documentos de identidad u otros datos sensibles.</p>
+  <p class="muted">La publicación de esta página no significa que KLK haya completado una auditoría independiente ni que todos los controles pendientes estén implementados.</p>
+  <p><a href="./terminos.html">Términos (borrador)</a> · <a href="./ayuda.html">Ayuda</a></p>
+  <a class="button" href="./index.html">Volver a KLK</a>
+</main>
+</body>
+</html>

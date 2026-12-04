@@ -1380,7 +1380,7 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),textarea,se
 <input id="invitationCode" type="text" autocomplete="one-time-code" autocapitalize="characters" placeholder="Código de invitación para crear cuenta">
 <button id="register" class="secondary" type="button">Crear cuenta con invitación</button><button id="verifyInviteEmail" class="secondary" type="button">Ya confirmé mi correo · Activar invitación</button><button id="resendInviteEmail" class="secondary" type="button">Reenviar correo de confirmación</button>
 <p class="hint">El registro está cerrado: necesitas un código de invitación de un miembro de klk.</p>
-<button id="forgot" class="secondary" type="button">Olvidé mi contraseña</button>
+<button id="forgot" class="secondary" type="button">Olvidé mi contraseña</button><p class="hint">Consulta <a href="./privacidad.html">privacidad y cifrado</a>, <a href="./terminos.html">términos (borrador)</a> y <a href="./ayuda.html">ayuda</a> antes de usar KLK.</p>
 <div id="registrationProgress" hidden style="margin:12px 0;padding:14px;border:1px solid #cfe4dc;border-radius:14px;background:#f5faf8" role="status" aria-live="polite"><strong>Registro en KLK</strong><ol id="registrationSteps" style="padding-left:23px;line-height:1.8;margin:8px 0 0"></ol></div>
 <p id="status" role="status" aria-live="polite"></p>
 <p class="hint">Necesitas conexión a internet para iniciar sesión y enviar mensajes.</p>
@@ -1389,9 +1389,9 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),textarea,se
 
 <div id="homeView" class="homeView">
  <div class="homeTitle"><h1 class="klkHeaderBrand"><img class="klkHeaderLogo" src="./assets/file_0000000058e88212afea8bb7c50b88ef.png?v=148" alt="Logo KLK" onerror="this.onerror=null;this.src='./icon.svg'"> <span>KLK Familia</span></h1><div class="homeActions"><button type="button" id="inviteMember" aria-label="Invitar a klk" title="Invitar a klk">＋</button><button type="button" id="profileButton" class="profileButton" aria-label="Cambiar foto de perfil"><img id="myProfilePhoto" alt="Foto de perfil"><span>Mi perfil</span></button><button type="button" id="quickLogout" class="quickLogout" aria-label="Cerrar sesión" title="Cerrar sesión">↪ Salir</button><input id="profilePhotoInput" type="file" accept="image/*" hidden><button type="button" id="homeMenu" aria-label="Ajustes" title="Ajustes"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg></button></div></div>
- 
 
- 
+
+
 <section id="homeProfilePanel" aria-label="Mi perfil y configuración">
  <div class="klkProfileTopbar"><button id="profileClose" class="secondary" type="button" aria-label="Volver">‹</button><h2>Perfil</h2></div>
  <div class="profileIdentityCard">
@@ -1438,7 +1438,8 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),textarea,se
 <button id="contactProfileVideo" type="button"><span><svg viewBox="0 0 24 24" width="29" height="29" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="13" height="14" rx="2"/><path d="m16 10 5-3v10l-5-3"/></svg></span><span>Video</span></button>
 <button id="contactProfileShare" type="button"><span><svg viewBox="0 0 24 24" width="29" height="29" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.7 10.7 6.6-4.4M8.7 13.3l6.6 4.4"/></svg></span><span>Compartir</span></button>
 </div>
-<div class="contactProfileSection" id="contactSafetySection"><h3>Privacidad y seguridad</h3><button id="contactBlockButton" class="profileAction" type="button"><span><strong>🚫 Bloquear contacto</strong><small>Esta persona no podrá enviarte mensajes ni llamarte.</small></span><span>›</span></button><p id="contactBlockStatus" class="hint" role="status" aria-live="polite"></p><button id="contactReportButton" class="profileAction" type="button"><span><strong>🚩 Reportar cuenta</strong><small>Enviar una denuncia privada al equipo de KLK.</small></span><span>›</span></button><p id="contactReportStatus" class="hint" role="status" aria-live="polite"></p></div>
+<div class="contactProfileSection" id="contactSafetySection"><h3>Privacidad y seguridad</h3><button id="contactBlockButton" class="profileAction" type="button"><span><strong>🚫 Bloquear contacto</strong><small>Esta persona no podrá enviarte mensajes ni llamarte.</small></span><span>›</span></button><p id="contactBlockStatus" class="hint" role="status" aria-live="polite"></p><button id="contactReportButton" class="profileAction" type="button"><span><strong>🚩 Reportar cuenta</strong><small>Enviar un reporte privado para revisión.</small></span><span>›</span></button><p id="contactReportStatus" class="hint" role="status" aria-live="polite"></p></div>
+<dialog id="contactReportDialog" aria-labelledby="contactReportTitle"><form id="contactReportForm"><h2 id="contactReportTitle">Reportar cuenta</h2><p>El equipo de KLK recibirá el motivo y la explicación. No incluyas contraseñas ni datos financieros.</p><label for="contactReportReason">Motivo</label><select id="contactReportReason" required><option value="">Elige un motivo</option><option value="spam">Spam o fraude</option><option value="harassment">Acoso o amenazas</option><option value="impersonation">Suplantación de identidad</option><option value="inappropriate">Contenido inapropiado</option><option value="safety">Riesgo para la seguridad</option><option value="other">Otro</option></select><label for="contactReportDetails">Detalles (opcional)</label><textarea id="contactReportDetails" maxlength="800" rows="4" placeholder="Describe brevemente lo ocurrido"></textarea><p id="contactReportFormStatus" role="status" aria-live="polite"></p><div><button id="contactReportCancel" type="button" class="secondary">Cancelar</button><button id="contactReportSubmit" type="submit">Enviar reporte</button></div></form></dialog>
 <div class="contactProfileSection"><h3>Archivos, enlaces y contenido multimedia</h3><button id="roomMediaToggle" class="contactMediaGalleryButton" type="button" hidden>▧ Abrir galería de fotos y videos</button><div class="contactMediaTabs"><button type="button" data-media-tab="image" class="active">Fotos</button><button type="button" data-media-tab="file">Documentos</button><button type="button" data-media-tab="all">Todo</button></div><div id="contactSharedMedia" class="contactSharedMedia">Selecciona una conversación.</div></div>
 <div class="contactProfileSection"><h3>Información</h3><div class="contactInfoRow"><span class="contactInfoIcon">ℹ</span><div class="contactInfoText"><small>Info. / Acerca de</small><strong id="contactProfileAboutDetail">Miembro de klk</strong></div></div></div>
 <p class="contactProfileInfo">Este es el perfil de contacto de klk. Aquí puedes iniciar una conversación, llamar y consultar el contenido compartido.</p><p id="contactProfileStatus" class="hint" role="status" aria-live="polite"></p></section>
@@ -1482,7 +1483,7 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),textarea,se
   <button id="shareInvite" class="secondary" type="button" hidden>Compartir invitación</button>
   <p id="inviteStatus" class="hint" role="status" aria-live="polite"></p>
  </section>
-<div class="klkSettingsList"><details class="klkSettingsItem"><summary><span class="klkSettingsGlyph" aria-hidden="true">👤</span><span class="klkSettingsLabels"><strong>Cuenta y perfil</strong><small>Foto, datos personales y acceso</small></span><span class="klkSettingsChevron" aria-hidden="true">⌄</span></summary><div class="klkSettingsDetail"><button type="button" data-tool-action="profile">Abrir mi perfil</button><button type="button" data-tool-action="settings">Configuración de la cuenta</button></div></details><details class="klkSettingsItem"><summary><span class="klkSettingsGlyph" aria-hidden="true">🔒</span><span class="klkSettingsLabels"><strong>Privacidad y seguridad</strong><small>Bloqueo, protección y mensajes temporales</small></span><span class="klkSettingsChevron" aria-hidden="true">⌄</span></summary><div class="klkSettingsDetail"><p>Revisa las opciones de seguridad disponibles en la configuración.</p><button type="button" data-tool-action="settings">Abrir privacidad y seguridad</button></div></details><details class="klkSettingsItem"><summary><span class="klkSettingsGlyph" aria-hidden="true">💬</span><span class="klkSettingsLabels"><strong>Chats</strong><small>Mensajes, fondos y tamaño de letra</small></span><span class="klkSettingsChevron" aria-hidden="true">⌄</span></summary><div class="klkSettingsDetail"><p>Personaliza la apariencia y el comportamiento de tus conversaciones.</p><button type="button" data-tool-action="settings">Configurar chats</button><button type="button" data-go-tab="chats">Ir a mis chats</button></div></details><details class="klkSettingsItem"><summary><span class="klkSettingsGlyph" aria-hidden="true">🔔</span><span class="klkSettingsLabels"><strong>Notificaciones</strong><small>Sonidos, vibración y avisos</small></span><span class="klkSettingsChevron" aria-hidden="true">⌄</span></summary><div class="klkSettingsDetail"><p>Configura las alertas y los sonidos disponibles.</p><button type="button" data-tool-action="settings">Configurar notificaciones</button></div></details><details class="klkSettingsItem"><summary><span class="klkSettingsGlyph" aria-hidden="true">📞</span><span class="klkSettingsLabels"><strong>Llamadas</strong><small>Historial, audio y videollamadas</small></span><span class="klkSettingsChevron" aria-hidden="true">⌄</span></summary><div class="klkSettingsDetail"><button type="button" data-go-tab="calls">Ver historial de llamadas</button></div></details><details class="klkSettingsItem"><summary><span class="klkSettingsGlyph" aria-hidden="true">🎨</span><span class="klkSettingsLabels"><strong>Apariencia</strong><small>Tema claro u oscuro y fondos</small></span><span class="klkSettingsChevron" aria-hidden="true">⌄</span></summary><div class="klkSettingsDetail"><button type="button" data-tool-action="settings">Personalizar apariencia</button><div class="klkDimmerSettings"><label for="klkDimmerRange"><strong>🌙 Atenuador de pantalla</strong></label><p>Reduce la luminosidad dentro de KLK, especialmente por la noche.</p><div class="klkDimmerRow"><input id="klkDimmerEnabled" type="checkbox" aria-label="Activar atenuador"><label for="klkDimmerEnabled">Activar</label><output id="klkDimmerValue" for="klkDimmerRange">0%</output></div><input id="klkDimmerRange" type="range" min="0" max="60" step="5" value="30" aria-label="Intensidad del atenuador"></div></div></details><details class="klkSettingsItem"><summary><span class="klkSettingsGlyph" aria-hidden="true">👥</span><span class="klkSettingsLabels"><strong>Contactos e invitaciones</strong><small>Invitar personas a KLK</small></span><span class="klkSettingsChevron" aria-hidden="true">⌄</span></summary><div class="klkSettingsDetail"><button type="button" data-tool-action="invite">Invitar a un contacto</button></div></details><details class="klkSettingsItem"><summary><span class="klkSettingsGlyph" aria-hidden="true">🤖</span><span class="klkSettingsLabels"><strong>León</strong><small>Ayuda y diagnóstico de la aplicación</small></span><span class="klkSettingsChevron" aria-hidden="true">⌄</span></summary><div class="klkSettingsDetail"><button type="button" data-tool-action="assistant">Abrir asistente IA</button></div></details></div>
+<div class="klkSettingsList"><details class="klkSettingsItem"><summary><span class="klkSettingsGlyph" aria-hidden="true">👤</span><span class="klkSettingsLabels"><strong>Cuenta y perfil</strong><small>Foto, datos personales y acceso</small></span><span class="klkSettingsChevron" aria-hidden="true">⌄</span></summary><div class="klkSettingsDetail"><button type="button" data-tool-action="profile">Abrir mi perfil</button><button type="button" data-tool-action="settings">Configuración de la cuenta</button></div></details><details class="klkSettingsItem"><summary><span class="klkSettingsGlyph" aria-hidden="true">🔒</span><span class="klkSettingsLabels"><strong>Privacidad y seguridad</strong><small>Bloqueo, protección y mensajes temporales</small></span><span class="klkSettingsChevron" aria-hidden="true">⌄</span></summary><div class="klkSettingsDetail"><p>Revisa las opciones de seguridad disponibles en la configuración.</p><button type="button" data-tool-action="settings">Abrir privacidad y seguridad</button></div></details><details class="klkSettingsItem"><summary><span class="klkSettingsGlyph" aria-hidden="true">💬</span><span class="klkSettingsLabels"><strong>Chats</strong><small>Mensajes, fondos y tamaño de letra</small></span><span class="klkSettingsChevron" aria-hidden="true">⌄</span></summary><div class="klkSettingsDetail"><p>Personaliza la apariencia y el comportamiento de tus conversaciones.</p><button type="button" data-tool-action="settings">Configurar chats</button><button type="button" data-go-tab="chats">Ir a mis chats</button></div></details><details class="klkSettingsItem"><summary><span class="klkSettingsGlyph" aria-hidden="true">🔔</span><span class="klkSettingsLabels"><strong>Notificaciones</strong><small>Sonidos, vibración y avisos</small></span><span class="klkSettingsChevron" aria-hidden="true">⌄</span></summary><div class="klkSettingsDetail"><p>Configura las alertas y los sonidos disponibles.</p><button type="button" data-tool-action="settings">Configurar notificaciones</button></div></details><details class="klkSettingsItem"><summary><span class="klkSettingsGlyph" aria-hidden="true">📞</span><span class="klkSettingsLabels"><strong>Llamadas</strong><small>Historial, audio y videollamadas</small></span><span class="klkSettingsChevron" aria-hidden="true">⌄</span></summary><div class="klkSettingsDetail"><button type="button" data-go-tab="calls">Ver historial de llamadas</button></div></details><details class="klkSettingsItem"><summary><span class="klkSettingsGlyph" aria-hidden="true">🎨</span><span class="klkSettingsLabels"><strong>Apariencia</strong><small>Tema claro u oscuro y fondos</small></span><span class="klkSettingsChevron" aria-hidden="true">⌄</span></summary><div class="klkSettingsDetail"><button type="button" data-tool-action="settings">Personalizar apariencia</button><div class="klkDimmerSettings"><label for="klkDimmerRange"><strong>🌙 Atenuador de pantalla</strong></label><p>Reduce la luminosidad dentro de KLK, especialmente por la noche.</p><div class="klkDimmerRow"><input id="klkDimmerEnabled" type="checkbox" aria-label="Activar atenuador"><label for="klkDimmerEnabled">Activar</label><output id="klkDimmerValue" for="klkDimmerRange">0%</output></div><input id="klkDimmerRange" type="range" min="0" max="60" step="5" value="30" aria-label="Intensidad del atenuador"></div></div></details><details class="klkSettingsItem"><summary><span class="klkSettingsGlyph" aria-hidden="true">👥</span><span class="klkSettingsLabels"><strong>Contactos e invitaciones</strong><small>Invitar personas a KLK</small></span><span class="klkSettingsChevron" aria-hidden="true">⌄</span></summary><div class="klkSettingsDetail"><button type="button" data-tool-action="invite">Invitar a un contacto</button></div></details><details class="klkSettingsItem"><summary><span class="klkSettingsGlyph" aria-hidden="true">🤖</span><span class="klkSettingsLabels"><strong>León</strong><small>Ayuda y diagnóstico de la aplicación</small></span><span class="klkSettingsChevron" aria-hidden="true">⌄</span></summary><div class="klkSettingsDetail"><button type="button" data-tool-action="assistant">Abrir asistente IA</button></div></details><details class="klkSettingsItem" id="klkPlannedFeatures"><summary><span class="klkSettingsGlyph" aria-hidden="true">🧩</span><span class="klkSettingsLabels"><strong>Funciones en desarrollo</strong><small>Ideas y módulos pendientes de integración</small></span><span class="klkSettingsChevron" aria-hidden="true">⌄</span></summary><div class="klkSettingsDetail"><p><strong>Catálogo de borradores.</strong> Estos módulos aún no están disponibles. Se activarán solo después de integrar y probar cada uno.</p><h4>Privacidad y cuenta</h4><ul><li><strong>Borrador:</strong> cifrado de extremo a extremo para chats, verificación de claves y recuperación segura.</li><li><strong>Borrador:</strong> eliminación completa de cuenta, mensajes y archivos con confirmación de estado.</li><li><strong>Borrador:</strong> exportar y restaurar datos personales y conversaciones.</li></ul><h4>Mensajería</h4><ul><li><strong>Borrador:</strong> editar y eliminar mensajes con estados claros para todos los participantes.</li><li><strong>Borrador:</strong> respuestas, reacciones, menciones, mensajes fijados y búsqueda avanzada.</li><li><strong>Borrador:</strong> encuestas, ubicación en vivo, compartir documentos y mejoras de envío de archivos grandes.</li><li><strong>Borrador:</strong> borradores sincronizados, programar mensajes y controles de frecuencia contra spam.</li></ul><h4>Grupos y comunidad</h4><ul><li><strong>Borrador:</strong> roles de administración, permisos, enlaces de invitación y aprobación de miembros.</li><li><strong>Borrador:</strong> comunidades, canales de difusión y eventos de grupo.</li></ul><h4>Llamadas y dispositivos</h4><ul><li><strong>Borrador:</strong> salas de llamadas grupales, compartir pantalla y reconexión confiable.</li><li><strong>Borrador:</strong> dispositivos vinculados y sincronización multidispositivo con gestión de sesiones.</li></ul><h4>Seguridad y soporte</h4><ul><li><strong>Borrador:</strong> revisión administrativa de denuncias con trazabilidad y protección contra abuso.</li><li><strong>Borrador:</strong> panel de estado del servicio, diagnóstico y notificaciones de incidentes.</li></ul><p>La disponibilidad real depende de implementar servidor, reglas de acceso, privacidad y pruebas. El cifrado de chats y el borrado total requieren decisiones y revisión antes de activarse.</p></div></details></div>
 </section>
  <section id="klkDataPanel" class="card" hidden style="margin:12px 16px;padding:16px;border-radius:18px" aria-label="Panel privado de consumo de datos"><h3>📊 Control de datos · Desarrollador</h3><p class="hint">Estadísticas locales de este dispositivo, no el consumo total ni la cuota oficial de Supabase.</p><div style="display:grid;grid-template-columns:1fr 1fr;gap:12px"><p>Subidas confirmadas<br><strong id="klkDataUploads">0 MB</strong></p><p>Fotos descargadas<br><strong id="klkDataDownloads">0 MB</strong></p><p>Fotos desde caché<br><strong id="klkDataCacheHits">0</strong></p><p>Archivos subidos<br><strong id="klkDataFiles">0</strong></p></div><p id="klkDataPeriod" class="hint"></p>
 <div style="margin:14px 0;padding:14px;border:1px solid #b9ccc5;border-radius:14px">
@@ -1667,8 +1668,8 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),textarea,se
  <div class="settingRow"><span>Importar ajustes</span><button id="importSettings" type="button" style="width:auto;margin:0;padding:9px 12px">Restaurar copia</button></div>
  <input id="settingsBackupFile" type="file" accept="application/json,.json" hidden>
  </div></details><p id="settingsStatus" class="hint" role="status" aria-live="polite">Los cambios se guardan automáticamente en este teléfono.</p>
- <button id="resetSettings" class="secondary" type="button">Restablecer ajustes</button>
- 
+ <details class="settingsGroup"><summary><span class="settingsGroupIcon">🗑️</span><span>Cuenta y datos</span></summary><p>Solicita la eliminación de tu cuenta. La solicitud queda pendiente hasta que el administrador complete la revisión y el borrado.</p><button id="requestAccountDeletion" class="secondary" type="button">Solicitar eliminación de cuenta y datos</button><p id="accountDeletionStatus" class="hint" role="status" aria-live="polite"></p></details><button id="resetSettings" class="secondary" type="button">Restablecer ajustes</button><p class="hint"><a href="./privacidad.html">Privacidad y cifrado</a> · <a href="./terminos.html">Términos (borrador)</a> · <a href="./ayuda.html">Ayuda</a></p>
+
 </section>
 <div class="chatFoot"><p id="chatStatus" class="hint" role="status" aria-live="polite"></p><button id="logout" class="secondary" type="button">Cerrar sesión</button></div>
 </section>
@@ -1730,6 +1731,7 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),textarea,se
 <script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-functions-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-messaging-compat.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
@@ -1903,58 +1905,51 @@ async function renderContactBlockButton(uid){
   const isMine=mine.exists;
   button.innerHTML=isMine?'<span><strong>✓ Desbloquear contacto</strong><small>Permitir nuevamente el contacto</small></span><span>›</span>':'<span><strong>🚫 Bloquear contacto</strong><small>Esta persona no podrá enviarte mensajes ni llamarte.</small></span><span>›</span>';
   button.onclick=()=>setContactBlocked(uid,!isMine);
+  bindAbuseReportButton(uid);
 
  }catch(error){showError("contactBlockStatus",error);}
  finally{button.disabled=false;}
 }
 
-async function reportContactAccount(targetUid,targetName){
- const reporter=auth&&auth.currentUser;
- const status=$("contactReportStatus");
- if(!reporter){if(status)status.textContent="Inicia sesión para poder reportar una cuenta.";return;}
- if(!targetUid||targetUid===reporter.uid){if(status)status.textContent="No puedes reportar esta cuenta.";return;}
- const prior=document.getElementById("klkAccountReportDialog");if(prior)prior.remove();
- const dialog=document.createElement("dialog");dialog.id="klkAccountReportDialog";dialog.className="klkReportDialog";
- dialog.innerHTML='<form><h2>Reportar cuenta</h2><p></p><label for="klkReportReason">Motivo</label><select id="klkReportReason" required><option value="">Selecciona un motivo</option><option value="spam">Spam o fraude</option><option value="harassment">Acoso o amenazas</option><option value="inappropriate">Contenido inapropiado</option><option value="impersonation">Suplantación de identidad</option><option value="other">Otro</option></select><label for="klkReportDetails">Detalles (opcional)</label><textarea id="klkReportDetails" maxlength="500" placeholder="Describe brevemente lo ocurrido. No incluyas contraseñas ni datos bancarios."></textarea><div class="klkReportButtons"><button type="button" class="cancel">Cancelar</button><button type="submit">Enviar denuncia</button></div><p class="reportStatus" role="status" aria-live="polite"></p></form>';
- dialog.querySelector("form>p").textContent="Tu denuncia sobre "+(targetName||"esta cuenta")+" será privada. No se enviará una notificación al usuario reportado.";
- const form=dialog.querySelector("form"),cancel=dialog.querySelector(".cancel"),submit=dialog.querySelector('button[type="submit"]');
- cancel.addEventListener("click",()=>dialog.close());
- dialog.addEventListener("click",event=>{if(event.target===dialog)dialog.close();});
- dialog.addEventListener("close",()=>dialog.remove(),{once:true});
- form.addEventListener("submit",async event=>{
-  event.preventDefault();
-  const reason=dialog.querySelector("#klkReportReason").value;
-  const details=dialog.querySelector("#klkReportDetails").value.trim();
-  const dialogStatus=dialog.querySelector(".reportStatus");
-  if(!reason){dialogStatus.textContent="Selecciona el motivo de la denuncia.";return;}
-  submit.disabled=true;cancel.disabled=true;dialogStatus.textContent="Enviando…";
-  try{
-   const relatedConversationId=contactProfileReturnTo==="chat"&&activeConversationPeerUid===targetUid&&activeConversationId?activeConversationId:"";
-   await db.collection("accountReports").doc(reporter.uid).collection("reports").doc(targetUid).set({
-    reporterUid:reporter.uid,targetUid,reason,details,relatedConversationId,
-    createdAt:firebase.firestore.FieldValue.serverTimestamp()
-   });
-   if(status)status.textContent="Denuncia enviada. Gracias por ayudar a mantener KLK segura.";
-   dialog.close();
-  }catch(error){
-   console.error("Error al enviar la denuncia:",error);
-   const code=error&&error.code?error.code:"unknown";
-   const messages={
-    "permission-denied":"Firebase rechazó el reporte. Puede que ya hayas reportado esta cuenta, que el perfil no esté disponible o que falten permisos.",
-    "unauthenticated":"Tu sesión terminó. Inicia sesión de nuevo para reportar esta cuenta.",
-    "unavailable":"No hay conexión con Firebase. Revisa internet y vuelve a intentarlo.",
-    "deadline-exceeded":"Firebase tardó demasiado en responder. Revisa tu conexión y vuelve a intentarlo.",
-    "resource-exhausted":"Firebase no pudo procesar el reporte ahora. Inténtalo más tarde.",
-    "already-exists":"Ya reportaste esta cuenta."
-   };
-   dialogStatus.textContent=messages[code]||("No se pudo enviar el reporte. Código: "+code+". Revisa tu conexión o inténtalo más tarde.");
-   submit.disabled=false;cancel.disabled=false;
-  }
- });
- document.body.append(dialog);dialog.showModal();
-}
-
 let activeHomeFilter = "chats";
+function bindAbuseReportButton(uid){
+ const button=$("contactReportButton");if(!button)return;
+ button.onclick=()=>{const dialog=$("contactReportDialog"),form=$("contactReportForm");if(!dialog||!form)return;form.dataset.targetUid=uid;form.reset();$("contactReportFormStatus").textContent="";dialog.showModal();};
+}
+$("contactReportCancel").addEventListener("click",()=> $("contactReportDialog").close());
+$("contactReportForm").addEventListener("submit",async event=>{
+ event.preventDefault();
+ const form=$("contactReportForm"),button=$("contactReportSubmit"),status=$("contactReportFormStatus");
+ const targetUid=form.dataset.targetUid,reason=$("contactReportReason").value,details=$("contactReportDetails").value;
+ if(!auth?.currentUser||!targetUid){status.textContent="Inicia sesión y vuelve a abrir el perfil.";return;}
+ button.disabled=true;status.textContent="Enviando denuncia…";
+ try{
+  const submit=firebase.app().functions("us-central1").httpsCallable("submitAbuseReport");
+  await submit({targetUid,reason,details});
+  $("contactReportDialog").close();
+  $("contactReportStatus").textContent="Denuncia enviada. El equipo la revisará.";
+ }catch(error){
+  status.textContent=error?.message||"No se pudo enviar. Inténtalo más tarde.";
+ }finally{button.disabled=false;}
+});
+$("requestAccountDeletion").addEventListener("click",async()=>{
+ const status=$("accountDeletionStatus"),user=auth?.currentUser;
+ if(!user||!user.email){status.textContent="Vuelve a iniciar sesión con el correo de esta cuenta.";return;}
+ if(!window.confirm("Vas a enviar una solicitud para eliminar esta cuenta y sus datos. No se borrará hasta que un administrador la procese. ¿Continuar?"))return;
+ const password=window.prompt("Por seguridad, escribe la contraseña de tu cuenta para confirmar.");
+ if(!password)return;
+ const button=$("requestAccountDeletion");button.disabled=true;status.textContent="Confirmando identidad…";
+ try{
+  const credential=firebase.auth.EmailAuthProvider.credential(user.email,password);
+  await user.reauthenticateWithCredential(credential);
+  const submit=firebase.app().functions("us-central1").httpsCallable("requestAccountDeletion");
+  const response=await submit({});
+  status.textContent=response.data?.alreadyPending?"Ya existe una solicitud pendiente.":"Solicitud recibida. El administrador debe completar el borrado; la cuenta sigue activa hasta entonces.";
+ }catch(error){
+  status.textContent=error?.message||"No se pudo enviar la solicitud.";
+ }finally{button.disabled=false;}
+});
+
 function showError(target, error) {
  console.error("Error de klk/Firebase:", error);
  const messages = {
@@ -2243,7 +2238,7 @@ auth && auth.onAuthStateChanged(async user => {
   try{const biometric=JSON.parse(localStorage.getItem(KLK_BIOMETRIC_KEY)||"null");if(biometric&&biometric.uid===user.uid)showKlkBiometricLock();else hideKlkBiometricLock();}catch(e){hideKlkBiometricLock();}
   if ("Notification" in window && Notification.permission === "granted") registerKlkWebPush(user,false).catch(error=>console.warn("Registro push:",error));
   window.klkSetCurrentUid && window.klkSetCurrentUid(user.uid);
-  
+
   $("who").textContent = ""; $("who").hidden=true;
   activeConversationId = null; activeConversationName = null;
   $("chat").classList.remove("room-open");
@@ -2271,7 +2266,7 @@ auth && auth.onAuthStateChanged(async user => {
   }
  } else {
   hideKlkBiometricLock();
-  
+
   window.klkSetCurrentUid && window.klkSetCurrentUid(null);
   if (unsubscribe) unsubscribe(); unsubscribe = null;
   if (peopleUnsubscribe) peopleUnsubscribe(); peopleUnsubscribe = null;
@@ -2382,7 +2377,7 @@ async function openContactProfile(uid,person,returnTo="people"){
  if(person.photoPath)try{$("contactProfilePhoto").src=await getMediaUrl(person.photoPath);}catch(e){}
  const canWrite=isInvitedContact(uid), accepted=isAcceptedContact(uid);
  await renderContactBlockButton(uid);
- $("contactReportButton").onclick=()=>reportContactAccount(uid,displayName);
+ bindAbuseReportButton(uid);
  const blockedEither=await isUserBlockedEitherWay(uid);
 
  $("contactProfileMessage").disabled=!canWrite||blockedEither;
@@ -2693,6 +2688,16 @@ $("disappearingPanel").addEventListener("change",event=>{
  const input=event.target.closest('input[name="disappearingDuration"]');
  if(input)saveDisappearingDuration(Number(input.value));
 });
+async function klkEnsureConversation(peerUid) {
+ const user=auth?.currentUser;
+ if(!user)throw new Error("Inicia sesión para abrir una conversación.");
+ const expected=[user.uid,peerUid].sort().join("__");
+ const create=firebase.app().functions("us-central1").httpsCallable("createConversation");
+ const result=await create({peerUid});
+ if(result.data?.conversationId!==expected)throw new Error("El servidor devolvió una conversación inválida.");
+ return expected;
+}
+window.klkEnsureConversation=klkEnsureConversation;
 async function openPrivateConversation(otherUid, otherName) {
  const user = auth.currentUser;
  if (!user || !otherUid || otherUid === user.uid) return;
@@ -2709,7 +2714,7 @@ async function openPrivateConversation(otherUid, otherName) {
   } else {
    if(await isUserBlockedEitherWay(otherUid)){ $("chatStatus").textContent="No puedes abrir este chat porque uno de los dos miembros ha bloqueado al otro."; return; }
    const existing = await ref.get();
-   if (!existing.exists) await ref.set({members,createdAt:firebase.firestore.FieldValue.serverTimestamp()});
+   if (!existing.exists) await klkEnsureConversation(otherUid);
   }
   if (auth.currentUser?.uid !== user.uid) return;
   activeConversationId = conversationId; activeConversationName = otherName; activeConversationPeerUid = otherUid; klkWatchActivity(); klkStartPresence(); watchDisappearingSettings(); $("disappearingPanel").hidden=true;
@@ -2875,7 +2880,7 @@ function loadMessages() {
  if (!activeConversationId) { $("messages").textContent = "Abre una conversación con una persona a la que hayas invitado o que te haya invitado."; return; }
  const conversationId = activeConversationId;
  $("messages").textContent = "Cargando mensajes...";
- 
+
  messagesLoadingTimeout = setTimeout(() => {
   if (activeConversationId !== conversationId) return;
   if ($("messages").textContent !== "Cargando mensajes...") return;
@@ -2888,7 +2893,7 @@ function loadMessages() {
   retry.textContent = "Reintentar";
   retry.addEventListener("click", loadMessages);
   $("messages").append(notice, retry);
-  
+
  }, 15000);
  unsubscribe = messagesCollection().orderBy("createdAt", "desc").limit(100).onSnapshot({includeMetadataChanges:true},async snapshot => {
   // Una respuesta tardía del chat anterior no debe vaciar la pantalla ni
@@ -3032,7 +3037,7 @@ const meta=document.createElement("div");meta.className="messageMeta";
    $("messages").appendChild(item);
    if(data.uid!==auth.currentUser.uid&&(!Array.isArray(data.readBy)||!data.readBy.includes(auth.currentUser.uid))){doc.ref.update({readBy:firebase.firestore.FieldValue.arrayUnion(auth.currentUser.uid)}).catch(error=>console.warn("No se pudo guardar la confirmación de lectura:",error));}
   }
-  
+
   // Mantener visible el mensaje más reciente al entrar y al actualizar el chat.
   const messagePane=$("messages");
   const goToLatest=()=>{if(messagePane.isConnected)messagePane.scrollTop=messagePane.scrollHeight;};
@@ -3918,19 +3923,16 @@ window.$("createInvite").addEventListener("click",async()=>{
  if(!user){window.$("inviteStatus").textContent="Inicia sesión para crear invitaciones.";return;}
  window.$("createInvite").disabled=true;window.$("inviteStatus").textContent="Creando código seguro...";
  try{
-  const alphabet="ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-  if(!window.crypto || typeof window.crypto.getRandomValues!=="function") throw new Error("Este dispositivo no permite generar códigos seguros. Abre klk desde Chrome actualizado e inténtalo de nuevo.");
-  const bytes=new Uint8Array(10);
-  window.crypto.getRandomValues(bytes);
-  latestInviteCode=Array.from(bytes,b=>alphabet[b%alphabet.length]).join("");
-  const expiresAt=firebase.firestore.Timestamp.fromDate(new Date(Date.now()+7*24*60*60*1000));
-  await db.collection("invitations").doc(latestInviteCode).set({createdBy:user.uid,createdAt:firebase.firestore.FieldValue.serverTimestamp(),expiresAt,redeemedBy:null,redeemedAt:null});
+  const issue=firebase.app().functions("us-central1").httpsCallable("createInvitation");
+  const response=await issue({});
+  latestInviteCode=typeof response.data?.code==="string"?response.data.code:"";
+  if(!/^[A-HJ-NP-Z2-9]{10}$/.test(latestInviteCode))throw new Error("El servidor devolvió un código de invitación no válido.");
   window.$("inviteCodeDisplay").textContent=latestInviteCode;
   const inviteUrl="https://cedanoconan-coder.github.io/klk-android/?invite="+encodeURIComponent(latestInviteCode);
   const qrBox=window.$("inviteQr");qrBox.replaceChildren();qrBox.style.display="block";
   if(window.QRCode){new QRCode(qrBox,{text:inviteUrl,width:180,height:180,colorDark:"#10201c",colorLight:"#ffffff",correctLevel:QRCode.CorrectLevel.M});window.$("inviteQrHint").textContent="Escanea el QR con la cámara del teléfono para abrir Klk y usar este código.";}else{window.$("inviteQrHint").textContent="No se pudo cargar el generador QR. Comparte el código manualmente."}
   window.$("shareInvite").hidden=false;
-  window.$("inviteStatus").textContent="Código creado. Solo puede utilizarse una vez y caduca en 7 días.";
+  window.$("inviteStatus").textContent="Código creado. Solo puede utilizarse una vez, caduca en 7 días y cada cuenta puede emitir cinco por cada 24 horas.";
  }catch(error){showError("inviteStatus",error);}
  finally{window.$("createInvite").disabled=false;}
 });
@@ -4340,7 +4342,7 @@ window.$("assistantQuestion").addEventListener("keydown",event=>{
   const ids=[auth.currentUser.uid,target[0]].sort(),targetId=ids.join("__");
   try{
    const conversationRef=db.collection("conversations").doc(targetId);const conversationSnap=await conversationRef.get();
-   if(!conversationSnap.exists)await conversationRef.set({members:ids,createdAt:firebase.firestore.FieldValue.serverTimestamp()});
+   if(!conversationSnap.exists)await window.klkEnsureConversation(target[0]);
    for(const x of items){
     const response=await fetch(x.url);if(!response.ok)throw new Error("No se pudo descargar un archivo para reenviarlo.");
     const blob=await response.blob();const mimeType=x.data.mimeType||blob.type||"application/octet-stream";
@@ -4495,7 +4497,7 @@ window.$("assistantQuestion").addEventListener("keydown",event=>{
   try{
    const conversationRef=db.collection("conversations").doc(targetId);
    const conversationSnap=await conversationRef.get();
-   if(!conversationSnap.exists)await conversationRef.set({members:ids,createdAt:firebase.firestore.FieldValue.serverTimestamp()});
+   if(!conversationSnap.exists)await window.klkEnsureConversation(target[0]);
    for(const item of items){
     const d=item.data;
     const payload={type:d.type||"text",email:auth.currentUser.email||"",displayName:(peopleCache.get(auth.currentUser.uid)||{}).displayName||(auth.currentUser.email||"Miembro").split("@")[0],uid:auth.currentUser.uid,createdAt:firebase.firestore.FieldValue.serverTimestamp()};
