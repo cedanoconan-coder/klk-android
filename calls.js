@@ -7,8 +7,16 @@
  let callPeople=new Map(), callDirectoryPeople=new Map(), callConversationPeople=new Map();
  let callPeopleUnsub=null, callConversationUnsub=null;
  let callRole=null, callMode="audio", callState=null, callStarting=false, remoteCandidatesUnsub=null, localCandidatesUnsub=null, queuedCandidates=[];
- let incomingCall=null, incomingDocUnsub=null, ringTimeout=null, muted=false, cameraOff=false, cameraFacingMode="user", ending=false, pendingLocalCandidates=[];
+ let incomingCall=null, incomingDocUnsub=null, ringTimeout=null, muted=false, cameraOff=false, cameraFacingMode="user", ending=false, pendingLocalCandidates=[], remoteAudioTrack=null;
  const overlay=$("callOverlay");
+ const klkVoiceScript=document.createElement("script");klkVoiceScript.src="./voice-translation.js?v=5";document.head.append(klkVoiceScript);
+ let klkVoiceAttachedCallId=null;
+ function klkVoiceAttach(){
+  if(!window.KlkVoiceTranslation||!callRef||callState!=="active")return;
+  if(klkVoiceAttachedCallId!==callRef.id){window.KlkVoiceTranslation.attach(callRef,currentUid,klkPeerUid);klkVoiceAttachedCallId=callRef.id;}
+  if(remoteAudioTrack)window.KlkVoiceTranslation.setRemoteTrack(remoteAudioTrack);
+ }
+ klkVoiceScript.addEventListener("load",klkVoiceAttach);
  // Keep the visual theme separate from call signaling and media handling.
  if(!document.getElementById("klkPurpleCallTheme")){
   const theme=document.createElement("link");
@@ -568,6 +576,7 @@
   $("localVideo").style.display=callMode==="video"?"block":"none";klkUpdateMirrorPreview();
  }
  function cleanup(){
+  if(window.KlkVoiceTranslation)window.KlkVoiceTranslation.stop();klkVoiceAttachedCallId=null;remoteAudioTrack=null;
   klkRestore();
   if(klkLooksTimer){clearInterval(klkLooksTimer);klkLooksTimer=null}klkLooksRemote.style.display="none";klkLooksRemote.replaceChildren();klkLooksSelected="";klkLooksTray.style.display="none";klkLooksPreview.style.display="none";klkLooksButton.style.display="none";klkStopReactionRepeat();klkReactionBar.style.display="none";klkReactionLayer.replaceChildren();klkReactionChannel=null;
   klkSetIncomingSwipe(false);klkStopOutgoingRing();klkPeerUid=null;klkResetVideoLayout();callStarting=false;
@@ -645,6 +654,8 @@
     track.onended=()=>{$("callStatus").textContent="La cámara remota dejó de transmitir.";};
    }
    if(track.kind==="audio"){
+    remoteAudioTrack=track;
+    if(window.KlkVoiceTranslation)window.KlkVoiceTranslation.setRemoteTrack(track);
     remoteAudio.srcObject=receivedStream;
     remoteAudio.autoplay=true;
     remoteAudio.play().catch(error=>console.warn("KLK remote audio playback:",error));
@@ -702,6 +713,7 @@
   activeCallUnsub=callRef.onSnapshot(async snap=>{
    if(!snap.exists){cleanup();return;}
    const data=snap.data();callState=data.status;
+   if(data.status==="active")klkVoiceAttach();
    if(data.status!=="ringing")klkStopOutgoingRing();
    if(data.status==="active"&&ringTimeout){window.clearTimeout(ringTimeout);ringTimeout=null;}
    if(data.status==="rejected"){ $("callStatus").textContent="La otra persona rechazó la llamada.";setTimeoutSafeCleanup();return; }
@@ -759,6 +771,8 @@
    await peer.setRemoteDescription(new RTCSessionDescription(data.offer));await flushCandidates();
    const answer=await peer.createAnswer();await peer.setLocalDescription(answer);
    await callRef.update({answer:{type:answer.type,sdp:answer.sdp},status:"active",connectedAt:firebase.firestore.FieldValue.serverTimestamp(),updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
+   callState="active";
+   klkVoiceAttach();
    showActiveControls();$("callStatus").textContent="Conectando...";
    watchCallDocument();watchRemoteCandidates();
   }catch(error){console.error("No se pudo responder:",error);$("callStatus").textContent=permissionMessage(error);try{await callRef.update({status:"ended",updatedAt:firebase.firestore.FieldValue.serverTimestamp()});}catch(e){}setTimeoutSafeCleanup();}

@@ -1,0 +1,62 @@
+from pathlib import Path
+import re
+import shutil
+
+root = Path(__file__).resolve().parents[1]
+android = root / "android"
+plugin_src = root / "android-plugin" / "com" / "klk" / "familia" / "CallCaptionsPlugin.java"
+plugin_dst = android / "app" / "src" / "main" / "java" / "com" / "klk" / "familia" / "CallCaptionsPlugin.java"
+main_activity = plugin_dst.parent / "MainActivity.java"
+settings_gradle = android / "settings.gradle"
+app_gradle = android / "app" / "build.gradle"
+
+for required in (plugin_src, main_activity, settings_gradle, app_gradle):
+    if not required.exists():
+        raise SystemExit(f"No se encontró el archivo Android requerido: {required}")
+
+plugin_dst.parent.mkdir(parents=True, exist_ok=True)
+shutil.copyfile(plugin_src, plugin_dst)
+
+settings = settings_gradle.read_text()
+if "https://jitpack.io" not in settings:
+    settings, count = re.subn(
+        r"mavenCentral\(\)",
+        "mavenCentral()\n            maven { url 'https://jitpack.io' }",
+        settings,
+        count=1,
+    )
+    if count != 1:
+        raise SystemExit("No se pudo añadir JitPack al repositorio Android.")
+    settings_gradle.write_text(settings)
+
+app = app_gradle.read_text()
+dependencies = """
+    implementation 'com.github.k2-fsa:sherpa-onnx:v2.0.3'
+    implementation 'com.google.mlkit:translate:17.0.3'
+    implementation 'org.apache.commons:commons-compress:1.27.1'
+"""
+if "com.github.k2-fsa:sherpa-onnx" not in app:
+    app, count = re.subn(r"dependencies\s*\{", lambda match: match.group(0) + dependencies, app, count=1)
+    if count != 1:
+        raise SystemExit("No se pudo añadir las librerías de subtítulos locales.")
+    app_gradle.write_text(app)
+
+main = main_activity.read_text()
+if "CallCaptionsPlugin.class" not in main:
+    main = re.sub(
+        r"public class MainActivity extends BridgeActivity\s*\{\s*\}",
+        "public class MainActivity extends BridgeActivity {\n"
+        "    @Override\n"
+        "    public void onCreate(android.os.Bundle savedInstanceState) {\n"
+        "        registerPlugin(CallCaptionsPlugin.class);\n"
+        "        super.onCreate(savedInstanceState);\n"
+        "    }\n"
+        "}",
+        main,
+        count=1,
+    )
+    if "CallCaptionsPlugin.class" not in main:
+        raise SystemExit("No se pudo registrar el plugin KlkOfflineCaptions en MainActivity.")
+    main_activity.write_text(main)
+
+print("Subtítulos locales KLK listos para compilar en Android.")

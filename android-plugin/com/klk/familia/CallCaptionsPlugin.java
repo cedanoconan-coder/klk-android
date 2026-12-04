@@ -1,0 +1,213 @@
+package com.klk.familia;
+
+import android.util.Base64;
+import com.getcapacitor.JSObject;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.CapacitorPlugin;
+import com.google.android.gms.tasks.Tasks;
+import com.google.mlkit.nl.translate.DownloadConditions;
+import com.google.mlkit.nl.translate.TranslateLanguage;
+import com.google.mlkit.nl.translate.Translation;
+import com.google.mlkit.nl.translate.Translator;
+import com.google.mlkit.nl.translate.TranslatorOptions;
+import com.k2fsa.sherpa.onnx.FeatureConfig;
+import com.k2fsa.sherpa.onnx.OfflineModelConfig;
+import com.k2fsa.sherpa.onnx.OfflineRecognizer;
+import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig;
+import com.k2fsa.sherpa.onnx.OfflineRecognizerResult;
+import com.k2fsa.sherpa.onnx.OfflineStream;
+import com.k2fsa.sherpa.onnx.OfflineWhisperModelConfig;
+import java.io.BufferedInputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
+import org.apache.commons.compress.archivers.tar.TarArchiveInputStream;
+import org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream;
+
+@CapacitorPlugin(name = "KlkOfflineCaptions")
+public class CallCaptionsPlugin extends Plugin {
+    private static final String MODEL_URL = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-tiny.tar.bz2";
+    private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private volatile boolean running = false;
+    private File modelDir;
+    private OfflineRecognizer recognizer;
+    private Translator translator;
+    private String translatorPair = "";
+
+    @PluginMethod
+    public void start(PluginCall call) {
+        worker.execute(() -> {
+            try {
+                ensureModel();
+                running = true;
+                JSObject result = new JSObject();
+                result.put("ready", true);
+                result.put("offline", true);
+                call.resolve(result);
+            } catch (Exception error) {
+                running = false;
+                call.reject("No se pudieron preparar los modelos locales: " + safeMessage(error));
+            }
+        });
+    }
+
+    @PluginMethod
+    public void appendAudio(PluginCall call) {
+        if (!running || recognizer == null) {
+            call.reject("Los subtítulos locales no están iniciados.");
+            return;
+        }
+        String audio = call.getString("pcm16le");
+        String target = call.getString("targetLanguage", "es");
+        if (audio == null || audio.length() < 100) { call.resolve(new JSObject()); return; }
+        if (!("es".equals(target) || "en".equals(target) || "fr".equals(target))) {
+            call.reject("Idioma de salida no compatible.");
+            return;
+        }
+        worker.execute(() -> {
+            OfflineStream stream = null;
+            try {
+                byte[] bytes = Base64.decode(audio, Base64.DEFAULT);
+                float[] samples = new float[bytes.length / 2];
+                for (int i = 0; i < samples.length; i++) {
+                    short value = (short) (((bytes[2 * i + 1] & 0xff) << 8) | (bytes[2 * i] & 0xff));
+                    samples[i] = value / 32768.0f;
+                }
+                stream = recognizer.createStream();
+                // The multilingual Whisper model has automatic detection enabled in its config.
+                stream.acceptWaveform(samples, 16000);
+                recognizer.decode(stream);
+                OfflineRecognizerResult decoded = recognizer.getResult(stream);
+                String sourceText = decoded.getText() == null ? "" : decoded.getText().trim();
+                String sourceLanguage = languageCode(decoded.getLang());
+                if (sourceText.isEmpty() || sourceLanguage.isEmpty()) { call.resolve(new JSObject()); return; }
+                String translated = sourceText;
+                if (!sourceLanguage.equals(target)) translated = translate(sourceLanguage, target, sourceText);
+                if (!running) { call.resolve(new JSObject()); return; }
+                JSObject result = new JSObject();
+                result.put("source", sourceText);
+                result.put("translated", translated);
+                result.put("sourceLanguage", sourceLanguage);
+                call.resolve(result);
+            } catch (Exception error) {
+                call.reject("Falló el subtitulado local: " + safeMessage(error));
+            } finally { if (stream != null) stream.release(); }
+        });
+    }
+
+    @PluginMethod
+    public void stop(PluginCall call) {
+        running = false;
+        closeTranslator();
+        JSObject result = new JSObject();
+        result.put("stopped", true);
+        call.resolve(result);
+    }
+
+    private synchronized void ensureModel() throws Exception {
+        if (recognizer != null) return;
+        modelDir = new File(getContext().getFilesDir(), "klk-offline-captions/whisper-tiny");
+        File encoder = new File(modelDir, "tiny-encoder.int8.onnx");
+        File decoder = new File(modelDir, "tiny-decoder.int8.onnx");
+        File tokens = new File(modelDir, "tiny-tokens.txt");
+        if (!encoder.exists() || !decoder.exists() || !tokens.exists()) downloadModel(encoder, decoder, tokens);
+        OfflineWhisperModelConfig whisper = OfflineWhisperModelConfig.builder()
+            .setEncoder(encoder.getAbsolutePath()).setDecoder(decoder.getAbsolutePath())
+            .setLanguage("").setTask("transcribe").build();
+        OfflineModelConfig model = OfflineModelConfig.builder().setWhisper(whisper)
+            .setTokens(tokens.getAbsolutePath()).setNumThreads(2).setModelType("whisper")
+            .setProvider("cpu").build();
+        FeatureConfig feature = FeatureConfig.builder().setSampleRate(16000).setFeatureDim(80).build();
+        OfflineRecognizerConfig config = OfflineRecognizerConfig.builder()
+            .setFeatConfig(feature).setOfflineModelConfig(model).setDecodingMethod("greedy_search").build();
+        recognizer = new OfflineRecognizer(config);
+    }
+
+    private void downloadModel(File encoder, File decoder, File tokens) throws Exception {
+        File parent = modelDir.getParentFile();
+        if (!parent.exists() && !parent.mkdirs()) throw new Exception("No se pudo crear espacio para el modelo");
+        File archive = new File(parent, "whisper-tiny.tar.bz2.part");
+        HttpURLConnection connection = (HttpURLConnection) new URL(MODEL_URL).openConnection();
+        connection.setConnectTimeout(20000); connection.setReadTimeout(60000);
+        connection.setRequestProperty("User-Agent", "KLK-Familia-OfflineCaptions/1.0");
+        try {
+            connection.connect();
+            int total = connection.getContentLength(); long count = 0;
+            try (InputStream input = new BufferedInputStream(connection.getInputStream());
+                 FileOutputStream output = new FileOutputStream(archive)) {
+                byte[] buffer = new byte[64 * 1024]; int n;
+                while ((n = input.read(buffer)) != -1) {
+                    output.write(buffer, 0, n); count += n;
+                    if (total > 0) {
+                        JSObject progress = new JSObject(); progress.put("percent", Math.min(99, count * 100 / total));
+                        notifyListeners("modelProgress", progress, true);
+                    }
+                }
+            }
+        } finally { connection.disconnect(); }
+        if (!modelDir.exists() && !modelDir.mkdirs()) throw new Exception("No se pudo crear carpeta del modelo");
+        try (InputStream file = new BufferedInputStream(new java.io.FileInputStream(archive));
+             BZip2CompressorInputStream bzip = new BZip2CompressorInputStream(file);
+             TarArchiveInputStream tar = new TarArchiveInputStream(bzip)) {
+            TarArchiveEntry entry; byte[] buffer = new byte[64 * 1024];
+            while ((entry = tar.getNextTarEntry()) != null) {
+                if (entry.isDirectory()) continue;
+                String name = new File(entry.getName()).getName();
+                File outputFile;
+                if ("tiny-encoder.int8.onnx".equals(name)) outputFile = encoder;
+                else if ("tiny-decoder.int8.onnx".equals(name)) outputFile = decoder;
+                else if ("tiny-tokens.txt".equals(name)) outputFile = tokens;
+                else continue;
+                try (FileOutputStream output = new FileOutputStream(outputFile)) {
+                    int n; while ((n = tar.read(buffer)) != -1) output.write(buffer, 0, n);
+                }
+            }
+        } finally { archive.delete(); }
+        if (!encoder.exists() || !decoder.exists() || !tokens.exists()) throw new Exception("El paquete de idioma quedó incompleto");
+    }
+
+    private String translate(String source, String target, String text) throws Exception {
+        String pair = source + "_" + target;
+        if (translator == null || !pair.equals(translatorPair)) {
+            closeTranslator();
+            TranslatorOptions options = new TranslatorOptions.Builder().setSourceLanguage(source).setTargetLanguage(target).build();
+            translator = Translation.getClient(options);
+            translatorPair = pair;
+            Tasks.await(translator.downloadModelIfNeeded(new DownloadConditions.Builder().build()));
+        }
+        return Tasks.await(translator.translate(text));
+    }
+
+    private String languageCode(String language) {
+        if (language == null) return "";
+        String value = language.trim().toLowerCase(Locale.ROOT);
+        // Sherpa returns the detected Whisper language as a BCP-47 tag. ML Kit
+        // validates it against its supported-language list and returns null if absent.
+        return TranslateLanguage.fromLanguageTag(value) == null ? "" : TranslateLanguage.fromLanguageTag(value);
+    }
+
+    private synchronized void closeTranslator() {
+        if (translator != null) { translator.close(); translator = null; }
+        translatorPair = "";
+    }
+
+    private static String safeMessage(Exception error) {
+        return error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage();
+    }
+
+    @Override
+    protected void handleOnDestroy() {
+        running = false; closeTranslator();
+        if (recognizer != null) { recognizer.release(); recognizer = null; }
+        worker.shutdownNow();
+        super.handleOnDestroy();
+    }
+}
