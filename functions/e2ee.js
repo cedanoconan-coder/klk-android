@@ -7,6 +7,68 @@ const DEVICE_ID_RE = /^[A-Za-z0-9_-]{8,80}$/;
 const KEY_ID_RE = /^[A-Za-z0-9._:-]{1,80}$/;
 const PUBLIC_KEY_RE = /^[A-Za-z0-9+/_=-]{20,512}$/;
 
+const MATRIX_SERVER_NAME = "klk.invalid";
+
+function matrixUserId(uid) {
+  return "@klk" + Buffer.from(uid, "utf8").toString("hex") + ":" + MATRIX_SERVER_NAME;
+}
+
+function validateMatrixSignatures(signatures, userId, deviceId, fieldName) {
+  if (!signatures || typeof signatures !== "object" || Array.isArray(signatures)) {
+    throw new HttpsError("invalid-argument", "Faltan las firmas de " + fieldName + ".");
+  }
+  const own = signatures[userId];
+  if (!own || typeof own !== "object" || Array.isArray(own)) {
+    throw new HttpsError("invalid-argument", "La firma de " + fieldName + " no pertenece a la identidad del dispositivo.");
+  }
+  validatePublicKey(own["ed25519:" + deviceId], fieldName + ".signature");
+  if (JSON.stringify(signatures).length > 8192) {
+    throw new HttpsError("invalid-argument", "Las firmas de " + fieldName + " superan el límite permitido.");
+  }
+  return signatures;
+}
+
+function validateMatrixKeyObject(value, userId, deviceId, fieldName) {
+  if (!value || typeof value !== "object" || Array.isArray(value) ||
+      Object.keys(value).some(key => !["key", "signatures"].includes(key))) {
+    throw new HttpsError("invalid-argument", "La clave " + fieldName + " no tiene el formato Matrix esperado.");
+  }
+  return {
+    key: validatePublicKey(value.key, fieldName + ".key"),
+    signatures: validateMatrixSignatures(value.signatures, userId, deviceId, fieldName)
+  };
+}
+
+function validateMatrixDeviceKeys(value, uid, deviceId) {
+  const userId = matrixUserId(uid);
+  if (!value || typeof value !== "object" || Array.isArray(value) ||
+      value.user_id !== userId || value.device_id !== deviceId ||
+      !Array.isArray(value.algorithms) ||
+      !value.algorithms.includes("m.olm.v1.curve25519-aes-sha2") ||
+      !value.algorithms.includes("m.megolm.v1.aes-sha2") ||
+      !value.keys || typeof value.keys !== "object" || Array.isArray(value.keys)) {
+    throw new HttpsError("invalid-argument", "Las claves públicas Matrix no corresponden a esta cuenta y dispositivo.");
+  }
+  const curveKeyId = "curve25519:" + deviceId;
+  const signingKeyId = "ed25519:" + deviceId;
+  const keys = value.keys;
+  if (Object.keys(keys).length !== 2 || !keys[curveKeyId] || !keys[signingKeyId]) {
+    throw new HttpsError("invalid-argument", "El dispositivo debe publicar sus claves Curve25519 y Ed25519.");
+  }
+  validateMatrixSignatures(value.signatures, userId, deviceId, "device_keys");
+  const algorithms = [...new Set(value.algorithms.map(item => requiredString(item, "device_keys.algorithms", 128, /^[A-Za-z0-9._-]+$/)))];
+  return {
+    user_id: userId,
+    device_id: deviceId,
+    algorithms,
+    keys: {[curveKeyId]: validatePublicKey(keys[curveKeyId], curveKeyId), [signingKeyId]: validatePublicKey(keys[signingKeyId], signingKeyId)},
+    signatures: value.signatures
+  };
+}
+
+function matrixUserIdForEvent(uid) {
+  return matrixUserId(uid);
+}
 function requireUser(request) {
   if (!request.auth?.uid) throw new HttpsError("unauthenticated", "Inicia sesión para administrar las claves del dispositivo.");
   return request.auth.uid;
@@ -57,33 +119,28 @@ exports.registerE2EEDevice = onCall(async request => {
   const uid = requireUser(request);
   const data = request.data || {};
   const deviceId = validateDeviceId(data.deviceId);
-  const identityKey = validatePublicKey(data.identityKey, "identityKey");
-  const signingKey = validatePublicKey(data.signingKey, "signingKey");
-
-  if (!data.signedPreKey || typeof data.signedPreKey !== "object" || Array.isArray(data.signedPreKey)) {
-    throw new HttpsError("invalid-argument", "Falta la clave firmada del dispositivo.");
+  const userId = matrixUserId(uid);
+  const deviceKeys = data.deviceKeys ? validateMatrixDeviceKeys(data.deviceKeys, uid, deviceId) : null;
+  const oneTimeInput = data.oneTimeKeys || {};
+  const fallbackInput = data.fallbackKeys || {};
+  if (!oneTimeInput || typeof oneTimeInput !== "object" || Array.isArray(oneTimeInput) || Object.keys(oneTimeInput).length > 100) {
+    throw new HttpsError("invalid-argument", "Envía hasta cien preclaves firmadas.");
   }
-  const signedPreKeyId = requiredString(data.signedPreKey.keyId, "signedPreKey.keyId", 80, KEY_ID_RE);
-  const signedPreKey = validatePublicKey(data.signedPreKey.publicKey, "signedPreKey.publicKey");
-  const signedPreKeySignature = validatePublicKey(data.signedPreKey.signature, "signedPreKey.signature");
-
-  const incoming = data.oneTimePreKeys;
-  if (!Array.isArray(incoming) || incoming.length > 100) {
-    throw new HttpsError("invalid-argument", "Envía entre cero y cien claves de un solo uso.");
+  if (!fallbackInput || typeof fallbackInput !== "object" || Array.isArray(fallbackInput) || Object.keys(fallbackInput).length > 4) {
+    throw new HttpsError("invalid-argument", "El número de claves fallback no es válido.");
   }
-  const keys = incoming.map(item => {
-    if (!item || typeof item !== "object" || Array.isArray(item)) {
-      throw new HttpsError("invalid-argument", "Una clave de un solo uso no tiene el formato correcto.");
+  const oneTimeKeys = Object.entries(oneTimeInput).map(([keyId, value]) => {
+    if (!/^signed_curve25519:[A-Za-z0-9._:-]{1,64}$/.test(keyId)) {
+      throw new HttpsError("invalid-argument", "El identificador de preclave no es válido.");
     }
-    return {
-      keyId: requiredString(item.keyId, "oneTimePreKeys.keyId", 80, KEY_ID_RE),
-      publicKey: validatePublicKey(item.publicKey, "oneTimePreKeys.publicKey"),
-      signature: validatePublicKey(item.signature, "oneTimePreKeys.signature")
-    };
+    return {keyId, ...validateMatrixKeyObject(value, userId, deviceId, "one_time_keys." + keyId)};
   });
-  if (new Set(keys.map(item => item.keyId)).size !== keys.length) {
-    throw new HttpsError("invalid-argument", "Los identificadores de claves deben ser únicos.");
-  }
+  const fallbackKeys = Object.entries(fallbackInput).map(([keyId, value]) => {
+    if (!/^signed_curve25519:[A-Za-z0-9._:-]{1,64}$/.test(keyId)) {
+      throw new HttpsError("invalid-argument", "El identificador de clave fallback no es válido.");
+    }
+    return {keyId, ...validateMatrixKeyObject(value, userId, deviceId, "fallback_keys." + keyId)};
+  });
 
   const db = getFirestore();
   const ref = deviceRef(db, uid, deviceId);
@@ -91,37 +148,47 @@ exports.registerE2EEDevice = onCall(async request => {
     const previous = await tx.get(ref);
     const priorData = previous.data() || {};
     if (priorData.revokedAt) throw new HttpsError("failed-precondition", "Este dispositivo fue revocado. Registra uno nuevo.");
-    if (previous.exists && (priorData.identityKey !== identityKey || priorData.signingKey !== signingKey)) {
-      throw new HttpsError("failed-precondition", "La identidad criptográfica de este dispositivo no puede cambiar sin una verificación.");
+    if (!deviceKeys && !previous.exists) {
+      throw new HttpsError("failed-precondition", "Publica las claves de identidad antes de subir preclaves.");
     }
-    const keyRefs = keys.map(key => ref.collection("oneTimePreKeys").doc(key.keyId));
-    for (const keyRef of keyRefs) {
-      if ((await tx.get(keyRef)).exists) throw new HttpsError("already-exists", "Una clave de un solo uso ya fue registrada.");
+    if (deviceKeys && previous.exists &&
+        (priorData.identityKey !== deviceKeys.keys["curve25519:" + deviceId] ||
+         priorData.signingKey !== deviceKeys.keys["ed25519:" + deviceId])) {
+      throw new HttpsError("failed-precondition", "La identidad criptográfica no puede cambiar sin verificar el dispositivo nuevo.");
     }
+    const oneTimeRefs = oneTimeKeys.map(item => ref.collection("oneTimePreKeys").doc(item.keyId));
+    const fallbackRefs = fallbackKeys.map(item => ref.collection("fallbackKeys").doc(item.keyId));
+    for (const keyRef of [...oneTimeRefs, ...fallbackRefs]) {
+      if ((await tx.get(keyRef)).exists) throw new HttpsError("already-exists", "Una clave con ese identificador ya fue registrada.");
+    }
+    const curveKey = deviceKeys?.keys["curve25519:" + deviceId] || priorData.identityKey;
+    const edKey = deviceKeys?.keys["ed25519:" + deviceId] || priorData.signingKey;
     tx.set(ref, {
-      uid,
-      deviceId,
-      identityKey,
-      signingKey,
-      signedPreKey: {keyId: signedPreKeyId, publicKey: signedPreKey, signature: signedPreKeySignature},
+      uid, deviceId, matrixUserId: userId,
+      identityKey: curveKey, signingKey: edKey,
+      ...(deviceKeys ? {deviceKeys} : {}),
       registeredAt: priorData.registeredAt || FieldValue.serverTimestamp(),
       updatedAt: FieldValue.serverTimestamp(),
       revokedAt: null
     }, {merge: true});
-    for (let index = 0; index < keys.length; index++) {
-      const key = keys[index];
-      tx.create(keyRefs[index], {
-        keyId: key.keyId,
-        publicKey: key.publicKey,
-        signature: key.signature,
-        createdAt: FieldValue.serverTimestamp(),
-        claimedAt: null,
-        claimedByUid: null,
-        claimedByDeviceId: null
-      });
+    for (let index = 0; index < oneTimeKeys.length; index++) {
+      const item = oneTimeKeys[index];
+      tx.create(oneTimeRefs[index], {keyId: item.keyId, key: item.key, signatures: item.signatures, createdAt: FieldValue.serverTimestamp(), claimedAt: null, claimedByUid: null, claimedByDeviceId: null});
+    }
+    for (let index = 0; index < fallbackKeys.length; index++) {
+      const item = fallbackKeys[index];
+      tx.create(fallbackRefs[index], {keyId: item.keyId, key: item.key, signatures: item.signatures, createdAt: FieldValue.serverTimestamp(), usedAt: null});
     }
   });
-    return {ok: true, deviceId, publishedOneTimeKeys: keys.length};
+
+  const [remaining, fallbacks] = await Promise.all([
+    ref.collection("oneTimePreKeys").where("claimedAt", "==", null).count().get(),
+    ref.collection("fallbackKeys").where("usedAt", "==", null).get()
+  ]);
+  return {
+    one_time_key_counts: {signed_curve25519: remaining.data().count},
+    unused_fallback_key_types: fallbacks.empty ? [] : ["signed_curve25519"]
+  };
 });
 
 exports.listE2EEDevices = onCall(async request => {
@@ -129,22 +196,15 @@ exports.listE2EEDevices = onCall(async request => {
   const {roomType, roomId, peerUid} = validateRoomInput(request.data);
   const db = getFirestore();
   await assertSharedRoom(db, uid, peerUid, roomType, roomId);
-
+  const targetUserId = matrixUserId(peerUid);
   const devices = await db.collection("users").doc(peerUid).collection("e2eeDevices")
     .where("revokedAt", "==", null).get();
-  return {
-    devices: await Promise.all(devices.docs.map(async doc => {
-      const value = doc.data();
-      const remaining = await doc.ref.collection("oneTimePreKeys").where("claimedAt", "==", null).count().get();
-      return {
-        deviceId: doc.id,
-        identityKey: value.identityKey,
-        signingKey: value.signingKey,
-        signedPreKey: value.signedPreKey,
-        oneTimeKeyCount: remaining.data().count
-      };
-    }))
-  };
+  const deviceMap = {};
+  for (const doc of devices.docs) {
+    const value = doc.data();
+    if (value.deviceKeys) deviceMap[doc.id] = value.deviceKeys;
+  }
+  return {device_keys: {[targetUserId]: deviceMap}, failures: {}};
 });
 
 exports.claimE2EEOneTimePreKey = onCall(async request => {
@@ -152,35 +212,38 @@ exports.claimE2EEOneTimePreKey = onCall(async request => {
   const data = request.data || {};
   const deviceId = validateDeviceId(data.deviceId);
   const requesterDeviceId = validateDeviceId(data.requesterDeviceId);
+  const algorithm = requiredString(data.algorithm || "signed_curve25519", "algorithm", 64, /^[A-Za-z0-9._-]+$/);
+  if (algorithm !== "signed_curve25519") throw new HttpsError("invalid-argument", "Solo se admite signed_curve25519 para esta etapa.");
   const {roomType, roomId, peerUid} = validateRoomInput(data);
   const db = getFirestore();
   await assertSharedRoom(db, uid, peerUid, roomType, roomId);
-
   const targetDevice = deviceRef(db, peerUid, deviceId);
   const requesterDevice = deviceRef(db, uid, requesterDeviceId);
-  return db.runTransaction(async tx => {
+  const userId = matrixUserId(peerUid);
+  const result = await db.runTransaction(async tx => {
     const requesterSnapshot = await tx.get(requesterDevice);
     if (!requesterSnapshot.exists || requesterSnapshot.data()?.revokedAt) {
       throw new HttpsError("failed-precondition", "Registra este dispositivo antes de reclamar claves.");
     }
     const deviceSnapshot = await tx.get(targetDevice);
-    if (!deviceSnapshot.exists || deviceSnapshot.data()?.revokedAt) {
-      throw new HttpsError("not-found", "No se encontró un dispositivo activo.");
+    if (!deviceSnapshot.exists || deviceSnapshot.data()?.revokedAt) throw new HttpsError("not-found", "No se encontró un dispositivo activo.");
+    const oneTimeQuery = targetDevice.collection("oneTimePreKeys").where("claimedAt", "==", null).limit(1);
+    const oneTime = await tx.get(oneTimeQuery);
+    if (!oneTime.empty) {
+      const selected = oneTime.docs[0];
+      tx.update(selected.ref, {claimedAt: Timestamp.now(), claimedByUid: uid, claimedByDeviceId: requesterDeviceId});
+      return {keyId: selected.id, key: selected.data().key, signatures: selected.data().signatures};
     }
-    const query = targetDevice.collection("oneTimePreKeys")
-      .where("claimedAt", "==", null).limit(1);
-    const keys = await tx.get(query);
-    if (keys.empty) return {oneTimePreKey: null};
-    const selected = keys.docs[0];
-    tx.update(selected.ref, {
-      claimedAt: Timestamp.now(),
-      claimedByUid: uid,
-      claimedByDeviceId: requesterDeviceId
-    });
-    return {oneTimePreKey: {keyId: selected.id, publicKey: selected.data().publicKey, signature: selected.data().signature}};
+    const fallbackQuery = targetDevice.collection("fallbackKeys").where("usedAt", "==", null).limit(1);
+    const fallback = await tx.get(fallbackQuery);
+    if (fallback.empty) return null;
+    const selected = fallback.docs[0];
+    tx.update(selected.ref, {usedAt: Timestamp.now(), usedByUid: uid, usedByDeviceId: requesterDeviceId});
+    return {keyId: selected.id, key: selected.data().key, signatures: selected.data().signatures, fallback: true};
   });
+  const deviceKeys = result ? {[result.keyId]: {key: result.key, signatures: result.signatures, ...(result.fallback ? {fallback: true} : {})}} : {};
+  return {one_time_keys: {[userId]: {[deviceId]: deviceKeys}}};
 });
-
 exports.revokeE2EEDevice = onCall(async request => {
   const uid = requireUser(request);
   const deviceId = validateDeviceId(request.data?.deviceId);
