@@ -95,13 +95,18 @@ public class CallCaptionsPlugin extends Plugin {
                 if (sourceLanguage.isEmpty()) sourceLanguage = identifyLanguage(sourceText);
                 String translated = sourceText;
                 boolean languageDetected = !sourceLanguage.isEmpty();
-                if (languageDetected && !sourceLanguage.equals(target)) translated = translate(sourceLanguage, target, sourceText);
+                boolean translationFailed = false;
+                if (languageDetected && !sourceLanguage.equals(target)) {
+                    try { translated = translate(sourceLanguage, target, sourceText); }
+                    catch (Exception translationError) { translationFailed = true; translated = sourceText; }
+                }
                 if (!running) { call.resolve(new JSObject()); return; }
                 JSObject result = new JSObject();
                 result.put("source", sourceText);
                 result.put("translated", translated);
                 result.put("sourceLanguage", languageDetected ? sourceLanguage : "und");
                 result.put("languageDetected", languageDetected);
+                result.put("translationFailed", translationFailed);
                 call.resolve(result);
             } catch (Exception error) {
                 call.reject("Falló el subtitulado local: " + safeMessage(error));
