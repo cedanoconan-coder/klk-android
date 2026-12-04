@@ -7,8 +7,11 @@
  let callPeople=new Map(), callDirectoryPeople=new Map(), callConversationPeople=new Map();
  let callPeopleUnsub=null, callConversationUnsub=null;
  let callRole=null, callMode="audio", callState=null, callStarting=false, remoteCandidatesUnsub=null, localCandidatesUnsub=null, queuedCandidates=[];
- let incomingCall=null, incomingDocUnsub=null, ringTimeout=null, muted=false, cameraOff=false, cameraFacingMode="user", ending=false, pendingLocalCandidates=[];
+ let incomingCall=null, incomingDocUnsub=null, ringTimeout=null, muted=false, cameraOff=false, cameraFacingMode="user", ending=false, pendingLocalCandidates=[], remoteAudioTrack=null;
  const overlay=$("callOverlay");
+ const klkVoiceScript=document.createElement("script");klkVoiceScript.src="./voice-translation.js?v=2";document.head.append(klkVoiceScript);
+ function klkVoiceAttach(){if(window.KlkVoiceTranslation&&callRef)window.KlkVoiceTranslation.attach(callRef,currentUid,klkPeerUid);}
+ klkVoiceScript.addEventListener("load",klkVoiceAttach);
  // Keep the visual theme separate from call signaling and media handling.
  if(!document.getElementById("klkPurpleCallTheme")){
   const theme=document.createElement("link");

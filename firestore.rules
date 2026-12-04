@@ -638,6 +638,27 @@ service cloud.firestore {
         )
         && request.resource.data.updatedAt == request.time;
       allow delete: if false;
+      match /translationConsents/{participantUid} {
+        function parentCallData() {
+          return get(/databases/$(database)/documents/calls/$(callId)).data;
+        }
+        function isParentCallParticipant() {
+          let call = parentCallData();
+          return signedIn()
+            && (call.callerUid == request.auth.uid || call.calleeUid == request.auth.uid)
+            && isConversationMember(call.conversationId);
+        }
+        allow get, list: if isParentCallParticipant();
+        allow create, update: if isParentCallParticipant()
+          && participantUid == request.auth.uid
+          && parentCallData().status == 'active'
+          && request.resource.data.keys().hasOnly(['status','targetLanguage','updatedAt'])
+          && request.resource.data.keys().hasAll(['status','targetLanguage','updatedAt'])
+          && request.resource.data.status in ['accepted','revoked']
+          && request.resource.data.targetLanguage in ['es','en','fr']
+          && request.resource.data.updatedAt == request.time;
+        allow delete: if false;
+      }
       match /{candidateCollection}/{candidateId} {
         function parentCallParticipant() {
           let parentCall = get(/databases/$(database)/documents/calls/$(callId)).data;
