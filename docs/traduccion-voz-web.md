@@ -63,7 +63,7 @@ Guardar una preferencia de idioma por usuario. En llamada, el sistema identifica
 - El audio original de WebRTC sigue reproduciéndose; la traducción no lo sustituye.
 - Se agregó una callable de Firebase Functions que solo entrega tokens temporales de Azure Speech si la llamada sigue activa y las dos personas aceptaron. La clave permanente no se envía al navegador.
 - La función requiere configurar el secreto `AZURE_SPEECH_KEY`, la variable `AZURE_SPEECH_REGION` y desplegar Functions y reglas de Firestore. No se ha cargado una clave ni se ha activado consumo del servicio.
-- Configuración del proyecto Firebase: `firebase functions:secrets:set AZURE_SPEECH_KEY`, establecer `AZURE_SPEECH_REGION` en el entorno de Functions y desplegar Functions y reglas con Firebase CLI. La región debe coincidir con el recurso Speech de Azure.
+- Configuración del proyecto Firebase: `firebase functions:secrets:set AZURE_SPEECH_KEY`, establecer `AZURE_SPEECH_REGION` en el entorno de Functions y desplegar Functions y reglas con Firebase CLI. La región debe coincidir con el recurso Speech de Azure. La variable puede ir en el archivo local `.env.<project-id>` de Firebase, que no debe subirse a GitHub.
 - La acción `Web preview` publica un artefacto descargable para la rama de prueba, sin sustituir el sitio principal.
 
 ## Alcance de esta compilación
