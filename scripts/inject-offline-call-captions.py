@@ -53,6 +53,7 @@ if "abiFilters 'arm64-v8a'" not in app:
 dependencies = """
     implementation 'com.github.k2-fsa.sherpa-onnx:sherpa-onnx:v1.13.5'
     implementation 'com.google.mlkit:translate:17.0.3'
+    implementation 'com.google.mlkit:language-id:17.0.6'
     implementation 'org.apache.commons:commons-compress:1.27.1'
 """
 if "com.github.k2-fsa:sherpa-onnx" not in app:

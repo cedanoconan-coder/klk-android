@@ -12,6 +12,8 @@ import com.google.mlkit.nl.translate.Translation;
 import com.google.mlkit.nl.translate.Translator;
 import com.google.mlkit.nl.translate.TranslatorOptions;
 import com.google.mlkit.common.model.DownloadConditions;
+import com.google.mlkit.nl.languageid.LanguageIdentification;
+import com.google.mlkit.nl.languageid.LanguageIdentifier;
 import com.k2fsa.sherpa.onnx.FeatureConfig;
 import com.k2fsa.sherpa.onnx.OfflineModelConfig;
 import com.k2fsa.sherpa.onnx.OfflineRecognizer;
@@ -41,6 +43,7 @@ public class CallCaptionsPlugin extends Plugin {
     private OfflineRecognizer recognizer;
     private Translator translator;
     private String translatorPair = "";
+    private LanguageIdentifier languageIdentifier;
 
     @PluginMethod
     public void start(PluginCall call) {
@@ -87,15 +90,18 @@ public class CallCaptionsPlugin extends Plugin {
                 recognizer.decode(stream);
                 OfflineRecognizerResult decoded = recognizer.getResult(stream);
                 String sourceText = decoded.getText() == null ? "" : decoded.getText().trim();
+                if (sourceText.isEmpty()) { JSObject empty = new JSObject(); empty.put("noSpeech", true); call.resolve(empty); return; }
                 String sourceLanguage = languageCode(decoded.getLang());
-                if (sourceText.isEmpty() || sourceLanguage.isEmpty()) { call.resolve(new JSObject()); return; }
+                if (sourceLanguage.isEmpty()) sourceLanguage = identifyLanguage(sourceText);
                 String translated = sourceText;
-                if (!sourceLanguage.equals(target)) translated = translate(sourceLanguage, target, sourceText);
+                boolean languageDetected = !sourceLanguage.isEmpty();
+                if (languageDetected && !sourceLanguage.equals(target)) translated = translate(sourceLanguage, target, sourceText);
                 if (!running) { call.resolve(new JSObject()); return; }
                 JSObject result = new JSObject();
                 result.put("source", sourceText);
                 result.put("translated", translated);
-                result.put("sourceLanguage", sourceLanguage);
+                result.put("sourceLanguage", languageDetected ? sourceLanguage : "und");
+                result.put("languageDetected", languageDetected);
                 call.resolve(result);
             } catch (Exception error) {
                 call.reject("Falló el subtitulado local: " + safeMessage(error));
@@ -178,6 +184,14 @@ public class CallCaptionsPlugin extends Plugin {
         if (!encoder.exists() || !decoder.exists() || !tokens.exists()) throw new Exception("El paquete de idioma quedó incompleto");
     }
 
+    private String identifyLanguage(String text) throws Exception {
+        if (languageIdentifier == null) languageIdentifier = LanguageIdentification.getClient();
+        String detected = Tasks.await(languageIdentifier.identifyLanguage(text));
+        if (detected == null || "und".equals(detected)) return "";
+        String supported = TranslateLanguage.fromLanguageTag(detected);
+        return supported == null ? "" : supported;
+    }
+
     private String translate(String source, String target, String text) throws Exception {
         String pair = source + "_" + target;
         if (translator == null || !pair.equals(translatorPair)) {
@@ -211,6 +225,7 @@ public class CallCaptionsPlugin extends Plugin {
     protected void handleOnDestroy() {
         running = false; closeTranslator();
         if (recognizer != null) { recognizer.release(); recognizer = null; }
+        if (languageIdentifier != null) { languageIdentifier.close(); languageIdentifier = null; }
         worker.shutdownNow();
         super.handleOnDestroy();
     }
