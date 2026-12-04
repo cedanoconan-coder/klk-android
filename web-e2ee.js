@@ -238,7 +238,8 @@ async function withDirectRoom(context, operation) {
   const previous = roomLocks.get(lockKey) || Promise.resolve();
   let unlock;
   const current = new Promise(resolve => { unlock = resolve; });
-  roomLocks.set(lockKey, previous.then(() => current));
+  const queued = previous.then(() => current);
+  roomLocks.set(lockKey, queued);
   await previous;
   try {
     const {machine, deviceId} = await startKlkWebE2EE(user);
@@ -251,7 +252,7 @@ async function withDirectRoom(context, operation) {
     return await operation(machine, roomId, {user, deviceId, roomId: String(roomId)});
   } finally {
     unlock();
-    if (roomLocks.get(lockKey) === current) roomLocks.delete(lockKey);
+    if (roomLocks.get(lockKey) === queued) roomLocks.delete(lockKey);
   }
 }
 
@@ -319,6 +320,7 @@ async function pollDirectInbox(context) {
     const events = items.map(item => ({
       event_id: "$" + item.deliveryId,
       sender: firebaseMatrixUserId(item.fromUid),
+      sender_device: item.fromDeviceId,
       type: item.event.type,
       content: item.event.content,
       origin_server_ts: item.createdAt?.toMillis?.() || Date.now(),
@@ -348,12 +350,17 @@ async function pollDirectInbox(context) {
 }
 
 export function startDirectInbox(context) {
+  if (inboxTimer && inboxContext?.conversationId === context?.conversationId) return;
   stopDirectInbox();
   inboxContext = context;
-  void pollDirectInbox(context).catch(error => console.warn("Bandeja E2EE temporalmente no disponible:", error));
-  inboxTimer = setInterval(() => {
-    void pollDirectInbox(context).catch(error => console.warn("Bandeja E2EE temporalmente no disponible:", error));
-  }, 5000);
+  const begin = async () => {
+    await startKlkWebE2EE(firebase.auth().currentUser);
+    await pollDirectInbox(context);
+    inboxTimer = setInterval(() => {
+      void pollDirectInbox(context).catch(error => console.warn("Bandeja E2EE temporalmente no disponible:", error));
+    }, 5000);
+  };
+  void begin().catch(error => console.warn("Bandeja E2EE temporalmente no disponible:", error));
 }
 
 export function stopDirectInbox() {
