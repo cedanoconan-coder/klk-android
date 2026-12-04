@@ -54,7 +54,7 @@ messaging.onBackgroundMessage(payload => {
     vibrate: [180, 80, 180]
   });
 });
-const CACHE_NAME = "klk-shell-chat-mirror-v440";
+const CACHE_NAME = "klk-shell-chat-mirror-v441";
 const APP_SHELL = ["./klk-nearby-chat.js", "./", "./index.html", "./manifest.webmanifest", "./icon.svg", "./calls.js?v=231", "./klk-call-theme.css?v=3", "./navigation.js", "./chat-camera.js?v=233", "./sticker-studio.js?v=2", "./status-camera-effects.js?v=431", "./version.json", "./klk-language.js?v=3", "./klk-live-wallpapers.css?v=2", "./klk-drive-backup.js?v=2"];
 self.addEventListener("install", event => {
   event.waitUntil(caches.open(CACHE_NAME).then(cache => Promise.allSettled(APP_SHELL.map(path => cache.add(path)))));
