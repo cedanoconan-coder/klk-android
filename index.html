@@ -2872,8 +2872,11 @@ function loadMessages() {
  if (messagesLoadingTimeout) clearTimeout(messagesLoadingTimeout);
  window.klkNotificationsReady = false;
  if (unsubscribe) unsubscribe();
- if (!activeConversationId) { $("messages").textContent = "Abre una conversación con una persona a la que hayas invitado o que te haya invitado."; return; }
+ if (!activeConversationId) { window.KlkWebE2EE?.stopDirectInbox(); $("messages").textContent = "Abre una conversación con una persona a la que hayas invitado o que te haya invitado."; return; }
  const conversationId = activeConversationId;
+ if(window.KLK_E2EE_WEB_ENABLED===true&&activeConversationPeerUid&&window.KlkWebE2EE){
+  window.KlkWebE2EE.startDirectInbox({conversationId,peerUid:activeConversationPeerUid});
+ } else if(window.KlkWebE2EE){window.KlkWebE2EE.stopDirectInbox();}
  $("messages").textContent = "Cargando mensajes...";
  
  messagesLoadingTimeout = setTimeout(() => {
@@ -2907,9 +2910,16 @@ function loadMessages() {
   if (snapshot.empty) { $("messages").textContent = "Todavía no hay mensajes. ¡Envía el primero!";  return; }
   for (const doc of snapshot.docs.slice().reverse()) {
    if (activeConversationId !== conversationId) return;
-   const data = doc.data({serverTimestamps:"estimate"}), item = document.createElement("div");
+   let data = doc.data({serverTimestamps:"estimate"}); const item = document.createElement("div");
    if (data.expiresAt && typeof data.expiresAt.toDate === "function" && data.expiresAt.toDate().getTime() <= Date.now()) continue;
    if (Array.isArray(data.deletedFor) && auth.currentUser && data.deletedFor.includes(auth.currentUser.uid)) continue;
+   if(data.type==="encrypted"){
+    try{
+     if(!window.KlkWebE2EE)throw new Error("Motor E2EE no cargado");
+     const opened=await window.KlkWebE2EE.decryptDirectMessage({conversationId,messageId:doc.id,message:data});
+     data={...data,...opened};
+    }catch(error){console.warn("No se pudo descifrar el mensaje E2EE:",error);data={...data,type:"text",text:"🔒 Este mensaje necesita una clave cifrada de este dispositivo."};}
+   }
    item.className = "msg" + (auth.currentUser && data.uid === auth.currentUser.uid ? " mine" : "");
    item.dataset.messageId=doc.id;
    window.klkMessageRecords.set(doc.id,{ref:doc.ref,data,conversationId});
@@ -3143,6 +3153,7 @@ if(window.visualViewport)window.visualViewport.addEventListener("resize",klkEnsu
 new MutationObserver(()=>{if(klkReplyTarget)klkEnsureReplyVisible()}).observe($("chat"),{childList:true,subtree:true,attributes:true,attributeFilter:["hidden","class"]});
 
 window.klkSetReply=function(item){if(!item||item.conversationId!==activeConversationId)return;const d=item.data||{};klkReplyTarget={id:item.id,conversationId:item.conversationId,uid:d.uid||"",name:d.displayName||"Contacto",text:(d.text||({"image":"📷 Foto","audio":"🎤 Audio","file":"📎 Archivo","sticker":"Sticker"}[d.type])||"Mensaje").slice(0,180)};klkReplyPreview.querySelector(".klkReplyName").textContent="Responder a "+klkReplyTarget.name;klkReplyPreview.querySelector(".klkReplyText").textContent=klkReplyTarget.text;klkReplyPreview.hidden=false;klkReplyPreview.style.setProperty("display","flex","important");klkReplyPreview.style.setProperty("visibility","visible","important");klkReplyPreview.style.setProperty("opacity","1","important");klkSaveReplyDraft();klkEnsureReplyVisible();};
+window.addEventListener("klk:e2ee-keys-available",event=>{if(event.detail?.conversationId===activeConversationId)loadMessages();});
 let klkTextSending=false;
 $("send").onclick = async () => {
  const input=$("message"), text=input.value.trim(), user=auth&&auth.currentUser;
@@ -3156,17 +3167,15 @@ $("send").onclick = async () => {
   const messageRef=db.collection("conversations").doc(conversationId).collection("messages").doc();
   input.value="";
   syncComposerMode();
-  // Enviar el mensaje a Firebase.
-  const pendingWrite=messageRef.set({
-   type:"text",
-   text,
-   ...(reply?{replyTo:reply}:{}),
-   email:user.email||"",
-   displayName:(peopleCache.get(user.uid)||{}).displayName||(user.email||"Miembro").split("@")[0],
-   uid:user.uid,
-   createdAt:firebase.firestore.FieldValue.serverTimestamp(),
-   ...(activeDisappearingHours ? {expiresAt:firebase.firestore.Timestamp.fromDate(new Date(Date.now()+activeDisappearingHours*60*60*1000))} : {})
-  });
+  let outgoing;
+  if(window.KLK_E2EE_WEB_ENABLED===true){
+   const encrypted=await window.KlkWebE2EE.encryptDirectText({conversationId,peerUid:activeConversationPeerUid,text,replyTo:reply});
+   outgoing={type:"encrypted",e2eeVersion:encrypted.e2eeVersion,algorithm:encrypted.algorithm,ciphertext:encrypted.ciphertext,uid:user.uid,createdAt:firebase.firestore.FieldValue.serverTimestamp(),...(activeDisappearingHours?{expiresAt:firebase.firestore.Timestamp.fromDate(new Date(Date.now()+activeDisappearingHours*60*60*1000))}:{})};
+  }else{
+   outgoing={type:"text",text,...(reply?{replyTo:reply}:{}),email:user.email||"",displayName:(peopleCache.get(user.uid)||{}).displayName||(user.email||"Miembro").split("@")[0],uid:user.uid,createdAt:firebase.firestore.FieldValue.serverTimestamp(),...(activeDisappearingHours?{expiresAt:firebase.firestore.Timestamp.fromDate(new Date(Date.now()+activeDisappearingHours*60*60*1000))}:{})};
+  }
+  // El contenido se cifra en el navegador cuando la función E2EE está habilitada.
+  const pendingWrite=messageRef.set(outgoing);
   // navigator.onLine puede estar activo aunque no exista internet real.
   // No bloquear indefinidamente el botón Enviar esperando al servidor de Firebase.
   const confirmation=pendingWrite.then(()=>({ok:true}),error=>({ok:false,error}));
