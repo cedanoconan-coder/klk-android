@@ -1,0 +1,19 @@
+/* Fondos vivos opcionales para la conversación activa. Respeta el ajuste de movimiento reducido. */
+html[data-live-wallpaper="aurora"] #chat.room-open #messages,
+html[data-live-wallpaper="ocean"] #chat.room-open #messages,
+html[data-live-wallpaper="neon"] #chat.room-open #messages {
+  background-size: 320% 320%, 120% 120% !important;
+  animation: klkWallpaperDrift 24s ease-in-out infinite alternate;
+}
+html[data-live-wallpaper="aurora"] #chat.room-open #messages {
+  background-image: radial-gradient(ellipse at 18% 22%, #c69aff66, transparent 45%), radial-gradient(ellipse at 78% 70%, #67e8f966, transparent 48%), linear-gradient(135deg,#17172d,#30204d,#172e3a) !important;
+}
+html[data-live-wallpaper="ocean"] #chat.room-open #messages {
+  background-image: radial-gradient(ellipse at 12% 18%, #38bdf866, transparent 48%), radial-gradient(ellipse at 82% 76%, #2dd4bf55, transparent 50%), linear-gradient(135deg,#092b45,#0c5264,#133652) !important;
+}
+html[data-live-wallpaper="neon"] #chat.room-open #messages {
+  background-image: radial-gradient(ellipse at 20% 25%, #d946ef66, transparent 40%), radial-gradient(ellipse at 78% 72%, #22d3ee55, transparent 42%), linear-gradient(135deg,#130e25,#28153a,#102939) !important;
+}
+@keyframes klkWallpaperDrift { from { background-position: 0% 40%,100% 0%; } to { background-position: 100% 60%,0% 100%; } }
+@media (prefers-reduced-motion: reduce) { html[data-live-wallpaper] #chat.room-open #messages { animation: none !important; } }
+html[data-theme="light"][data-live-wallpaper] #chat.room-open #messages .msg { text-shadow: 0 1px 2px #fff8; }
