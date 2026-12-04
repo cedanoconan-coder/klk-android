@@ -30,7 +30,8 @@ function validateMatrixSignatures(signatures, userId, deviceId, fieldName) {
 
 function validateMatrixKeyObject(value, userId, deviceId, fieldName) {
   if (!value || typeof value !== "object" || Array.isArray(value) ||
-      Object.keys(value).some(key => !["key", "signatures"].includes(key))) {
+      Object.keys(value).some(key => !["key", "signatures", "fallback"].includes(key)) ||
+      (value.fallback !== undefined && typeof value.fallback !== "boolean")) {
     throw new HttpsError("invalid-argument", "La clave " + fieldName + " no tiene el formato Matrix esperado.");
   }
   return {
