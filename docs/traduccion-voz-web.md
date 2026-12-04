@@ -55,3 +55,17 @@ Guardar una preferencia de idioma por usuario. En llamada, el sistema identifica
 - [Azure Speech: idiomas y voces](https://learn.microsoft.com/azure/ai-services/speech-service/language-support)
 - [Azure Speech: regiones](https://learn.microsoft.com/azure/ai-services/speech-service/regions)
 - [Azure Speech: precios](https://azure.microsoft.com/pricing/details/cognitive-services/speech-services/)
+
+
+## Estado de implementación de la fase de subtítulos
+
+- Se agregó el panel 🌐 en llamadas individuales, con consentimiento por participante, selección de idioma y subtítulos efímeros en el dispositivo receptor.
+- El audio original de WebRTC sigue reproduciéndose; la traducción no lo sustituye.
+- Se agregó una callable de Firebase Functions que solo entrega tokens temporales de Azure Speech si la llamada sigue activa y las dos personas aceptaron. La clave permanente no se envía al navegador.
+- La función requiere configurar el secreto `AZURE_SPEECH_KEY`, la variable `AZURE_SPEECH_REGION` y desplegar Functions y reglas de Firestore. No se ha cargado una clave ni se ha activado consumo del servicio.
+- Configuración del proyecto Firebase: `firebase functions:secrets:set AZURE_SPEECH_KEY`, establecer `AZURE_SPEECH_REGION` en el entorno de Functions y desplegar Functions y reglas con Firebase CLI. La región debe coincidir con el recurso Speech de Azure.
+- La acción `Web preview` publica un artefacto descargable para la rama de prueba, sin sustituir el sitio principal.
+
+## Alcance de esta compilación
+
+La fase incluida es traducción de subtítulos en llamadas individuales. Traducción de mensajes de voz, audio doblado y llamadas grupales quedan para las fases siguientes.
