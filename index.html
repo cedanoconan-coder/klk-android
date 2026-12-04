@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- KLK_BUILD_20261204_157 -->
+<!-- KLK_BUILD_20261204_161 -->
 <html lang="es">
 <head>
 <meta charset="UTF-8">
@@ -2244,8 +2244,21 @@ async function unlockKlkBiometric(){
 $("enableBiometric").addEventListener("click",()=>{let saved=null;try{saved=JSON.parse(localStorage.getItem(KLK_BIOMETRIC_KEY)||"null");}catch(e){}if(saved){if(window.confirm("¿Quieres desactivar el bloqueo biométrico de este teléfono?")){localStorage.removeItem(KLK_BIOMETRIC_KEY);$("enableBiometric").textContent="Activar";$("biometricStatus").textContent="Bloqueo biométrico desactivado en este teléfono."}}else enableKlkBiometric();});
 $("unlockBiometric").addEventListener("click",unlockKlkBiometric);
 try{const savedBiometric=JSON.parse(localStorage.getItem(KLK_BIOMETRIC_KEY)||"null");if(savedBiometric)$("enableBiometric").textContent="Activada";}catch(e){}
-auth && auth.onAuthStateChanged(async user => {
+let klkAuthStateReceived = false;
+const klkAuthStartupTimeout = setTimeout(() => {
+ if (klkAuthStateReceived) return;
  $("klkSessionLoading").style.display="none";
+ $("login").style.display="block";
+ $("chat").style.display="none";
+ $("status").textContent="Firebase está tardando en responder. Comprueba la conexión y vuelve a intentar iniciar sesión.";
+},10000);
+auth && auth.onAuthStateChanged(async user => {
+ klkAuthStateReceived = true;
+ clearTimeout(klkAuthStartupTimeout);
+ $("klkSessionLoading").style.display="none";
+ // Mostrar la vista de destino enseguida; la validación del perfil continúa después.
+ $("login").style.display = user ? "none" : "block";
+ $("chat").style.display = user ? "block" : "none";
  if (user && !invitationActivationInProgress) {
   const activated = await klkAutoActivateVerifiedInvite(user);
   if (activated) { $("login").style.display="block"; $("chat").style.display="none"; return; }
