@@ -59,7 +59,7 @@ exports.issueSpeechTranslationToken = onCall({secrets:[AZURE_SPEECH_KEY],maxInst
   try {
     response = await fetch("https://" + region + ".api.cognitive.microsoft.com/sts/v1.0/issueToken", {
       method:"POST",
-      headers:{"Ocp-Apim-Subscription-Key":key,"Content-Length":"0"}
+      headers:{"Ocp-Apim-Subscription-Key":key}
     });
   } catch (error) {
     console.error("Speech token endpoint unavailable", {callId,region});
