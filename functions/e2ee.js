@@ -149,12 +149,18 @@ exports.claimE2EEOneTimePreKey = onCall(async request => {
   const uid = requireUser(request);
   const data = request.data || {};
   const deviceId = validateDeviceId(data.deviceId);
+  const requesterDeviceId = validateDeviceId(data.requesterDeviceId);
   const {roomType, roomId, peerUid} = validateRoomInput(data);
   const db = getFirestore();
   await assertSharedRoom(db, uid, peerUid, roomType, roomId);
 
   const targetDevice = deviceRef(db, peerUid, deviceId);
+  const requesterDevice = deviceRef(db, uid, requesterDeviceId);
   return db.runTransaction(async tx => {
+    const requesterSnapshot = await tx.get(requesterDevice);
+    if (!requesterSnapshot.exists || requesterSnapshot.data()?.revokedAt) {
+      throw new HttpsError("failed-precondition", "Registra este dispositivo antes de reclamar claves.");
+    }
     const deviceSnapshot = await tx.get(targetDevice);
     if (!deviceSnapshot.exists || deviceSnapshot.data()?.revokedAt) {
       throw new HttpsError("not-found", "No se encontró un dispositivo activo.");
@@ -167,7 +173,7 @@ exports.claimE2EEOneTimePreKey = onCall(async request => {
     tx.update(selected.ref, {
       claimedAt: Timestamp.now(),
       claimedByUid: uid,
-      claimedByDeviceId: data.requesterDeviceId ? validateDeviceId(data.requesterDeviceId) : null
+      claimedByDeviceId: requesterDeviceId
     });
     return {oneTimePreKey: {keyId: selected.id, publicKey: selected.data().publicKey}};
   });
