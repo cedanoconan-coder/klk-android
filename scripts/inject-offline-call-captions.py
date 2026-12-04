@@ -8,9 +8,10 @@ plugin_src = root / "android-plugin" / "com" / "klk" / "familia" / "CallCaptions
 plugin_dst = android / "app" / "src" / "main" / "java" / "com" / "klk" / "familia" / "CallCaptionsPlugin.java"
 main_activity = plugin_dst.parent / "MainActivity.java"
 settings_gradle = android / "settings.gradle"
+root_gradle = android / "build.gradle"
 app_gradle = android / "app" / "build.gradle"
 
-for required in (plugin_src, main_activity, settings_gradle, app_gradle):
+for required in (plugin_src, main_activity, settings_gradle, root_gradle, app_gradle):
     if not required.exists():
         raise SystemExit(f"No se encontró el archivo Android requerido: {required}")
 
@@ -19,15 +20,28 @@ shutil.copyfile(plugin_src, plugin_dst)
 
 settings = settings_gradle.read_text()
 if "https://jitpack.io" not in settings:
-    settings, count = re.subn(
-        r"mavenCentral\(\)",
-        "mavenCentral()\n            maven { url 'https://jitpack.io' }",
+    dependency_repositories = re.search(
+        r"dependencyResolutionManagement\s*\{[\s\S]*?repositories\s*\{",
         settings,
-        count=1,
     )
-    if count != 1:
-        raise SystemExit("No se pudo añadir JitPack al repositorio Android.")
-    settings_gradle.write_text(settings)
+    if dependency_repositories:
+        position = dependency_repositories.end()
+        settings = settings[:position] + "\n        maven { url 'https://jitpack.io' }" + settings[position:]
+        settings_gradle.write_text(settings)
+    else:
+        # Capacitor's generated template keeps dependency repositories in the
+        # root build.gradle instead of settings.gradle.
+        root = root_gradle.read_text()
+        all_projects_repositories = re.search(
+            r"allprojects\s*\{\s*repositories\s*\{",
+            root,
+        )
+        if all_projects_repositories:
+            position = all_projects_repositories.end()
+            root = root[:position] + "\n        maven { url 'https://jitpack.io' }" + root[position:]
+        else:
+            root = root.rstrip() + "\n\nallprojects {\n    repositories {\n        maven { url 'https://jitpack.io' }\n    }\n}\n"
+        root_gradle.write_text(root)
 
 app = app_gradle.read_text()
 dependencies = """
