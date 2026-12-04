@@ -119,16 +119,20 @@ public class CallCaptionsPlugin extends Plugin {
         File decoder = new File(modelDir, "tiny-decoder.int8.onnx");
         File tokens = new File(modelDir, "tiny-tokens.txt");
         if (!encoder.exists() || !decoder.exists() || !tokens.exists()) downloadModel(encoder, decoder, tokens);
-        OfflineWhisperModelConfig whisper = OfflineWhisperModelConfig.builder()
-            .setEncoder(encoder.getAbsolutePath()).setDecoder(decoder.getAbsolutePath())
-            .setLanguage("").setTask("transcribe").build();
-        OfflineModelConfig model = OfflineModelConfig.builder().setWhisper(whisper)
-            .setTokens(tokens.getAbsolutePath()).setNumThreads(2).setModelType("whisper")
-            .setProvider("cpu").build();
-        FeatureConfig feature = FeatureConfig.builder().setSampleRate(16000).setFeatureDim(80).build();
-        OfflineRecognizerConfig config = OfflineRecognizerConfig.builder()
-            .setFeatConfig(feature).setOfflineModelConfig(model).setDecodingMethod("greedy_search").build();
-        recognizer = new OfflineRecognizer(config);
+        OfflineWhisperModelConfig whisper = new OfflineWhisperModelConfig(
+            encoder.getAbsolutePath(), decoder.getAbsolutePath(), "", "transcribe", 1000, false, false);
+        OfflineModelConfig model = new OfflineModelConfig();
+        model.setWhisper(whisper);
+        model.setTokens(tokens.getAbsolutePath());
+        model.setNumThreads(2);
+        model.setModelType("whisper");
+        model.setProvider("cpu");
+        FeatureConfig feature = new FeatureConfig(16000, 80, 0.0f);
+        OfflineRecognizerConfig config = new OfflineRecognizerConfig();
+        config.setFeatConfig(feature);
+        config.setModelConfig(model);
+        config.setDecodingMethod("greedy_search");
+        recognizer = new OfflineRecognizer(null, config);
     }
 
     private void downloadModel(File encoder, File decoder, File tokens) throws Exception {
