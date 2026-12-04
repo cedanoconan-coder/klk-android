@@ -125,7 +125,8 @@ export async function startKlkWebE2EE(user) {
     );
     await publishInitialKeys(machine, deviceId);
   } catch (error) {
-    store.free();
+    if (machine) machine.close();
+    else store.free();
     throw error;
   }
 
@@ -138,6 +139,8 @@ export async function startKlkWebE2EE(user) {
 let inboxTimer = null;
 let inboxContext = null;
 let inboxBusy = false;
+let inboxStarting = false;
+let inboxGeneration = 0;
 const roomLocks = new Map();
 
 function callable(name, data) {
@@ -350,20 +353,30 @@ async function pollDirectInbox(context) {
 }
 
 export function startDirectInbox(context) {
-  if (inboxTimer && inboxContext?.conversationId === context?.conversationId) return;
+  if (inboxContext?.conversationId === context?.conversationId && (inboxTimer || inboxStarting)) return;
   stopDirectInbox();
   inboxContext = context;
+  const generation = inboxGeneration;
+  inboxStarting = true;
   const begin = async () => {
-    await startKlkWebE2EE(firebase.auth().currentUser);
-    await pollDirectInbox(context);
-    inboxTimer = setInterval(() => {
-      void pollDirectInbox(context).catch(error => console.warn("Bandeja E2EE temporalmente no disponible:", error));
-    }, 5000);
+    try {
+      await startKlkWebE2EE(firebase.auth().currentUser);
+      if (generation !== inboxGeneration || inboxContext?.conversationId !== context.conversationId) return;
+      await pollDirectInbox(context);
+      if (generation !== inboxGeneration || inboxContext?.conversationId !== context.conversationId) return;
+      inboxTimer = setInterval(() => {
+        void pollDirectInbox(context).catch(error => console.warn("Bandeja E2EE temporalmente no disponible:", error));
+      }, 5000);
+    } finally {
+      if (generation === inboxGeneration) inboxStarting = false;
+    }
   };
   void begin().catch(error => console.warn("Bandeja E2EE temporalmente no disponible:", error));
 }
 
 export function stopDirectInbox() {
+  inboxGeneration += 1;
+  inboxStarting = false;
   if (inboxTimer) clearInterval(inboxTimer);
   inboxTimer = null;
   inboxContext = null;
@@ -373,8 +386,7 @@ export function stopKlkWebE2EE(uid) {
   const active = activeMachines.get(uid);
   if (!active) return;
   activeMachines.delete(uid);
-  active.machine.free();
-  active.store.free();
+  active.machine.close();
 }
 
 window.KlkWebE2EE = Object.freeze({
