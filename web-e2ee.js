@@ -4,6 +4,10 @@ import {
   StoreHandle,
   UserId,
   DeviceId,
+  RoomId,
+  DeviceLists,
+  DecryptionSettings,
+  EncryptionSettings,
   KeysUploadRequest
 } from "@matrix-org/matrix-sdk-crypto-wasm";
 
@@ -130,6 +134,234 @@ export async function startKlkWebE2EE(user) {
   return result;
 }
 
+
+let inboxTimer = null;
+let inboxContext = null;
+let inboxBusy = false;
+const roomLocks = new Map();
+
+function callable(name, data) {
+  if (!window.firebase?.functions) throw new Error("Firebase Functions no está disponible en esta versión.");
+  return window.firebase.functions("us-central1").httpsCallable(name)(data).then(result => result.data);
+}
+
+async function matrixRoomIdForConversation(conversationId) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(conversationId));
+  return "!klk" + bytesToHex(new Uint8Array(digest)).slice(0, 40) + ":klk.invalid";
+}
+
+async function queryDirectDevices(machine, context) {
+  const ownUid = firebase.auth().currentUser.uid;
+  const uids = [...new Set([ownUid, context.peerUid])];
+  const deviceKeys = {};
+  for (const peerUid of uids) {
+    const result = await callable("listE2EEDevices", {
+      roomType: "direct",
+      roomId: context.conversationId,
+      peerUid
+    });
+    Object.assign(deviceKeys, result.device_keys || {});
+  }
+  const userIds = uids.map(uid => new UserId(firebaseMatrixUserId(uid)));
+  const request = machine.queryKeysForUsers(userIds);
+  await machine.markRequestAsSent(
+    request.id,
+    request.type,
+    JSON.stringify({device_keys: deviceKeys, failures: {}})
+  );
+  return uids;
+}
+
+async function claimDirectSessions(machine, context, uids, deviceId) {
+  const userIds = uids.map(uid => new UserId(firebaseMatrixUserId(uid)));
+  const request = await machine.getMissingSessions(userIds);
+  if (!request) return;
+  const body = JSON.parse(request.body);
+  const claimMap = body.one_time_keys || {};
+  const response = {one_time_keys: {}};
+  const ownUid = firebase.auth().currentUser.uid;
+  const uidByMatrixId = new Map(uids.map(uid => [firebaseMatrixUserId(uid), uid]));
+  for (const [matrixId, devices] of Object.entries(claimMap)) {
+    const targetUid = uidByMatrixId.get(matrixId);
+    if (!targetUid) throw new Error("La solicitud criptográfica incluyó un usuario ajeno a la conversación.");
+    response.one_time_keys[matrixId] = {};
+    for (const [targetDeviceId, algorithm] of Object.entries(devices)) {
+      const result = await callable("claimE2EEOneTimePreKey", {
+        deviceId: targetDeviceId,
+        requesterDeviceId: deviceId,
+        algorithm: String(algorithm),
+        roomType: "direct",
+        roomId: context.conversationId,
+        peerUid: targetUid
+      });
+      Object.assign(
+        response.one_time_keys[matrixId],
+        result.one_time_keys?.[matrixId] || {}
+      );
+    }
+  }
+  await machine.markRequestAsSent(request.id, request.type, JSON.stringify(response));
+}
+
+async function sendRoomKeyRequests(machine, requests, context, deviceId, uids) {
+  const ownUid = firebase.auth().currentUser.uid;
+  const uidByMatrixId = new Map(uids.map(uid => [firebaseMatrixUserId(uid), uid]));
+  for (const request of requests) {
+    if (request.eventType !== "m.room.encrypted") {
+      throw new Error("El transporte E2EE solo admite sobres Olm cifrados en esta etapa.");
+    }
+    const body = JSON.parse(request.body);
+    for (const [matrixId, devices] of Object.entries(body.messages || {})) {
+      const recipientUid = uidByMatrixId.get(matrixId);
+      if (!recipientUid) throw new Error("La distribución de claves intentó salir de la conversación.");
+      for (const [recipientDeviceId, content] of Object.entries(devices || {})) {
+        await callable("sendE2EEToDevice", {
+          senderDeviceId: deviceId,
+          recipientDeviceId,
+          roomType: "direct",
+          roomId: context.conversationId,
+          peerUid: recipientUid,
+          event: {type: request.eventType, content}
+        });
+      }
+    }
+    await machine.markRequestAsSent(request.id, request.type, JSON.stringify({}));
+  }
+}
+
+async function withDirectRoom(context, operation) {
+  const user = firebase.auth().currentUser;
+  if (!user || !context?.conversationId || !context?.peerUid || context.peerUid === user.uid) {
+    throw new Error("Abre una conversación directa válida para usar el cifrado.");
+  }
+  const lockKey = user.uid + ":" + context.conversationId;
+  const previous = roomLocks.get(lockKey) || Promise.resolve();
+  let unlock;
+  const current = new Promise(resolve => { unlock = resolve; });
+  roomLocks.set(lockKey, previous.then(() => current));
+  await previous;
+  try {
+    const {machine, deviceId} = await startKlkWebE2EE(user);
+    const uids = await queryDirectDevices(machine, context);
+    await claimDirectSessions(machine, context, uids, deviceId);
+    const roomId = new RoomId(await matrixRoomIdForConversation(context.conversationId));
+    const userIds = uids.map(uid => new UserId(firebaseMatrixUserId(uid)));
+    const requests = await machine.shareRoomKey(roomId, userIds, new EncryptionSettings());
+    await sendRoomKeyRequests(machine, requests, context, deviceId, uids);
+    return await operation(machine, roomId, {user, deviceId, roomId: String(roomId)});
+  } finally {
+    unlock();
+    if (roomLocks.get(lockKey) === current) roomLocks.delete(lockKey);
+  }
+}
+
+export async function encryptDirectText({conversationId, peerUid, text, replyTo}) {
+  if (window.KLK_E2EE_WEB_ENABLED !== true) throw new Error("El cifrado web todavía no está habilitado para esta conversación.");
+  const content = {
+    msgtype: "m.text",
+    body: text,
+    klkType: "text",
+    ...(replyTo ? {replyTo} : {})
+  };
+  return withDirectRoom({conversationId, peerUid}, async (machine, roomId) => {
+    const ciphertext = await machine.encryptRoomEvent(roomId, "m.room.message", JSON.stringify(content));
+    return {
+      e2eeVersion: 1,
+      algorithm: "m.megolm.v1.aes-sha2",
+      ciphertext: JSON.parse(ciphertext)
+    };
+  });
+}
+
+export async function decryptDirectMessage({conversationId, messageId, message}) {
+  if (!message || message.type !== "encrypted" || message.algorithm !== "m.megolm.v1.aes-sha2") {
+    throw new Error("El mensaje cifrado no tiene un formato compatible.");
+  }
+  const user = firebase.auth().currentUser;
+  if (!user || !message.uid) throw new Error("No se pudo identificar el autor del mensaje cifrado.");
+  const {machine} = await startKlkWebE2EE(user);
+  const createdAt = message.createdAt?.toMillis?.() || Date.now();
+  const event = {
+    event_id: "$" + messageId,
+    room_id: await matrixRoomIdForConversation(conversationId),
+    sender: firebaseMatrixUserId(message.uid),
+    origin_server_ts: createdAt,
+    type: "m.room.encrypted",
+    content: message.ciphertext,
+    unsigned: {}
+  };
+  const decrypted = await machine.decryptRoomEvent(
+    JSON.stringify(event),
+    new RoomId(event.room_id),
+    new DecryptionSettings()
+  );
+  const parsed = JSON.parse(decrypted.event);
+  if (parsed.type !== "m.room.message" || parsed.content?.msgtype !== "m.text" || typeof parsed.content.body !== "string") {
+    throw new Error("El contenido descifrado no es un mensaje de texto válido.");
+  }
+  return {
+    type: "text",
+    text: parsed.content.body,
+    ...(parsed.content.replyTo ? {replyTo: parsed.content.replyTo} : {})
+  };
+}
+
+async function pollDirectInbox(context) {
+  if (inboxBusy || !inboxContext || inboxContext.conversationId !== context.conversationId) return;
+  const user = firebase.auth().currentUser;
+  const active = user && activeMachines.get(user.uid);
+  if (!active) return;
+  inboxBusy = true;
+  try {
+    const result = await callable("listE2EEInbox", {deviceId: active.deviceId});
+    const items = result.items || [];
+    if (!items.length) return;
+    const events = items.map(item => ({
+      event_id: "$" + item.deliveryId,
+      sender: firebaseMatrixUserId(item.fromUid),
+      type: item.event.type,
+      content: item.event.content,
+      origin_server_ts: item.createdAt?.toMillis?.() || Date.now(),
+      unsigned: {}
+    }));
+    const deviceLists = new DeviceLists([], []);
+    try {
+      await active.machine.receiveSyncChangesMsc4186(
+        JSON.stringify(events),
+        deviceLists,
+        new Map(),
+        new Set()
+      );
+    } finally {
+      deviceLists.free();
+    }
+    await callable("ackE2EEInbox", {
+      deviceId: active.deviceId,
+      deliveryIds: items.map(item => item.deliveryId)
+    });
+    window.dispatchEvent(new CustomEvent("klk:e2ee-keys-available", {
+      detail: {conversationId: context.conversationId}
+    }));
+  } finally {
+    inboxBusy = false;
+  }
+}
+
+export function startDirectInbox(context) {
+  stopDirectInbox();
+  inboxContext = context;
+  void pollDirectInbox(context).catch(error => console.warn("Bandeja E2EE temporalmente no disponible:", error));
+  inboxTimer = setInterval(() => {
+    void pollDirectInbox(context).catch(error => console.warn("Bandeja E2EE temporalmente no disponible:", error));
+  }, 5000);
+}
+
+export function stopDirectInbox() {
+  if (inboxTimer) clearInterval(inboxTimer);
+  inboxTimer = null;
+  inboxContext = null;
+}
+
 export function stopKlkWebE2EE(uid) {
   const active = activeMachines.get(uid);
   if (!active) return;
@@ -141,6 +373,10 @@ export function stopKlkWebE2EE(uid) {
 window.KlkWebE2EE = Object.freeze({
   start: startKlkWebE2EE,
   stop: stopKlkWebE2EE,
+  encryptDirectText,
+  decryptDirectMessage,
+  startDirectInbox,
+  stopDirectInbox,
   matrixUserId: firebaseMatrixUserId
 });
 
