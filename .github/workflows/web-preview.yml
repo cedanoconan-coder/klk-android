@@ -1,0 +1,22 @@
+name: Web preview
+on:
+  push:
+    branches:
+      - feature/voice-translation-web
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package-web-preview:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Package static web app
+        run: |
+          zip -qr klk-familia-web-preview.zip . -x '.git/*' 'node_modules/*' 'functions/node_modules/*'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: klk-familia-web-preview
+          path: klk-familia-web-preview.zip
+          if-no-files-found: error
+          retention-days: 14
