@@ -185,7 +185,7 @@ exports.revokeE2EEDevice = onCall(async request => {
 });
 
 
-function validateEncryptedToDeviceEvent(value) {
+function validateEncryptedToDeviceEvent(value, expectedSenderKey, expectedRecipientKey) {
   if (!value || typeof value !== "object" || Array.isArray(value) ||
       Object.keys(value).some(key => !["type", "content"].includes(key))) {
     throw new HttpsError("invalid-argument", "El evento cifrado no tiene el formato correcto.");
@@ -202,14 +202,18 @@ function validateEncryptedToDeviceEvent(value) {
     throw new HttpsError("invalid-argument", "El algoritmo del evento de dispositivo no está permitido.");
   }
   validatePublicKey(content.sender_key, "event.content.sender_key");
+  if (content.sender_key !== expectedSenderKey) {
+    throw new HttpsError("permission-denied", "La clave emisora no coincide con el dispositivo autenticado.");
+  }
   if (!content.ciphertext || typeof content.ciphertext !== "object" || Array.isArray(content.ciphertext)) {
     throw new HttpsError("invalid-argument", "El evento no contiene ciphertext.");
   }
   const recipients = Object.entries(content.ciphertext);
   if (recipients.length !== 1) throw new HttpsError("invalid-argument", "El evento debe dirigirse a un solo dispositivo.");
   const [recipientKey, message] = recipients[0];
-  if (!/^curve25519:[A-Za-z0-9+/_=-]{20,512}$/.test(recipientKey) ||
+  if (recipientKey !== "curve25519:" + expectedRecipientKey ||
       !message || typeof message !== "object" || Array.isArray(message) ||
+      Object.keys(message).some(key => !["type", "body"].includes(key)) ||
       ![0, 1].includes(message.type) || typeof message.body !== "string" ||
       !/^[A-Za-z0-9+/_=-]{20,65536}$/.test(message.body)) {
     throw new HttpsError("invalid-argument", "El contenido cifrado del dispositivo no tiene el formato correcto.");
@@ -231,7 +235,6 @@ exports.sendE2EEToDevice = onCall(async request => {
   const senderDeviceId = validateDeviceId(data.senderDeviceId);
   const recipientDeviceId = validateDeviceId(data.recipientDeviceId);
   const {roomType, roomId, peerUid} = validateRoomInput(data);
-  const event = validateEncryptedToDeviceEvent(data.event);
   const db = getFirestore();
 
   await assertSharedRoom(db, uid, peerUid, roomType, roomId);
@@ -244,10 +247,11 @@ exports.sendE2EEToDevice = onCall(async request => {
   if (!recipient.exists || recipient.data()?.revokedAt) {
     throw new HttpsError("not-found", "El dispositivo destinatario no está disponible.");
   }
+  const event = validateEncryptedToDeviceEvent(data.event, sender.data().identityKey, recipient.data().identityKey);
 
   const itemRef = db.collection("e2eeInbox").doc(peerUid)
     .collection("devices").doc(recipientDeviceId)
-    .collection("items").doc();
+    .collection("e2eeInboxItems").doc();
   await itemRef.create({
     roomType,
     roomId,
@@ -270,7 +274,7 @@ exports.listE2EEInbox = onCall(async request => {
   }
 
   const items = await db.collection("e2eeInbox").doc(uid)
-    .collection("devices").doc(deviceId).collection("items")
+    .collection("devices").doc(deviceId).collection("e2eeInboxItems")
     .orderBy("createdAt", "asc").limit(50).get();
   const now = Date.now();
   return {
