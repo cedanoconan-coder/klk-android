@@ -638,6 +638,32 @@ service cloud.firestore {
         )
         && request.resource.data.updatedAt == request.time;
       allow delete: if false;
+      // Subtitles need both call participants to read each other's consent,
+      // while each participant may write only their own consent document.
+      match /translationConsents/{consentUid} {
+        function consentCall() {
+          return get(/databases/$(database)/documents/calls/$(callId)).data;
+        }
+        function consentParticipant() {
+          let call = consentCall();
+          return signedIn()
+            && consentUid in [call.callerUid, call.calleeUid]
+            && request.auth.uid in [call.callerUid, call.calleeUid]
+            && isConversationMember(call.conversationId);
+        }
+        function validTranslationConsent() {
+          return request.resource.data.keys().hasOnly(['status','targetLanguage','updatedAt'])
+            && request.resource.data.keys().hasAll(['status','targetLanguage','updatedAt'])
+            && request.resource.data.status in ['accepted','revoked']
+            && request.resource.data.targetLanguage in ['es','en','fr']
+            && request.resource.data.updatedAt == request.time;
+        }
+        allow get, list: if consentParticipant();
+        allow create, update: if consentParticipant()
+          && consentUid == request.auth.uid
+          && validTranslationConsent();
+        allow delete: if false;
+      }
       match /{candidateCollection}/{candidateId} {
         function parentCallParticipant() {
           let parentCall = get(/databases/$(database)/documents/calls/$(callId)).data;
