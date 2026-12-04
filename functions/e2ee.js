@@ -186,23 +186,41 @@ exports.revokeE2EEDevice = onCall(async request => {
 
 
 function validateEncryptedToDeviceEvent(value) {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
+  if (!value || typeof value !== "object" || Array.isArray(value) ||
+      Object.keys(value).some(key => !["type", "content"].includes(key))) {
     throw new HttpsError("invalid-argument", "El evento cifrado no tiene el formato correcto.");
   }
   if (value.type !== "m.room.encrypted" || !value.content || typeof value.content !== "object" || Array.isArray(value.content)) {
     throw new HttpsError("invalid-argument", "El canal solo acepta eventos de dispositivo cifrados.");
   }
-  if (value.content.algorithm !== "m.olm.v1.curve25519-aes-sha2") {
+  const content = value.content;
+  const allowedContentKeys = new Set(["algorithm", "sender_key", "ciphertext", "org.matrix.msgid"]);
+  if (Object.keys(content).some(key => !allowedContentKeys.has(key))) {
+    throw new HttpsError("invalid-argument", "El evento contiene campos que no pertenecen al sobre cifrado.");
+  }
+  if (content.algorithm !== "m.olm.v1.curve25519-aes-sha2") {
     throw new HttpsError("invalid-argument", "El algoritmo del evento de dispositivo no está permitido.");
   }
-  if (!value.content.ciphertext || typeof value.content.ciphertext !== "object" || Array.isArray(value.content.ciphertext)) {
+  validatePublicKey(content.sender_key, "event.content.sender_key");
+  if (!content.ciphertext || typeof content.ciphertext !== "object" || Array.isArray(content.ciphertext)) {
     throw new HttpsError("invalid-argument", "El evento no contiene ciphertext.");
   }
-  const encoded = JSON.stringify({type: value.type, content: value.content});
+  const recipients = Object.entries(content.ciphertext);
+  if (recipients.length !== 1) throw new HttpsError("invalid-argument", "El evento debe dirigirse a un solo dispositivo.");
+  const [recipientKey, message] = recipients[0];
+  if (!/^curve25519:[A-Za-z0-9+/_=-]{20,512}$/.test(recipientKey) ||
+      !message || typeof message !== "object" || Array.isArray(message) ||
+      ![0, 1].includes(message.type) || typeof message.body !== "string" ||
+      !/^[A-Za-z0-9+/_=-]{20,65536}$/.test(message.body)) {
+    throw new HttpsError("invalid-argument", "El contenido cifrado del dispositivo no tiene el formato correcto.");
+  }
+  if (content["org.matrix.msgid"] !== undefined) {
+    requiredString(content["org.matrix.msgid"], "event.content.org.matrix.msgid", 128, /^[A-Za-z0-9_-]{1,128}$/);
+  }
+  const encoded = JSON.stringify({type: value.type, content});
   if (encoded.length > 64 * 1024) throw new HttpsError("invalid-argument", "El evento cifrado supera el límite permitido.");
-  return {type: value.type, content: value.content};
+  return {type: value.type, content};
 }
-
 function activeDeviceRef(db, uid, deviceId) {
   return deviceRef(db, uid, deviceId);
 }
