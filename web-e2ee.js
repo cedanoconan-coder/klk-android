@@ -99,6 +99,8 @@ async function publishInitialKeys(machine, deviceId) {
   }
 }
 
+const startingMachines = new Map();
+
 export async function startKlkWebE2EE(user) {
   if (!user || typeof user.uid !== "string" || !user.uid) {
     throw new Error("Inicia sesión para preparar el cifrado de este dispositivo.");
@@ -108,31 +110,40 @@ export async function startKlkWebE2EE(user) {
   }
   const existing = activeMachines.get(user.uid);
   if (existing) return existing;
+  if (startingMachines.has(user.uid)) return startingMachines.get(user.uid);
 
-  if (!wasmReady) wasmReady = initAsync();
-  await wasmReady;
-  const {deviceId, storeKey} = await loadOrCreateDeviceMaterial(user.uid);
-  const storeName = "klk-e2ee-crypto-" + bytesToHex(new TextEncoder().encode(user.uid));
-  const store = await StoreHandle.openWithKey(storeName, storeKey);
-  storeKey.fill(0);
+  const pending = (async () => {
+    if (!wasmReady) wasmReady = initAsync();
+    await wasmReady;
+    const {deviceId, storeKey} = await loadOrCreateDeviceMaterial(user.uid);
+    const storeName = "klk-e2ee-crypto-" + bytesToHex(new TextEncoder().encode(user.uid));
+    const store = await StoreHandle.openWithKey(storeName, storeKey);
+    storeKey.fill(0);
 
-  let machine;
+    let machine;
+    try {
+      machine = await OlmMachine.initFromStore(
+        new UserId(firebaseMatrixUserId(user.uid)),
+        new DeviceId(deviceId),
+        store
+      );
+      await publishInitialKeys(machine, deviceId);
+    } catch (error) {
+      if (machine) machine.close();
+      else store.free();
+      throw error;
+    }
+
+    const result = {machine, deviceId, store};
+    activeMachines.set(user.uid, result);
+    return result;
+  })();
+  startingMachines.set(user.uid, pending);
   try {
-    machine = await OlmMachine.initFromStore(
-      new UserId(firebaseMatrixUserId(user.uid)),
-      new DeviceId(deviceId),
-      store
-    );
-    await publishInitialKeys(machine, deviceId);
-  } catch (error) {
-    if (machine) machine.close();
-    else store.free();
-    throw error;
+    return await pending;
+  } finally {
+    startingMachines.delete(user.uid);
   }
-
-  const result = {machine, deviceId, store};
-  activeMachines.set(user.uid, result);
-  return result;
 }
 
 
