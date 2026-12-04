@@ -16,6 +16,17 @@ jobs:
     steps:
       - name: Descargar el repositorio
         uses: actions/checkout@v4
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Instalar dependencias del sitio
+        run: npm install --no-audit --no-fund
+      - name: Preparar biblioteca E2EE local
+        run: |
+          mkdir -p vendor
+          cp -R node_modules/@matrix-org/matrix-sdk-crypto-wasm vendor/matrix-sdk-crypto-wasm
+          rm -rf node_modules
       - name: Configurar GitHub Pages
         uses: actions/configure-pages@v5
       - name: Preparar archivos del sitio
