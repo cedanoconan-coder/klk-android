@@ -17,7 +17,7 @@ Primer componente de servidor añadido en feature/web-e2ee-bootstrap: registro d
 El primer corte ya implementa estas operaciones autenticadas:
 
 1. Registrar claves públicas y claves de un solo uso por dispositivo; las claves de identidad se fijan por dispositivo y las preclaves repetidas se rechazan dentro de una transacción.
-2. Consultar dispositivos (curva25519 de identidad, ed25519 de firma, signed prekey) solo si ambos usuarios comparten conversación directa o grupo; reclamar una clave de un solo uso dentro de una transacción y exigir que el dispositivo solicitante también esté registrado.
+2. Consultar dispositivos (curva25519 de identidad, ed25519 de firma, signed prekey y firmas de preclaves) solo si ambos usuarios comparten conversación directa o grupo; reclamar una clave de un solo uso firmada dentro de una transacción y exigir que el dispositivo solicitante también esté registrado.
 3. Revocar dispositivos propios.
 4. Enviar eventos de dispositivo únicamente con el sobre cifrado Olm aprobado, verificando que sender_key y la clave destinataria correspondan a los dispositivos registrados; leer hasta cincuenta entregas del buzón e2eeInboxItems y confirmarlas después de procesarlas.
 5. Pendiente: completar límites de uso, limpieza automática de vencidos, notificaciones del buzón y validación de la forma exacta de eventos que emite el motor WASM.
