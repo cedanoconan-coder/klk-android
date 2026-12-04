@@ -39,6 +39,17 @@ if "https://jitpack.io" not in settings and "https://jitpack.io" not in root_gra
         root_gradle.write_text(root)
 
 app = app_gradle.read_text()
+if "abiFilters 'arm64-v8a'" not in app:
+    app, count = re.subn(
+        r"defaultConfig\s*\{",
+        lambda match: match.group(0) + "\n        // This test APK targets current 64-bit Android phones to avoid bundling every Sherpa ABI.\n        ndk { abiFilters 'arm64-v8a' }",
+        app,
+        count=1,
+    )
+    if count != 1:
+        raise SystemExit("No se pudo limitar la APK de prueba a ARM64.")
+    app_gradle.write_text(app)
+
 dependencies = """
     implementation 'com.github.k2-fsa.sherpa-onnx:sherpa-onnx:v1.13.5'
     implementation 'com.google.mlkit:translate:17.0.3'
