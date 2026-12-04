@@ -2,13 +2,13 @@
 
 ## Estado
 
-Primer componente de servidor añadido en feature/web-e2ee-bootstrap: registro de dispositivo, listado de claves por conversación, reclamo atómico de clave de un solo uso por un dispositivo registrado, revocación y bandeja privada de eventos Olm cifrados con lectura y confirmación. El servidor vincula el evento al emisor y destinatario registrados. No está desplegado en Firebase, no tiene límites de uso completos y no activa cifrado en los chats; la rama no debe publicarse como versión E2EE.
+Primer componente de servidor añadido en feature/web-e2ee-bootstrap: registro de claves Matrix Curve25519/Ed25519, preclaves firmadas y fallback, consulta de dispositivos por conversación, reclamo atómico por un dispositivo registrado, revocación y bandeja privada de eventos Olm cifrados con lectura y confirmación. El servidor vincula el evento al emisor y destinatario registrados. No está desplegado en Firebase, no tiene límites de uso completos y no activa cifrado en los chats; la rama no debe publicarse como versión E2EE.
 
 ## Decisión de arquitectura
 
 - Mantener Firebase Authentication, Firestore y Supabase Storage.
 - Usar @matrix-org/matrix-sdk-crypto-wasm como motor criptográfico WebAssembly en el navegador. El SDK contiene una máquina de estado de cifrado sin transporte de red; KLK debe implementar ese transporte contra Firebase.
-- Mantener una identidad criptográfica por instalación web y guardar el estado de sesión cifrado en IndexedDB. No guardar claves privadas en Firestore ni en Supabase.
+- Mantener una identidad criptográfica por instalación web y guardar el estado de sesión cifrado en IndexedDB. El ID Matrix se deriva de forma estable del UID Firebase y usa el dominio interno klk.invalid. No guardar claves privadas en Firestore ni en Supabase.
 - Cada mensaje y archivo debe cifrarse en el cliente. Firebase y Supabase solo recibirán ciphertext y metadatos mínimos.
 - La misma capa de cifrado debe servir a chats directos y grupos. No se publicará el modo seguro para grupos hasta completar distribución de claves y control de miembros/dispositivos.
 
@@ -16,13 +16,13 @@ Primer componente de servidor añadido en feature/web-e2ee-bootstrap: registro d
 
 El primer corte ya implementa estas operaciones autenticadas:
 
-1. Registrar claves públicas y claves de un solo uso por dispositivo; las claves de identidad se fijan por dispositivo y las preclaves repetidas se rechazan dentro de una transacción.
-2. Consultar dispositivos (curva25519 de identidad, ed25519 de firma, signed prekey y firmas de preclaves) solo si ambos usuarios comparten conversación directa o grupo; reclamar una clave de un solo uso firmada dentro de una transacción y exigir que el dispositivo solicitante también esté registrado.
+1. Registrar claves públicas de dispositivo Matrix (Curve25519 y Ed25519), preclaves signed_curve25519 y fallback; fijar la identidad de cada dispositivo y rechazar claves repetidas dentro de una transacción.
+2. Consultar dispositivos solo si ambos usuarios comparten conversación directa o grupo; entregar las claves firmadas en el formato Matrix y reclamar una clave de un solo uso dentro de una transacción, exigiendo que el dispositivo solicitante esté registrado.
 3. Revocar dispositivos propios.
 4. Enviar eventos de dispositivo únicamente con el sobre cifrado Olm aprobado, verificando que sender_key y la clave destinataria correspondan a los dispositivos registrados; leer hasta cincuenta entregas del buzón e2eeInboxItems y confirmarlas después de procesarlas.
 5. Pendiente: completar límites de uso, limpieza automática de vencidos, notificaciones del buzón y validación de la forma exacta de eventos que emite el motor WASM.
 
-El cliente procesará las solicitudes salientes del motor criptográfico, enviará cada resultado a Firebase y confirmará el resultado al motor. Firebase no ejecutará operaciones criptográficas ni tendrá las claves privadas. Los endpoints añadidos aún requieren revisión, despliegue y conexión desde el cliente web. El buzón conserva entregas hasta que el cliente confirme su procesamiento; el campo de vencimiento se filtra al leer, pero todavía no tiene una política automática de borrado. El siguiente paso de cliente es integrar la máquina WASM y procesar la bandeja, además de traducir sus operaciones de publicación, consulta y reclamo de claves al contrato Firebase.
+El cliente debe traducir KeysUploadRequest, KeysQueryRequest, KeysClaimRequest y ToDeviceRequest del motor al contrato de las funciones; luego debe pasar cada respuesta a OlmMachine.markRequestAsSent. Firebase no ejecutará operaciones criptográficas ni tendrá las claves privadas. Los endpoints añadidos aún requieren revisión, despliegue y conexión desde el cliente web. El buzón conserva entregas hasta que el cliente confirme su procesamiento; el campo de vencimiento se filtra al leer, pero todavía no tiene una política automática de borrado. El siguiente paso de cliente es integrar la máquina WASM y procesar la bandeja, además de traducir sus operaciones de publicación, consulta y reclamo de claves al contrato Firebase.
 
 ## Formato de mensajes
 
