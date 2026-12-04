@@ -41,7 +41,11 @@ jobs:
           cp index.html icon.svg manifest.webmanifest www/
           # El HTML importa muchos módulos JS/CSS; empaquetarlos todos evita errores 404 en APK.
           cp ./*.js ./*.css www/
+          mkdir -p www/vendor
+          cp -R node_modules/@matrix-org/matrix-sdk-crypto-wasm www/vendor/matrix-sdk-crypto-wasm
           if [ -d assets ]; then cp -R assets www/; fi
+          test -s www/vendor/matrix-sdk-crypto-wasm/index-wasm-esm.mjs
+          test -s www/vendor/matrix-sdk-crypto-wasm/pkg/matrix_sdk_crypto_wasm_bg.wasm
           # Evitar generar una APK incompleta si falta un recurso esencial.
           test -s www/group-calls.js
           test -s www/chat-camera.js
