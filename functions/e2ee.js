@@ -183,3 +183,109 @@ exports.revokeE2EEDevice = onCall(async request => {
   await ref.update({revokedAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp()});
   return {ok: true};
 });
+
+
+function validateEncryptedToDeviceEvent(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new HttpsError("invalid-argument", "El evento cifrado no tiene el formato correcto.");
+  }
+  if (value.type !== "m.room.encrypted" || !value.content || typeof value.content !== "object" || Array.isArray(value.content)) {
+    throw new HttpsError("invalid-argument", "El canal solo acepta eventos de dispositivo cifrados.");
+  }
+  if (value.content.algorithm !== "m.olm.v1.curve25519-aes-sha2") {
+    throw new HttpsError("invalid-argument", "El algoritmo del evento de dispositivo no está permitido.");
+  }
+  if (!value.content.ciphertext || typeof value.content.ciphertext !== "object" || Array.isArray(value.content.ciphertext)) {
+    throw new HttpsError("invalid-argument", "El evento no contiene ciphertext.");
+  }
+  const encoded = JSON.stringify({type: value.type, content: value.content});
+  if (encoded.length > 64 * 1024) throw new HttpsError("invalid-argument", "El evento cifrado supera el límite permitido.");
+  return {type: value.type, content: value.content};
+}
+
+function activeDeviceRef(db, uid, deviceId) {
+  return deviceRef(db, uid, deviceId);
+}
+
+exports.sendE2EEToDevice = onCall(async request => {
+  const uid = requireUser(request);
+  const data = request.data || {};
+  const senderDeviceId = validateDeviceId(data.senderDeviceId);
+  const recipientDeviceId = validateDeviceId(data.recipientDeviceId);
+  const {roomType, roomId, peerUid} = validateRoomInput(data);
+  const event = validateEncryptedToDeviceEvent(data.event);
+  const db = getFirestore();
+
+  await assertSharedRoom(db, uid, peerUid, roomType, roomId);
+  const senderRef = activeDeviceRef(db, uid, senderDeviceId);
+  const recipientRef = activeDeviceRef(db, peerUid, recipientDeviceId);
+  const [sender, recipient] = await Promise.all([senderRef.get(), recipientRef.get()]);
+  if (!sender.exists || sender.data()?.revokedAt) {
+    throw new HttpsError("failed-precondition", "El dispositivo emisor no está registrado o fue revocado.");
+  }
+  if (!recipient.exists || recipient.data()?.revokedAt) {
+    throw new HttpsError("not-found", "El dispositivo destinatario no está disponible.");
+  }
+
+  const itemRef = db.collection("e2eeInbox").doc(peerUid)
+    .collection("devices").doc(recipientDeviceId)
+    .collection("items").doc();
+  await itemRef.create({
+    roomType,
+    roomId,
+    fromUid: uid,
+    fromDeviceId: senderDeviceId,
+    event,
+    createdAt: FieldValue.serverTimestamp(),
+    expiresAt: Timestamp.fromMillis(Date.now() + 14 * 24 * 60 * 60 * 1000)
+  });
+  return {ok: true, deliveryId: itemRef.id};
+});
+
+exports.listE2EEInbox = onCall(async request => {
+  const uid = requireUser(request);
+  const deviceId = validateDeviceId(request.data?.deviceId);
+  const db = getFirestore();
+  const registered = await activeDeviceRef(db, uid, deviceId).get();
+  if (!registered.exists || registered.data()?.revokedAt) {
+    throw new HttpsError("failed-precondition", "El dispositivo no está registrado o fue revocado.");
+  }
+
+  const items = await db.collection("e2eeInbox").doc(uid)
+    .collection("devices").doc(deviceId).collection("items")
+    .orderBy("createdAt", "asc").limit(50).get();
+  const now = Date.now();
+  return {
+    items: items.docs.filter(doc => {
+      const expiry = doc.data().expiresAt;
+      return expiry?.toMillis?.() > now;
+    }).map(doc => ({deliveryId: doc.id, ...doc.data()}))
+  };
+});
+
+exports.ackE2EEInbox = onCall(async request => {
+  const uid = requireUser(request);
+  const deviceId = validateDeviceId(request.data?.deviceId);
+  const ids = request.data?.deliveryIds;
+  if (!Array.isArray(ids) || ids.length < 1 || ids.length > 50) {
+    throw new HttpsError("invalid-argument", "Confirma entre una y cincuenta entregas.");
+  }
+  const deliveryIds = ids.map(id => requiredString(id, "deliveryId", 128, /^[A-Za-z0-9_-]{1,128}$/));
+  if (new Set(deliveryIds).size !== deliveryIds.length) {
+    throw new HttpsError("invalid-argument", "Las entregas repetidas no son válidas.");
+  }
+
+  const db = getFirestore();
+  const registered = await activeDeviceRef(db, uid, deviceId).get();
+  if (!registered.exists || registered.data()?.revokedAt) {
+    throw new HttpsError("failed-precondition", "El dispositivo no está registrado o fue revocado.");
+  }
+  const refs = deliveryIds.map(id => db.collection("e2eeInbox").doc(uid)
+    .collection("devices").doc(deviceId).collection("items").doc(id));
+  await db.runTransaction(async tx => {
+    const snapshots = [];
+    for (const ref of refs) snapshots.push(await tx.get(ref));
+    for (const snapshot of snapshots) if (snapshot.exists) tx.delete(snapshot.ref);
+  });
+  return {ok: true, acknowledged: deliveryIds.length};
+});
