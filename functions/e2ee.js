@@ -86,38 +86,40 @@ exports.registerE2EEDevice = onCall(async request => {
 
   const db = getFirestore();
   const ref = deviceRef(db, uid, deviceId);
-  const previous = await ref.get();
-  const priorData = previous.data() || {};
-  if (priorData.revokedAt) throw new HttpsError("failed-precondition", "Este dispositivo fue revocado. Registra uno nuevo.");
-  if (previous.exists && (priorData.identityKey !== identityKey || priorData.signingKey !== signingKey)) {
-    throw new HttpsError("failed-precondition", "La identidad criptográfica de este dispositivo no puede cambiar sin una verificación.");
-  }
-
-  const batch = db.batch();
-  batch.set(ref, {
-    uid,
-    deviceId,
-    identityKey,
-    signingKey,
-    signedPreKey: {keyId: signedPreKeyId, publicKey: signedPreKey, signature: signedPreKeySignature},
-    registeredAt: priorData.registeredAt || FieldValue.serverTimestamp(),
-    updatedAt: FieldValue.serverTimestamp(),
-    revokedAt: null
-  }, {merge: true});
-
-  for (const key of keys) {
-    const keyRef = ref.collection("oneTimePreKeys").doc(key.keyId);
-    batch.create(keyRef, {
-      keyId: key.keyId,
-      publicKey: key.publicKey,
-      createdAt: FieldValue.serverTimestamp(),
-      claimedAt: null,
-      claimedByUid: null,
-      claimedByDeviceId: null
-    }, {merge: false});
-  }
-  await batch.commit();
-  return {ok: true, deviceId, publishedOneTimeKeys: keys.length};
+  await db.runTransaction(async tx => {
+    const previous = await tx.get(ref);
+    const priorData = previous.data() || {};
+    if (priorData.revokedAt) throw new HttpsError("failed-precondition", "Este dispositivo fue revocado. Registra uno nuevo.");
+    if (previous.exists && (priorData.identityKey !== identityKey || priorData.signingKey !== signingKey)) {
+      throw new HttpsError("failed-precondition", "La identidad criptográfica de este dispositivo no puede cambiar sin una verificación.");
+    }
+    const keyRefs = keys.map(key => ref.collection("oneTimePreKeys").doc(key.keyId));
+    for (const keyRef of keyRefs) {
+      if ((await tx.get(keyRef)).exists) throw new HttpsError("already-exists", "Una clave de un solo uso ya fue registrada.");
+    }
+    tx.set(ref, {
+      uid,
+      deviceId,
+      identityKey,
+      signingKey,
+      signedPreKey: {keyId: signedPreKeyId, publicKey: signedPreKey, signature: signedPreKeySignature},
+      registeredAt: priorData.registeredAt || FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+      revokedAt: null
+    }, {merge: true});
+    for (let index = 0; index < keys.length; index++) {
+      const key = keys[index];
+      tx.create(keyRefs[index], {
+        keyId: key.keyId,
+        publicKey: key.publicKey,
+        createdAt: FieldValue.serverTimestamp(),
+        claimedAt: null,
+        claimedByUid: null,
+        claimedByDeviceId: null
+      });
+    }
+  });
+    return {ok: true, deviceId, publishedOneTimeKeys: keys.length};
 });
 
 exports.listE2EEDevices = onCall(async request => {
@@ -158,7 +160,7 @@ exports.claimE2EEOneTimePreKey = onCall(async request => {
       throw new HttpsError("not-found", "No se encontró un dispositivo activo.");
     }
     const query = targetDevice.collection("oneTimePreKeys")
-      .where("claimedAt", "==", null).orderBy("keyId").limit(1);
+      .where("claimedAt", "==", null).limit(1);
     const keys = await tx.get(query);
     if (keys.empty) return {oneTimePreKey: null};
     const selected = keys.docs[0];
