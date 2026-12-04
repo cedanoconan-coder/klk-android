@@ -2,7 +2,7 @@
 
 ## Estado
 
-Primer componente de servidor añadido en feature/web-e2ee-bootstrap: registro de dispositivo, listado de claves por conversación, reclamo atómico de clave de un solo uso y revocación de dispositivo. No está desplegado en Firebase; la rama no activa cifrado en los chats y no debe publicarse como versión E2EE.
+Primer componente de servidor añadido en feature/web-e2ee-bootstrap: registro de dispositivo, listado de claves por conversación, reclamo atómico de clave de un solo uso, revocación y bandeja privada de eventos cifrados de dispositivo con lectura y confirmación. No está desplegado en Firebase, no tiene límites de uso completos y no activa cifrado en los chats; la rama no debe publicarse como versión E2EE.
 
 ## Decisión de arquitectura
 
@@ -16,13 +16,13 @@ Primer componente de servidor añadido en feature/web-e2ee-bootstrap: registro d
 
 El primer corte ya implementa estas operaciones autenticadas:
 
-1. Registrar claves públicas y claves de un solo uso por dispositivo; las claves de identidad se fijan por dispositivo y las preclaves repetidas se rechazan.
+1. Registrar claves públicas y claves de un solo uso por dispositivo; las claves de identidad se fijan por dispositivo y las preclaves repetidas se rechazan dentro de una transacción.
 2. Consultar dispositivos solo si ambos usuarios comparten conversación directa o grupo, y reclamar una clave de un solo uso dentro de una transacción.
 3. Revocar dispositivos propios.
-4. Pendiente: encolar, recibir y confirmar mensajes cifrados entre dispositivos.
-5. Pendiente: añadir límites de uso y política de expiración para claves y entregas.
+4. Enviar eventos de dispositivo únicamente con el sobre cifrado Olm aprobado; leer hasta cincuenta entregas del buzón del dispositivo y confirmarlas después de procesarlas.
+5. Pendiente: completar límites de uso, limpieza automática de vencidos, notificaciones del buzón y validación de la forma exacta de eventos que emite el motor WASM.
 
-El cliente procesará las solicitudes salientes del motor criptográfico, enviará cada resultado a Firebase y confirmará el resultado al motor. Firebase no ejecutará operaciones criptográficas ni tendrá las claves privadas. Los endpoints añadidos aún requieren revisión, despliegue y conexión desde el cliente web.
+El cliente procesará las solicitudes salientes del motor criptográfico, enviará cada resultado a Firebase y confirmará el resultado al motor. Firebase no ejecutará operaciones criptográficas ni tendrá las claves privadas. Los endpoints añadidos aún requieren revisión, despliegue y conexión desde el cliente web. El buzón conserva entregas hasta que el cliente confirme su procesamiento; el campo de vencimiento se filtra al leer, pero todavía no tiene una política automática de borrado.
 
 ## Formato de mensajes
 
