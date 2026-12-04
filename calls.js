@@ -9,7 +9,7 @@
  let callRole=null, callMode="audio", callState=null, callStarting=false, remoteCandidatesUnsub=null, localCandidatesUnsub=null, queuedCandidates=[];
  let incomingCall=null, incomingDocUnsub=null, ringTimeout=null, muted=false, cameraOff=false, cameraFacingMode="user", ending=false, pendingLocalCandidates=[], remoteAudioTrack=null;
  const overlay=$("callOverlay");
- const klkVoiceScript=document.createElement("script");klkVoiceScript.src="./voice-translation.js?v=5";document.head.append(klkVoiceScript);
+ const klkVoiceScript=document.createElement("script");klkVoiceScript.src="./voice-translation.js?v=6";document.head.append(klkVoiceScript);
  let klkVoiceAttachedCallId=null;
  function klkVoiceAttach(){
   if(!window.KlkVoiceTranslation||!callRef||callState!=="active")return;
