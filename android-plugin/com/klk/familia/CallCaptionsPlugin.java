@@ -48,12 +48,15 @@ public class CallCaptionsPlugin extends Plugin {
     private static final int SAMPLE_RATE = 16000;
     private static final int SPEAKER_FRAME = SAMPLE_RATE / 2;
     private static final int SPEAKER_CONTEXT = SAMPLE_RATE;
-    private static final float SPEAKER_THRESHOLD = 0.72f;
+    // Phone processing (AEC/AGC) changes the microphone spectrum during a call.
+    // A high threshold rejected the enrolled speaker on ordinary mobile audio.
+    private static final float SPEAKER_THRESHOLD = 0.55f;
     private static final String LOCAL_SPEAKER = "local";
     private File modelDir;
     private SpeakerEmbeddingExtractor speakerExtractor;
     private SpeakerEmbeddingManager speakers;
     private OfflineRecognizer recognizer;
+    private String recognizerLanguage = "";
     private Translator translator;
     private String translatorPair = "";
     private LanguageIdentifier languageIdentifier;
@@ -64,9 +67,12 @@ public class CallCaptionsPlugin extends Plugin {
 
     @PluginMethod
     public void start(PluginCall call) {
+        String requestedLanguage = call.getString("sourceLanguage", "es");
+        if (!isSupportedSource(requestedLanguage)) requestedLanguage = "es";
+        final String sourceLanguage = requestedLanguage;
         worker.execute(() -> {
             try {
-                ensureModel();
+                ensureModel(sourceLanguage);
                 if (speakerExtractor == null) {
                     speakerExtractor = new SpeakerEmbeddingExtractor(getContext().getAssets(),
                             new SpeakerEmbeddingExtractorConfig(SPEAKER_MODEL, 1, false, "cpu"));
@@ -97,7 +103,12 @@ public class CallCaptionsPlugin extends Plugin {
             return;
         }
         String audio = call.getString("pcm16le");
+        String requestedSource = call.getString("sourceLanguage", "es");
         String target = call.getString("targetLanguage", "es");
+        if (!isSupportedSource(requestedSource)) {
+            call.reject("Idioma hablado no compatible.");
+            return;
+        }
         if (audio == null || audio.length() < 100) { call.resolve(new JSObject()); return; }
         if (!("es".equals(target) || "en".equals(target) || "fr".equals(target))) {
             call.reject("Idioma de salida no compatible.");
@@ -155,9 +166,10 @@ public class CallCaptionsPlugin extends Plugin {
                 if (sourceText.isEmpty()) {
                     JSObject empty = new JSObject(); empty.put("noSpeech", true); call.resolve(empty); return;
                 }
-                String sourceLanguage = languageCode(decoded.getLang());
-                if (sourceLanguage.isEmpty()) sourceLanguage = identifyLanguage(sourceText);
-                if (!sourceLanguage.isEmpty()) sourceLanguage = stabilizeSourceLanguage(sourceLanguage);
+                // The selected language is authoritative. Do not silently override it
+                // with Whisper's per-chunk language guess, which caused mixed labels
+                // and inconsistent translation on short/noisy call audio.
+                String sourceLanguage = requestedSource;
                 String translated = sourceText;
                 boolean languageDetected = !sourceLanguage.isEmpty();
                 boolean translationFailed = false;
@@ -180,34 +192,11 @@ public class CallCaptionsPlugin extends Plugin {
     }
 
     private boolean retainVerifiedVoice(float[] samples) {
-        if (samples.length < SPEAKER_CONTEXT) return false;
-        boolean[] matches = new boolean[(samples.length + SPEAKER_FRAME - 1) / SPEAKER_FRAME];
-        for (int frame = 0; frame < matches.length; frame++) {
-            int start = frame * SPEAKER_FRAME;
-            int end = Math.min(start + SPEAKER_FRAME, samples.length);
-            double power = 0.0;
-            for (int i = start; i < end; i++) power += samples[i] * samples[i];
-            if (power / (end - start) < 0.000025) continue;
-            int contextStart = Math.max(0, Math.min(start - (SPEAKER_CONTEXT - SPEAKER_FRAME) / 2,
-                    samples.length - SPEAKER_CONTEXT));
-            float[] context = Arrays.copyOfRange(samples, contextStart, contextStart + SPEAKER_CONTEXT);
-            float[] embedding = speakerEmbedding(context);
-            matches[frame] = embedding.length > 0 && speakers.verify(LOCAL_SPEAKER, embedding, SPEAKER_THRESHOLD);
-        }
-
-        // Require two consecutive matches and preserve timing by silencing uncertain frames.
-        boolean retained = false;
-        for (int frame = 0; frame < matches.length; frame++) {
-            boolean adjacentMatch = (frame > 0 && matches[frame - 1])
-                    || (frame + 1 < matches.length && matches[frame + 1]);
-            if (matches[frame] && adjacentMatch) {
-                retained = true;
-            } else {
-                int start = frame * SPEAKER_FRAME;
-                Arrays.fill(samples, start, Math.min(start + SPEAKER_FRAME, samples.length), 0f);
-            }
-        }
-        return retained;
+        // One embedding per speech chunk avoids repeatedly running the speaker model
+        // on overlapping half-second windows, which made live captions lag on phones.
+        if (samples.length < SPEAKER_CONTEXT || speakers == null) return false;
+        float[] embedding = speakerEmbedding(samples);
+        return embedding.length > 0 && speakers.verify(LOCAL_SPEAKER, embedding, SPEAKER_THRESHOLD);
     }
 
     private float[] speakerEmbedding(float[] samples) {
@@ -234,15 +223,19 @@ public class CallCaptionsPlugin extends Plugin {
         call.resolve(result);
     }
 
-    private synchronized void ensureModel() throws Exception {
-        if (recognizer != null) return;
+    private synchronized void ensureModel(String language) throws Exception {
+        if (recognizer != null && language.equals(recognizerLanguage)) return;
         modelDir = new File(getContext().getFilesDir(), "klk-offline-captions/whisper-tiny");
         File encoder = new File(modelDir, "tiny-encoder.int8.onnx");
         File decoder = new File(modelDir, "tiny-decoder.int8.onnx");
         File tokens = new File(modelDir, "tiny-tokens.txt");
         if (!encoder.exists() || !decoder.exists() || !tokens.exists()) downloadModel(encoder, decoder, tokens);
+        if (recognizer != null) {
+            recognizer.release();
+            recognizer = null;
+        }
         OfflineWhisperModelConfig whisper = new OfflineWhisperModelConfig(
-            encoder.getAbsolutePath(), decoder.getAbsolutePath(), "", "transcribe", 1000, false, false);
+            encoder.getAbsolutePath(), decoder.getAbsolutePath(), language, "transcribe", 1000, false, false);
         OfflineModelConfig model = new OfflineModelConfig();
         model.setWhisper(whisper);
         model.setTokens(tokens.getAbsolutePath());
@@ -255,6 +248,12 @@ public class CallCaptionsPlugin extends Plugin {
         config.setModelConfig(model);
         config.setDecodingMethod("greedy_search");
         recognizer = new OfflineRecognizer(null, config);
+        recognizerLanguage = language;
+    }
+
+    private boolean isSupportedSource(String language) {
+        return "es".equals(language) || "en".equals(language) || "fr".equals(language)
+                || "de".equals(language) || "it".equals(language) || "pl".equals(language);
     }
 
     private void downloadModel(File encoder, File decoder, File tokens) throws Exception {
