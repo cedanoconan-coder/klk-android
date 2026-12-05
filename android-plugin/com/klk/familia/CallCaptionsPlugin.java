@@ -31,6 +31,7 @@ import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.util.Arrays;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -44,7 +45,10 @@ public class CallCaptionsPlugin extends Plugin {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private volatile boolean running = false;
     private static final String SPEAKER_MODEL = "klk-captions/campplus.onnx";
-    private static final float SPEAKER_THRESHOLD = 0.60f;
+    private static final int SAMPLE_RATE = 16000;
+    private static final int SPEAKER_FRAME = SAMPLE_RATE / 2;
+    private static final int SPEAKER_CONTEXT = SAMPLE_RATE;
+    private static final float SPEAKER_THRESHOLD = 0.72f;
     private static final String LOCAL_SPEAKER = "local";
     private File modelDir;
     private SpeakerEmbeddingExtractor speakerExtractor;
@@ -122,15 +126,15 @@ public class CallCaptionsPlugin extends Plugin {
                     previousTranscriptTail = "";
                     JSObject empty = new JSObject(); empty.put("noSpeech", true); call.resolve(empty); return;
                 }
-                float[] embedding = speakerEmbedding(samples);
                 if (enroll) {
+                    float[] embedding = speakerEmbedding(samples);
                     JSObject result = new JSObject();
                     if (embedding.length > 0) speakers.remove(LOCAL_SPEAKER);
                     result.put("voiceEnrolled", embedding.length > 0 && speakers.add(LOCAL_SPEAKER, embedding));
                     call.resolve(result);
                     return;
                 }
-                if (embedding.length == 0 || !speakers.verify(LOCAL_SPEAKER, embedding, SPEAKER_THRESHOLD)) {
+                if (!retainVerifiedVoice(samples)) {
                     previousTranscriptTail = "";
                     JSObject result = new JSObject();
                     result.put("noSpeech", true);
@@ -139,7 +143,7 @@ public class CallCaptionsPlugin extends Plugin {
                 }
                 stream = recognizer.createStream();
                 // The multilingual Whisper model has automatic detection enabled in its config.
-                stream.acceptWaveform(samples, 16000);
+                stream.acceptWaveform(samples, SAMPLE_RATE);
                 recognizer.decode(stream);
                 OfflineRecognizerResult decoded = recognizer.getResult(stream);
                 String sourceText = cleanTranscript(decoded.getText());
@@ -175,10 +179,41 @@ public class CallCaptionsPlugin extends Plugin {
         });
     }
 
+    private boolean retainVerifiedVoice(float[] samples) {
+        if (samples.length < SPEAKER_CONTEXT) return false;
+        boolean[] matches = new boolean[(samples.length + SPEAKER_FRAME - 1) / SPEAKER_FRAME];
+        for (int frame = 0; frame < matches.length; frame++) {
+            int start = frame * SPEAKER_FRAME;
+            int end = Math.min(start + SPEAKER_FRAME, samples.length);
+            double power = 0.0;
+            for (int i = start; i < end; i++) power += samples[i] * samples[i];
+            if (power / (end - start) < 0.000025) continue;
+            int contextStart = Math.max(0, Math.min(start - (SPEAKER_CONTEXT - SPEAKER_FRAME) / 2,
+                    samples.length - SPEAKER_CONTEXT));
+            float[] context = Arrays.copyOfRange(samples, contextStart, contextStart + SPEAKER_CONTEXT);
+            float[] embedding = speakerEmbedding(context);
+            matches[frame] = embedding.length > 0 && speakers.verify(LOCAL_SPEAKER, embedding, SPEAKER_THRESHOLD);
+        }
+
+        // Require two consecutive matches and preserve timing by silencing uncertain frames.
+        boolean retained = false;
+        for (int frame = 0; frame < matches.length; frame++) {
+            boolean adjacentMatch = (frame > 0 && matches[frame - 1])
+                    || (frame + 1 < matches.length && matches[frame + 1]);
+            if (matches[frame] && adjacentMatch) {
+                retained = true;
+            } else {
+                int start = frame * SPEAKER_FRAME;
+                Arrays.fill(samples, start, Math.min(start + SPEAKER_FRAME, samples.length), 0f);
+            }
+        }
+        return retained;
+    }
+
     private float[] speakerEmbedding(float[] samples) {
         OnlineStream stream = speakerExtractor.createStream();
         try {
-            stream.acceptWaveform(samples, 16000);
+            stream.acceptWaveform(samples, SAMPLE_RATE);
             stream.inputFinished();
             return speakerExtractor.isReady(stream) ? speakerExtractor.compute(stream) : new float[0];
         } finally {
