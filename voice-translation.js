@@ -5,7 +5,7 @@
  let panel=null,statusNode=null,captions=null,sourceCaption=null,targetCaption=null,targetSelect=null;
  let acceptButton=null,startButton=null,stopButton=null,revokeButton=null;
  let consentState={},active=false,loading=false,notice="",failureMessage="",audioContext=null,audioSource=null,processor=null,silenceGain=null;
- let bridge=null,bridgeListener=null,processing=false,sampleBuffer=[],sourceTag=null,targetTag=null,voiceEnrolled=false,sessionId=0;
+ let bridge=null,bridgeListener=null,processing=false,sampleBuffer=[],sourceTag=null,targetTag=null,voiceEnrolled=false,sessionId=0,captionClearTimer=null;
  const supportedTargets=new Set(["es","en","fr"]);
  const copy={
   es:{title:"🌐 Subtítulos traducidos gratis",privacy:"El idioma hablado se detecta automáticamente. El audio se procesa en este teléfono con modelos gratuitos; no se envía a OpenAI ni se cobra por minuto. La primera descarga de modelos necesita Internet y espacio. Ambas personas deben aceptar. Esta etapa muestra texto; la voz traducida vendrá después.",target:"Mostrar subtítulos en",source:"Idioma hablado: detección automática",accept:"Aceptar subtítulos locales",accepted:"✓ Aceptaste",start:"Iniciar subtítulos gratis",stop:"Detener subtítulos",revoke:"Retirar mi consentimiento",close:"Cerrar",statusIdle:"La llamada sigue normal. Para ver subtítulos, ambas personas deben aceptar.",statusOwn:"Aceptaste. Falta que la otra persona acepte.",statusPeer:"La otra persona aceptó. Acepta para continuar.",statusBoth:"Ambas personas aceptaron. Inicia los subtítulos cuando quieras.",statusTrack:"Esperando tu micrófono…",enrollVoice:"Habla tú solo durante cuatro segundos en un lugar tranquilo.",voiceReady:"Muestra lista. Habla para ver tus subtítulos.",enrollRetry:"No se pudo registrar tu voz. Habla tú solo cerca del micrófono.",statusActive:"Subtítulos locales activos · idioma detectado automáticamente",statusStopped:"Subtítulos detenidos.",statusRevoked:"Subtítulos detenidos y consentimiento retirado.",statusConsentLost:"El consentimiento dejó de estar activo. Subtítulos detenidos.",statusStarting:"Preparando modelos gratuitos en este teléfono…",statusPreparingModel:"Descarga completa; preparando el modelo en este teléfono…",captionListening:"Escuchando el audio de la llamada…",captionWaiting:"La traducción aparecerá aquí.",audioDetected:"Audio recibido; convirtiendo voz a texto…",audioSilent:"No detecto audio de la otra persona. Comprueba que esté hablando y que no esté silenciada.",translationUnknown:"No pude detectar el idioma; aquí aparece la transcripción original:",translationFallback:"Traducción no disponible; transcripción original:",captionNoSpeech:"Todavía no reconozco palabras. Habla con claridad y continúa unos segundos.",statusDownload:"Descargando el modelo gratuito: ",sourceCaption:"Original · detección automática",targetCaption:"Traducción",errorConsent:"No se pudo registrar el consentimiento: ",errorRead:"No se pudo leer el consentimiento: ",errorStart:"No se pudieron iniciar los subtítulos locales: ",errorBridge:"No se encontró el motor nativo de subtítulos. Actualiza a la APK Android más reciente; en la versión web no se procesa audio.",errorModel:"No se pudo preparar el modelo. Conéctate a Internet para descargarlo una vez y vuelve a intentar.",errorAudio:"No se pudo leer tu micrófono."},
@@ -18,6 +18,7 @@
  function saveTarget(value){try{localStorage.setItem("klk-call-target-language",value)}catch(_){} }
  function bothAccepted(){return !!ownUid&&!!peerUid&&consentState[ownUid]?.status==="accepted"&&consentState[peerUid]?.status==="accepted";}
  function status(text){if(statusNode)statusNode.textContent=text||"";}
+ function scheduleCaptionClear(id){if(captionClearTimer)clearTimeout(captionClearTimer);captionClearTimer=setTimeout(()=>{captionClearTimer=null;if(id!==sessionId||!active)return;if(sourceCaption)sourceCaption.textContent="";if(targetCaption)targetCaption.textContent="";},5500);}
  function positionCaptions(){if(!captions||!panel)return;if(panel.classList.contains("open")&&active){const overlay=document.getElementById("callOverlay");if(!overlay)return;const top=panel.getBoundingClientRect().top-overlay.getBoundingClientRect().top;captions.style.bottom=Math.max(110,overlay.clientHeight-top+10)+"px";}else captions.style.bottom="";}
  function updateStatus(){if(!panel)return;const t=strings(),own=consentState[ownUid]?.status,other=consentState[peerUid]?.status;if(loading){status(t.statusStarting);return;}if(failureMessage){status(failureMessage);return;}if(notice==="revoked"){status(t.statusRevoked);notice="";return;}if(notice==="stopped"){status(t.statusStopped);return;}if(notice==="consent-lost"){status(t.statusConsentLost);notice="";return;}if(active){status(t.statusActive);return;}if(own==="accepted"&&other==="accepted")status(localTrack?.readyState==="live"?t.statusBoth:t.statusTrack);else if(own==="accepted")status(t.statusOwn);else if(other==="accepted")status(t.statusPeer);else status(t.statusIdle);}
  function render(){
@@ -41,7 +42,7 @@
   acceptButton.addEventListener("click",accept);startButton.addEventListener("click",start);stopButton.addEventListener("click",()=>{failureMessage="";stopTranslation();notice="stopped";render()});revokeButton.addEventListener("click",revoke);
   document.getElementById("settingLanguage")?.addEventListener("change",()=>{if(!localStorage.getItem("klk-call-target-language"))targetSelect.value=uiLanguage();render()});render();
  }
- async function changeTarget(){if(!supportedTargets.has(targetSelect.value))return;failureMessage="";saveTarget(targetSelect.value);if(consentState[ownUid]?.status!=="accepted"||!callRef)return;loading=true;render();try{await callRef.collection("translationConsents").doc(ownUid).set({status:"accepted",targetLanguage:targetSelect.value,updatedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true});}catch(error){failureMessage=strings().errorConsent+(error.message||"error");}finally{loading=false;render();}}
+ async function changeTarget(){if(!supportedTargets.has(targetSelect.value))return;failureMessage="";if(sourceCaption)sourceCaption.textContent="";if(targetCaption)targetCaption.textContent=strings().captionWaiting;saveTarget(targetSelect.value);if(consentState[ownUid]?.status!=="accepted"||!callRef)return;loading=true;render();try{await callRef.collection("translationConsents").doc(ownUid).set({status:"accepted",targetLanguage:targetSelect.value,updatedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true});}catch(error){failureMessage=strings().errorConsent+(error.message||"error");}finally{loading=false;render();}}
  async function accept(){if(!callRef||!ownUid||!supportedTargets.has(targetSelect.value))return;failureMessage="";loading=true;notice="";render();try{await callRef.collection("translationConsents").doc(ownUid).set({status:"accepted",targetLanguage:targetSelect.value,updatedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true});}catch(error){failureMessage=strings().errorConsent+(error.message||"error");}finally{loading=false;render();}}
  async function revoke(){if(!callRef||!ownUid)return;failureMessage="";loading=true;stopTranslation();render();try{await callRef.collection("translationConsents").doc(ownUid).set({status:"revoked",targetLanguage:targetSelect.value,updatedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true});notice="revoked";}catch(error){failureMessage=strings().errorConsent+(error.message||"error");}finally{loading=false;render();}}
  function watchConsent(){if(consentUnsub)consentUnsub();consentUnsub=callRef.collection("translationConsents").onSnapshot(snapshot=>{consentState={};snapshot.forEach(doc=>{consentState[doc.id]=doc.data()||{}});if(ownUid&&supportedTargets.has(consentState[ownUid]?.targetLanguage)&&consentState[ownUid].targetLanguage!==targetSelect.value){targetSelect.value=consentState[ownUid].targetLanguage;saveTarget(targetSelect.value)}if(!bothAccepted()&&(active||audioContext)){stopTranslation();notice="consent-lost";}render();},error=>{stopTranslation();failureMessage=strings().errorRead+(error.message||"error");render();});}
@@ -55,13 +56,13 @@
    sampleBuffer.push(input[lo]+(input[hi]-input[lo])*(pos-lo));
   }
   const chunkSize=64000;
-  if(sampleBuffer.length>chunkSize*2)sampleBuffer=sampleBuffer.slice(-chunkSize*2);
+  if(sampleBuffer.length>chunkSize+16000)sampleBuffer=sampleBuffer.slice(-(chunkSize+16000));
   if(sampleBuffer.length<chunkSize||processing)return;
-  const chunk=sampleBuffer.splice(0,chunkSize), processingSession=sessionId, enrollVoice=!voiceEnrolled;
+  const chunk=sampleBuffer.splice(0,chunkSize), processingSession=sessionId, enrollVoice=!voiceEnrolled, chunkTarget=targetSelect.value;
   if(!enrollVoice)sampleBuffer=chunk.slice(-16000).concat(sampleBuffer);
   processing=true;
-  bridge.appendAudio({pcm16le:pcmToBase64(chunk),targetLanguage:targetSelect.value,enrollVoice}).then(result=>{
-   if(processingSession!==sessionId||!active||!bothAccepted()||!localTrack?.enabled)return;
+  bridge.appendAudio({pcm16le:pcmToBase64(chunk),targetLanguage:chunkTarget,enrollVoice}).then(result=>{
+   if(processingSession!==sessionId||!active||!bothAccepted()||!localTrack?.enabled||chunkTarget!==targetSelect.value)return;
    const t=strings();
    if(enrollVoice){
     voiceEnrolled=result?.voiceEnrolled===true;
@@ -74,10 +75,12 @@
     sourceCaption.textContent=source.slice(-420);
     targetCaption.textContent=result.translationFailed?t.translationFallback+" "+source:
       result.languageDetected===false?t.translationUnknown+" "+source:String(result.translated||source).trim().slice(-420);
+    scheduleCaptionClear(processingSession);
    }
   }).catch(error=>{
    if(processingSession!==sessionId)return;
    targetCaption.textContent=strings().errorStart+(error.message||"error");
+   scheduleCaptionClear(processingSession);
   }).finally(()=>{if(processingSession===sessionId)processing=false;});
  }
  async function attachAudioCapture(){
@@ -132,7 +135,7 @@
    stopTranslation();failureMessage=strings().errorStart+(error.message||"error");render();
   }
  }
- function stopTranslation(){sessionId++;active=false;loading=false;processing=false;voiceEnrolled=false;sampleBuffer=[];if(processor){processor.onaudioprocess=null;try{processor.disconnect()}catch(_){}processor=null;}if(audioSource){try{audioSource.disconnect()}catch(_){}audioSource=null;}if(silenceGain){try{silenceGain.disconnect()}catch(_){}silenceGain=null;}if(audioContext){audioContext.close().catch(()=>{});audioContext=null;}if(bridgeListener){bridgeListener.remove();bridgeListener=null;}if(bridge?.stop)bridge.stop().catch(()=>{});if(captions){captions.classList.remove("visible");if(sourceCaption)sourceCaption.textContent="";if(targetCaption)targetCaption.textContent="";}}
+ function stopTranslation(){sessionId++;active=false;loading=false;processing=false;voiceEnrolled=false;sampleBuffer=[];if(captionClearTimer){clearTimeout(captionClearTimer);captionClearTimer=null;}if(processor){processor.onaudioprocess=null;try{processor.disconnect()}catch(_){}processor=null;}if(audioSource){try{audioSource.disconnect()}catch(_){}audioSource=null;}if(silenceGain){try{silenceGain.disconnect()}catch(_){}silenceGain=null;}if(audioContext){audioContext.close().catch(()=>{});audioContext=null;}if(bridgeListener){bridgeListener.remove();bridgeListener=null;}if(bridge?.stop)bridge.stop().catch(()=>{});if(captions){captions.classList.remove("visible");if(sourceCaption)sourceCaption.textContent="";if(targetCaption)targetCaption.textContent="";}}
  function attach(ref,uid,otherUid){ensurePanel();if(callRef&&callRef.id!==ref?.id)detach();callRef=ref;ownUid=uid;peerUid=otherUid;const open=document.getElementById("klkVoiceOpen");if(open)open.hidden=false;watchConsent();render();}
  function setLocalTrack(track){
   const next=track?.kind==="audio"?track:null;
