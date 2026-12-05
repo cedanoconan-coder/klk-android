@@ -162,6 +162,7 @@ public class CallCaptionsPlugin extends Plugin {
                 if (sourceText.isEmpty()) {
                     JSObject empty = new JSObject(); empty.put("noSpeech", true); call.resolve(empty); return;
                 }
+                final String transcriptText = sourceText;
                 if (!running) { call.resolve(new JSObject()); return; }
                 boolean translationPending = !sourceLanguage.equals(target);
                 long sequence = captionSequence.incrementAndGet();
@@ -179,11 +180,11 @@ public class CallCaptionsPlugin extends Plugin {
                     try {
                         translationWorker.execute(() -> {
                             try {
-                                String translated = translate(sourceLanguage, target, sourceText);
+                                String translated = translate(sourceLanguage, target, transcriptText);
                                 if (!running) return;
                                 JSObject update = new JSObject();
                                 update.put("sequence", sequence);
-                                update.put("source", sourceText);
+                                update.put("source", transcriptText);
                                 update.put("translated", translated);
                                 update.put("translationFailed", false);
                                 notifyListeners("captionTranslated", update, true);
@@ -191,8 +192,8 @@ public class CallCaptionsPlugin extends Plugin {
                                 if (!running) return;
                                 JSObject update = new JSObject();
                                 update.put("sequence", sequence);
-                                update.put("source", sourceText);
-                                update.put("translated", sourceText);
+                                update.put("source", transcriptText);
+                                update.put("translated", transcriptText);
                                 update.put("translationFailed", true);
                                 notifyListeners("captionTranslated", update, true);
                             }
@@ -200,8 +201,8 @@ public class CallCaptionsPlugin extends Plugin {
                     } catch (Exception rejected) {
                         JSObject update = new JSObject();
                         update.put("sequence", sequence);
-                        update.put("source", sourceText);
-                        update.put("translated", sourceText);
+                        update.put("source", transcriptText);
+                        update.put("translated", transcriptText);
                         update.put("translationFailed", true);
                         notifyListeners("captionTranslated", update, true);
                     }
