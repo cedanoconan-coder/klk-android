@@ -45,8 +45,8 @@ public class CallCaptionsPlugin extends Plugin {
     private static final String SPEAKER_MODEL = "klk-captions/campplus.onnx";
     private static final int SAMPLE_RATE = 16000;
     private static final int SPEAKER_FRAME = SAMPLE_RATE / 2;
-    private static final int SPEAKER_CONTEXT = SAMPLE_RATE;
-    private static final float SPEAKER_THRESHOLD = 0.72f;
+    private static final int SPEAKER_CONTEXT = SAMPLE_RATE * 2;
+    private static final float SPEAKER_THRESHOLD = 0.50f;
     private static final String LOCAL_SPEAKER = "local";
     private File modelDir;
     private SpeakerEmbeddingExtractor speakerExtractor;
