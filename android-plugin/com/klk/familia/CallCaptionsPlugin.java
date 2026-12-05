@@ -61,12 +61,25 @@ public class CallCaptionsPlugin extends Plugin {
     private String stableSourceLanguage = "";
     private String candidateSourceLanguage = "";
     private int candidateSourceLanguageRuns = 0;
+    private String recognizerLanguage = "";
 
     @PluginMethod
     public void start(PluginCall call) {
+        String sourceLanguage = call.getString("sourceLanguage", "");
+        String targetLanguage = call.getString("targetLanguage", "");
+        if (!isSupportedLanguage(sourceLanguage) || !isSupportedLanguage(targetLanguage)) {
+            call.reject("Selecciona el idioma que hablas y el idioma de traducción.");
+            return;
+        }
         worker.execute(() -> {
             try {
-                ensureModel();
+                ensureModel(sourceLanguage);
+                if (!sourceLanguage.equals(targetLanguage)) {
+                    JSObject translationProgress = new JSObject();
+                    translationProgress.put("phase", "translation");
+                    notifyListeners("modelProgress", translationProgress, true);
+                    ensureTranslator(sourceLanguage, targetLanguage);
+                }
                 if (speakerExtractor == null) {
                     speakerExtractor = new SpeakerEmbeddingExtractor(getContext().getAssets(),
                             new SpeakerEmbeddingExtractorConfig(SPEAKER_MODEL, 1, false, "cpu"));
@@ -97,10 +110,11 @@ public class CallCaptionsPlugin extends Plugin {
             return;
         }
         String audio = call.getString("pcm16le");
-        String target = call.getString("targetLanguage", "es");
+        String target = call.getString("targetLanguage", "");
+        String sourceLanguage = call.getString("sourceLanguage", "");
         if (audio == null || audio.length() < 100) { call.resolve(new JSObject()); return; }
-        if (!("es".equals(target) || "en".equals(target) || "fr".equals(target))) {
-            call.reject("Idioma de salida no compatible.");
+        if (!isSupportedLanguage(target) || !isSupportedLanguage(sourceLanguage)) {
+            call.reject("Selecciona un idioma de voz y un idioma de traducción compatible.");
             return;
         }
         boolean enroll = Boolean.TRUE.equals(call.getBoolean("enrollVoice", false));
@@ -111,6 +125,7 @@ public class CallCaptionsPlugin extends Plugin {
             }
             OfflineStream stream = null;
             try {
+                ensureModel(sourceLanguage);
                 byte[] bytes = Base64.decode(audio, Base64.DEFAULT);
                 float[] samples = new float[bytes.length / 2];
                 double signalPower = 0.0;
@@ -155,13 +170,11 @@ public class CallCaptionsPlugin extends Plugin {
                 if (sourceText.isEmpty()) {
                     JSObject empty = new JSObject(); empty.put("noSpeech", true); call.resolve(empty); return;
                 }
-                String sourceLanguage = languageCode(decoded.getLang());
-                if (sourceLanguage.isEmpty()) sourceLanguage = identifyLanguage(sourceText);
-                if (!sourceLanguage.isEmpty()) sourceLanguage = stabilizeSourceLanguage(sourceLanguage);
+                // The speaker explicitly selected this language; do not detect it automatically.
                 String translated = sourceText;
-                boolean languageDetected = !sourceLanguage.isEmpty();
+                boolean languageDetected = true;
                 boolean translationFailed = false;
-                if (languageDetected && !sourceLanguage.equals(target)) {
+                if (!sourceLanguage.equals(target)) {
                     try { translated = translate(sourceLanguage, target, sourceText); }
                     catch (Exception translationError) { translationFailed = true; translated = sourceText; }
                 }
@@ -234,15 +247,16 @@ public class CallCaptionsPlugin extends Plugin {
         call.resolve(result);
     }
 
-    private synchronized void ensureModel() throws Exception {
-        if (recognizer != null) return;
+    private synchronized void ensureModel(String sourceLanguage) throws Exception {
+        if (recognizer != null && sourceLanguage.equals(recognizerLanguage)) return;
         modelDir = new File(getContext().getFilesDir(), "klk-offline-captions/whisper-tiny");
         File encoder = new File(modelDir, "tiny-encoder.int8.onnx");
         File decoder = new File(modelDir, "tiny-decoder.int8.onnx");
         File tokens = new File(modelDir, "tiny-tokens.txt");
         if (!encoder.exists() || !decoder.exists() || !tokens.exists()) downloadModel(encoder, decoder, tokens);
+        if (recognizer != null) { recognizer.release(); recognizer = null; }
         OfflineWhisperModelConfig whisper = new OfflineWhisperModelConfig(
-            encoder.getAbsolutePath(), decoder.getAbsolutePath(), "", "transcribe", 1000, false, false);
+            encoder.getAbsolutePath(), decoder.getAbsolutePath(), sourceLanguage, "transcribe", 1000, false, false);
         OfflineModelConfig model = new OfflineModelConfig();
         model.setWhisper(whisper);
         model.setTokens(tokens.getAbsolutePath());
@@ -255,6 +269,11 @@ public class CallCaptionsPlugin extends Plugin {
         config.setModelConfig(model);
         config.setDecodingMethod("greedy_search");
         recognizer = new OfflineRecognizer(null, config);
+        recognizerLanguage = sourceLanguage;
+    }
+
+    private static boolean isSupportedLanguage(String language) {
+        return "es".equals(language) || "en".equals(language) || "fr".equals(language);
     }
 
     private void downloadModel(File encoder, File decoder, File tokens) throws Exception {
@@ -382,15 +401,18 @@ public class CallCaptionsPlugin extends Plugin {
         return supported == null ? "" : supported;
     }
 
-    private String translate(String source, String target, String text) throws Exception {
+    private synchronized void ensureTranslator(String source, String target) throws Exception {
         String pair = source + "_" + target;
-        if (translator == null || !pair.equals(translatorPair)) {
-            closeTranslator();
-            TranslatorOptions options = new TranslatorOptions.Builder().setSourceLanguage(source).setTargetLanguage(target).build();
-            translator = Translation.getClient(options);
-            translatorPair = pair;
-            Tasks.await(translator.downloadModelIfNeeded(new DownloadConditions.Builder().build()));
-        }
+        if (translator != null && pair.equals(translatorPair)) return;
+        closeTranslator();
+        TranslatorOptions options = new TranslatorOptions.Builder().setSourceLanguage(source).setTargetLanguage(target).build();
+        translator = Translation.getClient(options);
+        translatorPair = pair;
+        Tasks.await(translator.downloadModelIfNeeded(new DownloadConditions.Builder().build()));
+    }
+
+    private String translate(String source, String target, String text) throws Exception {
+        ensureTranslator(source, target);
         return Tasks.await(translator.translate(text));
     }
 
