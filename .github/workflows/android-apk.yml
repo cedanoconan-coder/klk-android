@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: ["main"]
   push:
-    branches: ["main", "market-readiness", "integrar-supabase-storage", "features/notificaciones-ajustes", "build/klk-ajustes-apk", "feature/complete-interface-settings", "feature/invitation-only-registration", "fix/integral-klk-reliability", "fix/remove-klk-puente", "fix/android-back-button"]
+    branches: ["main", "market-readiness", "integrar-supabase-storage", "features/notificaciones-ajustes", "build/klk-ajustes-apk", "feature/complete-interface-settings", "feature/invitation-only-registration", "fix/integral-klk-reliability", "fix/remove-klk-puente", "fix/android-back-button", "fix/android-offline-captions-registry"]
   workflow_dispatch:
 
 permissions:
@@ -207,6 +207,8 @@ jobs:
 
       - name: Sincronizar archivos
         run: npx cap sync android
+      - name: Registrar el complemento de subtítulos después de sync
+        run: python3 scripts/inject-offline-call-captions.py
 
       - name: Preparar firma persistente de publicación
         if: github.event_name != 'pull_request'
