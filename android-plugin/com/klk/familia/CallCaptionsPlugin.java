@@ -80,17 +80,27 @@ public class CallCaptionsPlugin extends Plugin {
             try {
                 byte[] bytes = Base64.decode(audio, Base64.DEFAULT);
                 float[] samples = new float[bytes.length / 2];
+                double signalPower = 0.0;
+                float peak = 0.0f;
                 for (int i = 0; i < samples.length; i++) {
                     short value = (short) (((bytes[2 * i + 1] & 0xff) << 8) | (bytes[2 * i] & 0xff));
                     samples[i] = value / 32768.0f;
+                    signalPower += samples[i] * samples[i];
+                    peak = Math.max(peak, Math.abs(samples[i]));
+                }
+                // Whisper hallucinates words over silence and very low-level call noise.
+                if (samples.length == 0 || signalPower / samples.length < 0.000025 || peak < 0.012f) {
+                    JSObject empty = new JSObject(); empty.put("noSpeech", true); call.resolve(empty); return;
                 }
                 stream = recognizer.createStream();
                 // The multilingual Whisper model has automatic detection enabled in its config.
                 stream.acceptWaveform(samples, 16000);
                 recognizer.decode(stream);
                 OfflineRecognizerResult decoded = recognizer.getResult(stream);
-                String sourceText = decoded.getText() == null ? "" : decoded.getText().trim();
-                if (sourceText.isEmpty()) { JSObject empty = new JSObject(); empty.put("noSpeech", true); call.resolve(empty); return; }
+                String sourceText = cleanTranscript(decoded.getText());
+                if (sourceText.isEmpty() || isLikelyHallucination(sourceText)) {
+                    JSObject empty = new JSObject(); empty.put("noSpeech", true); call.resolve(empty); return;
+                }
                 String sourceLanguage = languageCode(decoded.getLang());
                 if (sourceLanguage.isEmpty()) sourceLanguage = identifyLanguage(sourceText);
                 String translated = sourceText;
@@ -190,6 +200,24 @@ public class CallCaptionsPlugin extends Plugin {
             }
         } finally { archive.delete(); }
         if (!encoder.exists() || !decoder.exists() || !tokens.exists()) throw new Exception("El paquete de idioma quedó incompleto");
+    }
+
+    private String cleanTranscript(String text) {
+        if (text == null) return "";
+        return text
+            .replaceAll("(?i)\\*\\s*(?:sad music|music|coughing|cough|whistling|murmuring|speaking in foreign language)\\s*\\*", " ")
+            .replaceAll("(?i)\\(\\s*(?:coughing|cough|whistling|murmuring|speaking in foreign language)\\s*\\)", " ")
+            .replaceAll("\\s+", " ").trim();
+    }
+
+    private boolean isLikelyHallucination(String text) {
+        String[] words = text.toLowerCase(Locale.ROOT).split("\\s+");
+        int repeated = 1;
+        for (int i = 1; i < words.length; i++) {
+            repeated = words[i].equals(words[i - 1]) ? repeated + 1 : 1;
+            if (repeated >= 5) return true;
+        }
+        return text.matches("(?s).*?(\\S{2,12})\\1{4,}.*");
     }
 
     private String identifyLanguage(String text) throws Exception {
