@@ -180,34 +180,11 @@ public class CallCaptionsPlugin extends Plugin {
     }
 
     private boolean retainVerifiedVoice(float[] samples) {
-        if (samples.length < SPEAKER_CONTEXT) return false;
-        boolean[] matches = new boolean[(samples.length + SPEAKER_FRAME - 1) / SPEAKER_FRAME];
-        for (int frame = 0; frame < matches.length; frame++) {
-            int start = frame * SPEAKER_FRAME;
-            int end = Math.min(start + SPEAKER_FRAME, samples.length);
-            double power = 0.0;
-            for (int i = start; i < end; i++) power += samples[i] * samples[i];
-            if (power / (end - start) < 0.000025) continue;
-            int contextStart = Math.max(0, Math.min(start - (SPEAKER_CONTEXT - SPEAKER_FRAME) / 2,
-                    samples.length - SPEAKER_CONTEXT));
-            float[] context = Arrays.copyOfRange(samples, contextStart, contextStart + SPEAKER_CONTEXT);
-            float[] embedding = speakerEmbedding(context);
-            matches[frame] = embedding.length > 0 && speakers.verify(LOCAL_SPEAKER, embedding, SPEAKER_THRESHOLD);
-        }
-
-        // Require two consecutive matches and preserve timing by silencing uncertain frames.
-        boolean retained = false;
-        for (int frame = 0; frame < matches.length; frame++) {
-            boolean adjacentMatch = (frame > 0 && matches[frame - 1])
-                    || (frame + 1 < matches.length && matches[frame + 1]);
-            if (matches[frame] && adjacentMatch) {
-                retained = true;
-            } else {
-                int start = frame * SPEAKER_FRAME;
-                Arrays.fill(samples, start, Math.min(start + SPEAKER_FRAME, samples.length), 0f);
-            }
-        }
-        return retained;
+        // One embedding per speech chunk avoids repeatedly running the speaker model
+        // on overlapping half-second windows, which made live captions lag on phones.
+        if (samples.length < SPEAKER_CONTEXT || speakers == null) return false;
+        float[] embedding = speakerEmbedding(samples);
+        return embedding.length > 0 && speakers.verify(LOCAL_SPEAKER, embedding, SPEAKER_THRESHOLD);
     }
 
     private float[] speakerEmbedding(float[] samples) {
