@@ -159,7 +159,6 @@ public class CallCaptionsPlugin extends Plugin {
                 if (sourceText.isEmpty()) {
                     JSObject empty = new JSObject(); empty.put("noSpeech", true); call.resolve(empty); return;
                 }
-                sourceLanguage = selectedSourceLanguage;
                 String translated = sourceText;
                 boolean languageDetected = true;
                 boolean translationFailed = false;
