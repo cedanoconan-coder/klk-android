@@ -2,14 +2,14 @@
 
 ## Alcance de esta fase
 
-En llamadas individuales, cada participante puede aceptar subtítulos, elegir Español, English o Français como idioma de salida e iniciar el procesamiento en su propio teléfono Android. El idioma hablado se detecta automáticamente. Esta versión presenta el texto original y su traducción; **no reproduce voz traducida**. La traducción de voz se deja para una fase posterior.
+En llamadas individuales, cada participante puede aceptar subtítulos, elegir Español, English, Français, Polski, Deutsch o Italiano como idioma de salida e iniciar el procesamiento en su propio teléfono Android. El idioma hablado se detecta automáticamente entre español, inglés, francés, polaco, alemán e italiano. Esta versión presenta el texto original y su traducción; **no reproduce voz traducida**. La traducción de voz se deja para una fase posterior.
 
 ## Procesamiento local y costo
 
 - El reconocimiento de voz usa el modelo multilingüe Whisper tiny de Sherpa-ONNX y la traducción de texto usa Google ML Kit en el dispositivo.
 - El audio entrante se toma de la pista remota de la llamada y se procesa localmente. El módulo de subtítulos no lo manda a OpenAI ni a una función de traducción en la nube.
 - No hay tarifa de API por minuto. El usuario sí necesita conexión y espacio para descargar por primera vez el modelo de reconocimiento y los modelos de traducción; esas descargas consumen datos y almacenamiento. Después, el reconocimiento y la traducción se ejecutan en el teléfono.
-- La detección de origen es automática. La traducción desde idiomas que ML Kit no admita en el dispositivo puede fallar; la interfaz inicial limita el idioma de salida a español, inglés y francés.
+- La detección de origen es automática. Esta integración admite español, inglés, francés, polaco, alemán e italiano como idiomas de origen y de salida. ML Kit admite esos seis idiomas; si falta un modelo en el teléfono, la aplicación debe descargarlo antes de traducir.
 - Esta ruta usa el plugin nativo incluido por `scripts/inject-offline-call-captions.py` en la compilación Android. La web/PWA no ofrece esta ruta local y no envía el audio a un proveedor de pago.
 
 ## Consentimiento y privacidad
