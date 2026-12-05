@@ -44,6 +44,10 @@ public class CallCaptionsPlugin extends Plugin {
     private Translator translator;
     private String translatorPair = "";
     private LanguageIdentifier languageIdentifier;
+    private String previousTranscriptTail = "";
+    private String stableSourceLanguage = "";
+    private String candidateSourceLanguage = "";
+    private int candidateSourceLanguageRuns = 0;
 
     @PluginMethod
     public void start(PluginCall call) {
@@ -51,6 +55,10 @@ public class CallCaptionsPlugin extends Plugin {
             try {
                 ensureModel();
                 running = true;
+                previousTranscriptTail = "";
+                stableSourceLanguage = "";
+                candidateSourceLanguage = "";
+                candidateSourceLanguageRuns = 0;
                 JSObject result = new JSObject();
                 result.put("ready", true);
                 result.put("offline", true);
@@ -90,6 +98,7 @@ public class CallCaptionsPlugin extends Plugin {
                 }
                 // Whisper hallucinates words over silence and very low-level call noise.
                 if (samples.length == 0 || signalPower / samples.length < 0.000025 || peak < 0.012f) {
+                    previousTranscriptTail = "";
                     JSObject empty = new JSObject(); empty.put("noSpeech", true); call.resolve(empty); return;
                 }
                 stream = recognizer.createStream();
@@ -99,10 +108,16 @@ public class CallCaptionsPlugin extends Plugin {
                 OfflineRecognizerResult decoded = recognizer.getResult(stream);
                 String sourceText = cleanTranscript(decoded.getText());
                 if (sourceText.isEmpty() || isLikelyHallucination(sourceText)) {
+                    previousTranscriptTail = "";
+                    JSObject empty = new JSObject(); empty.put("noSpeech", true); call.resolve(empty); return;
+                }
+                sourceText = removeChunkOverlap(sourceText);
+                if (sourceText.isEmpty()) {
                     JSObject empty = new JSObject(); empty.put("noSpeech", true); call.resolve(empty); return;
                 }
                 String sourceLanguage = languageCode(decoded.getLang());
                 if (sourceLanguage.isEmpty()) sourceLanguage = identifyLanguage(sourceText);
+                if (!sourceLanguage.isEmpty()) sourceLanguage = stabilizeSourceLanguage(sourceLanguage);
                 String translated = sourceText;
                 boolean languageDetected = !sourceLanguage.isEmpty();
                 boolean translationFailed = false;
@@ -208,6 +223,59 @@ public class CallCaptionsPlugin extends Plugin {
             .replaceAll("(?i)\\*\\s*(?:sad music|music|coughing|cough|whistling|murmuring|speaking in foreign language)\\s*\\*", " ")
             .replaceAll("(?i)\\(\\s*(?:coughing|cough|whistling|murmuring|speaking in foreign language)\\s*\\)", " ")
             .replaceAll("\\s+", " ").trim();
+    }
+
+    private String removeChunkOverlap(String transcript) {
+        String[] prior = previousTranscriptTail.isEmpty() ? new String[0] : previousTranscriptTail.split("\\s+");
+        String[] current = transcript.split("\\s+");
+        int overlap = 0;
+        int limit = Math.min(6, Math.min(prior.length, current.length));
+        for (int size = limit; size >= 2; size--) {
+            boolean matches = true;
+            for (int i = 0; i < size; i++) {
+                if (!comparableWord(prior[prior.length - size + i]).equals(comparableWord(current[i]))) {
+                    matches = false;
+                    break;
+                }
+            }
+            if (matches) { overlap = size; break; }
+        }
+        String remaining = transcript;
+        if (overlap > 0) {
+            int cursor = 0;
+            for (int i = 0; i < overlap; i++) {
+                int start = transcript.indexOf(current[i], cursor);
+                if (start < 0) break;
+                cursor = start + current[i].length();
+            }
+            if (cursor > 0) remaining = transcript.substring(cursor).replaceFirst("^[\\p{Punct}\\s]+", "").trim();
+        }
+        int keepFrom = Math.max(0, current.length - 8);
+        previousTranscriptTail = String.join(" ", java.util.Arrays.copyOfRange(current, keepFrom, current.length));
+        return remaining;
+    }
+
+    private String comparableWord(String word) {
+        return word.toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]", "");
+    }
+
+    private String stabilizeSourceLanguage(String detected) {
+        if (detected.equals(stableSourceLanguage)) {
+            candidateSourceLanguage = "";
+            candidateSourceLanguageRuns = 0;
+            return stableSourceLanguage;
+        }
+        if (detected.equals(candidateSourceLanguage)) candidateSourceLanguageRuns++;
+        else {
+            candidateSourceLanguage = detected;
+            candidateSourceLanguageRuns = 1;
+        }
+        if (candidateSourceLanguageRuns >= 2) {
+            stableSourceLanguage = detected;
+            candidateSourceLanguage = "";
+            candidateSourceLanguageRuns = 0;
+        }
+        return stableSourceLanguage.isEmpty() ? detected : stableSourceLanguage;
     }
 
     private boolean isLikelyHallucination(String text) {
