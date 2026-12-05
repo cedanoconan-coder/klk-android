@@ -1,7 +1,9 @@
 from pathlib import Path
+import hashlib
 import json
 import re
 import shutil
+from urllib.request import urlopen
 
 root = Path(__file__).resolve().parents[1]
 android = root / "android"
@@ -22,6 +24,19 @@ if '@CapacitorPlugin(name = "KlkOfflineCaptions")' not in source:
 
 plugin_dst.parent.mkdir(parents=True, exist_ok=True)
 shutil.copyfile(plugin_src, plugin_dst)
+
+speaker_model = plugins_json.parent / "klk-captions" / "campplus.onnx"
+speaker_model_sha256 = "e6af4d4c444f3dab01d991bb9b7d5af98eb979e329f6c8880a19d5553561ed25"
+if not speaker_model.exists() or hashlib.sha256(speaker_model.read_bytes()).hexdigest() != speaker_model_sha256:
+    speaker_model.parent.mkdir(parents=True, exist_ok=True)
+    url = ("https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/"
+           "3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx")
+    with urlopen(url, timeout=60) as response:
+        model_bytes = response.read()
+    if hashlib.sha256(model_bytes).hexdigest() != speaker_model_sha256:
+        raise SystemExit("El modelo de voz no coincide con la suma de comprobación esperada.")
+    speaker_model.write_bytes(model_bytes)
+
 
 settings = settings_gradle.read_text()
 if "https://jitpack.io" not in settings and "https://jitpack.io" not in root_gradle.read_text():

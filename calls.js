@@ -2,16 +2,16 @@
 /* Subtítulos traducidos gratuitos: Whisper y ML Kit trabajan localmente en Android. */
 (function(){
  "use strict";
- let callRef=null,ownUid=null,peerUid=null,remoteTrack=null,consentUnsub=null;
+ let callRef=null,ownUid=null,peerUid=null,localTrack=null,consentUnsub=null;
  let panel=null,statusNode=null,captions=null,sourceCaption=null,targetCaption=null,targetSelect=null;
  let acceptButton=null,startButton=null,stopButton=null,revokeButton=null;
  let consentState={},active=false,loading=false,notice="",failureMessage="",audioContext=null,audioSource=null,processor=null,silenceGain=null;
- let bridge=null,bridgeListener=null,processing=false,sampleBuffer=[],sourceTag=null,targetTag=null,lastAudioStatusAt=0,sessionId=0;
+ let bridge=null,bridgeListener=null,processing=false,sampleBuffer=[],sourceTag=null,targetTag=null,voiceEnrolled=false,sessionId=0;
  const supportedTargets=new Set(["es","en","fr"]);
  const copy={
-  es:{title:"🌐 Subtítulos traducidos gratis",privacy:"El idioma hablado se detecta automáticamente. El audio se procesa en este teléfono con modelos gratuitos; no se envía a OpenAI ni se cobra por minuto. La primera descarga de modelos necesita Internet y espacio. Ambas personas deben aceptar. Esta etapa muestra texto; la voz traducida vendrá después.",target:"Mostrar subtítulos en",source:"Idioma hablado: detección automática",accept:"Aceptar subtítulos locales",accepted:"✓ Aceptaste",start:"Iniciar subtítulos gratis",stop:"Detener subtítulos",revoke:"Retirar mi consentimiento",close:"Cerrar",statusIdle:"La llamada sigue normal. Para ver subtítulos, ambas personas deben aceptar.",statusOwn:"Aceptaste. Falta que la otra persona acepte.",statusPeer:"La otra persona aceptó. Acepta para continuar.",statusBoth:"Ambas personas aceptaron. Inicia los subtítulos cuando quieras.",statusTrack:"Esperando el audio remoto de la llamada…",statusActive:"Subtítulos locales activos · idioma detectado automáticamente",statusStopped:"Subtítulos detenidos.",statusRevoked:"Subtítulos detenidos y consentimiento retirado.",statusConsentLost:"El consentimiento dejó de estar activo. Subtítulos detenidos.",statusStarting:"Preparando modelos gratuitos en este teléfono…",statusPreparingModel:"Descarga completa; preparando el modelo en este teléfono…",captionListening:"Escuchando el audio de la llamada…",captionWaiting:"La traducción aparecerá aquí.",audioDetected:"Audio recibido; convirtiendo voz a texto…",audioSilent:"No detecto audio de la otra persona. Comprueba que esté hablando y que no esté silenciada.",translationUnknown:"No pude detectar el idioma; aquí aparece la transcripción original:",translationFallback:"Traducción no disponible; transcripción original:",captionNoSpeech:"Todavía no reconozco palabras. Habla con claridad y continúa unos segundos.",statusDownload:"Descargando el modelo gratuito: ",sourceCaption:"Original · detección automática",targetCaption:"Traducción",errorConsent:"No se pudo registrar el consentimiento: ",errorRead:"No se pudo leer el consentimiento: ",errorStart:"No se pudieron iniciar los subtítulos locales: ",errorBridge:"No se encontró el motor nativo de subtítulos. Actualiza a la APK Android más reciente; en la versión web no se procesa audio.",errorModel:"No se pudo preparar el modelo. Conéctate a Internet para descargarlo una vez y vuelve a intentar.",errorAudio:"No se pudo leer el audio entrante de esta llamada."},
-  en:{title:"🌐 Free translated captions",privacy:"The spoken language is detected automatically. Audio is processed on this phone with free models; it is not sent to OpenAI and there is no per-minute charge. The first model download needs Internet and storage. Both people must accept. This stage shows text; translated speech will come later.",target:"Show captions in",source:"Spoken language: automatic detection",accept:"Accept on-device captions",accepted:"✓ You accepted",start:"Start free captions",stop:"Stop captions",revoke:"Withdraw my consent",close:"Close",statusIdle:"The call continues normally. Both people must accept to show captions.",statusOwn:"You accepted. Waiting for the other person.",statusPeer:"The other person accepted. Accept to continue.",statusBoth:"Both people accepted. Start captions when ready.",statusTrack:"Waiting for remote call audio…",statusActive:"On-device captions active · language detected automatically",statusStopped:"Captions stopped.",statusRevoked:"Captions stopped and consent withdrawn.",statusConsentLost:"Consent is no longer active. Captions stopped.",statusStarting:"Preparing free models on this phone…",statusPreparingModel:"Download complete; preparing the model on this phone…",captionListening:"Listening to call audio…",captionWaiting:"The translation will appear here.",audioDetected:"Audio received; converting speech to text…",audioSilent:"No incoming audio detected. Check that the other person is speaking and not muted.",translationUnknown:"Could not detect the language; showing the original transcript:",translationFallback:"Translation unavailable; original transcript:",captionNoSpeech:"No words recognized yet. Speak clearly for a few seconds.",statusDownload:"Downloading the free model: ",sourceCaption:"Original · automatic detection",targetCaption:"Translation",errorConsent:"Could not record consent: ",errorRead:"Could not read consent: ",errorStart:"Could not start on-device captions: ",errorBridge:"The native captions engine was not found. Update to the latest Android APK; audio is not processed in the web version.",errorModel:"Could not prepare the model. Connect to the Internet to download it once, then retry.",errorAudio:"Could not read the incoming call audio."},
-  fr:{title:"🌐 Sous-titres traduits gratuits",privacy:"La langue parlée est détectée automatiquement. L’audio est traité sur ce téléphone avec des modèles gratuits ; il n’est pas envoyé à OpenAI et aucun tarif à la minute ne s’applique. Le premier téléchargement nécessite Internet et de l’espace. Les deux personnes doivent accepter. Cette étape affiche du texte ; la voix traduite viendra ensuite.",target:"Afficher les sous-titres en",source:"Langue parlée : détection automatique",accept:"Accepter les sous-titres locaux",accepted:"✓ Vous avez accepté",start:"Démarrer les sous-titres gratuits",stop:"Arrêter les sous-titres",revoke:"Retirer mon consentement",close:"Fermer",statusIdle:"L’appel continue normalement. Les deux personnes doivent accepter pour afficher les sous-titres.",statusOwn:"Vous avez accepté. En attente de l’autre personne.",statusPeer:"L’autre personne a accepté. Acceptez pour continuer.",statusBoth:"Les deux personnes ont accepté. Démarrez quand vous voulez.",statusTrack:"En attente de l’audio distant de l’appel…",statusActive:"Sous-titres locaux actifs · langue détectée automatiquement",statusStopped:"Sous-titres arrêtés.",statusRevoked:"Sous-titres arrêtés et consentement retiré.",statusConsentLost:"Le consentement n’est plus actif. Sous-titres arrêtés.",statusStarting:"Préparation des modèles gratuits sur ce téléphone…",statusPreparingModel:"Téléchargement terminé ; préparation du modèle sur ce téléphone…",captionListening:"Écoute de l’audio de l’appel…",captionWaiting:"La traduction apparaîtra ici.",audioDetected:"Audio reçu ; transcription en cours…",audioSilent:"Aucun audio distant détecté. Vérifiez que l’autre personne parle et n’est pas en sourdine.",translationUnknown:"Langue non détectée ; transcription originale affichée :",translationFallback:"Traduction indisponible ; transcription originale :",captionNoSpeech:"Aucun mot reconnu. Parlez clairement pendant quelques secondes.",statusDownload:"Téléchargement du modèle gratuit : ",sourceCaption:"Original · détection automatique",targetCaption:"Traduction",errorConsent:"Impossible d’enregistrer le consentement : ",errorRead:"Impossible de lire le consentement : ",errorStart:"Impossible de démarrer les sous-titres locaux : ",errorBridge:"Le moteur natif de sous-titrage est introuvable. Installez la dernière APK Android ; l’audio n’est pas traité dans la version web.",errorModel:"Impossible de préparer le modèle. Connectez-vous à Internet pour le télécharger une fois, puis réessayez.",errorAudio:"Impossible de lire l’audio entrant de l’appel."}
+  es:{title:"🌐 Subtítulos traducidos gratis",privacy:"El idioma hablado se detecta automáticamente. El audio se procesa en este teléfono con modelos gratuitos; no se envía a OpenAI ni se cobra por minuto. La primera descarga de modelos necesita Internet y espacio. Ambas personas deben aceptar. Esta etapa muestra texto; la voz traducida vendrá después.",target:"Mostrar subtítulos en",source:"Idioma hablado: detección automática",accept:"Aceptar subtítulos locales",accepted:"✓ Aceptaste",start:"Iniciar subtítulos gratis",stop:"Detener subtítulos",revoke:"Retirar mi consentimiento",close:"Cerrar",statusIdle:"La llamada sigue normal. Para ver subtítulos, ambas personas deben aceptar.",statusOwn:"Aceptaste. Falta que la otra persona acepte.",statusPeer:"La otra persona aceptó. Acepta para continuar.",statusBoth:"Ambas personas aceptaron. Inicia los subtítulos cuando quieras.",statusTrack:"Esperando tu micrófono…",enrollVoice:"Habla tú solo durante cuatro segundos en un lugar tranquilo.",voiceReady:"Muestra lista. Habla para ver tus subtítulos.",enrollRetry:"No se pudo registrar tu voz. Habla tú solo cerca del micrófono.",statusActive:"Subtítulos locales activos · idioma detectado automáticamente",statusStopped:"Subtítulos detenidos.",statusRevoked:"Subtítulos detenidos y consentimiento retirado.",statusConsentLost:"El consentimiento dejó de estar activo. Subtítulos detenidos.",statusStarting:"Preparando modelos gratuitos en este teléfono…",statusPreparingModel:"Descarga completa; preparando el modelo en este teléfono…",captionListening:"Escuchando el audio de la llamada…",captionWaiting:"La traducción aparecerá aquí.",audioDetected:"Audio recibido; convirtiendo voz a texto…",audioSilent:"No detecto audio de la otra persona. Comprueba que esté hablando y que no esté silenciada.",translationUnknown:"No pude detectar el idioma; aquí aparece la transcripción original:",translationFallback:"Traducción no disponible; transcripción original:",captionNoSpeech:"Todavía no reconozco palabras. Habla con claridad y continúa unos segundos.",statusDownload:"Descargando el modelo gratuito: ",sourceCaption:"Original · detección automática",targetCaption:"Traducción",errorConsent:"No se pudo registrar el consentimiento: ",errorRead:"No se pudo leer el consentimiento: ",errorStart:"No se pudieron iniciar los subtítulos locales: ",errorBridge:"No se encontró el motor nativo de subtítulos. Actualiza a la APK Android más reciente; en la versión web no se procesa audio.",errorModel:"No se pudo preparar el modelo. Conéctate a Internet para descargarlo una vez y vuelve a intentar.",errorAudio:"No se pudo leer tu micrófono."},
+  en:{title:"🌐 Free translated captions",privacy:"The spoken language is detected automatically. Audio is processed on this phone with free models; it is not sent to OpenAI and there is no per-minute charge. The first model download needs Internet and storage. Both people must accept. This stage shows text; translated speech will come later.",target:"Show captions in",source:"Spoken language: automatic detection",accept:"Accept on-device captions",accepted:"✓ You accepted",start:"Start free captions",stop:"Stop captions",revoke:"Withdraw my consent",close:"Close",statusIdle:"The call continues normally. Both people must accept to show captions.",statusOwn:"You accepted. Waiting for the other person.",statusPeer:"The other person accepted. Accept to continue.",statusBoth:"Both people accepted. Start captions when ready.",statusTrack:"Waiting for your microphone…",enrollVoice:"Speak alone for four seconds in a quiet place.",voiceReady:"Voice sample ready. Speak to see your captions.",enrollRetry:"Could not register your voice. Speak alone near the microphone.",statusActive:"On-device captions active · language detected automatically",statusStopped:"Captions stopped.",statusRevoked:"Captions stopped and consent withdrawn.",statusConsentLost:"Consent is no longer active. Captions stopped.",statusStarting:"Preparing free models on this phone…",statusPreparingModel:"Download complete; preparing the model on this phone…",captionListening:"Listening to call audio…",captionWaiting:"The translation will appear here.",audioDetected:"Audio received; converting speech to text…",audioSilent:"No incoming audio detected. Check that the other person is speaking and not muted.",translationUnknown:"Could not detect the language; showing the original transcript:",translationFallback:"Translation unavailable; original transcript:",captionNoSpeech:"No words recognized yet. Speak clearly for a few seconds.",statusDownload:"Downloading the free model: ",sourceCaption:"Original · automatic detection",targetCaption:"Translation",errorConsent:"Could not record consent: ",errorRead:"Could not read consent: ",errorStart:"Could not start on-device captions: ",errorBridge:"The native captions engine was not found. Update to the latest Android APK; audio is not processed in the web version.",errorModel:"Could not prepare the model. Connect to the Internet to download it once, then retry.",errorAudio:"Could not read your microphone."},
+  fr:{title:"🌐 Sous-titres traduits gratuits",privacy:"La langue parlée est détectée automatiquement. L’audio est traité sur ce téléphone avec des modèles gratuits ; il n’est pas envoyé à OpenAI et aucun tarif à la minute ne s’applique. Le premier téléchargement nécessite Internet et de l’espace. Les deux personnes doivent accepter. Cette étape affiche du texte ; la voix traduite viendra ensuite.",target:"Afficher les sous-titres en",source:"Langue parlée : détection automatique",accept:"Accepter les sous-titres locaux",accepted:"✓ Vous avez accepté",start:"Démarrer les sous-titres gratuits",stop:"Arrêter les sous-titres",revoke:"Retirer mon consentement",close:"Fermer",statusIdle:"L’appel continue normalement. Les deux personnes doivent accepter pour afficher les sous-titres.",statusOwn:"Vous avez accepté. En attente de l’autre personne.",statusPeer:"L’autre personne a accepté. Acceptez pour continuer.",statusBoth:"Les deux personnes ont accepté. Démarrez quand vous voulez.",statusTrack:"En attente de votre microphone…",enrollVoice:"Parlez seul pendant quatre secondes dans un endroit calme.",voiceReady:"Échantillon prêt. Parlez pour voir vos sous-titres.",enrollRetry:"Impossible d’enregistrer votre voix. Parlez seul près du microphone.",statusActive:"Sous-titres locaux actifs · langue détectée automatiquement",statusStopped:"Sous-titres arrêtés.",statusRevoked:"Sous-titres arrêtés et consentement retiré.",statusConsentLost:"Le consentement n’est plus actif. Sous-titres arrêtés.",statusStarting:"Préparation des modèles gratuits sur ce téléphone…",statusPreparingModel:"Téléchargement terminé ; préparation du modèle sur ce téléphone…",captionListening:"Écoute de l’audio de l’appel…",captionWaiting:"La traduction apparaîtra ici.",audioDetected:"Audio reçu ; transcription en cours…",audioSilent:"Aucun audio distant détecté. Vérifiez que l’autre personne parle et n’est pas en sourdine.",translationUnknown:"Langue non détectée ; transcription originale affichée :",translationFallback:"Traduction indisponible ; transcription originale :",captionNoSpeech:"Aucun mot reconnu. Parlez clairement pendant quelques secondes.",statusDownload:"Téléchargement du modèle gratuit : ",sourceCaption:"Original · détection automatique",targetCaption:"Traduction",errorConsent:"Impossible d’enregistrer le consentement : ",errorRead:"Impossible de lire le consentement : ",errorStart:"Impossible de démarrer les sous-titres locaux : ",errorBridge:"Le moteur natif de sous-titrage est introuvable. Installez la dernière APK Android ; l’audio n’est pas traité dans la version web.",errorModel:"Impossible de préparer le modèle. Connectez-vous à Internet pour le télécharger une fois, puis réessayez.",errorAudio:"Impossible de lire l’audio entrant de l’appel."}
  };
  function uiLanguage(){const select=document.getElementById("settingLanguage");const candidate=select?.value||(()=>{try{return JSON.parse(localStorage.getItem("klk-settings")||"{}").language||localStorage.getItem("klk-language")}catch(_){return"es"}})();return copy[candidate]?candidate:"es";}
  function strings(){return copy[uiLanguage()];}
@@ -20,14 +20,14 @@
  function bothAccepted(){return !!ownUid&&!!peerUid&&consentState[ownUid]?.status==="accepted"&&consentState[peerUid]?.status==="accepted";}
  function status(text){if(statusNode)statusNode.textContent=text||"";}
  function positionCaptions(){if(!captions||!panel)return;if(panel.classList.contains("open")&&active){const overlay=document.getElementById("callOverlay");if(!overlay)return;const top=panel.getBoundingClientRect().top-overlay.getBoundingClientRect().top;captions.style.bottom=Math.max(110,overlay.clientHeight-top+10)+"px";}else captions.style.bottom="";}
- function updateStatus(){if(!panel)return;const t=strings(),own=consentState[ownUid]?.status,other=consentState[peerUid]?.status;if(loading){status(t.statusStarting);return;}if(failureMessage){status(failureMessage);return;}if(notice==="revoked"){status(t.statusRevoked);notice="";return;}if(notice==="stopped"){status(t.statusStopped);return;}if(notice==="consent-lost"){status(t.statusConsentLost);notice="";return;}if(active){status(t.statusActive);return;}if(own==="accepted"&&other==="accepted")status(remoteTrack?.readyState==="live"?t.statusBoth:t.statusTrack);else if(own==="accepted")status(t.statusOwn);else if(other==="accepted")status(t.statusPeer);else status(t.statusIdle);}
+ function updateStatus(){if(!panel)return;const t=strings(),own=consentState[ownUid]?.status,other=consentState[peerUid]?.status;if(loading){status(t.statusStarting);return;}if(failureMessage){status(failureMessage);return;}if(notice==="revoked"){status(t.statusRevoked);notice="";return;}if(notice==="stopped"){status(t.statusStopped);return;}if(notice==="consent-lost"){status(t.statusConsentLost);notice="";return;}if(active){status(t.statusActive);return;}if(own==="accepted"&&other==="accepted")status(localTrack?.readyState==="live"?t.statusBoth:t.statusTrack);else if(own==="accepted")status(t.statusOwn);else if(other==="accepted")status(t.statusPeer);else status(t.statusIdle);}
  function render(){
   if(!panel)return;const t=strings(),own=consentState[ownUid]?.status;
   panel.querySelector("#klkVoiceTitle").textContent=t.title;panel.querySelector("#klkVoicePrivacy").textContent=t.privacy;
   panel.querySelector("#klkVoiceTargetLabel").textContent=t.target;panel.querySelector("#klkVoiceSourceLabel").textContent=t.source;
   sourceTag.textContent=t.sourceCaption;targetTag.textContent=t.targetCaption;
   acceptButton.textContent=own==="accepted"?t.accepted:t.accept;acceptButton.disabled=loading;
-  startButton.textContent=t.start;startButton.hidden=!bothAccepted()||active;startButton.disabled=loading||remoteTrack?.readyState!=="live";
+  startButton.textContent=t.start;startButton.hidden=!bothAccepted()||active;startButton.disabled=loading||localTrack?.readyState!=="live";
   stopButton.textContent=t.stop;stopButton.hidden=!active;revokeButton.textContent=t.revoke;revokeButton.hidden=own!=="accepted";revokeButton.disabled=loading;
   targetSelect.disabled=loading;panel.querySelector("#klkVoiceClose").textContent=t.close;updateStatus();
  }
@@ -45,17 +45,104 @@
  async function changeTarget(){if(!supportedTargets.has(targetSelect.value))return;failureMessage="";saveTarget(targetSelect.value);if(consentState[ownUid]?.status!=="accepted"||!callRef)return;loading=true;render();try{await callRef.collection("translationConsents").doc(ownUid).set({status:"accepted",targetLanguage:targetSelect.value,updatedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true});}catch(error){failureMessage=strings().errorConsent+(error.message||"error");}finally{loading=false;render();}}
  async function accept(){if(!callRef||!ownUid||!supportedTargets.has(targetSelect.value))return;failureMessage="";loading=true;notice="";render();try{await callRef.collection("translationConsents").doc(ownUid).set({status:"accepted",targetLanguage:targetSelect.value,updatedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true});}catch(error){failureMessage=strings().errorConsent+(error.message||"error");}finally{loading=false;render();}}
  async function revoke(){if(!callRef||!ownUid)return;failureMessage="";loading=true;stopTranslation();render();try{await callRef.collection("translationConsents").doc(ownUid).set({status:"revoked",targetLanguage:targetSelect.value,updatedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true});notice="revoked";}catch(error){failureMessage=strings().errorConsent+(error.message||"error");}finally{loading=false;render();}}
- function watchConsent(){if(consentUnsub)consentUnsub();consentUnsub=callRef.collection("translationConsents").onSnapshot(snapshot=>{consentState={};snapshot.forEach(doc=>{consentState[doc.id]=doc.data()||{}});if(ownUid&&supportedTargets.has(consentState[ownUid]?.targetLanguage)&&consentState[ownUid].targetLanguage!==targetSelect.value){targetSelect.value=consentState[ownUid].targetLanguage;saveTarget(targetSelect.value)}if(!bothAccepted()&&active){stopTranslation();notice="consent-lost";}render();},error=>{stopTranslation();failureMessage=strings().errorRead+(error.message||"error");render();});}
+ function watchConsent(){if(consentUnsub)consentUnsub();consentUnsub=callRef.collection("translationConsents").onSnapshot(snapshot=>{consentState={};snapshot.forEach(doc=>{consentState[doc.id]=doc.data()||{}});if(ownUid&&supportedTargets.has(consentState[ownUid]?.targetLanguage)&&consentState[ownUid].targetLanguage!==targetSelect.value){targetSelect.value=consentState[ownUid].targetLanguage;saveTarget(targetSelect.value)}if(!bothAccepted()&&(active||audioContext)){stopTranslation();notice="consent-lost";}render();},error=>{stopTranslation();failureMessage=strings().errorRead+(error.message||"error");render();});}
  function resolveBridge(){const capacitor=window.Capacitor;const legacy=capacitor?.Plugins?.KlkOfflineCaptions;if(legacy)return legacy;const register=capacitor?.registerPlugin||window.registerPlugin;if(typeof register==="function"){try{return register.call(capacitor||window,"KlkOfflineCaptions")}catch(error){console.warn("No se pudo registrar el puente nativo de subtítulos:",error);}}if(typeof capacitor?.toNative==="function"&&capacitor?.isNativePlatform?.()){const invoke=(method,options={})=>new Promise((resolve,reject)=>{const callbackId=capacitor.toNative("KlkOfflineCaptions",method,options,{resolve,reject});if(callbackId==null)reject(new Error("No se pudo enviar la solicitud al motor nativo."));});return{start:options=>invoke("start",options),appendAudio:options=>invoke("appendAudio",options),stop:options=>invoke("stop",options)};}return null;}
  function pcmToBase64(samples){const bytes=new Uint8Array(samples.length*2);for(let i=0;i<samples.length;i++){const v=Math.max(-1,Math.min(1,samples[i]));const n=v<0?v*32768:v*32767;const s=n|0;bytes[i*2]=s&255;bytes[i*2+1]=(s>>8)&255;}let binary="";for(let i=0;i<bytes.length;i+=0x8000)binary+=String.fromCharCode(...bytes.subarray(i,Math.min(i+0x8000,bytes.length)));return btoa(binary);}
- function appendSamples(input,rms){const t=strings();if(sourceCaption.textContent===t.captionListening||sourceCaption.textContent===t.audioSilent){if(rms>0.003){sourceCaption.textContent=t.audioDetected;targetCaption.textContent=t.captionWaiting;}else if(performance.now()-lastAudioStatusAt>3000){sourceCaption.textContent=t.audioSilent;targetCaption.textContent=t.captionWaiting;lastAudioStatusAt=performance.now();}captions.classList.add("visible");}const ratio=audioContext.sampleRate/16000;const count=Math.floor(input.length/ratio);for(let i=0;i<count;i++){const pos=i*ratio,lo=Math.floor(pos),hi=Math.min(input.length-1,lo+1),fraction=pos-lo;sampleBuffer.push(input[lo]*(1-fraction)+input[hi]*fraction);}if(sampleBuffer.length>192000)sampleBuffer=sampleBuffer.slice(-192000);if(sampleBuffer.length>=96000&&!processing){const chunk=sampleBuffer.splice(0,96000);sampleBuffer=chunk.slice(-16000).concat(sampleBuffer);const processingSession=sessionId;processing=true;bridge.appendAudio({pcm16le:pcmToBase64(chunk),targetLanguage:targetSelect.value}).then(result=>{if(processingSession!==sessionId||!active||!bothAccepted())return;if(result?.noSpeech)return;if(result?.source){const t=strings(),source=String(result.source).trim();sourceCaption.textContent=source.slice(-420);targetCaption.textContent=result.translationFailed?t.translationFallback+" "+source:result.languageDetected===false?t.translationUnknown+" "+source:String(result.translated||source).trim().slice(-420);captions.classList.add("visible");}}).catch(error=>{if(processingSession!==sessionId)return;console.warn("Subtítulos locales:",error);sourceCaption.textContent="Error del subtitulado local";targetCaption.textContent=error.message||"No se pudo procesar el audio.";captions.classList.add("visible");status(strings().errorStart+(error.message||"error"));}).finally(()=>{if(processingSession===sessionId)processing=false;});}}
- async function attachAudioCapture(){if(!remoteTrack||remoteTrack.readyState!=="live")throw new Error(strings().errorAudio);const Ctx=window.AudioContext||window.webkitAudioContext;if(!Ctx)throw new Error(strings().errorAudio);audioContext=new Ctx();await audioContext.resume();audioSource=audioContext.createMediaStreamSource(new MediaStream([remoteTrack]));processor=audioContext.createScriptProcessor(4096,1,1);silenceGain=audioContext.createGain();silenceGain.gain.value=0;processor.onaudioprocess=event=>{if(!active||!bothAccepted())return;const channels=event.inputBuffer.numberOfChannels,frames=event.inputBuffer.length,mono=new Float32Array(frames);for(let c=0;c<channels;c++){const channel=event.inputBuffer.getChannelData(c);for(let i=0;i<frames;i++)mono[i]+=channel[i]/channels;}let power=0;for(let i=0;i<frames;i++)power+=mono[i]*mono[i];const rms=Math.sqrt(power/Math.max(1,frames));appendSamples(mono,rms);};audioSource.connect(processor);processor.connect(silenceGain);silenceGain.connect(audioContext.destination);}
- async function start(){if(!callRef||!bothAccepted()||remoteTrack?.readyState!=="live"||active||loading)return;failureMessage="";loading=true;notice="";render();try{bridge=resolveBridge();if(!bridge)throw new Error(strings().errorBridge);await attachAudioCapture();if(bridge.addListener)bridgeListener=await bridge.addListener("modelProgress",event=>status(event.phase==="prepare"?strings().statusPreparingModel:strings().statusDownload+Math.round(event.percent||0)+"%"));await bridge.start({targetLanguage:targetSelect.value});if(bridgeListener){bridgeListener.remove();bridgeListener=null;}active=true;sampleBuffer=[];sourceCaption.textContent=strings().captionListening;targetCaption.textContent=strings().captionWaiting;lastAudioStatusAt=performance.now();captions.classList.add("visible");loading=false;render();panel.classList.remove("open");positionCaptions();}catch(error){loading=false;stopTranslation();failureMessage=strings().errorStart+(error.message||"error");render();}}
- function stopTranslation(){sessionId++;active=false;processing=false;sampleBuffer=[];if(processor){processor.onaudioprocess=null;try{processor.disconnect()}catch(_){}processor=null;}if(audioSource){try{audioSource.disconnect()}catch(_){}audioSource=null;}if(silenceGain){try{silenceGain.disconnect()}catch(_){}silenceGain=null;}if(audioContext){audioContext.close().catch(()=>{});audioContext=null;}if(bridgeListener){bridgeListener.remove();bridgeListener=null;}if(bridge?.stop)bridge.stop().catch(()=>{});if(captions){captions.classList.remove("visible");if(sourceCaption)sourceCaption.textContent="";if(targetCaption)targetCaption.textContent="";}}
+ function appendSamples(input){
+  const ratio=audioContext.sampleRate/16000;
+  const count=Math.floor(input.length/ratio);
+  for(let i=0;i<count;i++){
+   const pos=i*ratio,lo=Math.floor(pos),hi=Math.min(input.length-1,lo+1);
+   sampleBuffer.push(input[lo]+(input[hi]-input[lo])*(pos-lo));
+  }
+  const chunkSize=64000;
+  if(sampleBuffer.length>chunkSize*2)sampleBuffer=sampleBuffer.slice(-chunkSize*2);
+  if(sampleBuffer.length<chunkSize||processing)return;
+  const chunk=sampleBuffer.splice(0,chunkSize), processingSession=sessionId, enrollVoice=!voiceEnrolled;
+  if(!enrollVoice)sampleBuffer=chunk.slice(-16000).concat(sampleBuffer);
+  processing=true;
+  bridge.appendAudio({pcm16le:pcmToBase64(chunk),targetLanguage:targetSelect.value,enrollVoice}).then(result=>{
+   if(processingSession!==sessionId||!active||!bothAccepted()||!localTrack?.enabled)return;
+   const t=strings();
+   if(enrollVoice){
+    voiceEnrolled=result?.voiceEnrolled===true;
+    sampleBuffer=[];
+    sourceCaption.textContent=voiceEnrolled?t.voiceReady:t.enrollRetry;
+    return;
+   }
+   if(result?.source){
+    const source=String(result.source).trim();
+    sourceCaption.textContent=source.slice(-420);
+    targetCaption.textContent=result.translationFailed?t.translationFallback+" "+source:
+      result.languageDetected===false?t.translationUnknown+" "+source:String(result.translated||source).trim().slice(-420);
+   }
+  }).catch(error=>{
+   if(processingSession!==sessionId)return;
+   targetCaption.textContent=strings().errorStart+(error.message||"error");
+  }).finally(()=>{if(processingSession===sessionId)processing=false;});
+ }
+ async function attachAudioCapture(){
+  const track=localTrack;
+  if(track?.readyState!=="live")throw new Error(strings().errorAudio);
+  const Ctx=window.AudioContext||window.webkitAudioContext;
+  if(!Ctx)throw new Error(strings().errorAudio);
+  const context=new Ctx();
+  audioContext=context;
+  await context.resume();
+  if(context!==audioContext)return;
+  audioSource=context.createMediaStreamSource(new MediaStream([track]));
+  processor=context.createScriptProcessor(4096,1,1);
+  silenceGain=context.createGain();
+  silenceGain.gain.value=0;
+  processor.onaudioprocess=event=>{
+   if(!active||!bothAccepted()||!track.enabled||track.muted||track.readyState!=="live"){
+    sampleBuffer=[];
+    return;
+   }
+   appendSamples(event.inputBuffer.getChannelData(0));
+  };
+  audioSource.connect(processor);
+  processor.connect(silenceGain);
+  silenceGain.connect(context.destination);
+ }
+ async function start(){
+  if(!callRef||!bothAccepted()||localTrack?.readyState!=="live"||active||loading)return;
+  const id=++sessionId;
+  failureMessage="";loading=true;notice="";render();
+  try{
+   bridge=resolveBridge();
+   if(!bridge)throw new Error(strings().errorBridge);
+   await attachAudioCapture();
+   if(id!==sessionId)return;
+   const listener=await bridge.addListener?.("modelProgress",event=>{
+    if(id===sessionId)status(event.phase==="prepare"?strings().statusPreparingModel:strings().statusDownload+Math.round(event.percent||0)+"%");
+   });
+   if(id!==sessionId){listener?.remove();return;}
+   bridgeListener=listener;
+   const engine=await bridge.start({targetLanguage:targetSelect.value});
+   if(id!==sessionId)return;
+   if(!engine?.speakerVerification)throw new Error(strings().errorBridge);
+   bridgeListener?.remove();bridgeListener=null;
+   active=true;sampleBuffer=[];voiceEnrolled=false;
+   sourceCaption.textContent=strings().enrollVoice;
+   targetCaption.textContent=strings().captionWaiting;
+   captions.classList.add("visible");
+   loading=false;render();panel.classList.remove("open");positionCaptions();
+  }catch(error){
+   if(id!==sessionId)return;
+   stopTranslation();failureMessage=strings().errorStart+(error.message||"error");render();
+  }
+ }
+ function stopTranslation(){sessionId++;active=false;loading=false;processing=false;voiceEnrolled=false;sampleBuffer=[];if(processor){processor.onaudioprocess=null;try{processor.disconnect()}catch(_){}processor=null;}if(audioSource){try{audioSource.disconnect()}catch(_){}audioSource=null;}if(silenceGain){try{silenceGain.disconnect()}catch(_){}silenceGain=null;}if(audioContext){audioContext.close().catch(()=>{});audioContext=null;}if(bridgeListener){bridgeListener.remove();bridgeListener=null;}if(bridge?.stop)bridge.stop().catch(()=>{});if(captions){captions.classList.remove("visible");if(sourceCaption)sourceCaption.textContent="";if(targetCaption)targetCaption.textContent="";}}
  function attach(ref,uid,otherUid){ensurePanel();if(callRef&&callRef.id!==ref?.id)detach();callRef=ref;ownUid=uid;peerUid=otherUid;const open=document.getElementById("klkVoiceOpen");if(open)open.hidden=false;watchConsent();render();}
- function setRemoteTrack(track){remoteTrack=track?.kind==="audio"?track:null;render();}
- function detach(){stopTranslation();if(consentUnsub){consentUnsub();consentUnsub=null;}callRef=null;ownUid=null;peerUid=null;remoteTrack=null;consentState={};notice="";panel?.classList.remove("open");const open=document.getElementById("klkVoiceOpen");if(open)open.hidden=true;render();}
- window.KlkVoiceTranslation={attach,setRemoteTrack,stop:detach};
+ function setLocalTrack(track){
+  const next=track?.kind==="audio"?track:null;
+  if(localTrack===next)return;
+  if(audioContext)stopTranslation();
+  localTrack=next;render();
+ }
+ function detach(){stopTranslation();if(consentUnsub){consentUnsub();consentUnsub=null;}callRef=null;ownUid=null;peerUid=null;localTrack=null;consentState={};notice="";panel?.classList.remove("open");const open=document.getElementById("klkVoiceOpen");if(open)open.hidden=true;render();}
+ window.KlkVoiceTranslation={attach,setLocalTrack,stop:detach};
 })();
 
 /* klk: llamadas privadas WebRTC con señalización Firestore */
@@ -67,13 +154,13 @@
  let callPeople=new Map(), callDirectoryPeople=new Map(), callConversationPeople=new Map();
  let callPeopleUnsub=null, callConversationUnsub=null;
  let callRole=null, callMode="audio", callState=null, callStarting=false, remoteCandidatesUnsub=null, localCandidatesUnsub=null, queuedCandidates=[];
- let incomingCall=null, incomingDocUnsub=null, ringTimeout=null, muted=false, cameraOff=false, cameraFacingMode="user", ending=false, pendingLocalCandidates=[], remoteAudioTrack=null;
+ let incomingCall=null, incomingDocUnsub=null, ringTimeout=null, muted=false, cameraOff=false, cameraFacingMode="user", ending=false, pendingLocalCandidates=[];
  const overlay=$("callOverlay");
  let klkVoiceAttachedCallId=null;
  function klkVoiceAttach(){
   if(!window.KlkVoiceTranslation||!callRef||callState!=="active")return;
   if(klkVoiceAttachedCallId!==callRef.id){window.KlkVoiceTranslation.attach(callRef,currentUid,klkPeerUid);klkVoiceAttachedCallId=callRef.id;}
-  if(remoteAudioTrack)window.KlkVoiceTranslation.setRemoteTrack(remoteAudioTrack);
+  window.KlkVoiceTranslation.setLocalTrack(localStream?.getAudioTracks()[0]);
  }
  // Keep the visual theme separate from call signaling and media handling.
  if(!document.getElementById("klkPurpleCallTheme")){
@@ -634,7 +721,7 @@
   $("localVideo").style.display=callMode==="video"?"block":"none";klkUpdateMirrorPreview();
  }
  function cleanup(){
-  if(window.KlkVoiceTranslation)window.KlkVoiceTranslation.stop();klkVoiceAttachedCallId=null;remoteAudioTrack=null;
+  if(window.KlkVoiceTranslation)window.KlkVoiceTranslation.stop();klkVoiceAttachedCallId=null;
   klkRestore();
   if(klkLooksTimer){clearInterval(klkLooksTimer);klkLooksTimer=null}klkLooksRemote.style.display="none";klkLooksRemote.replaceChildren();klkLooksSelected="";klkLooksTray.style.display="none";klkLooksPreview.style.display="none";klkLooksButton.style.display="none";klkStopReactionRepeat();klkReactionBar.style.display="none";klkReactionLayer.replaceChildren();klkReactionChannel=null;
   klkSetIncomingSwipe(false);klkStopOutgoingRing();klkPeerUid=null;klkResetVideoLayout();callStarting=false;
@@ -712,8 +799,6 @@
     track.onended=()=>{$("callStatus").textContent="La cámara remota dejó de transmitir.";};
    }
    if(track.kind==="audio"){
-    remoteAudioTrack=track;
-    if(window.KlkVoiceTranslation)window.KlkVoiceTranslation.setRemoteTrack(track);
     remoteAudio.srcObject=receivedStream;
     remoteAudio.autoplay=true;
     remoteAudio.play().catch(error=>console.warn("KLK remote audio playback:",error));

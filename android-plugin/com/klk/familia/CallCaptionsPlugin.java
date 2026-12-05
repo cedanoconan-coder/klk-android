@@ -21,12 +21,17 @@ import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig;
 import com.k2fsa.sherpa.onnx.OfflineRecognizerResult;
 import com.k2fsa.sherpa.onnx.OfflineStream;
 import com.k2fsa.sherpa.onnx.OfflineWhisperModelConfig;
+import com.k2fsa.sherpa.onnx.OnlineStream;
+import com.k2fsa.sherpa.onnx.SpeakerEmbeddingExtractor;
+import com.k2fsa.sherpa.onnx.SpeakerEmbeddingExtractorConfig;
+import com.k2fsa.sherpa.onnx.SpeakerEmbeddingManager;
 import java.io.BufferedInputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.util.Arrays;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -39,7 +44,15 @@ public class CallCaptionsPlugin extends Plugin {
     private static final String MODEL_URL = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-tiny.tar.bz2";
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private volatile boolean running = false;
+    private static final String SPEAKER_MODEL = "klk-captions/campplus.onnx";
+    private static final int SAMPLE_RATE = 16000;
+    private static final int SPEAKER_FRAME = SAMPLE_RATE / 2;
+    private static final int SPEAKER_CONTEXT = SAMPLE_RATE;
+    private static final float SPEAKER_THRESHOLD = 0.72f;
+    private static final String LOCAL_SPEAKER = "local";
     private File modelDir;
+    private SpeakerEmbeddingExtractor speakerExtractor;
+    private SpeakerEmbeddingManager speakers;
     private OfflineRecognizer recognizer;
     private Translator translator;
     private String translatorPair = "";
@@ -54,6 +67,12 @@ public class CallCaptionsPlugin extends Plugin {
         worker.execute(() -> {
             try {
                 ensureModel();
+                if (speakerExtractor == null) {
+                    speakerExtractor = new SpeakerEmbeddingExtractor(getContext().getAssets(),
+                            new SpeakerEmbeddingExtractorConfig(SPEAKER_MODEL, 1, false, "cpu"));
+                    speakers = new SpeakerEmbeddingManager(speakerExtractor.dim());
+                }
+                speakers.remove(LOCAL_SPEAKER);
                 running = true;
                 previousTranscriptTail = "";
                 stableSourceLanguage = "";
@@ -62,6 +81,7 @@ public class CallCaptionsPlugin extends Plugin {
                 JSObject result = new JSObject();
                 result.put("ready", true);
                 result.put("offline", true);
+                result.put("speakerVerification", true);
                 call.resolve(result);
             } catch (Exception error) {
                 running = false;
@@ -83,7 +103,12 @@ public class CallCaptionsPlugin extends Plugin {
             call.reject("Idioma de salida no compatible.");
             return;
         }
+        boolean enroll = Boolean.TRUE.equals(call.getBoolean("enrollVoice", false));
         worker.execute(() -> {
+            if (!running) {
+                call.resolve(new JSObject());
+                return;
+            }
             OfflineStream stream = null;
             try {
                 byte[] bytes = Base64.decode(audio, Base64.DEFAULT);
@@ -101,9 +126,24 @@ public class CallCaptionsPlugin extends Plugin {
                     previousTranscriptTail = "";
                     JSObject empty = new JSObject(); empty.put("noSpeech", true); call.resolve(empty); return;
                 }
+                if (enroll) {
+                    float[] embedding = speakerEmbedding(samples);
+                    JSObject result = new JSObject();
+                    if (embedding.length > 0) speakers.remove(LOCAL_SPEAKER);
+                    result.put("voiceEnrolled", embedding.length > 0 && speakers.add(LOCAL_SPEAKER, embedding));
+                    call.resolve(result);
+                    return;
+                }
+                if (!retainVerifiedVoice(samples)) {
+                    previousTranscriptTail = "";
+                    JSObject result = new JSObject();
+                    result.put("noSpeech", true);
+                    call.resolve(result);
+                    return;
+                }
                 stream = recognizer.createStream();
                 // The multilingual Whisper model has automatic detection enabled in its config.
-                stream.acceptWaveform(samples, 16000);
+                stream.acceptWaveform(samples, SAMPLE_RATE);
                 recognizer.decode(stream);
                 OfflineRecognizerResult decoded = recognizer.getResult(stream);
                 String sourceText = cleanTranscript(decoded.getText());
@@ -139,10 +179,56 @@ public class CallCaptionsPlugin extends Plugin {
         });
     }
 
+    private boolean retainVerifiedVoice(float[] samples) {
+        if (samples.length < SPEAKER_CONTEXT) return false;
+        boolean[] matches = new boolean[(samples.length + SPEAKER_FRAME - 1) / SPEAKER_FRAME];
+        for (int frame = 0; frame < matches.length; frame++) {
+            int start = frame * SPEAKER_FRAME;
+            int end = Math.min(start + SPEAKER_FRAME, samples.length);
+            double power = 0.0;
+            for (int i = start; i < end; i++) power += samples[i] * samples[i];
+            if (power / (end - start) < 0.000025) continue;
+            int contextStart = Math.max(0, Math.min(start - (SPEAKER_CONTEXT - SPEAKER_FRAME) / 2,
+                    samples.length - SPEAKER_CONTEXT));
+            float[] context = Arrays.copyOfRange(samples, contextStart, contextStart + SPEAKER_CONTEXT);
+            float[] embedding = speakerEmbedding(context);
+            matches[frame] = embedding.length > 0 && speakers.verify(LOCAL_SPEAKER, embedding, SPEAKER_THRESHOLD);
+        }
+
+        // Require two consecutive matches and preserve timing by silencing uncertain frames.
+        boolean retained = false;
+        for (int frame = 0; frame < matches.length; frame++) {
+            boolean adjacentMatch = (frame > 0 && matches[frame - 1])
+                    || (frame + 1 < matches.length && matches[frame + 1]);
+            if (matches[frame] && adjacentMatch) {
+                retained = true;
+            } else {
+                int start = frame * SPEAKER_FRAME;
+                Arrays.fill(samples, start, Math.min(start + SPEAKER_FRAME, samples.length), 0f);
+            }
+        }
+        return retained;
+    }
+
+    private float[] speakerEmbedding(float[] samples) {
+        OnlineStream stream = speakerExtractor.createStream();
+        try {
+            stream.acceptWaveform(samples, SAMPLE_RATE);
+            stream.inputFinished();
+            return speakerExtractor.isReady(stream) ? speakerExtractor.compute(stream) : new float[0];
+        } finally {
+            stream.release();
+        }
+    }
+
     @PluginMethod
     public void stop(PluginCall call) {
         running = false;
-        closeTranslator();
+        worker.execute(() -> {
+            running = false;
+            if (speakers != null) speakers.remove(LOCAL_SPEAKER);
+            closeTranslator();
+        });
         JSObject result = new JSObject();
         result.put("stopped", true);
         call.resolve(result);
@@ -327,10 +413,16 @@ public class CallCaptionsPlugin extends Plugin {
 
     @Override
     protected void handleOnDestroy() {
-        running = false; closeTranslator();
-        if (recognizer != null) { recognizer.release(); recognizer = null; }
-        if (languageIdentifier != null) { languageIdentifier.close(); languageIdentifier = null; }
-        worker.shutdownNow();
+        running = false;
+        worker.execute(() -> {
+            running = false;
+            closeTranslator();
+            if (recognizer != null) { recognizer.release(); recognizer = null; }
+            if (speakers != null) { speakers.release(); speakers = null; }
+            if (speakerExtractor != null) { speakerExtractor.release(); speakerExtractor = null; }
+            if (languageIdentifier != null) { languageIdentifier.close(); languageIdentifier = null; }
+        });
+        worker.shutdown();
         super.handleOnDestroy();
     }
 }
