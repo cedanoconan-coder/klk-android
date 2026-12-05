@@ -121,7 +121,7 @@
    bridgeListener=listener;
    const engine=await bridge.start({targetLanguage:targetSelect.value});
    if(id!==sessionId)return;
-   if(!engine?.speakerVerification)throw new Error(strings().errorBridge);
+   if(!engine?.speakerSeparation)throw new Error(strings().errorBridge);
    bridgeListener?.remove();bridgeListener=null;
    active=true;sampleBuffer=[];voiceEnrolled=false;
    sourceCaption.textContent=strings().enrollVoice;

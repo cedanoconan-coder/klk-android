@@ -25,18 +25,45 @@ if '@CapacitorPlugin(name = "KlkOfflineCaptions")' not in source:
 plugin_dst.parent.mkdir(parents=True, exist_ok=True)
 shutil.copyfile(plugin_src, plugin_dst)
 
-speaker_model = plugins_json.parent / "klk-captions" / "campplus.onnx"
-speaker_model_sha256 = "e6af4d4c444f3dab01d991bb9b7d5af98eb979e329f6c8880a19d5553561ed25"
-if not speaker_model.exists() or hashlib.sha256(speaker_model.read_bytes()).hexdigest() != speaker_model_sha256:
-    speaker_model.parent.mkdir(parents=True, exist_ok=True)
-    url = ("https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/"
-           "3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx")
-    with urlopen(url, timeout=60) as response:
-        model_bytes = response.read()
-    if hashlib.sha256(model_bytes).hexdigest() != speaker_model_sha256:
-        raise SystemExit("El modelo de voz no coincide con la suma de comprobación esperada.")
-    speaker_model.write_bytes(model_bytes)
+def download_verified(destination, url, checksum):
+    if destination.exists() and hashlib.sha256(destination.read_bytes()).hexdigest() == checksum:
+        return
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with urlopen(url, timeout=90) as response:
+        data = response.read()
+    if hashlib.sha256(data).hexdigest() != checksum:
+        raise SystemExit(f"La suma de comprobación no coincide para {destination.name}.")
+    destination.write_bytes(data)
 
+
+assets = plugins_json.parent / "klk-captions"
+download_verified(
+    assets / "campplus.onnx",
+    "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/"
+    "3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx",
+    "e6af4d4c444f3dab01d991bb9b7d5af98eb979e329f6c8880a19d5553561ed25",
+)
+separator_source = "https://huggingface.co/iamdgarcia/ConvTasNet_Libri2Mix_sepnoisy_16k-onnx"
+download_verified(
+    assets / "convtasnet-3fa85c7b.onnx",
+    separator_source + "/resolve/da34e6715813c8825f2b238977b35ebdf21e3c7e/convtasnet_sepnoisy_16k.onnx",
+    "3fa85c7bb2537ced4bb7acb2ea91255c7d6b222fd3d0fae5088e8a3999a963fd",
+)
+(assets / "convtasnet-license.txt").write_text(
+    "Conv-TasNet Libri2Mix sepnoisy 16 kHz. Original model by Joris Cos; ONNX export by iamdgarcia.\n"
+    "Original model: https://huggingface.co/JorisCos/ConvTasNet_Libri2Mix_sepnoisy_16k\n"
+    f"ONNX export: {separator_source}\n"
+    "CC BY-SA 4.0: https://creativecommons.org/licenses/by-sa/4.0/\n",
+    encoding="utf-8",
+)
+
+cpp = android / "app" / "src" / "main" / "cpp"
+shutil.copytree(root / "android-plugin" / "cpp", cpp, dirs_exist_ok=True)
+download_verified(
+    cpp / "onnxruntime_c_api.h",
+    "https://cdn.jsdelivr.net/gh/microsoft/onnxruntime@v1.22.0/include/onnxruntime/core/session/onnxruntime_c_api.h",
+    "d683537d0fdc29e977b5520f7f15d87a0ac212ae6d94fa9be8893a52655621ae",
+)
 
 settings = settings_gradle.read_text()
 if "https://jitpack.io" not in settings and "https://jitpack.io" not in root_gradle.read_text():
@@ -49,14 +76,14 @@ if "https://jitpack.io" not in settings and "https://jitpack.io" not in root_gra
         settings = settings[:position] + "\n        maven { url 'https://jitpack.io' }" + settings[position:]
         settings_gradle.write_text(settings)
     else:
-        root = root_gradle.read_text()
-        all_projects_repositories = re.search(r"allprojects\s*\{\s*repositories\s*\{", root)
+        root_build = root_gradle.read_text()
+        all_projects_repositories = re.search(r"allprojects\s*\{\s*repositories\s*\{", root_build)
         if all_projects_repositories:
             position = all_projects_repositories.end()
-            root = root[:position] + "\n        maven { url 'https://jitpack.io' }" + root[position:]
+            root_build = root_build[:position] + "\n        maven { url 'https://jitpack.io' }" + root_build[position:]
         else:
-            root = root.rstrip() + "\n\nallprojects {\n    repositories {\n        maven { url 'https://jitpack.io' }\n    }\n}\n"
-        root_gradle.write_text(root)
+            root_build = root_build.rstrip() + "\n\nallprojects {\n    repositories {\n        maven { url 'https://jitpack.io' }\n    }\n}\n"
+        root_gradle.write_text(root_build)
 
 app = app_gradle.read_text()
 if "abiFilters 'arm64-v8a'" not in app:
@@ -70,13 +97,30 @@ if "abiFilters 'arm64-v8a'" not in app:
         raise SystemExit("No se pudo limitar la APK de prueba a ARM64.")
     app_gradle.write_text(app)
 
+if "src/main/cpp/CMakeLists.txt" not in app:
+    app, count = re.subn(
+        r"(?m)^android\s*\{",
+        lambda match: match.group(0) + """
+    externalNativeBuild {
+        cmake {
+            path file('src/main/cpp/CMakeLists.txt')
+            version '3.22.1'
+        }
+    }""",
+        app,
+        count=1,
+    )
+    if count != 1:
+        raise SystemExit("No se pudo registrar el separador de voces.")
+    app_gradle.write_text(app)
+
 dependencies = """
     implementation 'com.github.k2-fsa.sherpa-onnx:sherpa-onnx:v1.13.5'
     implementation 'com.google.mlkit:translate:17.0.3'
     implementation 'com.google.mlkit:language-id:17.0.6'
     implementation 'org.apache.commons:commons-compress:1.27.1'
 """
-if "com.github.k2-fsa:sherpa-onnx" not in app:
+if "com.github.k2-fsa.sherpa-onnx:sherpa-onnx" not in app:
     app, count = re.subn(r"dependencies\s*\{", lambda match: match.group(0) + dependencies, app, count=1)
     if count != 1:
         raise SystemExit("No se pudo añadir las librerías de subtítulos locales.")
