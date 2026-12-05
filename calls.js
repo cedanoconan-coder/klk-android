@@ -6,7 +6,7 @@
  let panel=null,statusNode=null,captions=null,sourceCaption=null,targetCaption=null,targetSelect=null,sourceSelect=null;
  let acceptButton=null,startButton=null,stopButton=null,revokeButton=null;
  let consentState={},active=false,loading=false,notice="",failureMessage="",audioContext=null,audioSource=null,processor=null,silenceGain=null;
- let bridge=null,bridgeListener=null,bridgeCaptionListener=null,processing=false,sampleBuffer=[],sourceTag=null,targetTag=null,voiceEnrolled=false,sessionId=0,lastCaptionSequence=0,translatedCaptionSequence=0,lastSentCaptionSequence=0,captionChannel=null;
+ let bridge=null,bridgeListener=null,bridgeCaptionListener=null,processing=false,sampleBuffer=[],sourceTag=null,targetTag=null,voiceEnrolled=false,sessionId=0,lastCaptionSequence=0,translatedCaptionSequence=0,lastSentCaptionSequence=0,captionChannel=null,captionHasTranscript=false,captionHasTranslation=false;
  const CALL_LANGUAGES={es:"Español",en:"English",fr:"Français",de:"Deutsch",it:"Italiano",pl:"Polski"};
  const supportedSources=new Set(Object.keys(CALL_LANGUAGES));
  const supportedTargets=new Set(["es","en","fr"]);
@@ -29,13 +29,21 @@
   const payload={type:"klk-caption-v1",callId:callRef?.id||"",source:String(source||"").trim().slice(-420),translated:String(translated||source||"").trim().slice(-420),sourceLanguage:sourceSelect?.value||"",targetLanguage,translationFailed:!!translationFailed,languageDetected:languageDetected!==false,sequence:seq};
   try{captionChannel.send(JSON.stringify(payload));}catch(error){console.warn("No se pudo enviar el subtítulo al otro teléfono:",error);}
  }
+ function appendCaptionText(previous,next){
+  const incoming=String(next||"").trim();if(!incoming)return String(previous||"").trim();
+  const prior=String(previous||"").trim();if(!prior)return incoming.slice(-420);
+  const a=prior.split(/\s+/),b=incoming.split(/\s+/),normalize=word=>word.toLowerCase().replace(/[^\p{L}\p{N}]/gu,"");
+  let overlap=0;for(let size=Math.min(6,a.length,b.length);size>=1;size--){let same=true;for(let i=0;i<size;i++){if(normalize(a[a.length-size+i])!==normalize(b[i])){same=false;break;}}if(same){overlap=size;break;}}
+  return (prior+" "+b.slice(overlap).join(" ")).trim().slice(-420);
+ }
  function receiveCaption(raw){
   if(!bothAccepted())return;let data;try{data=JSON.parse(String(raw));}catch(_){return;}
   if(data?.type!=="klk-caption-v1"||data.callId!==callRef?.id)return;
   const source=String(data.source||"").trim().slice(-420);if(!source)return;
-  sourceTag.textContent=strings().sourceCaption+" · "+languageName(data.sourceLanguage);sourceCaption.textContent=source;
+  sourceTag.textContent=strings().sourceCaption+" · "+languageName(data.sourceLanguage);sourceCaption.textContent=appendCaptionText(captionHasTranscript?sourceCaption.textContent:"",source);
   targetTag.textContent=data.sourceLanguage===data.targetLanguage?strings().transcriptCaption:strings().targetCaption+" · "+languageName(data.targetLanguage);
-  targetCaption.textContent=data.translationFailed?strings().translationFallback+" "+source:data.languageDetected===false?strings().translationUnknown+" "+source:String(data.translated||source).trim().slice(-420);
+  const translated=data.translationFailed?strings().translationFallback+" "+source:data.languageDetected===false?strings().translationUnknown+" "+source:String(data.translated||source).trim();
+  targetCaption.textContent=appendCaptionText(captionHasTranslation?targetCaption.textContent:"",translated);captionHasTranscript=true;captionHasTranslation=true;
   captions.classList.add("visible");
  }
  function setCaptionChannel(channel){captionChannel=channel||null;}
@@ -77,11 +85,12 @@
    const pos=i*ratio,lo=Math.floor(pos),hi=Math.min(input.length-1,lo+1);
    sampleBuffer.push(input[lo]+(input[hi]-input[lo])*(pos-lo));
   }
-  const chunkSize=48000;
+  // Four-second windows give Whisper enough phrase context to translate more reliably.
+  const chunkSize=64000;
   if(sampleBuffer.length>chunkSize*2)sampleBuffer=sampleBuffer.slice(-chunkSize*2);
   if(sampleBuffer.length<chunkSize||processing)return;
   const chunk=sampleBuffer.splice(0,chunkSize), processingSession=sessionId, enrollVoice=!voiceEnrolled;
-  if(!enrollVoice)sampleBuffer=chunk.slice(-12000).concat(sampleBuffer);
+  if(!enrollVoice)sampleBuffer=chunk.slice(-16000).concat(sampleBuffer);
   processing=true;
   bridge.appendAudio({pcm16le:pcmToBase64(chunk),sourceLanguage:sourceSelect.value,targetLanguage:recipientTargetLanguage(),enrollVoice}).then(result=>{
    if(processingSession!==sessionId||!active||!bothAccepted()||!localTrack?.enabled)return;
@@ -89,12 +98,11 @@
    if(enrollVoice){
     voiceEnrolled=result?.voiceEnrolled===true;
     sampleBuffer=[];
-    sourceCaption.textContent=voiceEnrolled?t.voiceReady:t.enrollRetry;
+    if(!captionHasTranscript)sourceCaption.textContent=voiceEnrolled?t.voiceReady:t.enrollRetry;
     return;
    }
    if(result?.noSpeech){
-    sourceCaption.textContent=t.captionNoSpeech;
-    targetCaption.textContent=t.captionWaiting;
+    if(!captionHasTranscript){sourceCaption.textContent=t.captionNoSpeech;targetCaption.textContent=t.captionWaiting;}
     return;
    }
    if(result?.source){
@@ -102,15 +110,17 @@
     const sequence=Number(result.sequence)||lastCaptionSequence;
     if(sequence>=lastCaptionSequence){
      lastCaptionSequence=sequence;
-     sourceCaption.textContent=source.slice(-420);
+     sourceCaption.textContent=appendCaptionText(captionHasTranscript?sourceCaption.textContent:"",source);
      if(result.translationPending){
-      if(translatedCaptionSequence<sequence)targetCaption.textContent=t.captionWaiting;
+      if(translatedCaptionSequence<sequence&&!captionHasTranslation)targetCaption.textContent=t.captionWaiting;
      }else{
       translatedCaptionSequence=sequence;
-      targetCaption.textContent=result.translationFailed?t.translationFallback+" "+source:
+      const translated=result.translationFailed?t.translationFallback+" "+source:
        result.languageDetected===false?t.translationUnknown+" "+source:String(result.translated||source).trim().slice(-420);
+      targetCaption.textContent=appendCaptionText(captionHasTranslation?targetCaption.textContent:"",translated);captionHasTranslation=true;
       if(!result.translationPending)publishCaption(source,result.translated||source,sequence,result.translationFailed,result.languageDetected,recipientTargetLanguage());
      }
+     captionHasTranscript=true;
     }
    }
   }).catch(error=>{
@@ -163,7 +173,8 @@
     if(sequence<lastCaptionSequence)return;
     lastCaptionSequence=sequence;translatedCaptionSequence=sequence;
     const source=String(event.source||sourceCaption.textContent||"").trim();
-    targetCaption.textContent=event.translationFailed?strings().translationFallback+" "+source:String(event.translated||source).trim().slice(-420);publishCaption(source,event.translated||source,sequence,event.translationFailed,true,recipientTargetLanguage());
+    const translated=event.translationFailed?strings().translationFallback+" "+source:String(event.translated||source).trim();
+    targetCaption.textContent=appendCaptionText(captionHasTranslation?targetCaption.textContent:"",translated);captionHasTranscript=true;captionHasTranslation=true;publishCaption(source,event.translated||source,sequence,event.translationFailed,true,recipientTargetLanguage());
    });
    if(id!==sessionId){captionsListener?.remove();return;}
    bridgeCaptionListener=captionsListener;
@@ -171,7 +182,7 @@
    if(id!==sessionId)return;
    if(!engine?.speakerVerification)throw new Error(strings().errorBridge);
    bridgeListener?.remove();bridgeListener=null;
-   active=true;sampleBuffer=[];voiceEnrolled=false;
+   active=true;sampleBuffer=[];voiceEnrolled=false;captionHasTranscript=false;captionHasTranslation=false;
    sourceCaption.textContent=strings().enrollVoice;
    targetCaption.textContent=strings().captionWaiting;
    captions.classList.add("visible");
@@ -181,7 +192,7 @@
    stopTranslation();failureMessage=strings().errorStart+(error.message||"error");render();
   }
  }
- function stopTranslation(){sessionId++;active=false;loading=false;processing=false;voiceEnrolled=false;sampleBuffer=[];if(processor){processor.onaudioprocess=null;try{processor.disconnect()}catch(_){}processor=null;}if(audioSource){try{audioSource.disconnect()}catch(_){}audioSource=null;}if(silenceGain){try{silenceGain.disconnect()}catch(_){}silenceGain=null;}if(audioContext){audioContext.close().catch(()=>{});audioContext=null;}if(bridgeListener){bridgeListener.remove();bridgeListener=null;}if(bridgeCaptionListener){bridgeCaptionListener.remove();bridgeCaptionListener=null;}if(bridge?.stop)bridge.stop().catch(()=>{});if(captions){captions.classList.remove("visible");if(sourceCaption)sourceCaption.textContent="";if(targetCaption)targetCaption.textContent="";}}
+ function stopTranslation(){sessionId++;active=false;loading=false;processing=false;voiceEnrolled=false;captionHasTranscript=false;captionHasTranslation=false;sampleBuffer=[];if(processor){processor.onaudioprocess=null;try{processor.disconnect()}catch(_){}processor=null;}if(audioSource){try{audioSource.disconnect()}catch(_){}audioSource=null;}if(silenceGain){try{silenceGain.disconnect()}catch(_){}silenceGain=null;}if(audioContext){audioContext.close().catch(()=>{});audioContext=null;}if(bridgeListener){bridgeListener.remove();bridgeListener=null;}if(bridgeCaptionListener){bridgeCaptionListener.remove();bridgeCaptionListener=null;}if(bridge?.stop)bridge.stop().catch(()=>{});if(captions){captions.classList.remove("visible");if(sourceCaption)sourceCaption.textContent="";if(targetCaption)targetCaption.textContent="";}}
  function attach(ref,uid,otherUid){ensurePanel();if(callRef&&callRef.id!==ref?.id)detach();callRef=ref;ownUid=uid;peerUid=otherUid;const open=document.getElementById("klkVoiceOpen");if(open)open.hidden=false;watchConsent();render();}
  function setLocalTrack(track){
   const next=track?.kind==="audio"?track:null;
