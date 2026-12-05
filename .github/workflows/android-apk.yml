@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: ["main"]
   push:
-    branches: ["main", "market-readiness", "integrar-supabase-storage", "features/notificaciones-ajustes", "build/klk-ajustes-apk", "feature/complete-interface-settings", "feature/invitation-only-registration", "fix/integral-klk-reliability", "fix/remove-klk-puente", "fix/android-back-button"]
+    branches: ["main", "market-readiness", "integrar-supabase-storage", "features/notificaciones-ajustes", "build/klk-ajustes-apk", "feature/complete-interface-settings", "feature/invitation-only-registration", "fix/integral-klk-reliability", "fix/remove-klk-puente", "fix/android-back-button", "build/call-voice-separation-test"]
   workflow_dispatch:
 
 permissions:
@@ -266,6 +266,10 @@ jobs:
           if not apk.is_file() or apk.stat().st_size == 0:
               raise SystemExit('No se generó la APK firmada.')
           with zipfile.ZipFile(apk) as archive:
+              for required in ('assets/klk-captions/convtasnet-3fa85c7b.onnx',
+                               'lib/arm64-v8a/libklk_voice_separator.so'):
+                  if archive.getinfo(required).file_size == 0:
+                      raise SystemExit(f'El recurso de separación está vacío: {required}')
               plugins = json.loads(archive.read('assets/capacitor.plugins.json'))
               expected = 'com.klk.familia.CallCaptionsPlugin'
               if not any(item.get('classpath') == expected for item in plugins):
