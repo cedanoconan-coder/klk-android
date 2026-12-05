@@ -24,7 +24,6 @@ import com.k2fsa.sherpa.onnx.OfflineWhisperModelConfig;
 import com.k2fsa.sherpa.onnx.OnlineStream;
 import com.k2fsa.sherpa.onnx.SpeakerEmbeddingExtractor;
 import com.k2fsa.sherpa.onnx.SpeakerEmbeddingExtractorConfig;
-import com.k2fsa.sherpa.onnx.SpeakerEmbeddingManager;
 import java.io.BufferedInputStream;
 import java.io.File;
 import java.io.FileOutputStream;
@@ -46,13 +45,22 @@ public class CallCaptionsPlugin extends Plugin {
     private volatile boolean running = false;
     private static final String SPEAKER_MODEL = "klk-captions/campplus.onnx";
     private static final int SAMPLE_RATE = 16000;
-    private static final int SPEAKER_FRAME = SAMPLE_RATE / 2;
-    private static final int SPEAKER_CONTEXT = SAMPLE_RATE;
-    private static final float SPEAKER_THRESHOLD = 0.72f;
-    private static final String LOCAL_SPEAKER = "local";
+    private static final int CHUNK_SAMPLES = SAMPLE_RATE * 4;
+    private static final double MIN_VOICE_POWER = 0.000025;
+    private static final float SPEAKER_THRESHOLD = 0.69f;
+    private static final float SPEAKER_MARGIN = 0.10f;
+    private static final int VERIFY_FRAME = SAMPLE_RATE / 2;
+    private static final int VERIFY_CONTEXT = SAMPLE_RATE * 5 / 4;
+    private static final float FRAME_THRESHOLD = 0.62f;
+    private static final String SEPARATOR_ASSET = "klk-captions/convtasnet-3fa85c7b.onnx";
+    private static final long SEPARATOR_BYTES = 20166704;
+    private static native long openSeparator(String path);
+    private static native float[][] separateAudio(long handle, float[] audio);
+    private static native void closeSeparator(long handle);
     private File modelDir;
     private SpeakerEmbeddingExtractor speakerExtractor;
-    private SpeakerEmbeddingManager speakers;
+    private float[] enrolledVoice;
+    private long separator;
     private OfflineRecognizer recognizer;
     private Translator translator;
     private String translatorPair = "";
@@ -67,12 +75,12 @@ public class CallCaptionsPlugin extends Plugin {
         worker.execute(() -> {
             try {
                 ensureModel();
+                ensureSeparator();
                 if (speakerExtractor == null) {
                     speakerExtractor = new SpeakerEmbeddingExtractor(getContext().getAssets(),
                             new SpeakerEmbeddingExtractorConfig(SPEAKER_MODEL, 1, false, "cpu"));
-                    speakers = new SpeakerEmbeddingManager(speakerExtractor.dim());
                 }
-                speakers.remove(LOCAL_SPEAKER);
+                enrolledVoice = null;
                 running = true;
                 previousTranscriptTail = "";
                 stableSourceLanguage = "";
@@ -81,9 +89,9 @@ public class CallCaptionsPlugin extends Plugin {
                 JSObject result = new JSObject();
                 result.put("ready", true);
                 result.put("offline", true);
-                result.put("speakerVerification", true);
+                result.put("speakerSeparation", true);
                 call.resolve(result);
-            } catch (Exception error) {
+            } catch (Exception | LinkageError error) {
                 running = false;
                 call.reject("No se pudieron preparar los modelos locales: " + safeMessage(error));
             }
@@ -98,7 +106,11 @@ public class CallCaptionsPlugin extends Plugin {
         }
         String audio = call.getString("pcm16le");
         String target = call.getString("targetLanguage", "es");
-        if (audio == null || audio.length() < 100) { call.resolve(new JSObject()); return; }
+        int encodedChunkLength = ((CHUNK_SAMPLES * 2 + 2) / 3) * 4;
+        if (audio == null || audio.length() != encodedChunkLength) {
+            call.reject("El audio debe contener cuatro segundos a 16 kHz.");
+            return;
+        }
         if (!("es".equals(target) || "en".equals(target) || "fr".equals(target))) {
             call.reject("Idioma de salida no compatible.");
             return;
@@ -112,7 +124,11 @@ public class CallCaptionsPlugin extends Plugin {
             OfflineStream stream = null;
             try {
                 byte[] bytes = Base64.decode(audio, Base64.DEFAULT);
-                float[] samples = new float[bytes.length / 2];
+                if (bytes.length != CHUNK_SAMPLES * 2) {
+                    call.reject("El audio debe contener cuatro segundos a 16 kHz.");
+                    return;
+                }
+                float[] samples = new float[CHUNK_SAMPLES];
                 double signalPower = 0.0;
                 float peak = 0.0f;
                 for (int i = 0; i < samples.length; i++) {
@@ -122,19 +138,20 @@ public class CallCaptionsPlugin extends Plugin {
                     peak = Math.max(peak, Math.abs(samples[i]));
                 }
                 // Whisper hallucinates words over silence and very low-level call noise.
-                if (samples.length == 0 || signalPower / samples.length < 0.000025 || peak < 0.012f) {
+                if (samples.length == 0 || signalPower / samples.length < MIN_VOICE_POWER || peak < 0.012f) {
                     previousTranscriptTail = "";
                     JSObject empty = new JSObject(); empty.put("noSpeech", true); call.resolve(empty); return;
                 }
                 if (enroll) {
                     float[] embedding = speakerEmbedding(samples);
                     JSObject result = new JSObject();
-                    if (embedding.length > 0) speakers.remove(LOCAL_SPEAKER);
-                    result.put("voiceEnrolled", embedding.length > 0 && speakers.add(LOCAL_SPEAKER, embedding));
+                    enrolledVoice = embedding.length > 0 ? embedding : null;
+                    result.put("voiceEnrolled", enrolledVoice != null);
                     call.resolve(result);
                     return;
                 }
-                if (!retainVerifiedVoice(samples)) {
+                float[] voice = isolateEnrolledSpeaker(samples);
+                if (voice == null) {
                     previousTranscriptTail = "";
                     JSObject result = new JSObject();
                     result.put("noSpeech", true);
@@ -143,7 +160,7 @@ public class CallCaptionsPlugin extends Plugin {
                 }
                 stream = recognizer.createStream();
                 // The multilingual Whisper model has automatic detection enabled in its config.
-                stream.acceptWaveform(samples, SAMPLE_RATE);
+                stream.acceptWaveform(voice, SAMPLE_RATE);
                 recognizer.decode(stream);
                 OfflineRecognizerResult decoded = recognizer.getResult(stream);
                 String sourceText = cleanTranscript(decoded.getText());
@@ -179,35 +196,76 @@ public class CallCaptionsPlugin extends Plugin {
         });
     }
 
-    private boolean retainVerifiedVoice(float[] samples) {
-        if (samples.length < SPEAKER_CONTEXT) return false;
-        boolean[] matches = new boolean[(samples.length + SPEAKER_FRAME - 1) / SPEAKER_FRAME];
-        for (int frame = 0; frame < matches.length; frame++) {
-            int start = frame * SPEAKER_FRAME;
-            int end = Math.min(start + SPEAKER_FRAME, samples.length);
-            double power = 0.0;
-            for (int i = start; i < end; i++) power += samples[i] * samples[i];
-            if (power / (end - start) < 0.000025) continue;
-            int contextStart = Math.max(0, Math.min(start - (SPEAKER_CONTEXT - SPEAKER_FRAME) / 2,
-                    samples.length - SPEAKER_CONTEXT));
-            float[] context = Arrays.copyOfRange(samples, contextStart, contextStart + SPEAKER_CONTEXT);
-            float[] embedding = speakerEmbedding(context);
-            matches[frame] = embedding.length > 0 && speakers.verify(LOCAL_SPEAKER, embedding, SPEAKER_THRESHOLD);
-        }
-
-        // Require two consecutive matches and preserve timing by silencing uncertain frames.
-        boolean retained = false;
-        for (int frame = 0; frame < matches.length; frame++) {
-            boolean adjacentMatch = (frame > 0 && matches[frame - 1])
-                    || (frame + 1 < matches.length && matches[frame + 1]);
-            if (matches[frame] && adjacentMatch) {
-                retained = true;
-            } else {
-                int start = frame * SPEAKER_FRAME;
-                Arrays.fill(samples, start, Math.min(start + SPEAKER_FRAME, samples.length), 0f);
+    private void ensureSeparator() throws Exception {
+        if (separator != 0) return;
+        System.loadLibrary("klk_voice_separator");
+        File model = new File(getContext().getFilesDir(), "convtasnet-3fa85c7b.onnx");
+        if (model.length() != SEPARATOR_BYTES) {
+            File partial = new File(model.getPath() + ".part");
+            try {
+                try (InputStream input = getContext().getAssets().open(SEPARATOR_ASSET);
+                     FileOutputStream output = new FileOutputStream(partial)) {
+                    byte[] buffer = new byte[64 * 1024];
+                    int count;
+                    while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+                }
+                if (partial.length() != SEPARATOR_BYTES || !partial.renameTo(model)) {
+                    throw new IllegalStateException("No se pudo guardar el separador de voces.");
+                }
+            } finally {
+                partial.delete();
             }
         }
-        return retained;
+        separator = openSeparator(model.getAbsolutePath());
+        if (separator == 0) throw new IllegalStateException("No se pudo iniciar el separador de voces.");
+    }
+
+    private float[] isolateEnrolledSpeaker(float[] mixture) {
+        if (enrolledVoice == null) return null;
+        float[][] sources = separateAudio(separator, mixture);
+        float first = sourceSimilarity(sources[0]);
+        float second = sourceSimilarity(sources[1]);
+        if (Math.max(first, second) < SPEAKER_THRESHOLD || Math.abs(first - second) < SPEAKER_MARGIN) {
+            return null;
+        }
+        float[] selected = first > second ? sources[0] : sources[1];
+        boolean hasVerifiedVoice = false;
+        boolean[] verified = new boolean[selected.length / VERIFY_FRAME];
+        for (int frame = 0; frame < verified.length; frame++) {
+            int start = frame * VERIFY_FRAME;
+            if (meanPower(selected, start, start + VERIFY_FRAME) < MIN_VOICE_POWER) continue;
+            int contextStart = Math.max(0, Math.min(start - (VERIFY_CONTEXT - VERIFY_FRAME) / 2,
+                    selected.length - VERIFY_CONTEXT));
+            verified[frame] = sourceSimilarity(Arrays.copyOfRange(selected, contextStart,
+                    contextStart + VERIFY_CONTEXT)) >= FRAME_THRESHOLD;
+        }
+        for (int frame = 0; frame < verified.length; frame++) {
+            if (verified[frame]) hasVerifiedVoice = true;
+            else Arrays.fill(selected, frame * VERIFY_FRAME, (frame + 1) * VERIFY_FRAME, 0f);
+        }
+        return hasVerifiedVoice ? selected : null;
+    }
+
+    private static double meanPower(float[] samples, int start, int end) {
+        double power = 0.0;
+        for (int i = start; i < end; i++) power += samples[i] * samples[i];
+        return power / (end - start);
+    }
+
+    private float sourceSimilarity(float[] source) {
+        double power = meanPower(source, 0, source.length);
+        if (!Double.isFinite(power) || power < MIN_VOICE_POWER) return -1;
+        float[] embedding = speakerEmbedding(source);
+        if (embedding.length != enrolledVoice.length) return -1;
+
+        double dot = 0.0, sourceNorm = 0.0, enrollmentNorm = 0.0;
+        for (int i = 0; i < embedding.length; i++) {
+            dot += embedding[i] * enrolledVoice[i];
+            sourceNorm += embedding[i] * embedding[i];
+            enrollmentNorm += enrolledVoice[i] * enrolledVoice[i];
+        }
+        double score = dot / Math.sqrt(sourceNorm * enrollmentNorm);
+        return Double.isFinite(score) ? (float) score : -1;
     }
 
     private float[] speakerEmbedding(float[] samples) {
@@ -226,7 +284,7 @@ public class CallCaptionsPlugin extends Plugin {
         running = false;
         worker.execute(() -> {
             running = false;
-            if (speakers != null) speakers.remove(LOCAL_SPEAKER);
+            enrolledVoice = null;
             closeTranslator();
         });
         JSObject result = new JSObject();
@@ -407,7 +465,7 @@ public class CallCaptionsPlugin extends Plugin {
         translatorPair = "";
     }
 
-    private static String safeMessage(Exception error) {
+    private static String safeMessage(Throwable error) {
         return error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage();
     }
 
@@ -418,7 +476,8 @@ public class CallCaptionsPlugin extends Plugin {
             running = false;
             closeTranslator();
             if (recognizer != null) { recognizer.release(); recognizer = null; }
-            if (speakers != null) { speakers.release(); speakers = null; }
+            enrolledVoice = null;
+            if (separator != 0) { closeSeparator(separator); separator = 0; }
             if (speakerExtractor != null) { speakerExtractor.release(); speakerExtractor = null; }
             if (languageIdentifier != null) { languageIdentifier.close(); languageIdentifier = null; }
         });
