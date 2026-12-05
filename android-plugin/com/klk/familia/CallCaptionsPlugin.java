@@ -250,7 +250,7 @@ public class CallCaptionsPlugin extends Plugin {
     }
 
     private static boolean isSupportedLanguage(String language) {
-        return "es".equals(language) || "en".equals(language) || "fr".equals(language);
+        return "es".equals(language) || "en".equals(language) || "fr".equals(language) || "pl".equals(language) || "de".equals(language) || "it".equals(language);
     }
 
     private void downloadModel(File encoder, File decoder, File tokens) throws Exception {
