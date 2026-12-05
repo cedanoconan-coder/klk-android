@@ -6,12 +6,11 @@ root = Path(__file__).resolve().parents[1]
 android = root / "android"
 plugin_src = root / "android-plugin" / "com" / "klk" / "familia" / "CallCaptionsPlugin.java"
 plugin_dst = android / "app" / "src" / "main" / "java" / "com" / "klk" / "familia" / "CallCaptionsPlugin.java"
-main_activity = plugin_dst.parent / "MainActivity.java"
 app_gradle = android / "app" / "build.gradle"
 settings_gradle = android / "settings.gradle"
 root_gradle = android / "build.gradle"
 
-for required in (plugin_src, main_activity, app_gradle, settings_gradle, root_gradle):
+for required in (plugin_src, app_gradle, settings_gradle, root_gradle):
     if not required.exists():
         raise SystemExit(f"No se encontró el archivo Android requerido: {required}")
 
@@ -62,22 +61,19 @@ if "com.github.k2-fsa:sherpa-onnx" not in app:
         raise SystemExit("No se pudo añadir las librerías de subtítulos locales.")
     app_gradle.write_text(app)
 
-main = main_activity.read_text()
-if "CallCaptionsPlugin.class" not in main:
-    main = re.sub(
-        r"public class MainActivity extends BridgeActivity\s*\{\s*\}",
-        "public class MainActivity extends BridgeActivity {\n"
-        "    @Override\n"
-        "    public void onCreate(android.os.Bundle savedInstanceState) {\n"
-        "        registerPlugin(CallCaptionsPlugin.class);\n"
-        "        super.onCreate(savedInstanceState);\n"
-        "    }\n"
-        "}",
-        main,
-        count=1,
-    )
-    if "CallCaptionsPlugin.class" not in main:
-        raise SystemExit("No se pudo registrar el plugin KlkOfflineCaptions en MainActivity.")
-    main_activity.write_text(main)
+# Capacitor 7 generates native JavaScript plugin headers from this registry.
+# Run this script after cap sync as well, since sync rewrites the registry.
+plugin_registry = android / "app" / "src" / "main" / "assets" / "capacitor.plugins.json"
+plugin_class = "com.klk.familia.CallCaptionsPlugin"
+plugin_entry = {"pkg": "klk-offline-call-captions", "classpath": plugin_class}
+if plugin_registry.exists():
+    import json
+    plugins = json.loads(plugin_registry.read_text())
+    if not any(item.get("classpath") == plugin_class for item in plugins):
+        plugins.append(plugin_entry)
+        plugin_registry.write_text(json.dumps(plugins, indent=2) + "\n")
+    print("Plugin KlkOfflineCaptions registrado en capacitor.plugins.json.")
+else:
+    print("Registro del plugin pendiente de cap sync.")
 
 print("Subtítulos locales KLK listos para compilar en Android.")
