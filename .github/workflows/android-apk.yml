@@ -96,9 +96,6 @@ jobs:
       - name: Generar proyecto Android
         run: npx cap add android
 
-      - name: Integrar subtítulos locales gratuitos
-        run: python3 scripts/inject-offline-call-captions.py
-
       - name: Configurar Firebase y Google Services para Android
         run: |
           set -e
@@ -208,6 +205,9 @@ jobs:
       - name: Sincronizar archivos
         run: npx cap sync android
 
+      - name: Registrar el plugin de subtítulos tras sincronizar Capacitor
+        run: python3 scripts/inject-offline-call-captions.py
+
       - name: Preparar firma persistente de publicación
         if: github.event_name != 'pull_request'
         env:
@@ -253,9 +253,29 @@ jobs:
         working-directory: android
         run: chmod +x gradlew && ./gradlew assembleRelease --no-daemon
 
-      - name: Verificar APK firmada
+      - name: Verificar APK firmada y plugin de subtítulos
         if: github.event_name != 'pull_request'
-        run: test -s android/app/build/outputs/apk/release/app-release.apk && ls -lh android/app/build/outputs/apk/release/app-release.apk
+        run: |
+          set -e
+          python3 - <<'PY'
+          from pathlib import Path
+          import json
+          import zipfile
+
+          apk = Path('android/app/build/outputs/apk/release/app-release.apk')
+          if not apk.is_file() or apk.stat().st_size == 0:
+              raise SystemExit('No se generó la APK firmada.')
+          with zipfile.ZipFile(apk) as archive:
+              plugins = json.loads(archive.read('assets/capacitor.plugins.json'))
+              expected = 'com.klk.familia.CallCaptionsPlugin'
+              if not any(item.get('classpath') == expected for item in plugins):
+                  raise SystemExit('La APK no registra el plugin nativo KlkOfflineCaptions.')
+              dex_files = [name for name in archive.namelist() if name.endswith('.dex')]
+              if not any(b'Lcom/klk/familia/CallCaptionsPlugin;' in archive.read(name) for name in dex_files):
+                  raise SystemExit('La clase nativa de subtítulos no está compilada en la APK.')
+          print(f'APK validada: {apk.stat().st_size} bytes; plugin KlkOfflineCaptions registrado y compilado.')
+          PY
+          ls -lh android/app/build/outputs/apk/release/app-release.apk
 
       - name: Guardar APK instalable con firma persistente
         if: github.event_name != 'pull_request'

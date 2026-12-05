@@ -1,4 +1,5 @@
 from pathlib import Path
+import json
 import re
 import shutil
 
@@ -6,14 +7,18 @@ root = Path(__file__).resolve().parents[1]
 android = root / "android"
 plugin_src = root / "android-plugin" / "com" / "klk" / "familia" / "CallCaptionsPlugin.java"
 plugin_dst = android / "app" / "src" / "main" / "java" / "com" / "klk" / "familia" / "CallCaptionsPlugin.java"
-main_activity = plugin_dst.parent / "MainActivity.java"
 app_gradle = android / "app" / "build.gradle"
 settings_gradle = android / "settings.gradle"
 root_gradle = android / "build.gradle"
+plugins_json = android / "app" / "src" / "main" / "assets" / "capacitor.plugins.json"
 
-for required in (plugin_src, main_activity, app_gradle, settings_gradle, root_gradle):
+for required in (plugin_src, app_gradle, settings_gradle, root_gradle, plugins_json):
     if not required.exists():
         raise SystemExit(f"No se encontró el archivo Android requerido: {required}")
+
+source = plugin_src.read_text()
+if '@CapacitorPlugin(name = "KlkOfflineCaptions")' not in source:
+    raise SystemExit("El nombre del plugin nativo no coincide con KlkOfflineCaptions.")
 
 plugin_dst.parent.mkdir(parents=True, exist_ok=True)
 shutil.copyfile(plugin_src, plugin_dst)
@@ -62,22 +67,10 @@ if "com.github.k2-fsa:sherpa-onnx" not in app:
         raise SystemExit("No se pudo añadir las librerías de subtítulos locales.")
     app_gradle.write_text(app)
 
-main = main_activity.read_text()
-if "CallCaptionsPlugin.class" not in main:
-    main = re.sub(
-        r"public class MainActivity extends BridgeActivity\s*\{\s*\}",
-        "public class MainActivity extends BridgeActivity {\n"
-        "    @Override\n"
-        "    public void onCreate(android.os.Bundle savedInstanceState) {\n"
-        "        registerPlugin(CallCaptionsPlugin.class);\n"
-        "        super.onCreate(savedInstanceState);\n"
-        "    }\n"
-        "}",
-        main,
-        count=1,
-    )
-    if "CallCaptionsPlugin.class" not in main:
-        raise SystemExit("No se pudo registrar el plugin KlkOfflineCaptions en MainActivity.")
-    main_activity.write_text(main)
+plugins = json.loads(plugins_json.read_text())
+plugin_class = "com.klk.familia.CallCaptionsPlugin"
+if not any(item.get("classpath") == plugin_class for item in plugins):
+    plugins.append({"pkg": "klk-offline-captions", "classpath": plugin_class})
+plugins_json.write_text(json.dumps(plugins, indent=2) + "\n")
 
-print("Subtítulos locales KLK listos para compilar en Android.")
+print("Subtítulos locales KLK registrados para cargarse en Android.")
