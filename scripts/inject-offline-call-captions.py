@@ -120,7 +120,7 @@ dependencies = """
     implementation 'com.google.mlkit:language-id:17.0.6'
     implementation 'org.apache.commons:commons-compress:1.27.1'
 """
-if "com.github.k2-fsa:sherpa-onnx" not in app:
+if "com.github.k2-fsa.sherpa-onnx:sherpa-onnx" not in app:
     app, count = re.subn(r"dependencies\s*\{", lambda match: match.group(0) + dependencies, app, count=1)
     if count != 1:
         raise SystemExit("No se pudo añadir las librerías de subtítulos locales.")
