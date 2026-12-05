@@ -33,6 +33,7 @@ import java.util.Arrays;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicLong;
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream;
 import org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream;
@@ -41,6 +42,8 @@ import org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream;
 public class CallCaptionsPlugin extends Plugin {
     private static final String MODEL_URL = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-tiny.tar.bz2";
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private final ExecutorService translationWorker = Executors.newSingleThreadExecutor();
+    private final AtomicLong captionSequence = new AtomicLong();
     private volatile boolean running = false;
     private static final String SPEAKER_MODEL = "klk-captions/campplus.onnx";
     private static final int SAMPLE_RATE = 16000;
@@ -159,21 +162,50 @@ public class CallCaptionsPlugin extends Plugin {
                 if (sourceText.isEmpty()) {
                     JSObject empty = new JSObject(); empty.put("noSpeech", true); call.resolve(empty); return;
                 }
-                String translated = sourceText;
-                boolean languageDetected = true;
-                boolean translationFailed = false;
-                if (languageDetected && !sourceLanguage.equals(target)) {
-                    try { translated = translate(sourceLanguage, target, sourceText); }
-                    catch (Exception translationError) { translationFailed = true; translated = sourceText; }
-                }
                 if (!running) { call.resolve(new JSObject()); return; }
+                boolean translationPending = !sourceLanguage.equals(target);
+                long sequence = captionSequence.incrementAndGet();
                 JSObject result = new JSObject();
                 result.put("source", sourceText);
-                result.put("translated", translated);
-                result.put("sourceLanguage", languageDetected ? sourceLanguage : "und");
-                result.put("languageDetected", languageDetected);
-                result.put("translationFailed", translationFailed);
+                result.put("translated", translationPending ? "" : sourceText);
+                result.put("sourceLanguage", sourceLanguage);
+                result.put("languageDetected", true);
+                result.put("translationFailed", false);
+                result.put("translationPending", translationPending);
+                result.put("sequence", sequence);
+                // Return the transcript immediately so translation/model downloads cannot freeze captions.
                 call.resolve(result);
+                if (translationPending) {
+                    try {
+                        translationWorker.execute(() -> {
+                            try {
+                                String translated = translate(sourceLanguage, target, sourceText);
+                                if (!running) return;
+                                JSObject update = new JSObject();
+                                update.put("sequence", sequence);
+                                update.put("source", sourceText);
+                                update.put("translated", translated);
+                                update.put("translationFailed", false);
+                                notifyListeners("captionTranslated", update, true);
+                            } catch (Exception translationError) {
+                                if (!running) return;
+                                JSObject update = new JSObject();
+                                update.put("sequence", sequence);
+                                update.put("source", sourceText);
+                                update.put("translated", sourceText);
+                                update.put("translationFailed", true);
+                                notifyListeners("captionTranslated", update, true);
+                            }
+                        });
+                    } catch (Exception rejected) {
+                        JSObject update = new JSObject();
+                        update.put("sequence", sequence);
+                        update.put("source", sourceText);
+                        update.put("translated", sourceText);
+                        update.put("translationFailed", true);
+                        notifyListeners("captionTranslated", update, true);
+                    }
+                }
             } catch (Exception error) {
                 call.reject("Falló el subtitulado local: " + safeMessage(error));
             } finally { if (stream != null) stream.release(); }
@@ -208,8 +240,8 @@ public class CallCaptionsPlugin extends Plugin {
         worker.execute(() -> {
             running = false;
             if (speakers != null) speakers.remove(LOCAL_SPEAKER);
-            closeTranslator();
         });
+        translationWorker.execute(this::closeTranslator);
         JSObject result = new JSObject();
         result.put("stopped", true);
         call.resolve(result);
@@ -369,12 +401,13 @@ public class CallCaptionsPlugin extends Plugin {
         running = false;
         worker.execute(() -> {
             running = false;
-            closeTranslator();
             if (recognizer != null) { recognizer.release(); recognizer = null; }
             if (speakers != null) { speakers.release(); speakers = null; }
             if (speakerExtractor != null) { speakerExtractor.release(); speakerExtractor = null; }
         });
+        translationWorker.execute(this::closeTranslator);
         worker.shutdown();
+        translationWorker.shutdown();
         super.handleOnDestroy();
     }
 }
