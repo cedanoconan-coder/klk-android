@@ -80,12 +80,6 @@ public class CallCaptionsPlugin extends Plugin {
                     notifyListeners("modelProgress", translationProgress, true);
                     ensureTranslator(sourceLanguage, targetLanguage);
                 }
-                if (speakerExtractor == null) {
-                    speakerExtractor = new SpeakerEmbeddingExtractor(getContext().getAssets(),
-                            new SpeakerEmbeddingExtractorConfig(SPEAKER_MODEL, 1, false, "cpu"));
-                    speakers = new SpeakerEmbeddingManager(speakerExtractor.dim());
-                }
-                speakers.remove(LOCAL_SPEAKER);
                 running = true;
                 previousTranscriptTail = "";
                 stableSourceLanguage = "";
@@ -94,7 +88,6 @@ public class CallCaptionsPlugin extends Plugin {
                 JSObject result = new JSObject();
                 result.put("ready", true);
                 result.put("offline", true);
-                result.put("speakerVerification", true);
                 call.resolve(result);
             } catch (Exception error) {
                 running = false;
@@ -117,7 +110,6 @@ public class CallCaptionsPlugin extends Plugin {
             call.reject("Selecciona un idioma de voz y un idioma de traducción compatible.");
             return;
         }
-        boolean enroll = Boolean.TRUE.equals(call.getBoolean("enrollVoice", false));
         worker.execute(() -> {
             if (!running) {
                 call.resolve(new JSObject());
@@ -140,21 +132,6 @@ public class CallCaptionsPlugin extends Plugin {
                 if (samples.length == 0 || signalPower / samples.length < 0.000025 || peak < 0.012f) {
                     previousTranscriptTail = "";
                     JSObject empty = new JSObject(); empty.put("noSpeech", true); call.resolve(empty); return;
-                }
-                if (enroll) {
-                    float[] embedding = speakerEmbedding(samples);
-                    JSObject result = new JSObject();
-                    if (embedding.length > 0) speakers.remove(LOCAL_SPEAKER);
-                    result.put("voiceEnrolled", embedding.length > 0 && speakers.add(LOCAL_SPEAKER, embedding));
-                    call.resolve(result);
-                    return;
-                }
-                if (!retainVerifiedVoice(samples)) {
-                    previousTranscriptTail = "";
-                    JSObject result = new JSObject();
-                    result.put("noSpeech", true);
-                    call.resolve(result);
-                    return;
                 }
                 stream = recognizer.createStream();
                 // The multilingual Whisper model has automatic detection enabled in its config.
