@@ -168,6 +168,9 @@ public class CallCaptionsPlugin extends Plugin {
                 }
             }
         } finally { connection.disconnect(); }
+        JSObject preparing = new JSObject();
+        preparing.put("phase", "prepare");
+        notifyListeners("modelProgress", preparing, true);
         if (!modelDir.exists() && !modelDir.mkdirs()) throw new Exception("No se pudo crear carpeta del modelo");
         try (InputStream file = new BufferedInputStream(new java.io.FileInputStream(archive));
              BZip2CompressorInputStream bzip = new BZip2CompressorInputStream(file);
