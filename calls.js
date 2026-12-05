@@ -74,6 +74,11 @@
     sourceCaption.textContent=voiceEnrolled?t.voiceReady:t.enrollRetry;
     return;
    }
+   if(result?.noSpeech){
+    sourceCaption.textContent=t.captionNoSpeech;
+    targetCaption.textContent=t.captionWaiting;
+    return;
+   }
    if(result?.source){
     const source=String(result.source).trim();
     sourceCaption.textContent=source.slice(-420);
