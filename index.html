@@ -2491,20 +2491,7 @@ async function klkRequireLegacyDmRoute(conversationId) {
  const security=await klkGetDmE2EESecurity(conversationId);
  if(security.state!=="off")throw new Error("Esta función todavía no está integrada con el cifrado de extremo a extremo. No se envió ni subió el contenido.");
 }
-window.klkAcceptE2EEConversation=async function(conversationId) {
- const user=auth&&auth.currentUser,engine=window.klkE2EECryptoEngine;
- if(!user||!engine)throw new Error("Inicia sesión y desbloquea la clave local antes de aceptar el cifrado.");
- const security=await klkGetDmE2EESecurity(conversationId);
- if(security.state==="enabled")return {state:"enabled"};
- if(security.state==="pending")throw new Error("El otro participante ya aceptó; el cifrado se activará cuando ambos terminen.");
- const scope={scopeType:"dm",scopeId:conversationId};
- await engine.prepareRoom({scope,memberUids:security.members});
- await db.collection("conversations").doc(conversationId).collection("e2eeConsents").doc(user.uid).set({
-  protocol:"klk-e2ee-v1",consentedAt:firebase.firestore.FieldValue.serverTimestamp()
- });
- const next=await klkGetDmE2EESecurity(conversationId);
- return {state:next.state};
-};
+
 function isAcceptedContact(uid) { return Boolean(peopleCache.has(uid)); }
 function isInvitedContact(uid) { return Boolean(peopleCache.has(uid)); }
 let myProfileUnsubscribe = null;
@@ -3119,6 +3106,11 @@ function loadMessages() {
   if(nextExpiry)disappearingExpiryTimer=setTimeout(()=>{if(activeConversationId)loadMessages();},Math.min(nextExpiry-Date.now()+250,2147483000));
   window.klkMessageRecords = new Map();
   if (snapshot.empty) { $("messages").textContent = "Todavía no hay mensajes. ¡Envía el primero!";  return; }
+  const hasEncryptedDocs=snapshot.docs.some(doc=>doc.data().type==="encrypted");
+  if(hasEncryptedDocs&&window.klkE2EECryptoEngine){
+   try{await window.klkE2EECryptoEngine.processToDeviceInbox({scope:{scopeType:"dm",scopeId:conversationId}});}
+   catch(error){console.warn("No se pudieron actualizar las claves del chat cifrado:",error);}
+  }
   for (const doc of snapshot.docs.slice().reverse()) {
    if (activeConversationId !== conversationId) return;
    let data = doc.data({serverTimestamps:"estimate"});
@@ -3127,7 +3119,6 @@ function loadMessages() {
     if(!engine){const locked=document.createElement("div");locked.className="msg";locked.textContent="🔒 Mensaje cifrado. Desbloquea la clave local para leerlo."; $("messages").appendChild(locked);continue;}
     try{
      const scope={scopeType:"dm",scopeId:conversationId};
-     await engine.processToDeviceInbox({scope});
      const decoded=await engine.decryptRoomContent({scope,senderUid:data.uid,encryptedContent:data.encryptedContent?.content?.content});
      if(!decoded.payload||typeof decoded.payload!=="object"||typeof decoded.payload.type!=="string")throw new Error("Contenido cifrado no válido.");
      data={...data,...decoded.payload,type:decoded.payload.type};
