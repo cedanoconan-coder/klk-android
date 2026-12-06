@@ -1932,6 +1932,9 @@ const KLK_PUSH_FUNCTION_URL = SUPABASE_URL + "/functions/v1/klk-push";
 let klkMessaging = null;
 let klkForegroundMessageListenerInstalled = false;
 const mediaUrlCache = new Map();
+const klkEncryptedMediaObjectUrls=new Set();
+function klkClearEncryptedMediaObjectUrls(){for(const url of klkEncryptedMediaObjectUrls)URL.revokeObjectURL(url);klkEncryptedMediaObjectUrls.clear();}
+
 
 async function registerKlkWebPush(user, askPermission = false) {
  if (!user || !("Notification" in window) || !("serviceWorker" in navigator)) throw new Error("Este navegador no admite notificaciones web push.");
@@ -3100,6 +3103,7 @@ function loadMessages() {
   const changes = snapshot.docChanges();
   if (window.klkNotificationsReady) changes.filter(change => change.type === "added").forEach(change => {const raw=change.doc.data();window.klkNotifyIncoming&&window.klkNotifyIncoming(raw.type==="encrypted"?{type:"text",text:"Nuevo mensaje cifrado",uid:raw.uid,createdAt:raw.createdAt}:raw,change.doc.id);});
   else window.klkNotificationsReady = true;
+  klkClearEncryptedMediaObjectUrls();
   $("messages").innerHTML = "";
   if(disappearingExpiryTimer)clearTimeout(disappearingExpiryTimer);
   const nextExpiry=snapshot.docs.map(doc=>doc.data().expiresAt).filter(value=>value&&typeof value.toDate==="function").map(value=>value.toDate().getTime()).filter(time=>time>Date.now()).sort((a,b)=>a-b)[0];
@@ -3119,13 +3123,31 @@ function loadMessages() {
     if(!engine){const locked=document.createElement("div");locked.className="msg";locked.textContent="🔒 Mensaje cifrado. Desbloquea la clave local para leerlo."; $("messages").appendChild(locked);continue;}
     try{
      const scope={scopeType:"dm",scopeId:conversationId};
-     const decoded=await engine.decryptRoomContent({scope,senderUid:data.uid,encryptedContent:data.encryptedContent?.content?.content});
-     if(decoded.eventType!=="com.klk.message"||!decoded.payload||typeof decoded.payload!=="object"||!["text","sticker","location"].includes(decoded.payload.type))throw new Error("Contenido cifrado no válido.");
-     if(decoded.payload.type==="text"&&(typeof decoded.payload.text!=="string"||decoded.payload.text.length<1||decoded.payload.text.length>2000))throw new Error("Texto cifrado no válido.");
-     if(decoded.payload.type==="sticker"&&(typeof decoded.payload.text!=="string"||decoded.payload.text.length>120))throw new Error("Sticker cifrado no válido.");
-     if(decoded.payload.type==="location"&&(!Number.isFinite(decoded.payload.latitude)||decoded.payload.latitude < -90||decoded.payload.latitude > 90||!Number.isFinite(decoded.payload.longitude)||decoded.payload.longitude < -180||decoded.payload.longitude > 180))throw new Error("Ubicación cifrada no válida.");
+     const rawEncryptedContent=data.encryptedContent?.content?.content;
+     const decoded=await engine.decryptRoomContent({scope,senderUid:data.uid,encryptedContent:rawEncryptedContent});
      if(decoded.senderDevice&&String(decoded.senderDevice)!==data.deviceId)throw new Error("La identidad del dispositivo no coincide.");
-     data={...data,...decoded.payload,type:"text"};
+     if(decoded.eventType==="com.klk.message"){
+      const payload=decoded.payload;
+      if(!payload||typeof payload!=="object"||!["text","sticker","location"].includes(payload.type))throw new Error("Contenido cifrado no válido.");
+      if(payload.type==="text"&&(typeof payload.text!=="string"||payload.text.length<1||payload.text.length>2000))throw new Error("Texto cifrado no válido.");
+      if(payload.type==="sticker"&&(typeof payload.text!=="string"||payload.text.length>120))throw new Error("Sticker cifrado no válido.");
+      if(payload.type==="location"&&(!Number.isFinite(payload.latitude)||payload.latitude < -90||payload.latitude > 90||!Number.isFinite(payload.longitude)||payload.longitude < -180||payload.longitude > 180))throw new Error("Ubicación cifrada no válida.");
+      data={...data,...payload,type:payload.type};
+     }else if(decoded.eventType==="com.klk.attachment"){
+      const path=data.attachmentStoragePath;
+      if(typeof path!=="string"||!path.startsWith("dm/"+conversationId+"/"))throw new Error("Falta la ruta privada del archivo.");
+      const signedUrl=await getMediaUrl(path,conversationId);
+      const response=await fetch(signedUrl,{credentials:"omit"});
+      if(!response.ok)throw new Error("No se pudo descargar el archivo cifrado.");
+      const ciphertext=await response.blob();
+      const decrypted=await engine.decryptAttachment({scope,senderUid:data.uid,encryptedContent:rawEncryptedContent,ciphertext});
+      if(decrypted.senderDevice&&String(decrypted.senderDevice)!==data.deviceId)throw new Error("La identidad del dispositivo no coincide.");
+      const mimeType=decrypted.metadata.mimeType||"application/octet-stream";
+      const attachmentUrl=URL.createObjectURL(decrypted.blob);
+      klkEncryptedMediaObjectUrls.add(attachmentUrl);
+      const type=mimeType.startsWith("image/")&&!mimeType.startsWith("image/gif")?"image":mimeType.startsWith("audio/")?"audio":"file";
+      data={...data,type,storagePath:path,conversationId,mimeType,fileName:decrypted.metadata.name,size:decrypted.metadata.size,...(decrypted.metadata.duration===undefined?{}:{duration:decrypted.metadata.duration}),localMediaUrl:attachmentUrl};
+     }else throw new Error("Tipo de evento cifrado no admitido.");
     }catch(error){
      const locked=document.createElement("div");locked.className="msg";locked.textContent="🔒 No se pudo verificar o descifrar este mensaje."; $("messages").appendChild(locked);continue;
     }
@@ -3148,18 +3170,18 @@ function loadMessages() {
        placeholder.remove();
        const img=document.createElement("img");img.alt="Foto compartida";img.loading="lazy";img.decoding="async";
        img.style.minHeight="80px";item.appendChild(img);
-       const photoPath=data.storagePath,legacyUrl=data.mediaUrl,conversationAtRender=activeConversationId;
+       const photoPath=data.storagePath,legacyUrl=data.mediaUrl,localMediaUrl=data.localMediaUrl,conversationAtRender=activeConversationId;
        klkLoadPhotoWhenVisible(img,async()=>{
         if(!img.isConnected || activeConversationId!==conversationAtRender)return;
         try{
-         const signed=photoPath?await getMediaUrl(photoPath,mediaConversationId):legacyUrl;
+         const signed=localMediaUrl||(photoPath?await getMediaUrl(photoPath,mediaConversationId):legacyUrl);
          if(!img.isConnected || activeConversationId!==conversationAtRender)return;
-         img.src=await klkCachedPhotoUrl(photoPath,mediaConversationId,signed);
+         img.src=localMediaUrl||await klkCachedPhotoUrl(photoPath,mediaConversationId,signed);
         }catch(error){img.alt="No se pudo cargar la foto";}
        });
        continue;
       }
-      const url = data.storagePath ? await getMediaUrl(data.storagePath,mediaConversationId) : data.mediaUrl;
+      const url = data.localMediaUrl || (data.storagePath ? await getMediaUrl(data.storagePath,mediaConversationId) : data.mediaUrl);
      if(activeConversationId!==conversationId)return;
      placeholder.remove();
      if (data.type === "image") {
