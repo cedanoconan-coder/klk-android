@@ -45,6 +45,14 @@ create table if not exists public.e2ee_fallback_keys (
     references public.e2ee_devices(user_id, device_id) on delete cascade
 );
 
+create table if not exists public.e2ee_key_claim_counters (
+  owner_uid text not null,
+  claiming_uid text not null,
+  window_started_at timestamptz not null default now(),
+  claim_count integer not null default 0 check (claim_count >= 0),
+  primary key (owner_uid, claiming_uid)
+);
+
 create table if not exists public.e2ee_inbox (
   id uuid primary key default gen_random_uuid(),
   scope_type text not null check (scope_type in ('dm', 'group')),
@@ -80,15 +88,18 @@ create index if not exists e2ee_inbox_expiration
 alter table public.e2ee_devices enable row level security;
 alter table public.e2ee_one_time_keys enable row level security;
 alter table public.e2ee_fallback_keys enable row level security;
+alter table public.e2ee_key_claim_counters enable row level security;
 alter table public.e2ee_inbox enable row level security;
 
 revoke all on public.e2ee_devices from public, anon, authenticated;
 revoke all on public.e2ee_one_time_keys from public, anon, authenticated;
 revoke all on public.e2ee_fallback_keys from public, anon, authenticated;
+revoke all on public.e2ee_key_claim_counters from public, anon, authenticated;
 revoke all on public.e2ee_inbox from public, anon, authenticated;
 grant all on public.e2ee_devices to service_role;
 grant all on public.e2ee_one_time_keys to service_role;
 grant all on public.e2ee_fallback_keys to service_role;
+grant all on public.e2ee_key_claim_counters to service_role;
 grant all on public.e2ee_inbox to service_role;
 
 create or replace function public.claim_e2ee_one_time_key(
@@ -103,7 +114,26 @@ set search_path = pg_catalog, public
 as $$
 declare
   claimed jsonb;
+  current_claim_count integer;
 begin
+  insert into public.e2ee_key_claim_counters as counter
+    (owner_uid, claiming_uid, window_started_at, claim_count)
+  values (p_owner_uid, p_claiming_uid, now(), 1)
+  on conflict (owner_uid, claiming_uid) do update
+  set window_started_at = case
+        when counter.window_started_at < now() - interval '1 hour' then now()
+        else counter.window_started_at
+      end,
+      claim_count = case
+        when counter.window_started_at < now() - interval '1 hour' then 1
+        else counter.claim_count + 1
+      end
+  returning claim_count into current_claim_count;
+
+  if current_claim_count > 50 then
+    return jsonb_build_object('rate_limited', true);
+  end if;
+
   with candidate as materialized (
     select k.user_id, k.device_id, k.key_id
     from public.e2ee_one_time_keys k
@@ -157,6 +187,9 @@ begin
 
   delete from public.e2ee_one_time_keys
   where claimed_at < now() - interval '30 days';
+
+  delete from public.e2ee_key_claim_counters
+  where window_started_at < now() - interval '1 day';
 end;
 $$;
 
