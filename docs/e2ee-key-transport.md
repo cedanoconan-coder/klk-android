@@ -18,9 +18,9 @@ La función verifica el token Firebase y consulta Firestore usando el mismo toke
 
 ## Cliente web/APK
 
-`e2ee-key-transport.js` exporta `createE2EEKeyTransport`. La app expone `window.klkGetE2EEKeyTransport()` después de iniciar sesión. El wrapper usa solo la URL y la clave publicable de Supabase, solicita un ID token Firebase nuevo para cada operación y limita los sobres cifrados.
+`e2ee-key-transport.js` exporta `createE2EEKeyTransport`; `e2ee-crypto-engine.js` abre el `OlmMachine` de Matrix Rust Crypto y adapta operaciones `KeysUpload`, `KeysQuery`, `KeysClaim` y `ToDevice` al relay. La app expone `window.klkGetE2EEKeyTransport()` y `window.klkCreateE2EECryptoEngine()` después de iniciar sesión. El motor exige una clave local de almacén de 12 o más caracteres, nunca derivada de la contraseña/token de Firebase ni enviada al servidor.
 
-Las acciones del relay son primitivas de transporte; aún falta un adaptador que traduzca la cola `OlmMachine.outgoingRequests()` y sus respuestas al formato del relay, procese la bandeja con `receiveSyncChanges` y llame `markRequestAsSent`. El relay no reemplaza ese adaptador ni el cifrado Megolm de los mensajes de grupo.
+El adaptador puede publicar claves iniciales, vaciar solicitudes de esas cuatro clases y procesar la bandeja de sobres Olm con `receiveSyncChangesMsc4186`. Si el motor produce una operación no implementada, se detiene sin marcarla como enviada. El transporte sigue siendo una etapa: todavía no prepara las sesiones de sala, no cifra/descifra los documentos de mensaje ni los archivos y no está conectado a los manejadores de chat.
 
 ## Despliegue requerido
 
@@ -28,7 +28,7 @@ El código de este PR no modifica el proyecto alojado. Para habilitar el transpo
 
 ## Límites
 
-- El servidor valida la forma de los documentos firmados, pero no comprueba matemáticamente sus firmas ni establece la confianza de identidad: el motor criptográfico del cliente debe verificar ambas antes de usar claves.
+- El servidor valida la forma de los documentos firmados, pero no comprueba matemáticamente sus firmas ni establece la confianza de identidad. La integración de verificación y aprobación de cada dispositivo queda pendiente antes de compartir claves de sala.
 - Este relay no cifra los mensajes directos/grupales guardados en Firestore ni los adjuntos en Supabase Storage.
-- La app expone el cliente de transporte autenticado para web y APK, pero todavía no lo llama desde los chats; además, la función/migración no están desplegadas.
-- E2EE permanece apagado hasta integrar la máquina de cifrado, el transporte de solicitudes y respuestas, el cifrado de archivos y todos los flujos en web/APK.
+- El módulo cliente de transporte y el adaptador Olm están preparados para web/APK, pero los chats todavía no los invocan; la función/migración tampoco están desplegadas.
+- E2EE permanece apagado hasta completar verificación de identidades/dispositivos, sesiones Olm/Megolm de sala, escrituras y lecturas cifradas en las rutas reales, adjuntos cifrados, gestión segura de la clave local, soporte de operaciones criptográficas restantes y pruebas entre web y APK.
