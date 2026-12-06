@@ -8,6 +8,7 @@ import {
   EncryptionSettings,
   EncryptionAlgorithm,
   CollectStrategy,
+  LocalTrust,
   DecryptionSettings,
   TrustRequirement,
   RequestType
@@ -300,7 +301,7 @@ export async function createKlkE2EECryptoEngine({
             const idText = String(id);
             if (id && typeof id.free === "function") id.free();
             const isCurrentDevice = uid === firebaseUid && idText === deviceId;
-            return !isCurrentDevice && !device.isCrossSigningTrusted();
+            return !isCurrentDevice && !device.isCrossSigningTrusted() && !device.isLocallyTrusted();
           });
           if (untrusted) {
             throw new Error("Verifica todos los dispositivos del chat antes de cifrar mensajes.");
@@ -312,6 +313,108 @@ export async function createKlkE2EECryptoEngine({
         if (userDevices) userDevices.free();
         user.free();
       }
+    }
+  }
+
+  async function collectConversationDevices(scope, memberUids) {
+    const members = normalizeMembers(scope, memberUids);
+    const membership = await keyTransport.listDeviceKeys(scope);
+    const authorizedMembers = Array.isArray(membership.member_uids) ? [...membership.member_uids].sort() : [];
+    requireValue(authorizedMembers.length === members.length &&
+      authorizedMembers.every((uid, index) => uid === members[index]),
+      "La lista de participantes del chat cambió. Actualiza la conversación antes de verificar.");
+    const trackedUsers = members.map((uid) => new UserId(matrixUserId(uid)));
+    await machine.updateTrackedUsers(trackedUsers);
+    await flushOutgoingRequests(scope);
+    const queryUsers = members.map((uid) => new UserId(matrixUserId(uid)));
+    const query = machine.queryKeysForUsers(queryUsers);
+    try {
+      await dispatchRequest(query, scope);
+    } finally {
+      if (typeof query.free === "function") query.free();
+    }
+    const result = [];
+    try {
+      for (const uid of members) {
+        const user = new UserId(matrixUserId(uid));
+        let userDevices;
+        try {
+          userDevices = await machine.getUserDevices(user);
+          const devices = userDevices.devices();
+          try {
+            for (const device of devices) {
+              if (device.isDeleted()) continue;
+              const id = device.deviceId;
+              const curve = device.curve25519Key;
+              const ed = device.ed25519Key;
+              try {
+                const deviceIdText = String(id);
+                const curve25519 = curve?.toBase64();
+                const ed25519 = ed?.toBase64();
+                requireValue(curve25519 && ed25519, "Un dispositivo no publicó claves de identidad completas.");
+                result.push({ uid, deviceId: deviceIdText, curve25519, ed25519, device });
+              } finally {
+                if (id && typeof id.free === "function") id.free();
+                if (curve && typeof curve.free === "function") curve.free();
+                if (ed && typeof ed.free === "function") ed.free();
+              }
+            }
+          } finally {
+            // Device wrappers are independently owned and remain valid until each
+            // wrapper is freed; the enclosing list is released after collection.
+          }
+        } finally {
+          if (userDevices) userDevices.free();
+          user.free();
+        }
+      }
+      requireValue(result.length > 0, "No se encontraron dispositivos cifrados activos.");
+      return result;
+    } catch (error) {
+      result.forEach((entry) => entry.device.free());
+      throw error;
+    }
+  }
+
+  function verificationCodeForDevices(devices) {
+    const canonical = devices
+      .map(({ uid, deviceId, curve25519, ed25519 }) => [uid, deviceId, curve25519, ed25519].join("|"))
+      .sort()
+      .join("\n");
+    return crypto.subtle.digest("SHA-256", new TextEncoder().encode("klk-device-verification-v1\n" + canonical))
+      .then((digest) => Array.from(new Uint8Array(digest).slice(0, 16),
+        (byte) => byte.toString(16).padStart(2, "0").toUpperCase()).join("").match(/.{4}/g).join(" "));
+  }
+
+  async function getConversationVerificationCode({ scope, memberUids }) {
+    ensureOpen();
+    const devices = await collectConversationDevices(scope, memberUids);
+    try {
+      return await verificationCodeForDevices(devices);
+    } finally {
+      devices.forEach((entry) => entry.device.free());
+    }
+  }
+
+  async function verifyConversationDevices({ scope, memberUids, expectedCode }) {
+    ensureOpen();
+    requireValue(typeof expectedCode === "string", "Confirma el código que comparaste con el otro teléfono.");
+    const devices = await collectConversationDevices(scope, memberUids);
+    try {
+      const actual = await verificationCodeForDevices(devices);
+      const normalize = (value) => value.replace(/[^a-f0-9]/gi, "").toUpperCase();
+      requireValue(normalize(expectedCode) === normalize(actual),
+        "El código no coincide con el de los otros dispositivos. No se verificó ninguno.");
+      let verifiedCount = 0;
+      for (const entry of devices) {
+        if (entry.uid === firebaseUid && entry.deviceId === deviceId) continue;
+        if (entry.device.isCrossSigningTrusted() || entry.device.isLocallyTrusted()) continue;
+        await entry.device.setLocalTrust(LocalTrust.Verified);
+        verifiedCount++;
+      }
+      return { verifiedCount, code: actual };
+    } finally {
+      devices.forEach((entry) => entry.device.free());
     }
   }
 
@@ -531,7 +634,7 @@ export async function createKlkE2EECryptoEngine({
       encryptedContent.algorithm === "m.megolm.v1.aes-sha2" &&
       JSON.stringify(encryptedContent).length <= 256 * 1024, "El mensaje no contiene un sobre Megolm válido.");
     const room = await createRoomId(scope);
-    const settings = new DecryptionSettings(TrustRequirement.CrossSigned);
+    const settings = new DecryptionSettings(TrustRequirement.Untrusted);
     try {
       const event = {
         type: "m.room.encrypted",
@@ -541,7 +644,28 @@ export async function createKlkE2EECryptoEngine({
       };
       const decrypted = await machine.decryptRoomEvent(JSON.stringify(event), room, settings);
       const senderDevice = decrypted.senderDevice;
+      let senderUser = null, senderDeviceObject = null;
       try {
+        requireValue(senderDevice, "El mensaje cifrado no identifica un dispositivo de origen.");
+        senderUser = new UserId(matrixUserId(senderUid));
+        senderDeviceObject = await machine.getDevice(senderUser, senderDevice);
+        requireValue(senderDeviceObject && !senderDeviceObject.isDeleted(),
+          "El mensaje procede de un dispositivo que ya no está registrado.");
+        requireValue(senderDeviceObject.isCrossSigningTrusted() || senderDeviceObject.isLocallyTrusted(),
+          "Verifica este dispositivo comparando el código de seguridad antes de leer mensajes.");
+        const curveKey = senderDeviceObject.curve25519Key;
+        const edKey = senderDeviceObject.ed25519Key;
+        try {
+          requireValue(curveKey?.toBase64() === decrypted.senderCurve25519Key,
+            "La clave Curve25519 del emisor no coincide con la identidad verificada.");
+          if (decrypted.senderClaimedEd25519Key) {
+            requireValue(edKey?.toBase64() === decrypted.senderClaimedEd25519Key,
+              "La clave Ed25519 del emisor no coincide con la identidad verificada.");
+          }
+        } finally {
+          if (curveKey && typeof curveKey.free === "function") curveKey.free();
+          if (edKey && typeof edKey.free === "function") edKey.free();
+        }
         const decryptedEvent = parseJson(decrypted.event, "El evento descifrado no es JSON válido.");
         requireValue(typeof decryptedEvent.type === "string" && /^[A-Za-z0-9._-]{1,128}$/.test(decryptedEvent.type),
           "El evento descifrado no tiene un tipo válido.");
@@ -553,6 +677,8 @@ export async function createKlkE2EECryptoEngine({
           senderDevice: senderDevice ? String(senderDevice) : null
         };
       } finally {
+        if (senderDeviceObject) senderDeviceObject.free();
+        if (senderUser) senderUser.free();
         if (senderDevice && typeof senderDevice.free === "function") senderDevice.free();
         decrypted.free();
       }
@@ -585,6 +711,8 @@ export async function createKlkE2EECryptoEngine({
     flushOutgoingRequests,
     processToDeviceInbox,
     prepareRoom,
+    getConversationVerificationCode,
+    verifyConversationDevices,
     encryptRoomContent,
     decryptRoomContent,
     encryptAttachment,
