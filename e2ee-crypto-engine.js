@@ -341,9 +341,11 @@ export async function createKlkE2EECryptoEngine({
         try {
           userDevices = await machine.getUserDevices(user);
           const devices = userDevices.devices();
+          let activeDeviceCount = 0;
           try {
             for (const device of devices) {
               if (device.isDeleted()) continue;
+              activeDeviceCount++;
               const id = device.deviceId;
               const curve = device.curve25519Key;
               const ed = device.ed25519Key;
@@ -363,6 +365,7 @@ export async function createKlkE2EECryptoEngine({
             // Device wrappers are independently owned and remain valid until each
             // wrapper is freed; the enclosing list is released after collection.
           }
+          requireValue(activeDeviceCount > 0, "Cada participante debe tener al menos un dispositivo E2EE activo.");
         } finally {
           if (userDevices) userDevices.free();
           user.free();
@@ -658,10 +661,9 @@ export async function createKlkE2EECryptoEngine({
         try {
           requireValue(curveKey?.toBase64() === decrypted.senderCurve25519Key,
             "La clave Curve25519 del emisor no coincide con la identidad verificada.");
-          if (decrypted.senderClaimedEd25519Key) {
-            requireValue(edKey?.toBase64() === decrypted.senderClaimedEd25519Key,
-              "La clave Ed25519 del emisor no coincide con la identidad verificada.");
-          }
+          requireValue(typeof decrypted.senderClaimedEd25519Key === "string" &&
+            edKey?.toBase64() === decrypted.senderClaimedEd25519Key,
+            "La clave Ed25519 del emisor falta o no coincide con la identidad verificada.");
         } finally {
           if (curveKey && typeof curveKey.free === "function") curveKey.free();
           if (edKey && typeof edKey.free === "function") edKey.free();
