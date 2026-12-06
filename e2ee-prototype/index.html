@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <title>Prototipo E2EE local · KLK</title>
+  <style>
+    :root { color-scheme: light; font: 16px system-ui, sans-serif; background:#f5f7f6; color:#1d2925; }
+    body { max-width:760px; margin:0 auto; padding:20px; }
+    a { color:#075e54; }
+    .card { background:white; border:1px solid #d9e4df; border-radius:16px; padding:20px; margin:16px 0; }
+    .warning { border-color:#e7c96a; background:#fff9df; }
+    label { display:block; font-weight:650; margin:16px 0 6px; }
+    input { box-sizing:border-box; width:100%; padding:12px; border:1px solid #a8b8b0; border-radius:10px; font:inherit; }
+    button { padding:12px 16px; border:0; border-radius:10px; background:#075e54; color:white; font:inherit; font-weight:700; margin:12px 8px 0 0; }
+    button.secondary { background:#e7efeb; color:#1d2925; }
+    button:disabled { opacity:.55; }
+    pre { white-space:pre-wrap; overflow-wrap:anywhere; padding:12px; border-radius:10px; background:#f0f3f2; }
+    .small { color:#55645e; font-size:.92rem; }
+    #status { min-height:1.5em; font-weight:650; }
+  </style>
+</head>
+<body>
+  <p><a href="../index.html">← Volver a KLK</a></p>
+  <h1>Prototipo técnico E2EE</h1>
+  <section class="card warning">
+    <strong>Prueba local aislada.</strong>
+    Este prototipo solo inicializa el motor y crea/abre un almacén de claves cifrado en el almacenamiento local del navegador o WebView. No cifra, envía ni lee mensajes de KLK; no conecta con Firebase, Supabase ni ningún proveedor.
+  </section>
+  <section class="card">
+    <h2>Crear o abrir almacén local</h2>
+    <p class="small">Usa una contraseña de prueba única, de al menos 12 caracteres. No uses tu contraseña de KLK ni una contraseña que utilices en otro servicio. La contraseña no se guarda; el almacén utiliza IndexedDB local.</p>
+    <label for="storePassphrase">Contraseña local del prototipo</label>
+    <input id="storePassphrase" type="password" autocomplete="new-password" minlength="12" maxlength="128">
+    <button id="openStore">Iniciar motor local</button>
+    <button id="closeStore" class="secondary" disabled>Cerrar motor</button>
+    <p id="status" role="status" aria-live="polite">El motor está cerrado.</p>
+  </section>
+  <section class="card">
+    <h2>Datos públicos de prueba</h2>
+    <p class="small">La identidad es sintética. Solo se muestran claves públicas; las claves privadas permanecen dentro del almacén local cifrado.</p>
+    <dl>
+      <dt>Dispositivo de prueba</dt><dd id="deviceId">—</dd>
+      <dt>Clave pública Curve25519</dt><dd><pre id="curveKey">—</pre></dd>
+      <dt>Clave pública Ed25519</dt><dd><pre id="edKey">—</pre></dd>
+    </dl>
+  </section>
+  <section class="card">
+    <h2>Qué demuestra y qué falta</h2>
+    <ul>
+      <li>Comprueba que el mismo paquete WebAssembly puede inicializarse en una página web y en el WebView de Capacitor.</li>
+      <li>Abre un almacén IndexedDB con contraseña y genera una identidad de dispositivo sintética.</li>
+      <li>No demuestra intercambio de claves entre personas, cifrado de mensajes o archivos, ni protección de los chats actuales.</li>
+      <li>Para avanzar hacen falta el adaptador de transporte, la publicación y consulta de claves, los mensajes entre dispositivos y pruebas de interoperabilidad.</li>
+    </ul>
+  </section>
+  <script type="module" src="./main.js"></script>
+</body>
+</html>
