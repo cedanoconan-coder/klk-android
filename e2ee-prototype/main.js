@@ -12,9 +12,9 @@ const STORE_NAME = "klk-e2ee-prototype-v1";
 const SYNTHETIC_USER_ID = "@klk-prototype:example.invalid";
 const DEVICE_ID_KEY = "klk-e2ee-prototype-device-v1";
 const PAIR_PROTOCOL = "klk-hpke-smoke-v1";
-const AAD_HELLO = new TextEncoder().encode("KLK isolated HPKE demo / hello / v1");
-const AAD_REPLY = new TextEncoder().encode("KLK isolated HPKE demo / reply / v1");
-const AAD_MESSAGE = new TextEncoder().encode("KLK isolated HPKE demo / message / v1");
+const AAD_HELLO = "KLK isolated HPKE demo / hello / v1";
+const AAD_REPLY = "KLK isolated HPKE demo / reply / v1";
+const AAD_MESSAGE = "KLK isolated HPKE demo / message / v1";
 
 const openButton = document.querySelector("#openStore");
 const closeButton = document.querySelector("#closeStore");
