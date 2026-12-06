@@ -252,6 +252,15 @@ async function handleAction(admin: ReturnType<typeof createAdmin>, user: Authent
 
     const { data: device, error: deviceError } = await activeDevice(admin, user.uid, deviceId);
     if (deviceError || !device) return reply(409, { error: "Registra primero las claves firmadas de este dispositivo." });
+    const { count: currentKeyCount, error: currentKeyCountError } = await admin.from("e2ee_one_time_keys")
+      .select("key_id", { count: "exact", head: true })
+      .eq("user_id", user.uid)
+      .eq("device_id", deviceId)
+      .is("claimed_at", null);
+    if (currentKeyCountError) return reply(503, { error: "No se pudo comprobar el límite de claves." });
+    if ((currentKeyCount ?? 0) + entries.length > 500) {
+      return reply(429, { error: "Este dispositivo ya tiene el máximo de claves pendientes." });
+    }
     const rows = entries.map(([keyId, key]) => ({
       user_id: user.uid,
       device_id: deviceId,
@@ -327,6 +336,10 @@ async function handleAction(admin: ReturnType<typeof createAdmin>, user: Authent
 
     const { data: target, error: targetError } = await activeDevice(admin, ownerUid, deviceId);
     if (targetError || !target) return reply(404, { error: "El dispositivo no está registrado o fue revocado." });
+    const { data: claimingDevice, error: claimingDeviceError } = await activeDevice(admin, user.uid, claimingDeviceId);
+    if (claimingDeviceError || !claimingDevice) {
+      return reply(409, { error: "Registra primero el dispositivo que solicita la clave." });
+    }
 
     const { data: claimed, error } = await admin.rpc("claim_e2ee_one_time_key", {
       p_owner_uid: ownerUid,
@@ -423,10 +436,15 @@ async function handleAction(admin: ReturnType<typeof createAdmin>, user: Authent
       .limit(limit);
     if (error) return reply(503, { error: "No se pudieron recibir los sobres pendientes." });
     const events = data ?? [];
-    const scopes = [...new Map(events.map((event) => [
-      event.scope_type + ":" + event.scope_id,
-      { scopeType: event.scope_type, scopeId: event.scope_id },
-    ])).values()];
+    const scopeMap = new Map<string, { scopeType: "dm" | "group"; scopeId: string }>();
+    for (const event of events) {
+      if ((event.scope_type === "dm" || event.scope_type === "group") &&
+          typeof event.scope_id === "string") {
+        const key = event.scope_type + ":" + event.scope_id;
+        scopeMap.set(key, { scopeType: event.scope_type, scopeId: event.scope_id });
+      }
+    }
+    const scopes = [...scopeMap.values()];
     const checks = await Promise.all(scopes.map(async (scope) => ({
       key: scope.scopeType + ":" + scope.scopeId,
       allowed: Boolean(await verifyScope(scope.scopeType, scope.scopeId, user)),
