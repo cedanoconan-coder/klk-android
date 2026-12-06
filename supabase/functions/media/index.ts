@@ -203,12 +203,13 @@ Deno.serve(async (request) => {
     } else if (path.split("/")[0] !== uid || !/^[^/]{1,128}\/[A-Za-z0-9-]{16,64}\.[a-z0-9]{1,8}$/i.test(path)) {
       return reply(403, { error: "Ruta de archivo no válida o sin permiso." });
     }
-    const { data, error } = await admin.storage.from(BUCKET).createSignedUrl(path, 60 * 60);
+    const expiresIn = path.startsWith("statuses/") ? 5 * 60 : 60 * 60;
+    const { data, error } = await admin.storage.from(BUCKET).createSignedUrl(path, expiresIn);
     if (error || !data?.signedUrl) {
       console.error("No se pudo crear la URL de lectura:", error);
       return reply(404, { error: "No se encontró el archivo solicitado." });
     }
-    return reply(200, { signedUrl: data.signedUrl, expiresIn: 3600 });
+    return reply(200, { signedUrl: data.signedUrl, expiresIn });
   }
 
   return reply(400, { error: "Acción no reconocida." });
