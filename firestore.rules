@@ -10,6 +10,12 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/conversations/$(conversationId)/e2eeConsents/$(members[0])).data.protocol == 'klk-e2ee-v1'
         && get(/databases/$(database)/documents/conversations/$(conversationId)/e2eeConsents/$(members[1])).data.protocol == 'klk-e2ee-v1';
     }
+    function hasAnyE2EEConsent(conversationId) {
+      let members = get(/databases/$(database)/documents/conversations/$(conversationId)).data.members;
+      return members is list && members.size() == 2
+        && (exists(/databases/$(database)/documents/conversations/$(conversationId)/e2eeConsents/$(members[0]))
+          || exists(/databases/$(database)/documents/conversations/$(conversationId)/e2eeConsents/$(members[1])));
+    }
     function validMessageExpiry(conversationId) {
       let settingsPath = /databases/$(database)/documents/conversations/$(conversationId)/settings/disappearingMessages;
       return (!exists(settingsPath) && !request.resource.data.keys().hasAny(['expiresAt']))
@@ -443,7 +449,7 @@ service cloud.firestore {
             isConversationE2EE(conversationId)
             && isConversationMember(conversationId)
             && validMessageExpiry(conversationId)
-            && request.resource.data.keys().hasOnly(['type','uid','createdAt','encryptionVersion','encryptedContent','deviceId'])
+            && request.resource.data.keys().hasOnly(['type','uid','createdAt','encryptionVersion','encryptedContent','deviceId','expiresAt'])
             && request.resource.data.keys().hasAll(['type','uid','createdAt','encryptionVersion','encryptedContent','deviceId'])
             && request.resource.data.type == 'encrypted'
             && request.resource.data.uid == request.auth.uid
@@ -463,7 +469,7 @@ service cloud.firestore {
             && request.resource.data.encryptedContent.content.sender_key is string
             && request.resource.data.createdAt == request.time
           ) || (
-            !isConversationE2EE(conversationId)
+            !hasAnyE2EEConsent(conversationId)
             && isConversationMember(conversationId)
             && validMessageExpiry(conversationId)
             && request.resource.data.keys().hasOnly([
