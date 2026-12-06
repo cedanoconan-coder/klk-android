@@ -1910,6 +1910,20 @@ window.klkGetE2EEKeyTransport = function() {
  }
  return klkE2EEKeyTransportPromise;
 };
+window.klkCreateE2EECryptoEngine = async function({storePassphrase, deviceId} = {}) {
+ const user = auth && auth.currentUser;
+ if (!user) throw new Error("Inicia sesión para abrir el motor de cifrado.");
+ const [transport, cryptoModule] = await Promise.all([
+  window.klkGetE2EEKeyTransport(),
+  import("./e2ee-crypto-engine.js")
+ ]);
+ return cryptoModule.createKlkE2EECryptoEngine({
+  firebaseUid: user.uid,
+  storePassphrase,
+  deviceId,
+  keyTransport: transport
+ });
+};
 const KLK_VAPID_PUBLIC_KEY = "BHfCXTC4j8dITGiGCSIgh-1w56AV7OMj1QLhVetlVqxXU6WUTNmsEqWbkRCYnh4k7TJT7vFYj3FGDlCxLPkNt7M";
 const KLK_PUSH_FUNCTION_URL = SUPABASE_URL + "/functions/v1/klk-push";
 let klkMessaging = null;
