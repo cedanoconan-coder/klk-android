@@ -27,6 +27,8 @@ jobs:
             echo 'package-lock.json ausente; usando npm install para esta compilación'
             npm install --no-audit --no-fund
           fi
+      - name: Preparar motor E2EE aislado
+        run: bash scripts/prepare-e2ee-prototype.sh
       - run: npm run test:rules
       - name: Asignar un versionCode monotónico entre flujos de APK
         run: |
@@ -44,6 +46,8 @@ jobs:
           # El HTML importa muchos módulos JS/CSS; empaquetarlos todos evita errores 404 en APK.
           cp ./*.js ./*.css www/
           if [ -d assets ]; then cp -R assets www/; fi
+          mkdir -p www/e2ee-prototype
+          cp -R e2ee-prototype/. www/e2ee-prototype/
       - name: Incrustar versión instalada en la aplicación Android
         run: |
           python3 - <<'PY'
