@@ -43,7 +43,7 @@ Los puntos visibles en `index.html` incluyen `messagesCollection()`, el listener
 - El motor cifra con Megolm la clave, IV, SHA-256, nombre, MIME, tamaño y duración opcional. El mensaje Firestore debe guardar este sobre, nunca esos metadatos en claro.
 - Supabase recibe un `Blob` `application/octet-stream` con ciphertext. La descarga debe obtener esos bytes y pasarlos a `decryptAttachment()`; el helper valida autenticación GCM, tamaño y huella antes de devolver un Blob con su MIME original.
 - Límite actual: la función de subida acepta hasta 20 MB de ciphertext; AES-GCM añade 16 bytes, así que el contenido útil máximo es 16 bytes menos que ese límite. El cifrado y descifrado cargan el archivo completo en memoria.
-- Estas funciones son parte del motor, aún no están conectadas a subida, descarga ni renderizado. No se debe marcar una conversación E2EE ni anunciar archivos cifrados hasta integrar esas rutas en web y APK.
+- La integración actual conecta cifrado antes de la subida y descifrado al recibir archivos en los chats directos de web/APK. La compatibilidad debe confirmarse con intercambio real entre dos teléfonos antes de anunciar disponibilidad general.
 
 ## Estado
 
