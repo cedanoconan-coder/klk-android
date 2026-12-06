@@ -39,7 +39,7 @@ Los puntos visibles en `index.html` incluyen `messagesCollection()`, el listener
 
 ## Estado
 
-El repositorio todavía escribe y lee cuerpos de mensaje en claro en las rutas actuales. Este documento es un mapa previo a integración; no activa E2EE. La función debe permanecer apagada hasta completar toda la secuencia y verificar el comportamiento web y Android.
+El repositorio todavía escribe y lee cuerpos de mensaje en claro en las rutas actuales. El módulo `e2ee-crypto-engine.js` ya prepara una sesión Megolm y ofrece helpers para cifrar/descifrar payloads, pero los manejadores de chat todavía no los llaman. Este documento no activa E2EE. La función debe permanecer apagada hasta completar toda la secuencia y verificar el comportamiento web y Android.
 
 ## Esquemas y permisos que deben cambiar juntos
 
