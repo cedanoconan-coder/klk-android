@@ -7,13 +7,14 @@ Este cambio prepara un relay privado de claves y sobres cifrados para web y APK.
 La función `supabase/functions/e2ee-key-transport` implementa:
 
 - Registrar y consultar identidades públicas firmadas por dispositivo, solo para participantes del mismo chat/grupo.
-- Publicar lotes de claves Olm firmadas de un solo uso y una clave alternativa.
+- Publicar lotes de claves Olm firmadas de un solo uso (máximo 500 pendientes por dispositivo) y una clave alternativa.
+- Limitar solicitudes de reclamación por usuario y comprobar que tanto el dispositivo solicitante como el destinatario estén activos.
 - Reclamar una clave de un solo uso de forma atómica; si se agotan, devolver la clave alternativa e indicar que fue usada.
 - Enviar, consultar y confirmar sobres `m.room.encrypted` cifrados para dispositivos miembros del mismo chat/grupo.
 - Revocar un dispositivo; se eliminan sus claves pendientes y su bandeja.
 - Expirar sobres no confirmados a los 30 días y retirar sobres confirmados tras 30 días.
 
-La función verifica el token Firebase y consulta Firestore usando el mismo token del usuario para comprobar pertenencia a la conversación/grupo. No acepta eventos de bandeja en texto claro. Las tablas tienen RLS habilitado, carecen de políticas para clientes directos y solo la función con service role puede leerlas o escribirlas.
+La función verifica el token Firebase y consulta Firestore usando el mismo token del usuario para comprobar pertenencia a la conversación/grupo. Al recibir sobres vuelve a comprobar esa pertenencia y elimina los mensajes en cola que ya no correspondan a un chat/grupo accesible. No acepta eventos de bandeja en texto claro. Las tablas tienen RLS habilitado, carecen de políticas para clientes directos y solo la función con service role puede leerlas o escribirlas.
 
 ## Cliente web/APK
 
@@ -27,7 +28,7 @@ El código de este PR no modifica el proyecto alojado. Para habilitar el transpo
 
 ## Límites
 
-- El servidor valida la forma de los documentos firmados, pero la firma y confianza de la identidad deben verificarse en el motor criptográfico del cliente antes de usar las claves.
+- El servidor valida la forma de los documentos firmados, pero no comprueba matemáticamente sus firmas ni establece la confianza de identidad: el motor criptográfico del cliente debe verificar ambas antes de usar claves.
 - Este relay no cifra los mensajes directos/grupales guardados en Firestore ni los adjuntos en Supabase Storage.
-- La app no llama todavía al relay desde los chats, y la función/migración no están desplegadas.
+- La app expone el cliente de transporte autenticado para web y APK, pero todavía no lo llama desde los chats; además, la función/migración no están desplegadas.
 - E2EE permanece apagado hasta integrar la máquina de cifrado, el transporte de solicitudes y respuestas, el cifrado de archivos y todos los flujos en web/APK.
