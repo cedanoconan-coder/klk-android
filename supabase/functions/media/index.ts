@@ -64,6 +64,23 @@ async function verifyConversationMember(conversationId: string, token: string, u
   }
 }
 
+async function countConversationE2EEConsents(conversationId: string, token: string, members: string[]): Promise<number | null> {
+  let count = 0;
+  for (const memberUid of members) {
+    const url = `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents/conversations/${encodeURIComponent(conversationId)}/e2eeConsents/${encodeURIComponent(memberUid)}`;
+    try {
+      const response = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+      if (response.status === 404) continue;
+      if (!response.ok) return null;
+      const document = await response.json();
+      if (document?.fields?.protocol?.stringValue === "klk-e2ee-v1") count++;
+    } catch {
+      return null;
+    }
+  }
+  return count;
+}
+
 async function verifyStatusVisible(statusId: string, token: string, expectedOwnerUid: string, expectedPath: string): Promise<boolean> {
   if (!/^[A-Za-z0-9_-]{1,128}$/.test(statusId) ||
       !/^[A-Za-z0-9_-]{1,128}$/.test(expectedOwnerUid) || !token) return false;
@@ -115,7 +132,7 @@ Deno.serve(async (request) => {
   const authHeader = request.headers.get("Authorization") ?? "";
   const firebaseToken = authHeader.startsWith("Bearer ") ? authHeader.slice(7) : "";
 
-  let body: { action?: string; type?: string; size?: number; mimeType?: string; path?: string; conversationId?: string; statusId?: string };
+  let body: { action?: string; type?: string; size?: number; mimeType?: string; path?: string; conversationId?: string; statusId?: string; encrypted?: boolean };
   try {
     body = await request.json();
   } catch {
@@ -157,6 +174,13 @@ Deno.serve(async (request) => {
     } else if (body.conversationId) {
       const members = await verifyConversationMember(body.conversationId, firebaseToken, uid);
       if (!members) return reply(403, { error: "No perteneces a esta conversación privada." });
+      const consentCount = await countConversationE2EEConsents(body.conversationId, firebaseToken, members);
+      if (consentCount === null) return reply(503, { error: "No se pudo comprobar el modo de cifrado de la conversación." });
+      if (consentCount > 0 && consentCount < members.length) return reply(409, { error: "El cifrado está pendiente del otro participante." });
+      if (consentCount === members.length && body.encrypted !== true) return reply(409, { error: "Esta conversación requiere archivos cifrados antes de subirlos." });
+      if (body.encrypted === true && (consentCount !== members.length || type !== "file" || mimeType !== "application/octet-stream")) {
+        return reply(400, { error: "La solicitud de archivo cifrado no coincide con la seguridad de la conversación." });
+      }
       path = `dm/${body.conversationId}/${uid}/${crypto.randomUUID()}.${extension}`;
     } else {
       path = `${uid}/${crypto.randomUUID()}.${extension}`;
