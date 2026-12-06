@@ -1635,7 +1635,7 @@ document.getElementById("login").style.display="block";
   <h2>🦁 León · Asistente de KLK</h2>
   <p class="hint">Te ayuda a usar klk, revisar fallos y encontrar soluciones. La revisión automática solo aplica arreglos seguros; los cambios de servidor o código requieren pruebas.</p>
   <div class="assistantCard">
-   <p class="hint" id="assistantPrivacyNotice"><strong>Privacidad de León:</strong> al enviar una consulta a la IA externa configurada (OpenAI o Google Gemini), se envían tu pregunta y hasta ocho mensajes previos de León. Si pides un diagnóstico, también se envían indicadores técnicos y errores de conexión. Esto no incluye los chats de KLK. El proveedor aplica sus propias políticas y el uso puede generar costos para el proyecto. León pedirá tu autorización antes de enviar estos datos.</p>
+   <p class="hint" id="assistantPrivacyNotice"><strong>Privacidad de León:</strong> al enviar una consulta a la IA externa configurada (OpenAI o Google Gemini), se envían tu pregunta y hasta ocho mensajes previos de León. Si pides un diagnóstico, también se envían indicadores técnicos y errores de conexión. León no consulta ni adjunta automáticamente tus chats de KLK; si pegas su contenido en la consulta, sí se enviará. El proveedor aplica sus propias políticas y el uso puede generar costos para el proyecto. León pedirá tu autorización antes de enviar estos datos.</p>
    <button id="assistantConsentReset" type="button" class="secondary">Retirar autorización guardada para IA</button>
    <div class="aiActions">
     <button id="assistantDiagnose" type="button" class="secondary">🔎 Revisar y reparar</button>
@@ -4258,7 +4258,7 @@ async function klkEnsureAiPrivacyConsent(){
  try{saved=JSON.parse(localStorage.getItem(klkAiConsentKey())||"null");}catch(e){}
  if(saved&&saved.accepted===true&&saved.provider===provider&&saved.model===model)return;
  const name=provider==="openai"?"OpenAI":"Google Gemini";
- const consent=window.confirm("León enviará tu consulta y hasta ocho mensajes previos de León a "+name+(model?" ("+model+")":"")+". Si solicitaste un diagnóstico, también enviará indicadores técnicos y errores de conexión. No se envían los chats de KLK. El proveedor aplica sus propias políticas de datos y el uso puede generar costos al proyecto. ¿Autorizas este envío?");
+ const consent=window.confirm("León enviará tu consulta y hasta ocho mensajes previos de León a "+name+(model?" ("+model+")":"")+". Si solicitaste un diagnóstico, también enviará indicadores técnicos y errores de conexión. León no consulta ni adjunta automáticamente los chats de KLK; si pegas su contenido en la consulta, también se enviará. El proveedor aplica sus propias políticas de datos y el uso puede generar costos al proyecto. ¿Autorizas este envío?");
  if(!consent)throw new Error("No se envió tu consulta. No autorizaste compartirla con el proveedor de IA.");
  localStorage.setItem(klkAiConsentKey(),JSON.stringify({accepted:true,provider,model,acceptedAt:new Date().toISOString()}));
 }
