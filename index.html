@@ -2562,7 +2562,8 @@ $("e2eeVerifyAndConsent").addEventListener("click",async()=>{
  const button=$("e2eeVerifyAndConsent");button.disabled=true;$("e2eeConsentStatus").textContent="Verificando dispositivos y preparando el cifrado...";
  try{
   const security=await klkGetDmE2EESecurity(conversationId),scope={scopeType:"dm",scopeId:conversationId};
-  const code=await engine.getConversationVerificationCode({scope,memberUids:security.members});
+  const code=$("e2eeSafetyCode").textContent.trim();
+  if(!code)throw new Error("No se generó el código para comparar.");
   await engine.verifyConversationDevices({scope,memberUids:security.members,expectedCode:code});
   if(!security.acceptedUids.includes(user.uid)){
    await db.collection("conversations").doc(conversationId).collection("e2eeConsents").doc(user.uid).set({
@@ -2578,7 +2579,7 @@ $("e2eeVerifyAndConsent").addEventListener("click",async()=>{
   }
   await klkRefreshE2EESecurityModal();
  }catch(error){$("e2eeConsentStatus").textContent=error.message||"No se pudo completar la verificación. No se activó el cifrado.";}
- finally{button.disabled=false;}
+ finally{button.disabled=!$("e2eeCompareConfirmed").checked;}
 });
 
 function isAcceptedContact(uid) { return Boolean(peopleCache.has(uid)); }
