@@ -2498,7 +2498,15 @@ async function klkGetDmE2EESecurity(conversationId) {
  const ordered=[...members].sort();
  const consents=await Promise.all(ordered.map(uid=>db.collection("conversations").doc(conversationId).collection("e2eeConsents").doc(uid).get()));
  const acceptedUids=consents.map((snapshot,index)=>snapshot.exists&&snapshot.data().protocol==="klk-e2ee-v1"&&Boolean(snapshot.data().consentedAt)?ordered[index]:null).filter(Boolean);
- return {state:acceptedUids.length===0?"off":acceptedUids.length===2?"enabled":"pending",members:ordered,acceptedUids};
+ const deviceSetCodes=Object.fromEntries(consents.map((snapshot,index)=>[ordered[index],snapshot.exists&&typeof snapshot.data().deviceSetCode==="string"?snapshot.data().deviceSetCode:null]));
+ const codesMatch=acceptedUids.length===2&&/^[A-F0-9]{32}$/.test(deviceSetCodes[ordered[0]]||"")&&deviceSetCodes[ordered[0]]===deviceSetCodes[ordered[1]];
+ return {state:acceptedUids.length===0?"off":codesMatch?"enabled":"pending",members:ordered,acceptedUids,deviceSetCodes,codesMatch};
+}
+async function klkAssertE2EEDeviceSetCurrent(conversationId,security,engine) {
+ if(!engine||security.acceptedUids.length!==2||!security.codesMatch)throw new Error("Ambos teléfonos deben aceptar el mismo conjunto de dispositivos.");
+ const current=(await engine.getConversationVerificationCode({scope:{scopeType:"dm",scopeId:conversationId},memberUids:security.members})).replace(/[^A-F0-9]/gi,"").toUpperCase();
+ if(security.members.some(uid=>security.deviceSetCodes[uid]!==current))throw new Error("Cambió la lista de dispositivos. Compara el nuevo código y vuelve a aceptar antes de enviar.");
+ return current;
 }
 async function klkEncryptDmMessage(conversationId,payload) {
  const security=await klkGetDmE2EESecurity(conversationId);
@@ -2507,6 +2515,7 @@ async function klkEncryptDmMessage(conversationId,payload) {
  const engine=window.klkE2EECryptoEngine;
  if(!engine)throw new Error("Este chat tiene cifrado activado. Desbloquea primero la clave local.");
  const scope={scopeType:"dm",scopeId:conversationId};
+ await klkAssertE2EEDeviceSetCurrent(conversationId,security,engine);
  await engine.processToDeviceInbox({scope});
  const envelope=await engine.encryptRoomContent({scope,memberUids:security.members,eventType:"com.klk.message",content:payload});
  return {type:"encrypted",uid:auth.currentUser.uid,encryptionVersion:1,encryptedContent:envelope,deviceId:engine.deviceId};
@@ -2531,9 +2540,13 @@ async function klkRefreshE2EESecurityModal() {
   const code=await engine.getConversationVerificationCode({scope:{scopeType:"dm",scopeId:activeConversationId},memberUids:security.members});
   $("e2eeSafetyCode").textContent=code;
   $("e2eeCompareConfirmed").checked=false;$("e2eeVerifyAndConsent").disabled=true;
-  $("e2eeConsentStatus").textContent=security.acceptedUids.includes(auth.currentUser.uid)
-   ?"Este teléfono ya aceptó. Compara el código si agregaste dispositivos."
-   :"Compara cada bloque de este código con el otro teléfono antes de confirmar.";
+  const normalizedCode=code.replace(/[^A-F0-9]/gi,"").toUpperCase();
+  const codeCurrent=security.members.every(uid=>security.deviceSetCodes[uid]===normalizedCode);
+  $("e2eeConsentStatus").textContent=security.acceptedUids.length===2&&!codeCurrent
+   ?"Cambió la lista verificada. Compara este código y vuelve a aceptar en ambos teléfonos."
+   :security.acceptedUids.includes(auth.currentUser.uid)&&codeCurrent
+    ?"Este teléfono ya aceptó este conjunto de dispositivos."
+    :"Compara cada bloque de este código con el otro teléfono antes de confirmar.";
  }catch(error){$("e2eeSafetyCode").textContent="";$("e2eeConsentStatus").textContent=error.message||"No se pudo generar el código de seguridad.";}
 }
 const e2eeModal=$("e2eeSecurityModal");
@@ -2563,19 +2576,21 @@ $("e2eeVerifyAndConsent").addEventListener("click",async()=>{
  try{
   const security=await klkGetDmE2EESecurity(conversationId),scope={scopeType:"dm",scopeId:conversationId};
   const code=$("e2eeSafetyCode").textContent.trim();
-  if(!code)throw new Error("No se generó el código para comparar.");
+  const deviceSetCode=code.replace(/[^A-F0-9]/gi,"").toUpperCase();
+  if(!/^[A-F0-9]{32}$/.test(deviceSetCode))throw new Error("No se generó un código válido para comparar.");
   await engine.verifyConversationDevices({scope,memberUids:security.members,expectedCode:code});
-  if(!security.acceptedUids.includes(user.uid)){
+  if(!security.acceptedUids.includes(user.uid)||security.deviceSetCodes[user.uid]!==deviceSetCode){
    await db.collection("conversations").doc(conversationId).collection("e2eeConsents").doc(user.uid).set({
-    protocol:"klk-e2ee-v1",consentedAt:firebase.firestore.FieldValue.serverTimestamp()
-   });
+    protocol:"klk-e2ee-v1",deviceSetCode,consentedAt:firebase.firestore.FieldValue.serverTimestamp()
+   },{merge:true});
   }
   const next=await klkGetDmE2EESecurity(conversationId);
   if(next.state==="enabled"){
+   await klkAssertE2EEDeviceSetCurrent(conversationId,next,engine);
    await engine.prepareRoom({scope,memberUids:security.members});
-   $("e2eeConsentStatus").textContent="Los dos participantes aceptaron y verificaron los dispositivos.";
+   $("e2eeConsentStatus").textContent="Los dos participantes aceptaron y verificaron este conjunto de dispositivos.";
   }else{
-   $("e2eeConsentStatus").textContent="Este teléfono quedó verificado y tu consentimiento se guardó. Falta el otro participante.";
+   $("e2eeConsentStatus").textContent="Este teléfono quedó verificado y tu consentimiento se guardó. Falta la aceptación compatible del otro participante.";
   }
   await klkRefreshE2EESecurityModal();
  }catch(error){$("e2eeConsentStatus").textContent=error.message||"No se pudo completar la verificación. No se activó el cifrado.";}
@@ -3198,15 +3213,21 @@ function loadMessages() {
   window.klkMessageRecords = new Map();
   if (snapshot.empty) { $("messages").textContent = "Todavía no hay mensajes. ¡Envía el primero!";  return; }
   const hasEncryptedDocs=snapshot.docs.some(doc=>doc.data().type==="encrypted");
+  let encryptedDeviceSetCurrent=false;
   if(hasEncryptedDocs&&window.klkE2EECryptoEngine){
-   try{await window.klkE2EECryptoEngine.processToDeviceInbox({scope:{scopeType:"dm",scopeId:conversationId}});}
-   catch(error){console.warn("No se pudieron actualizar las claves del chat cifrado:",error);}
+   try{
+    const security=await klkGetDmE2EESecurity(conversationId);
+    await klkAssertE2EEDeviceSetCurrent(conversationId,security,window.klkE2EECryptoEngine);
+    await window.klkE2EECryptoEngine.processToDeviceInbox({scope:{scopeType:"dm",scopeId:conversationId}});
+    encryptedDeviceSetCurrent=true;
+   }catch(error){console.warn("No se puede validar la lista actual de dispositivos E2EE:",error);}
   }
   for (const doc of snapshot.docs.slice().reverse()) {
    if (activeConversationId !== conversationId) return;
    let data = doc.data({serverTimestamps:"estimate"});
    if(data.type==="encrypted"){
     const engine=window.klkE2EECryptoEngine;
+    if(!encryptedDeviceSetCurrent){const locked=document.createElement("div");locked.className="msg";locked.textContent="🔒 Cambió la lista verificada o falta consentimiento. Compara el nuevo código para continuar."; $("messages").appendChild(locked);continue;}
     if(!engine){const locked=document.createElement("div");locked.className="msg";locked.textContent="🔒 Mensaje cifrado. Desbloquea la clave local para leerlo."; $("messages").appendChild(locked);continue;}
     try{
      const scope={scopeType:"dm",scopeId:conversationId};
@@ -3663,6 +3684,7 @@ async function uploadMedia(file, type, durationSeconds = null) {
    const engine=window.klkE2EECryptoEngine;
    if(!engine)throw new Error("Este chat tiene cifrado activado. Desbloquea primero la clave local.");
    const attachmentScope={scopeType:"dm",scopeId:activeConversationId};
+   await klkAssertE2EEDeviceSetCurrent(activeConversationId,security,engine);
    await engine.processToDeviceInbox({scope:attachmentScope});
    encryptedAttachment=await engine.encryptAttachment({
     scope:attachmentScope,memberUids:security.members,file:uploadFile,
