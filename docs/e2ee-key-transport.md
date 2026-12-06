@@ -20,7 +20,9 @@ La función verifica el token Firebase y consulta Firestore usando el mismo toke
 
 `e2ee-key-transport.js` exporta `createE2EEKeyTransport`; `e2ee-crypto-engine.js` abre el `OlmMachine` de Matrix Rust Crypto y adapta operaciones `KeysUpload`, `KeysQuery`, `KeysClaim` y `ToDevice` al relay. La app expone `window.klkGetE2EEKeyTransport()` y `window.klkCreateE2EECryptoEngine()` después de iniciar sesión. El motor exige una clave local de almacén de 12 o más caracteres, nunca derivada de la contraseña/token de Firebase ni enviada al servidor.
 
-El adaptador puede publicar claves iniciales, vaciar solicitudes de esas cuatro clases y procesar la bandeja de sobres Olm con `receiveSyncChangesMsc4186`. Si el motor produce una operación no implementada, se detiene sin marcarla como enviada. El transporte sigue siendo una etapa: todavía no prepara las sesiones de sala, no cifra/descifra los documentos de mensaje ni los archivos y no está conectado a los manejadores de chat.
+El adaptador puede publicar claves iniciales, consultar dispositivos actuales, reclamar claves, procesar la bandeja de sobres Olm con `receiveSyncChangesMsc4186`, preparar sesiones de sala Megolm y cifrar/descifrar un objeto de contenido. Antes de distribuir una clave de sala exige que todos los dispositivos activos estén verificados, y vuelve a comprobar que la lista local de participantes coincide exactamente con la del chat/grupo en Firestore. Si el motor produce una operación no implementada, se detiene sin marcarla como enviada.
+
+Estos métodos todavía no están conectados a los manejadores de chat; no cambian el formato de mensajes Firestore ni cifran/descifran mensajes mostrados por la aplicación. El cifrado de adjuntos no está implementado. La interfaz para verificación interactiva y administración de la clave local tampoco está terminada.
 
 ## Despliegue requerido
 
