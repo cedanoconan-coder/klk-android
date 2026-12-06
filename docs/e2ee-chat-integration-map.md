@@ -47,7 +47,7 @@ Los puntos visibles en `index.html` incluyen `messagesCollection()`, el listener
 
 ## Estado
 
-El repositorio todavía escribe y lee cuerpos de mensaje en claro en las rutas actuales. El módulo `e2ee-crypto-engine.js` ya prepara sesiones Megolm, cifra/descifra payloads y ofrece cifrado de adjuntos con AES-256-GCM: la clave aleatoria, IV, huella y metadatos viajan dentro de un evento Megolm; Supabase recibe solo los bytes cifrados. Los manejadores de chat todavía no invocan estas operaciones ni descifran adjuntos al mostrarlos. Este documento no activa E2EE. La función debe permanecer apagada hasta completar la integración de todas las rutas y verificar web↔APK.
+La ruta de texto de chats directos ya consulta los consentimientos por participante y, cuando están ambos, cifra/descifra mediante Megolm. Si hay un consentimiento, bloquea los envíos nuevos en claro; Firestore acepta sobres cifrados y rechaza texto claro desde el primer consentimiento. Los consentimientos no tienen aún interfaz de usuario. Stickers, ubicación, reenvíos y archivos no se integraron como contenido cifrado; las rutas actuales de ubicación, stickers y subida de archivos se bloquean si comenzó el consentimiento. El motor sí ofrece cifrado de adjuntos con AES-256-GCM, pero falta conectarlo a Supabase y al renderizado. E2EE no está listo para activarse hasta completar verificación interactiva, recuperación de claves, todas las rutas y compatibilidad web↔APK.
 
 ## Esquemas y permisos que deben cambiar juntos
 
