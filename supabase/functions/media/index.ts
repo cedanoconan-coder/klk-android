@@ -64,26 +64,23 @@ async function verifyConversationMember(conversationId: string, token: string, u
   }
 }
 
-async function verifyStatusVisible(statusOwnerUid: string, token: string, requesterUid: string): Promise<boolean> {
-  if (!/^[A-Za-z0-9_-]{1,128}$/.test(statusOwnerUid) ||
-      !/^[A-Za-z0-9_-]{1,128}$/.test(requesterUid) || !token) return false;
+async function verifyStatusVisible(statusId: string, token: string, expectedOwnerUid: string, expectedPath: string): Promise<boolean> {
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(statusId) ||
+      !/^[A-Za-z0-9_-]{1,128}$/.test(expectedOwnerUid) || !token) return false;
   try {
-    const response = await fetch(`https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents:runQuery`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ structuredQuery: {
-        from: [{ collectionId: "statuses" }],
-        where: { fieldFilter: {
-          field: { fieldPath: "uid" }, op: "EQUAL",
-          value: { stringValue: statusOwnerUid }
-        }},
-        limit: 1
-      }})
-    });
+    const url = `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents/statuses/${encodeURIComponent(statusId)}`;
+    // This uses the caller's Firebase token, so Firestore rules still decide whether
+    // this specific status is visible to this person (including contact and block rules).
+    const response = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
     if (!response.ok) return false;
-    const rows = await response.json();
-    return Array.isArray(rows) && rows.some((row: any) =>
-      row.document?.fields?.uid?.stringValue === statusOwnerUid);
+    const document = await response.json();
+    const fields = document?.fields ?? {};
+    const expiresAt = fields.expiresAt?.timestampValue;
+    return fields.uid?.stringValue === expectedOwnerUid
+      && fields.storagePath?.stringValue === expectedPath
+      && ["image", "video"].includes(fields.type?.stringValue)
+      && typeof expiresAt === "string"
+      && Date.parse(expiresAt) > Date.now();
   } catch (error) {
     console.error("media status authorization failed:", String(error));
     return false;
@@ -118,7 +115,7 @@ Deno.serve(async (request) => {
   const authHeader = request.headers.get("Authorization") ?? "";
   const firebaseToken = authHeader.startsWith("Bearer ") ? authHeader.slice(7) : "";
 
-  let body: { action?: string; type?: string; size?: number; mimeType?: string; path?: string; conversationId?: string };
+  let body: { action?: string; type?: string; size?: number; mimeType?: string; path?: string; conversationId?: string; statusId?: string };
   try {
     body = await request.json();
   } catch {
@@ -198,9 +195,10 @@ Deno.serve(async (request) => {
       }
     } else if (path.startsWith("statuses/")) {
       const statusMatch = path.match(/^statuses\/([A-Za-z0-9_-]{1,128})\/[A-Za-z0-9-]{16,64}\.[a-z0-9]{1,8}$/i);
-      if (!statusMatch) return reply(403, { error: "Ruta de estado no válida." });
-      if (!(await verifyStatusVisible(statusMatch[1], firebaseToken, uid))) {
-        return reply(403, { error: "Este estado solo está disponible para los contactos del usuario." });
+      const statusId = typeof body.statusId === "string" ? body.statusId : "";
+      if (!statusMatch || !statusId) return reply(403, { error: "Ruta o estado no válido." });
+      if (!(await verifyStatusVisible(statusId, firebaseToken, statusMatch[1], path))) {
+        return reply(403, { error: "Este archivo no pertenece a un estado visible y vigente." });
       }
     } else if (path.split("/")[0] !== uid || !/^[^/]{1,128}\/[A-Za-z0-9-]{16,64}\.[a-z0-9]{1,8}$/i.test(path)) {
       return reply(403, { error: "Ruta de archivo no válida o sin permiso." });
