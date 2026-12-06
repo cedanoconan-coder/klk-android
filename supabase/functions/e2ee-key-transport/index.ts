@@ -139,8 +139,15 @@ function validateDeviceKeys(uid: string, deviceId: string, value: unknown): valu
 }
 
 function validateSignedOneTimeKey(uid: string, deviceId: string, keyId: string, value: unknown): value is JsonRecord {
-  if (!/^signed_curve25519:[A-Za-z0-9._=:-]{1,128}$/.test(keyId) || !isRecord(value)) return false;
+  if (!/^signed_curve25519:[A-Za-z0-9._=:-]{1,128}$/.test(keyId) || !isRecord(value) || value.fallback === true) return false;
   if (typeof value.key !== "string" || value.key.length < 1 || value.key.length > 256) return false;
+  const signature = value.signatures?.[uid]?.[`ed25519:${deviceId}`];
+  return typeof signature === "string" && signature.length > 0 && signature.length <= 1024;
+}
+
+function validateSignedFallbackKey(uid: string, deviceId: string, keyId: unknown, value: unknown): keyId is string {
+  if (typeof keyId !== "string" || !/^signed_curve25519:[A-Za-z0-9._=:-]{1,128}$/.test(keyId) || !isRecord(value)) return false;
+  if (value.fallback !== true || typeof value.key !== "string" || value.key.length < 1 || value.key.length > 256) return false;
   const signature = value.signatures?.[uid]?.[`ed25519:${deviceId}`];
   return typeof signature === "string" && signature.length > 0 && signature.length <= 1024;
 }
@@ -245,12 +252,36 @@ async function handleAction(admin: ReturnType<typeof createAdmin>, user: Authent
     return reply(200, { one_time_key_counts: { signed_curve25519: entries.length } });
   }
 
+  if (action === "upload-fallback-key") {
+    const deviceId = body.deviceId;
+    const keyId = body.keyId;
+    const keyData = body.keyData;
+    if (!validDeviceId(deviceId) || !validateSignedFallbackKey(user.uid, deviceId, keyId, keyData)) {
+      return reply(400, { error: "La clave alternativa firmada no es válida." });
+    }
+    const { data: device, error: deviceError } = await activeDevice(admin, user.uid, deviceId);
+    if (deviceError || !device) return reply(409, { error: "Registra primero las claves firmadas de este dispositivo." });
+
+    const { error } = await admin.from("e2ee_fallback_keys").upsert({
+      user_id: user.uid,
+      device_id: deviceId,
+      key_id: keyId,
+      key_data: keyData,
+      published_at: new Date().toISOString(),
+      used_at: null,
+    }, { onConflict: "user_id,device_id" });
+    if (error) return reply(503, { error: "No se pudo publicar la clave alternativa." });
+    return reply(200, { ok: true });
+  }
+
   if (action === "claim-one-time-key") {
     const scopeType = body.scopeType;
     const scopeId = body.scopeId;
     const ownerUid = body.ownerUid;
     const deviceId = body.deviceId;
-    if (!validScope(scopeType, scopeId) || !validUid(ownerUid) || !validDeviceId(deviceId)) {
+    const claimingDeviceId = body.claimingDeviceId;
+    if (!validScope(scopeType, scopeId) || !validUid(ownerUid) ||
+        !validDeviceId(deviceId) || !validDeviceId(claimingDeviceId)) {
       return reply(400, { error: "Solicitud de clave no válida." });
     }
     const members = await verifyScope(scopeType, scopeId, user);
@@ -263,7 +294,7 @@ async function handleAction(admin: ReturnType<typeof createAdmin>, user: Authent
       p_owner_uid: ownerUid,
       p_device_id: deviceId,
       p_claiming_uid: user.uid,
-      p_claiming_device_id: validDeviceId(body.claimingDeviceId) ? body.claimingDeviceId : "unknown",
+      p_claiming_device_id: claimingDeviceId,
     });
     if (error) return reply(503, { error: "No se pudo reclamar una clave de sesión." });
     if (!claimed) return reply(404, { error: "No quedan claves de un solo uso para ese dispositivo." });
@@ -274,6 +305,7 @@ async function handleAction(admin: ReturnType<typeof createAdmin>, user: Authent
         device_id: deviceId,
         key_id: claimed.key_id,
         key_data: claimed.key_data,
+        fallback_used: claimed.fallback_used === true,
       },
     });
   }
@@ -382,8 +414,11 @@ async function handleAction(admin: ReturnType<typeof createAdmin>, user: Authent
       .maybeSingle();
     if (error) return reply(503, { error: "No se pudo revocar el dispositivo." });
     if (!data) return reply(404, { error: "El dispositivo no existe o ya fue revocado." });
-    await admin.from("e2ee_inbox").delete()
-      .eq("recipient_uid", user.uid).eq("recipient_device_id", deviceId);
+    await Promise.all([
+      admin.from("e2ee_one_time_keys").delete().eq("user_id", user.uid).eq("device_id", deviceId),
+      admin.from("e2ee_fallback_keys").delete().eq("user_id", user.uid).eq("device_id", deviceId),
+      admin.from("e2ee_inbox").delete().eq("recipient_uid", user.uid).eq("recipient_device_id", deviceId),
+    ]);
     return reply(200, { ok: true });
   }
 
