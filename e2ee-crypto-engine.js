@@ -15,14 +15,18 @@ function requireValue(condition, message) {
 }
 
 function firebaseUidFromMatrixUserId(value) {
-  const match = /^@([A-Za-z0-9_-]{1,128}):klk\.local$/.exec(String(value));
-  if (!match) throw new Error("La identidad del dispositivo no corresponde a KLK.");
-  return match[1];
+  const match = /^@klk_([a-f0-9]{2,240}):klk\.local$/.exec(String(value));
+  if (!match || match[1].length % 2 !== 0) throw new Error("La identidad del dispositivo no corresponde a KLK.");
+  const bytes = new Uint8Array(match[1].match(/.{2}/g).map((part) => parseInt(part, 16)));
+  const uid = new TextDecoder().decode(bytes);
+  if (!/^[A-Za-z0-9_-]{1,120}$/.test(uid)) throw new Error("La identidad del dispositivo no corresponde a KLK.");
+  return uid;
 }
 
 function matrixUserId(uid) {
-  requireValue(/^[A-Za-z0-9_-]{1,128}$/.test(uid), "La cuenta de Firebase no es válida.");
-  return "@"+uid+":klk.local";
+  requireValue(/^[A-Za-z0-9_-]{1,120}$/.test(uid), "La cuenta de Firebase no es válida.");
+  const localpart = Array.from(new TextEncoder().encode(uid), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return "@klk_"+localpart+":klk.local";
 }
 
 function currentDeviceId(uid) {
@@ -70,7 +74,7 @@ export async function createKlkE2EECryptoEngine({
     STORE_PREFIX + ":" + firebaseUid + ":" + deviceId,
     storePassphrase
   );
-  const ownUid = firebaseUid;
+
   let closed = false;
   let requestQueue = Promise.resolve();
 
@@ -146,6 +150,7 @@ export async function createKlkE2EECryptoEngine({
   async function processToDevice(request, scope) {
     requireValue(scope && (scope.scopeType === "dm" || scope.scopeType === "group") && scope.scopeId,
       "El envío entre dispositivos necesita el chat o grupo activo.");
+    requireValue(request.event_type === "m.room.encrypted", "El motor intentó enviar un evento entre dispositivos que KLK todavía no admite.");
     const payload = parseJson(request.body, "El sobre entre dispositivos no es válido.");
     const recipients = payload.messages || {};
     for (const [matrixId, devices] of Object.entries(recipients)) {
