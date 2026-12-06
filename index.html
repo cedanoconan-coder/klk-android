@@ -1892,6 +1892,24 @@ function getSupabaseClient() {
  if (!supabaseClient) supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
  return supabaseClient;
 }
+// Cliente compartido de transporte E2EE para web y Capacitor.
+// El cifrado sigue desactivado hasta que OlmMachine gestione estas operaciones.
+let klkE2EEKeyTransportPromise = null;
+window.klkGetE2EEKeyTransport = function() {
+ if (!klkE2EEKeyTransportPromise) {
+  klkE2EEKeyTransportPromise = import("./e2ee-key-transport.js").then(({createE2EEKeyTransport}) =>
+   createE2EEKeyTransport({
+    supabaseUrl: SUPABASE_URL,
+    publishableKey: SUPABASE_PUBLISHABLE_KEY,
+    getFirebaseIdToken: async () => {
+     if (!auth?.currentUser) throw new Error("Inicia sesión para usar el transporte de claves.");
+     return await auth.currentUser.getIdToken();
+    }
+   })
+  );
+ }
+ return klkE2EEKeyTransportPromise;
+};
 const KLK_VAPID_PUBLIC_KEY = "BHfCXTC4j8dITGiGCSIgh-1w56AV7OMj1QLhVetlVqxXU6WUTNmsEqWbkRCYnh4k7TJT7vFYj3FGDlCxLPkNt7M";
 const KLK_PUSH_FUNCTION_URL = SUPABASE_URL + "/functions/v1/klk-push";
 let klkMessaging = null;
