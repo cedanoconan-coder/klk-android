@@ -318,6 +318,11 @@ export async function createKlkE2EECryptoEngine({
   async function prepareRoom({ scope, memberUids, rotate = false }) {
     ensureOpen();
     const members = normalizeMembers(scope, memberUids);
+    const membership = await keyTransport.listDeviceKeys(scope);
+    const authorizedMembers = Array.isArray(membership.member_uids) ? [...membership.member_uids].sort() : [];
+    requireValue(authorizedMembers.length === members.length &&
+      authorizedMembers.every((uid, index) => uid === members[index]),
+      "La lista de participantes del chat cambió. Actualiza la conversación antes de cifrar.");
     const room = await createRoomId(scope);
     const roomKey = String(room);
     return await withRoomLock(roomKey, async () => {
