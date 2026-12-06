@@ -1839,6 +1839,8 @@ document.getElementById("login").style.display="block";
       return;
     }
     const source=event.target&&event.target.src?event.target.src:"";
+    // Supabase is used for media; a CDN outage must not block sign-in or cover the login screen.
+    if(source){try{const url=new URL(source,location.href);if((url.hostname==="cdn.jsdelivr.net"||url.hostname==="unpkg.com")&&url.pathname.includes("/@supabase/supabase-js")){console.warn("KLK: CDN de Supabase no disponible",source);return;}}catch(error){}}
     // Google Auth loads this optional helper dynamically; offline failure must not interrupt cached chats.
     if(!event.message && source){
       try{const url=new URL(source,location.href);if(url.protocol==="https:"&&url.hostname==="apis.google.com"&&url.pathname==="/js/api.js"){console.warn("KLK: servicio auxiliar de Google no disponible",source);return;}}catch(error){console.warn("KLK: URL de recurso inválida",error);}
@@ -1862,7 +1864,16 @@ document.getElementById("login").style.display="block";
 <script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-messaging-compat.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+window.klkLoadSupabaseFallback=function(){
+ const fallback=document.createElement("script");
+ fallback.src="https://unpkg.com/@supabase/supabase-js@2";
+ fallback.async=true;
+ fallback.onerror=function(){console.warn("KLK: los CDN de Supabase no respondieron; las cargas de archivos no estarán disponibles hasta recuperar la conexión.");};
+ document.head.appendChild(fallback);
+};
+</script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" onerror="window.klkLoadSupabaseFallback()"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script>
 // Selector global disponible antes de ejecutar cualquier módulo clásico de KLK.
