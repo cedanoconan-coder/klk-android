@@ -48,12 +48,58 @@
     </dl>
   </section>
   <section class="card">
+    <h2>Prueba entre dos dispositivos</h2>
+    <p class="small"><strong>Demostración HPKE de un solo canal.</strong> Usa dos dispositivos y transfiere los paquetes manualmente por copiar/pegar. No uses datos personales. Esta prueba no es la mensajería E2EE final de KLK: no tiene ratchet de chat, persistencia, identidad de contacto ni envío de mensajes de KLK.</p>
+    <ol>
+      <li>En el dispositivo A, crea una invitación y copia su clave pública al dispositivo B.</li>
+      <li>En B, pega la clave pública, crea el saludo y envía el paquete al dispositivo A.</li>
+      <li>En A, acepta el saludo, escribe una respuesta y transfiere el paquete de regreso a B.</li>
+      <li>En ambos dispositivos, compara el código de seguridad por llamada o en persona. Si no coincide, cierra el canal.</li>
+      <li>Solo después de comparar, envía textos de prueba cifrados entre los dispositivos.</li>
+    </ol>
+    <button id="pairCreateInvite">A · Crear invitación de un solo uso</button>
+    <label for="pairPublicKey">A · Clave pública para compartir</label>
+    <textarea id="pairPublicKey" rows="3" readonly></textarea>
+    <label for="pairRemotePublicKey">B · Clave pública recibida de A</label>
+    <textarea id="pairRemotePublicKey" rows="3" autocapitalize="off" spellcheck="false"></textarea>
+    <label for="pairHelloText">B · Saludo de prueba</label>
+    <input id="pairHelloText" maxlength="160" value="Hola, esta es una prueba de cifrado">
+    <button id="pairCreateHello">B · Crear saludo cifrado</button>
+    <label for="pairHelloPacket">B → A · Paquete cifrado</label>
+    <textarea id="pairHelloPacket" rows="4" autocapitalize="off" spellcheck="false"></textarea>
+    <label for="pairIncomingHello">A · Paquete recibido de B</label>
+    <textarea id="pairIncomingHello" rows="4" autocapitalize="off" spellcheck="false"></textarea>
+    <button id="pairAcceptHello">A · Abrir saludo y crear respuesta</button>
+    <p id="pairDecryptedHello" class="small" aria-live="polite"></p>
+    <label for="pairReplyText">A · Respuesta de prueba</label>
+    <input id="pairReplyText" maxlength="160" value="Recibí tu mensaje">
+    <button id="pairCreateReply">A · Crear respuesta cifrada</button>
+    <label for="pairReplyPacket">A → B · Paquete cifrado</label>
+    <textarea id="pairReplyPacket" rows="4" autocapitalize="off" spellcheck="false"></textarea>
+    <label for="pairIncomingReply">B · Paquete recibido de A</label>
+    <textarea id="pairIncomingReply" rows="4" autocapitalize="off" spellcheck="false"></textarea>
+    <button id="pairFinishHandshake">B · Completar canal</button>
+    <p id="pairCheckCode" role="status" aria-live="polite"></p>
+    <hr>
+    <label for="pairMessageText">Texto de prueba</label>
+    <input id="pairMessageText" maxlength="500" placeholder="No escribas información personal">
+    <button id="pairSealMessage" disabled>Cifrar y preparar paquete</button>
+    <label for="pairMessagePacket">Paquete para el otro dispositivo</label>
+    <textarea id="pairMessagePacket" rows="4" readonly></textarea>
+    <label for="pairIncomingMessage">Paquete recibido del otro dispositivo</label>
+    <textarea id="pairIncomingMessage" rows="4" autocapitalize="off" spellcheck="false"></textarea>
+    <button id="pairOpenMessage" disabled>Abrir mensaje cifrado</button>
+    <p id="pairDecryptedMessage" class="small" aria-live="polite"></p>
+    <p id="pairStatus" role="status" aria-live="polite">Canal cerrado. Ningún dato se envía a un servidor.</p>
+    <button id="pairReset" class="secondary">Cerrar y borrar el canal temporal</button>
+  </section>
+  <section class="card">
     <h2>Qué demuestra y qué falta</h2>
     <ul>
       <li>Comprueba que el mismo paquete WebAssembly puede inicializarse en una página web y en el WebView de Capacitor.</li>
       <li>Abre un almacén IndexedDB con contraseña y genera una identidad de dispositivo sintética.</li>
-      <li>No demuestra intercambio de claves entre personas, cifrado de mensajes o archivos, ni protección de los chats actuales.</li>
-      <li>Para avanzar hacen falta el adaptador de transporte, la publicación y consulta de claves, los mensajes entre dispositivos y pruebas de interoperabilidad.</li>
+      <li>La prueba de dos dispositivos demuestra solo un canal HPKE temporal, después de comparar su código. No implementa la ratchet, la identidad permanente ni el cifrado de archivos que requiere el chat final.</li>
+      <li>Para el chat final faltan un protocolo de mensajería con ratchet, verificación de identidad, gestión de dispositivos, transporte de claves y revisión independiente.</li>
     </ul>
   </section>
   <script type="module" src="./main.js"></script>
