@@ -24,6 +24,13 @@ Preparar una única arquitectura de mensajería cifrada para la PWA web y la APK
 6. Una recuperación de dispositivo usa material que controla el usuario. No se promete recuperar mensajes si se pierde ese material; no se crea una clave maestra de servidor capaz de descifrarlos.
 7. Se evalúan por separado notificaciones, llamadas/subtítulos, León AI, búsqueda, exportación y copias de seguridad. Una función que envíe contenido a un proveedor externo necesita una explicación y consentimiento propios.
 
+## Candidato adicional en evaluación
+
+- [matrix-sdk-crypto-wasm](https://github.com/matrix-org/matrix-sdk-crypto-wasm) ofrece bindings WebAssembly para JavaScript y documenta que el motor de cifrado es una máquina de estado sin I/O de red. Eso lo hace técnicamente interesante para la PWA y la APK basada en WebView.
+- El motor pertenece al SDK de Matrix y su interfaz genera operaciones del protocolo Matrix. KLK usa Firebase/Firestore y Supabase, así que hace falta diseñar y revisar un adaptador de transporte y persistencia propio; no se puede instalar el paquete y asumir que los mensajes existentes quedan cifrados.
+- Matrix publica una auditoría independiente de vodozemac, su implementación Rust de Olm/Megolm. Esa auditoría no equivale a auditar el paquete WASM completo, su uso concreto en KLK, el adaptador de Firebase ni la gestión de claves de la app.
+- Siguiente paso técnico: validar la API, licencia, almacenamiento persistente en PWA/WebView y el ciclo de solicitudes cifradas en una rama aislada, sin conectar el prototipo al envío actual. No se selecciona todavía para producción.
+
 ## Migración
 
 Los mensajes ya guardados no se vuelven E2EE retroactivamente. Durante una migración, los mensajes antiguos seguirán sujetos al modelo actual; los nuevos solo podrán pasar al modo cifrado cuando ambos clientes soporten el mismo protocolo y la activación esté habilitada. No debe existir envío silencioso en claro cuando el usuario crea que el cifrado está activo.
