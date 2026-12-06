@@ -1,6 +1,6 @@
 # Prototipo de cifrado de extremo a extremo (E2EE)
 
-Estado: diseño y evaluación técnica. **El cifrado E2EE no está activo en KLK.** Los mensajes y archivos actuales siguen el flujo de almacenamiento existente; no se deben presentar como cifrados de extremo a extremo.
+Estado: prototipo local de generación y almacenamiento de claves, más diseño del transporte. **El cifrado E2EE no está activo en los chats de KLK.** Los mensajes y archivos actuales siguen el flujo de almacenamiento existente; no se deben presentar como cifrados de extremo a extremo.
 
 ## Objetivo
 
@@ -30,7 +30,9 @@ Preparar una única arquitectura de mensajería cifrada para la PWA web y la APK
 - El motor pertenece al SDK de Matrix, pero la API WASM expone `encryptRoomEvent`/`decryptRoomEvent` y una cola `outgoingRequests` que el cliente debe transportar y confirmar con `markRequestAsSent`. Su documentación Rust indica que el identificador de grupo puede ser un identificador único propio, no necesariamente una sala Matrix. Esto hace viable investigar un adaptador para Firebase/Supabase, pero KLK tendría que implementar publicación/consulta/solicitud de claves, mensajes entre dispositivos y entrega de respuestas; no basta con guardar ciphertext en Firestore. Referencias: [API OlmMachine](https://matrix-org.github.io/matrix-sdk-crypto-wasm/classes/OlmMachine.html) y [tutorial de solicitudes](https://matrix-org.github.io/matrix-rust-sdk/matrix_sdk_crypto/tutorial/index.html).
 - En web, el paquete requiere inicialización asíncrona, carga del WASM y almacenamiento persistente; la documentación recomienda IndexedDB. La PWA de KLK es actualmente HTML estático sin empaquetador, por lo que también hay que preparar distribución local y fijada del módulo/WASM para que web y Capacitor WebView carguen exactamente la misma versión sin depender de una CDN en tiempo de ejecución.
 - Matrix publica una auditoría independiente de vodozemac, su implementación Rust de Olm/Megolm. Esa auditoría no equivale a auditar el paquete WASM completo, su uso concreto en KLK, el adaptador de Firebase ni la gestión de claves de la app.
-- Siguiente paso técnico: construir una prueba aislada de carga/persistencia y adaptar el ciclo de solicitudes a un transporte de ensayo. No conectar todavía el prototipo al envío actual ni seleccionarlo para producción.
+- Prototipo actual: `e2ee-prototype/` inicializa el paquete fijado `@matrix-org/matrix-sdk-crypto-wasm@19.1.0` en un origen local, crea una identidad sintética y abre un almacén IndexedDB cifrado con una contraseña introducida por el usuario. El mismo código se empaqueta para GitHub Pages y para `www/e2ee-prototype/` de Capacitor. Solo muestra las claves públicas del dispositivo.
+- Límites de esta primera prueba: no crea sesiones entre dos personas, no cifra mensajes ni archivos, no publica claves, no llama a Firebase/Supabase y no altera chats. La contraseña de prueba no debe reutilizarse.
+- Siguiente paso técnico: prototipar entre dos dispositivos el intercambio de solicitudes/respuestas criptográficas y un transporte de ensayo protegido por reglas, sin conectar todavía el prototipo al envío actual ni seleccionarlo para producción.
 
 ## Migración
 
@@ -52,4 +54,4 @@ Los mensajes ya guardados no se vuelven E2EE retroactivamente. Durante una migra
 - [Signal libsignal](https://github.com/signalapp/libsignal): ofrece bindings para Android y componentes TypeScript/Node usados por sus clientes. No ofrece en su distribución oficial un binding de navegador listo para esta PWA; el soporte de Android por sí solo no satisface la base común.
 - [ts-mls](https://github.com/LukaJCB/ts-mls): implementa MLS en TypeScript y puede ejecutarse en navegador, pero su propio aviso indica que no ha recibido auditoría profesional. Además, se publicó el aviso de alta severidad [GHSA-gwp3-968w-m7gv](https://github.com/LukaJCB/ts-mls/security/advisories/GHSA-gwp3-968w-m7gv); no se adoptará hasta verificar una versión corregida y obtener una revisión adecuada.
 
-Por tanto, este cambio deja la función claramente apagada y establece criterios de selección. No incorpora todavía una biblioteca criptográfica ni modifica el formato actual de los mensajes.
+Por tanto, este cambio incorpora la biblioteca únicamente en un prototipo técnico aislado de generación/almacenamiento de claves. No conecta la biblioteca con los chats, no cifra el formato actual ni activa E2EE en KLK.
