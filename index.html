@@ -3120,7 +3120,7 @@ function loadMessages() {
     try{
      const scope={scopeType:"dm",scopeId:conversationId};
      const decoded=await engine.decryptRoomContent({scope,senderUid:data.uid,encryptedContent:data.encryptedContent?.content?.content});
-     if(!decoded.payload||typeof decoded.payload!=="object"||decoded.payload.type!=="text"||typeof decoded.payload.text!=="string"||decoded.payload.text.length<1||decoded.payload.text.length>2000)throw new Error("Contenido cifrado no válido.");
+     if(decoded.eventType!=="com.klk.message"||!decoded.payload||typeof decoded.payload!=="object"||decoded.payload.type!=="text"||typeof decoded.payload.text!=="string"||decoded.payload.text.length<1||decoded.payload.text.length>2000)throw new Error("Contenido cifrado no válido.");
      if(decoded.senderDevice&&String(decoded.senderDevice)!==data.deviceId)throw new Error("La identidad del dispositivo no coincide.");
      data={...data,...decoded.payload,type:"text"};
     }catch(error){
