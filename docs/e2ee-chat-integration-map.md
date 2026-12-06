@@ -40,3 +40,12 @@ Los puntos visibles en `index.html` incluyen `messagesCollection()`, el listener
 ## Estado
 
 El repositorio todavía escribe y lee cuerpos de mensaje en claro en las rutas actuales. Este documento es un mapa previo a integración; no activa E2EE. La función debe permanecer apagada hasta completar toda la secuencia y verificar el comportamiento web y Android.
+
+## Esquemas y permisos que deben cambiar juntos
+
+- `firestore.rules` valida el texto visible de mensajes directos, permite solo campos de contenido en claro y valida respuestas citadas como texto. La escritura cifrada requiere una nueva forma estricta, por ejemplo un sobre versionado `ciphertext`/algoritmo/identificador de dispositivo y metadatos de entrega mínimos. No se debe ampliar la regla a campos arbitrarios ni aceptar formatos en claro para mensajes marcados como cifrados.
+- Las reglas de `klkGroups/{groupId}/messages` solo aceptan `uid`, `text` y `createdAt`; el documento de grupo no permite actualmente cambios de membresía. La habilitación de grupos cifrados requiere reglas versionadas para sobres y una ceremonia explícita de rotación cuando se incorpore o retire a alguien.
+- `supabase/functions/media/index.ts` crea URLs firmadas tras comprobar membresía del chat. La autorización por miembro se conserva, pero el cargador deberá subir bytes ya cifrados y la función debe manejar el MIME genérico de ciphertext sin confiar en metadatos de archivo proporcionados por el cliente.
+- Clientes antiguos ya instalados conocen el esquema en claro. Durante despliegue gradual no se debe escribir ciphertext que esos clientes muestren vacío ni permitir que un cliente nuevo vuelva a enviar en claro. Una negociación explícita de capacidad/versión debe bloquear el chat con una explicación hasta que todos los dispositivos soporten el protocolo.
+
+Estos cambios de esquema, reglas y cliente forman una sola versión de protocolo. Publicar solo una parte puede romper el chat o revelar contenido y queda fuera de esta preparación.
