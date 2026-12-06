@@ -532,8 +532,16 @@ export async function createKlkE2EECryptoEngine({
       const decrypted = await machine.decryptRoomEvent(JSON.stringify(event), room, settings);
       const senderDevice = decrypted.senderDevice;
       try {
-        const payload = parseJson(decrypted.event, "El contenido descifrado no es JSON válido.");
-        return { payload, senderDevice: senderDevice ? String(senderDevice) : null };
+        const decryptedEvent = parseJson(decrypted.event, "El evento descifrado no es JSON válido.");
+        requireValue(typeof decryptedEvent.type === "string" && /^[A-Za-z0-9._-]{1,128}$/.test(decryptedEvent.type),
+          "El evento descifrado no tiene un tipo válido.");
+        requireValue(decryptedEvent.content && typeof decryptedEvent.content === "object" &&
+          !Array.isArray(decryptedEvent.content), "El evento descifrado no tiene contenido válido.");
+        return {
+          eventType: decryptedEvent.type,
+          payload: decryptedEvent.content,
+          senderDevice: senderDevice ? String(senderDevice) : null
+        };
       } finally {
         if (senderDevice && typeof senderDevice.free === "function") senderDevice.free();
         decrypted.free();
