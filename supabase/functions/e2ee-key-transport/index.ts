@@ -249,7 +249,33 @@ async function handleAction(admin: ReturnType<typeof createAdmin>, user: Authent
     const { error } = await admin.from("e2ee_one_time_keys")
       .upsert(rows, { onConflict: "user_id,device_id,key_id", ignoreDuplicates: true });
     if (error) return reply(503, { error: "No se pudieron publicar las claves de un solo uso." });
-    return reply(200, { one_time_key_counts: { signed_curve25519: entries.length } });
+    const { count, error: countError } = await admin.from("e2ee_one_time_keys")
+      .select("key_id", { count: "exact", head: true })
+      .eq("user_id", user.uid)
+      .eq("device_id", deviceId)
+      .is("claimed_at", null);
+    if (countError) return reply(503, { error: "No se pudo consultar el saldo de claves." });
+    return reply(200, { one_time_key_counts: { signed_curve25519: count ?? 0 } });
+  }
+
+  if (action === "get-key-counts") {
+    const deviceId = body.deviceId;
+    if (!validDeviceId(deviceId)) return reply(400, { error: "Identificador de dispositivo no válido." });
+    const { data: device, error: deviceError } = await activeDevice(admin, user.uid, deviceId);
+    if (deviceError || !device) return reply(409, { error: "El dispositivo no está activo." });
+
+    const [keys, fallback] = await Promise.all([
+      admin.from("e2ee_one_time_keys").select("key_id", { count: "exact", head: true })
+        .eq("user_id", user.uid).eq("device_id", deviceId).is("claimed_at", null),
+      admin.from("e2ee_fallback_keys").select("used_at")
+        .eq("user_id", user.uid).eq("device_id", deviceId).maybeSingle(),
+    ]);
+    if (keys.error || fallback.error) return reply(503, { error: "No se pudieron consultar los indicadores de claves." });
+    const unusedFallbackKeyTypes = fallback.data && !fallback.data.used_at ? ["signed_curve25519"] : [];
+    return reply(200, {
+      one_time_key_counts: { signed_curve25519: keys.count ?? 0 },
+      unused_fallback_key_types: unusedFallbackKeyTypes,
+    });
   }
 
   if (action === "upload-fallback-key") {
