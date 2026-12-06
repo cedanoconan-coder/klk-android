@@ -39,7 +39,7 @@ function isRecord(value: unknown): value is JsonRecord {
 }
 
 function validUid(value: unknown): value is string {
-  return typeof value === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(value);
+  return typeof value === "string" && /^[A-Za-z0-9_-]{1,120}$/.test(value);
 }
 
 function validDeviceId(value: unknown): value is string {
@@ -125,7 +125,8 @@ async function activeDevice(admin: ReturnType<typeof createAdmin>, uid: string, 
 }
 
 function matrixUserId(uid: string): string {
-  return "@"+uid+":klk.local";
+  const localpart = Array.from(new TextEncoder().encode(uid), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return "@klk_"+localpart+":klk.local";
 }
 
 function validateDeviceKeys(uid: string, deviceId: string, value: unknown): value is JsonRecord {
@@ -137,7 +138,7 @@ function validateDeviceKeys(uid: string, deviceId: string, value: unknown): valu
 
   const curve = value.keys[`curve25519:${deviceId}`];
   const ed = value.keys[`ed25519:${deviceId}`];
-  const signature = value.signatures[uid]?.[`ed25519:${deviceId}`];
+  const signature = value.signatures[matrixUserId(uid)]?.[`ed25519:${deviceId}`];
   return typeof curve === "string" && curve.length > 0 && curve.length <= 128 &&
     typeof ed === "string" && ed.length > 0 && ed.length <= 128 &&
     typeof signature === "string" && signature.length > 0 && signature.length <= 1024;
