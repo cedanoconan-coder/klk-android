@@ -1,0 +1,265 @@
+import {
+  initAsync,
+  OlmMachine,
+  UserId,
+  DeviceId,
+  DeviceLists,
+  RequestType
+} from "./e2ee-prototype/vendor/matrix-sdk-crypto-wasm/index.mjs";
+
+const STORE_PREFIX = "klk-e2ee-crypto-v1";
+const DEVICE_STORAGE_PREFIX = "klk-e2ee-device-v1";
+
+function requireValue(condition, message) {
+  if (!condition) throw new TypeError(message);
+}
+
+function firebaseUidFromMatrixUserId(value) {
+  const match = /^@([A-Za-z0-9_-]{1,128}):klk\.local$/.exec(String(value));
+  if (!match) throw new Error("La identidad del dispositivo no corresponde a KLK.");
+  return match[1];
+}
+
+function matrixUserId(uid) {
+  requireValue(/^[A-Za-z0-9_-]{1,128}$/.test(uid), "La cuenta de Firebase no es válida.");
+  return "@"+uid+":klk.local";
+}
+
+function currentDeviceId(uid) {
+  const key = DEVICE_STORAGE_PREFIX + ":" + uid;
+  let value = localStorage.getItem(key);
+  if (!value) {
+    value = "KLK-" + crypto.randomUUID().replaceAll("-", "").slice(0, 24).toUpperCase();
+    localStorage.setItem(key, value);
+  }
+  requireValue(/^[A-Za-z0-9._=:-]{1,128}$/.test(value), "El identificador local del dispositivo no es válido.");
+  return value;
+}
+
+function parseJson(value, message) {
+  try {
+    const parsed = JSON.parse(value);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error();
+    return parsed;
+  } catch {
+    throw new Error(message);
+  }
+}
+
+/**
+ * Opens Matrix Rust Crypto's OlmMachine with a local, encrypted IndexedDB store.
+ * Passphrase management belongs to the platform secure-storage/UI layer; it is
+ * deliberately never generated from Firebase credentials or sent to the relay.
+ */
+export async function createKlkE2EECryptoEngine({
+  firebaseUid,
+  storePassphrase,
+  keyTransport,
+  deviceId = currentDeviceId(firebaseUid)
+}) {
+  requireValue(typeof firebaseUid === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(firebaseUid), "Sesión KLK no válida.");
+  requireValue(typeof storePassphrase === "string" && storePassphrase.length >= 12, "Desbloquea el almacén cifrado con tu clave local.");
+  requireValue(keyTransport && typeof keyTransport.registerDevice === "function", "No está disponible el transporte de claves.");
+  requireValue(typeof DeviceLists === "function", "La versión del motor no admite las listas de dispositivos necesarias.");
+
+  await initAsync();
+  const account = matrixUserId(firebaseUid);
+  const machine = await OlmMachine.initialize(
+    new UserId(account),
+    new DeviceId(deviceId),
+    STORE_PREFIX + ":" + firebaseUid + ":" + deviceId,
+    storePassphrase
+  );
+  const ownUid = firebaseUid;
+  let closed = false;
+  let requestQueue = Promise.resolve();
+
+  function ensureOpen() {
+    if (closed) throw new Error("El motor de cifrado ya está cerrado.");
+  }
+
+  async function markSent(request, response) {
+    await machine.markRequestAsSent(request.id, request.type, JSON.stringify(response));
+  }
+
+  async function processKeysUpload(request) {
+    const payload = parseJson(request.body, "La solicitud de claves del motor no es válida.");
+    const publicKeys = payload.device_keys;
+    requireValue(publicKeys && publicKeys.user_id === account && publicKeys.device_id === deviceId,
+      "La identidad pública no corresponde a esta cuenta/dispositivo.");
+    await keyTransport.registerDevice({ deviceId, deviceKeys: publicKeys });
+
+    const oneTimeKeys = payload.one_time_keys || {};
+    if (Object.keys(oneTimeKeys).length) {
+      await keyTransport.uploadOneTimeKeys({ deviceId, oneTimeKeys });
+    }
+    const fallbackKeys = payload.fallback_keys || {};
+    for (const [keyId, keyData] of Object.entries(fallbackKeys)) {
+      await keyTransport.uploadFallbackKey({ deviceId, keyId, keyData });
+    }
+    const counts = await keyTransport.getKeyCounts({ deviceId });
+    return { one_time_key_counts: counts.one_time_key_counts || {} };
+  }
+
+  async function processKeysQuery(request, scope) {
+    requireValue(scope && (scope.scopeType === "dm" || scope.scopeType === "group") && scope.scopeId,
+      "La consulta de dispositivos necesita el chat o grupo activo.");
+    const requested = parseJson(request.body, "La consulta de dispositivos del motor no es válida.");
+    const requestedUsers = Object.keys(requested.device_keys || {});
+    const available = await keyTransport.listDeviceKeys(scope);
+    const result = {};
+    for (const matrixId of requestedUsers) {
+      const uid = firebaseUidFromMatrixUserId(matrixId);
+      if (available.device_keys?.[uid]) result[matrixId] = available.device_keys[uid];
+    }
+    return { device_keys: result, failures: {} };
+  }
+
+  async function processKeysClaim(request, scope) {
+    requireValue(scope && (scope.scopeType === "dm" || scope.scopeType === "group") && scope.scopeId,
+      "La reclamación de claves necesita el chat o grupo activo.");
+    const requested = parseJson(request.body, "La solicitud de claves de sesión no es válida.");
+    const oneTimeKeys = {};
+    const targets = requested.one_time_keys || {};
+    for (const [matrixId, devices] of Object.entries(targets)) {
+      const uid = firebaseUidFromMatrixUserId(matrixId);
+      oneTimeKeys[matrixId] = {};
+      for (const [targetDeviceId, algorithm] of Object.entries(devices || {})) {
+        requireValue(algorithm === "signed_curve25519", "El motor pidió un algoritmo de clave no admitido.");
+        const result = await keyTransport.claimOneTimeKey({
+          scopeType: scope.scopeType,
+          scopeId: scope.scopeId,
+          ownerUid: uid,
+          deviceId: targetDeviceId,
+          claimingDeviceId: deviceId
+        });
+        if (result.one_time_key) {
+          oneTimeKeys[matrixId][targetDeviceId] = {
+            [result.one_time_key.key_id]: result.one_time_key.key_data
+          };
+        }
+      }
+    }
+    return { one_time_keys: oneTimeKeys };
+  }
+
+  async function processToDevice(request, scope) {
+    requireValue(scope && (scope.scopeType === "dm" || scope.scopeType === "group") && scope.scopeId,
+      "El envío entre dispositivos necesita el chat o grupo activo.");
+    const payload = parseJson(request.body, "El sobre entre dispositivos no es válido.");
+    const recipients = payload.messages || {};
+    for (const [matrixId, devices] of Object.entries(recipients)) {
+      const recipientUid = firebaseUidFromMatrixUserId(matrixId);
+      for (const [recipientDeviceId, encryptedContent] of Object.entries(devices || {})) {
+        await keyTransport.sendToDevice({
+          scopeType: scope.scopeType,
+          scopeId: scope.scopeId,
+          senderDeviceId: deviceId,
+          recipientUid,
+          recipientDeviceId,
+          transactionId: request.id,
+          encryptedContent
+        });
+      }
+    }
+    return {};
+  }
+
+  async function dispatchRequest(request, scope) {
+    let response;
+    switch (request.type) {
+      case RequestType.KeysUpload:
+        response = await processKeysUpload(request);
+        break;
+      case RequestType.KeysQuery:
+        response = await processKeysQuery(request, scope);
+        break;
+      case RequestType.KeysClaim:
+        response = await processKeysClaim(request, scope);
+        break;
+      case RequestType.ToDevice:
+        response = await processToDevice(request, scope);
+        break;
+      default:
+        throw new Error("El motor generó una operación aún no implementada; se detuvo sin descartarla.");
+    }
+    await markSent(request, response);
+    return response;
+  }
+
+  function flushOutgoingRequests(scope) {
+    requestQueue = requestQueue.then(async () => {
+      ensureOpen();
+      const requests = await machine.outgoingRequests();
+      const results = [];
+      for (const request of requests) {
+        try {
+          results.push(await dispatchRequest(request, scope));
+        } finally {
+          if (typeof request.free === "function") request.free();
+        }
+      }
+      return results;
+    });
+    return requestQueue;
+  }
+
+  async function publishInitialKeys() {
+    ensureOpen();
+    await flushOutgoingRequests(null);
+    return keyTransport.getKeyCounts({ deviceId });
+  }
+
+  async function processToDeviceInbox({ limit = 50 } = {}) {
+    ensureOpen();
+    const page = await keyTransport.pollInbox({ deviceId, limit });
+    const events = (page.events || []).map((event) => ({
+      type: event.event_type,
+      sender: matrixUserId(event.sender_uid),
+      content: event.encrypted_content
+    }));
+    const counts = await keyTransport.getKeyCounts({ deviceId });
+    const oneTimeCounts = new Map([
+      ["signed_curve25519", Number(counts.one_time_key_counts?.signed_curve25519 || 0)]
+    ]);
+    const unusedFallback = new Set(counts.unused_fallback_key_types || []);
+    const processed = await machine.receiveSyncChangesMsc4186(
+      JSON.stringify(events),
+      new DeviceLists(),
+      oneTimeCounts,
+      unusedFallback
+    );
+    const ids = (page.events || []).map((event) => event.id);
+    if (ids.length) await keyTransport.acknowledgeInbox({ deviceId, ids });
+    return processed;
+  }
+
+  function identity() {
+    ensureOpen();
+    const keys = machine.identityKeys;
+    try {
+      return {
+        user_id: account,
+        device_id: deviceId,
+        curve25519: keys.curve25519.toBase64(),
+        ed25519: keys.ed25519.toBase64()
+      };
+    } finally {
+      keys.free();
+    }
+  }
+
+  return Object.freeze({
+    userId: account,
+    deviceId,
+    identity,
+    publishInitialKeys,
+    flushOutgoingRequests,
+    processToDeviceInbox,
+    close() {
+      if (closed) return;
+      closed = true;
+      machine.close();
+    }
+  });
+}
