@@ -143,7 +143,7 @@ begin
       and k.device_id = p_device_id
       and k.claimed_at is null
     order by k.created_at, k.key_id
-    for update of k skip locked
+    for update of k
     limit 1
   )
   update public.e2ee_one_time_keys k
