@@ -255,9 +255,10 @@ export async function createKlkE2EECryptoEngine({
   function withRoomLock(key, operation) {
     const previous = roomQueues.get(key) || Promise.resolve();
     const current = previous.then(operation, operation);
-    roomQueues.set(key, current.catch(() => {}));
+    const tail = current.catch(() => {});
+    roomQueues.set(key, tail);
     return current.finally(() => {
-      if (roomQueues.get(key) === current) roomQueues.delete(key);
+      if (roomQueues.get(key) === tail) roomQueues.delete(key);
     });
   }
 
@@ -270,19 +271,46 @@ export async function createKlkE2EECryptoEngine({
     return new RoomId("!klk_" + localpart + ":klk.local");
   }
 
-  function normalizeMembers(memberUids) {
+  function normalizeMembers(scope, memberUids) {
+    requireValue(scope && (scope.scopeType === "dm" || scope.scopeType === "group"),
+      "Tipo de conversación no válido.");
     requireValue(Array.isArray(memberUids), "Falta la lista actual de participantes.");
     const members = [...new Set(memberUids)];
-    const max = members.length <= 2 ? 2 : 50;
-    requireValue(members.length >= 2 && members.length <= max && members.includes(firebaseUid),
+    const validCount = scope.scopeType === "dm"
+      ? members.length === 2
+      : members.length >= 2 && members.length <= 50;
+    requireValue(validCount && members.includes(firebaseUid),
       "La lista de participantes de la conversación no es válida.");
     for (const uid of members) matrixUserId(uid);
     return members.sort();
   }
 
+  async function assertTrustedParticipants(memberUids) {
+    for (const uid of memberUids) {
+      const user = new UserId(matrixUserId(uid));
+      let userDevices;
+      try {
+        userDevices = await machine.getUserDevices(user);
+        const devices = userDevices.devices();
+        try {
+          const active = devices.filter((device) => !device.isDeleted());
+          if (!active.length) throw new Error("Un participante no tiene dispositivos E2EE activos.");
+          if (active.some((device) => !device.isVerified())) {
+            throw new Error("Verifica todos los dispositivos del chat antes de cifrar mensajes.");
+          }
+        } finally {
+          devices.forEach((device) => device.free());
+        }
+      } finally {
+        if (userDevices) userDevices.free();
+        user.free();
+      }
+    }
+  }
+
   async function prepareRoom({ scope, memberUids, rotate = false }) {
     ensureOpen();
-    const members = normalizeMembers(memberUids);
+    const members = normalizeMembers(scope, memberUids);
     const room = await createRoomId(scope);
     const roomKey = String(room);
     return await withRoomLock(roomKey, async () => {
@@ -292,26 +320,19 @@ export async function createKlkE2EECryptoEngine({
         if (rotate || membershipChanged) await machine.invalidateGroupSession(room);
 
         const trackedUsers = members.map((uid) => new UserId(matrixUserId(uid)));
-        try {
-          await machine.updateTrackedUsers(trackedUsers);
-        } finally {
-          trackedUsers.forEach((user) => user.free());
-        }
+        await machine.updateTrackedUsers(trackedUsers);
         await flushOutgoingRequests(scope);
 
         const sessionUsers = members.map((uid) => new UserId(matrixUserId(uid)));
-        try {
-          const claim = await machine.getMissingSessions(sessionUsers);
-          if (claim) {
-            try {
-              await dispatchRequest(claim, scope);
-            } finally {
-              if (typeof claim.free === "function") claim.free();
-            }
+        const claim = await machine.getMissingSessions(sessionUsers);
+        if (claim) {
+          try {
+            await dispatchRequest(claim, scope);
+          } finally {
+            if (typeof claim.free === "function") claim.free();
           }
-        } finally {
-          sessionUsers.forEach((user) => user.free());
         }
+        await assertTrustedParticipants(members);
 
         const shareUsers = members.map((uid) => new UserId(matrixUserId(uid)));
         const settings = new EncryptionSettings();
@@ -320,15 +341,19 @@ export async function createKlkE2EECryptoEngine({
           settings.algorithm = EncryptionAlgorithm.MegolmV1AesSha2;
           settings.sharingStrategy = sharing;
           const requests = await machine.shareRoomKey(room, shareUsers, settings);
-          for (const request of requests) {
-            try {
-              await dispatchRequest(request, scope);
-            } finally {
-              if (typeof request.free === "function") request.free();
+          try {
+            for (const request of requests) {
+              try {
+                await dispatchRequest(request, scope);
+              } finally {
+                if (typeof request.free === "function") request.free();
+              }
             }
+          } catch (error) {
+            await machine.invalidateGroupSession(room);
+            throw error;
           }
         } finally {
-          shareUsers.forEach((user) => user.free());
           settings.free();
           sharing.free();
         }
