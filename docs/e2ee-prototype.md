@@ -27,9 +27,10 @@ Preparar una única arquitectura de mensajería cifrada para la PWA web y la APK
 ## Candidato adicional en evaluación
 
 - [matrix-sdk-crypto-wasm](https://github.com/matrix-org/matrix-sdk-crypto-wasm) ofrece bindings WebAssembly para JavaScript y documenta que el motor de cifrado es una máquina de estado sin I/O de red. Eso lo hace técnicamente interesante para la PWA y la APK basada en WebView.
-- El motor pertenece al SDK de Matrix y su interfaz genera operaciones del protocolo Matrix. KLK usa Firebase/Firestore y Supabase, así que hace falta diseñar y revisar un adaptador de transporte y persistencia propio; no se puede instalar el paquete y asumir que los mensajes existentes quedan cifrados.
+- El motor pertenece al SDK de Matrix, pero la API WASM expone operaciones de cifrado/descifrado de salas y una cola de solicitudes salientes que el cliente debe transportar y confirmar. Su documentación indica que el identificador de grupo no tiene que ser necesariamente un ID de sala Matrix. Esto permite evaluar un adaptador sin sustituir Firebase/Supabase, pero requiere mapear con seguridad publicación/consulta/solicitud de claves, mensajes de dispositivo a dispositivo y respuestas; no basta con guardar ciphertext en Firestore.
+- En web, el paquete requiere inicialización asíncrona, carga del WASM y almacenamiento persistente; la documentación recomienda IndexedDB. La PWA de KLK es actualmente HTML estático sin empaquetador, por lo que también hay que preparar distribución local y fijada del módulo/WASM para que web y Capacitor WebView carguen exactamente la misma versión sin depender de una CDN en tiempo de ejecución.
 - Matrix publica una auditoría independiente de vodozemac, su implementación Rust de Olm/Megolm. Esa auditoría no equivale a auditar el paquete WASM completo, su uso concreto en KLK, el adaptador de Firebase ni la gestión de claves de la app.
-- Siguiente paso técnico: validar la API, licencia, almacenamiento persistente en PWA/WebView y el ciclo de solicitudes cifradas en una rama aislada, sin conectar el prototipo al envío actual. No se selecciona todavía para producción.
+- Siguiente paso técnico: construir una prueba aislada de carga/persistencia y adaptar el ciclo de solicitudes a un transporte de ensayo. No conectar todavía el prototipo al envío actual ni seleccionarlo para producción.
 
 ## Migración
 
