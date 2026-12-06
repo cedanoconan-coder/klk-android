@@ -14,6 +14,7 @@ const MAX_BODY_BYTES = 1024 * 1024;
 const MAX_DEVICE_KEY_BYTES = 16 * 1024;
 const MAX_ONE_TIME_KEYS = 100;
 const MAX_PENDING_INBOX = 500;
+const MAX_ACTIVE_DEVICES = 10;
 const MAX_INBOX_BATCH = 50;
 const MAX_CIPHERTEXT_BYTES = 64 * 1024;
 const firebaseKeys = createRemoteJWKSet(
@@ -184,6 +185,17 @@ async function handleAction(admin: ReturnType<typeof createAdmin>, user: Authent
       return reply(409, { error: "Este dispositivo fue revocado; crea un identificador de dispositivo nuevo." });
     }
 
+    if (!existing.data) {
+      const { count, error: deviceCountError } = await admin.from("e2ee_devices")
+        .select("device_id", { count: "exact", head: true })
+        .eq("user_id", user.uid)
+        .is("revoked_at", null);
+      if (deviceCountError) return reply(503, { error: "No se pudo comprobar el límite de dispositivos." });
+      if ((count ?? 0) >= MAX_ACTIVE_DEVICES) {
+        return reply(429, { error: "Alcanzaste el límite de dispositivos activos para esta cuenta." });
+      }
+    }
+
     const curve = deviceKeys.keys[`curve25519:${deviceId}`];
     const ed = deviceKeys.keys[`ed25519:${deviceId}`];
     if (existing.data &&
@@ -323,7 +335,8 @@ async function handleAction(admin: ReturnType<typeof createAdmin>, user: Authent
       p_claiming_device_id: claimingDeviceId,
     });
     if (error) return reply(503, { error: "No se pudo reclamar una clave de sesión." });
-    if (!claimed) return reply(404, { error: "No quedan claves de un solo uso para ese dispositivo." });
+    if (claimed?.rate_limited === true) return reply(429, { error: "Se alcanzó el límite temporal de solicitudes de claves." });
+    if (!claimed) return reply(404, { error: "No quedan claves de un solo uso ni clave alternativa para ese dispositivo." });
 
     return reply(200, {
       one_time_key: {
