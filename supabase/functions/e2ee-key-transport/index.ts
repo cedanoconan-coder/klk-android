@@ -375,6 +375,10 @@ async function handleAction(admin: ReturnType<typeof createAdmin>, user: Authent
     const { data: recipient, error: recipientError } = await activeDevice(admin, recipientUid, recipientDeviceId);
     if (senderError || !sender) return reply(409, { error: "El dispositivo remitente no está activo." });
     if (recipientError || !recipient) return reply(404, { error: "El dispositivo destinatario no está activo." });
+    if (encryptedContent.sender_key !== sender.curve25519_key ||
+        !Object.hasOwn(encryptedContent.ciphertext, recipient.curve25519_key)) {
+      return reply(400, { error: "El sobre no coincide con las claves públicas de los dispositivos." });
+    }
 
     const pending = await admin.from("e2ee_inbox").select("id", { count: "exact", head: true })
       .eq("recipient_uid", recipientUid)
