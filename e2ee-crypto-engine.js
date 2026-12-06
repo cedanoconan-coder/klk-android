@@ -479,8 +479,10 @@ export async function createKlkE2EECryptoEngine({
     requireValue(ciphertext && typeof ciphertext.arrayBuffer === "function" &&
       Number.isSafeInteger(ciphertext.size) && ciphertext.size >= 16 && ciphertext.size <= 21 * 1024 * 1024,
       "El archivo cifrado no es válido o supera el límite.");
-    const { payload } = await decryptRoomContent({ scope, senderUid, encryptedContent });
-    requireValue(payload.version === 1 && payload.algorithm === "AES-256-GCM" &&
+    const decryptedEvent = await decryptRoomContent({ scope, senderUid, encryptedContent });
+    const { payload, senderDevice } = decryptedEvent;
+    requireValue(decryptedEvent.eventType === "com.klk.attachment" &&
+      payload.version === 1 && payload.algorithm === "AES-256-GCM" &&
       Number.isSafeInteger(payload.size) && payload.size > 0 && payload.size <= 20 * 1024 * 1024,
       "Los metadatos del archivo cifrado no son válidos.");
     const keyBytes = base64ToBytes(payload.key, "La clave del archivo está dañada.");
@@ -504,8 +506,11 @@ export async function createKlkE2EECryptoEngine({
     const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", plaintext));
     requireValue(digest.every((value, index) => value === expectedDigest[index]),
       "La huella del archivo descifrado no coincide.");
+    const blob = new Blob([plaintext], { type: payload.mimeType || "application/octet-stream" });
+    plaintext.fill(0);
     return {
-      blob: new Blob([plaintext], { type: payload.mimeType || "application/octet-stream" }),
+      blob,
+      senderDevice,
       metadata: {
         name: typeof payload.name === "string" ? payload.name : "archivo",
         mimeType: typeof payload.mimeType === "string" ? payload.mimeType : "application/octet-stream",
