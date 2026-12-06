@@ -232,13 +232,15 @@ pairNodes.acceptHello.addEventListener("click", withPairAction(async () => {
 pairNodes.createReply.addEventListener("click", withPairAction(async () => {
   if (!pair.recipientUnidirectional) throw new Error("Aún no se ha abierto el saludo.");
   if (pair.recipientEstablished) pair.recipientEstablished.free();
-  const result = pair.recipientUnidirectional.establishBidirectionalChannel(
+  const unidirectional = pair.recipientUnidirectional;
+  const result = unidirectional.establishBidirectionalChannel(
     pairNodes.replyText.value.slice(0, 160),
     AAD_REPLY
   );
+  unidirectional.free();
   pair.recipientEstablished = result.channel;
   writePacket(pairNodes.replyPacket, "reply", result.initialResponse);
-  pairNodes.recipientUnidirectional = null;
+  pair.recipientUnidirectional = null;
   showCheckCode(pair.recipientEstablished);
   showPairStatus("Respuesta cifrada preparada en A. Transfiérela a B para completar el canal.");
 }));
