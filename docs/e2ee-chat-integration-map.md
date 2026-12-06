@@ -42,12 +42,12 @@ Los puntos visibles en `index.html` incluyen `messagesCollection()`, el listener
 - Antes de subir, `encryptAttachment()` cifra los bytes con una clave AES-256-GCM nueva por archivo y un IV de 96 bits.
 - El motor cifra con Megolm la clave, IV, SHA-256, nombre, MIME, tamaño y duración opcional. El mensaje Firestore debe guardar este sobre, nunca esos metadatos en claro.
 - Supabase recibe un `Blob` `application/octet-stream` con ciphertext. La descarga debe obtener esos bytes y pasarlos a `decryptAttachment()`; el helper valida autenticación GCM, tamaño y huella antes de devolver un Blob con su MIME original.
-- Límite actual: 20 MB de contenido original y 21 MB de ciphertext. El cifrado y descifrado cargan el archivo completo en memoria; falta adaptar streaming o límites si se amplían los tamaños.
+- Límite actual: la función de subida acepta hasta 20 MB de ciphertext; AES-GCM añade 16 bytes, así que el contenido útil máximo es 16 bytes menos que ese límite. El cifrado y descifrado cargan el archivo completo en memoria.
 - Estas funciones son parte del motor, aún no están conectadas a subida, descarga ni renderizado. No se debe marcar una conversación E2EE ni anunciar archivos cifrados hasta integrar esas rutas en web y APK.
 
 ## Estado
 
-La ruta de texto de chats directos ya consulta los consentimientos por participante y, cuando están ambos, cifra/descifra mediante Megolm. Si hay un consentimiento, bloquea los envíos nuevos en claro; Firestore acepta sobres cifrados y rechaza texto claro desde el primer consentimiento. Los consentimientos no tienen aún interfaz de usuario. Stickers, ubicación, reenvíos y archivos no se integraron como contenido cifrado; las rutas actuales de ubicación, stickers y subida de archivos se bloquean si comenzó el consentimiento. El motor sí ofrece cifrado de adjuntos con AES-256-GCM, pero falta conectarlo a Supabase y al renderizado. E2EE no está listo para activarse hasta completar verificación interactiva, recuperación de claves, todas las rutas y compatibilidad web↔APK.
+Texto, stickers y ubicaciones en chats directos ya consultan los consentimientos por participante y, cuando están ambos, cifra/descifra mediante Megolm. Los adjuntos directos se cifran con AES-256-GCM antes de subirlos a Supabase; su clave, IV, huella y metadatos viajan dentro de un evento Megolm, y el cliente descarga y descifra localmente. Si existe un solo consentimiento, Firestore rechaza contenido en claro y la función media bloquea cargas sin la marca de ciphertext. Los consentimientos aún no tienen interfaz de usuario. Reenvíos y grupos cifrados todavía no están integrados. E2EE no está listo para activarse hasta completar la interfaz de consentimiento/verificación, recuperación de claves, migración de todas las rutas y compatibilidad web↔APK.
 
 ## Esquemas y permisos que deben cambiar juntos
 
