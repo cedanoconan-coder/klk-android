@@ -449,8 +449,12 @@ service cloud.firestore {
             isConversationE2EE(conversationId)
             && isConversationMember(conversationId)
             && validMessageExpiry(conversationId)
-            && request.resource.data.keys().hasOnly(['type','uid','createdAt','encryptionVersion','encryptedContent','deviceId','expiresAt'])
+            && request.resource.data.keys().hasOnly(['type','uid','createdAt','encryptionVersion','encryptedContent','deviceId','expiresAt','attachmentStoragePath'])
             && request.resource.data.keys().hasAll(['type','uid','createdAt','encryptionVersion','encryptedContent','deviceId'])
+            && (!request.resource.data.keys().hasAny(['attachmentStoragePath'])
+              || (request.resource.data.attachmentStoragePath is string
+                && request.resource.data.attachmentStoragePath.matches('dm/' + conversationId + '/[^/]+/[^/]+')
+                && request.resource.data.attachmentStoragePath.size() <= 512))
             && request.resource.data.type == 'encrypted'
             && request.resource.data.uid == request.auth.uid
             && request.resource.data.encryptionVersion == 1
