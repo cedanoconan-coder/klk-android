@@ -22,7 +22,7 @@ La función verifica el token Firebase y consulta Firestore usando el mismo toke
 
 El adaptador puede publicar claves iniciales, consultar dispositivos actuales, reclamar claves, procesar la bandeja de sobres Olm con `receiveSyncChangesMsc4186`, preparar sesiones de sala Megolm y cifrar/descifrar un objeto de contenido. Antes de distribuir una clave de sala exige que todos los dispositivos activos estén verificados, y vuelve a comprobar que la lista local de participantes coincide exactamente con la del chat/grupo en Firestore. Si el motor produce una operación no implementada, se detiene sin marcarla como enviada.
 
-Estos métodos todavía no están conectados a los manejadores de chat; no cambian el formato de mensajes Firestore ni cifran/descifran mensajes mostrados por la aplicación. El cifrado de adjuntos no está implementado. La interfaz para verificación interactiva y administración de la clave local tampoco está terminada.
+Los chats directos web/APK ya llaman al motor para texto, stickers, ubicaciones y adjuntos. Antes de cifrar, el usuario desbloquea el almacén, compara un código de seguridad y acepta el conjunto de dispositivos; ambos participantes deben aceptar el mismo código. Si cambia el conjunto, el chat se bloquea hasta verificar de nuevo. La interfaz también permite retirar el consentimiento; esto bloquea el chat cifrado y nunca lo degrada a texto claro.
 
 ## Despliegue requerido
 
@@ -30,7 +30,9 @@ El código de este PR no modifica el proyecto alojado. Para habilitar el transpo
 
 ## Límites
 
-- El servidor valida la forma de los documentos firmados, pero no comprueba matemáticamente sus firmas ni establece la confianza de identidad. La integración de verificación y aprobación de cada dispositivo queda pendiente antes de compartir claves de sala.
-- Este relay no cifra los mensajes directos/grupales guardados en Firestore ni los adjuntos en Supabase Storage.
-- El módulo cliente de transporte y el adaptador Olm están preparados para web/APK, pero los chats todavía no los invocan; la función/migración tampoco están desplegadas.
-- E2EE permanece apagado hasta completar verificación de identidades/dispositivos, sesiones Olm/Megolm de sala, escrituras y lecturas cifradas en las rutas reales, adjuntos cifrados, gestión segura de la clave local, soporte de operaciones criptográficas restantes y pruebas entre web y APK.
+- La confianza del SDK es local a cada dispositivo. El código de seguridad lo comparan los usuarios por un canal independiente; el relay no puede garantizar que la comparación se hizo correctamente.
+- La lista de cifrado actual cubre mensajes directos. Reenvíos y grupos cifrados siguen pendientes.
+- No hay recuperación de la identidad ni de las claves de sala. El almacén tiene contraseña local, pero perderla o perder el dispositivo puede impedir leer mensajes anteriores. No exportamos secretos privados sin un mecanismo de transferencia verificada y backup de claves de sala.
+- Retirar el consentimiento deja el chat bloqueado. No se permite volver a enviar en claro en esa conversación.
+- Supabase Klk-familia está pausado en este momento. La migración y la Edge Function están en el repositorio, pero no se pueden desplegar ni verificar contra el proyecto alojado mientras esté inactivo.
+- E2EE sigue apagado como función pública hasta reactivar el proyecto, desplegar el relay, validar intercambio web↔APK en dos teléfonos y completar recuperación/revisión independiente.
