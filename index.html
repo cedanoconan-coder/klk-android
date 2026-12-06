@@ -3126,6 +3126,7 @@ function loadMessages() {
      const rawEncryptedContent=data.encryptedContent?.content?.content;
      const decoded=await engine.decryptRoomContent({scope,senderUid:data.uid,encryptedContent:rawEncryptedContent});
      if(decoded.senderDevice&&String(decoded.senderDevice)!==data.deviceId)throw new Error("La identidad del dispositivo no coincide.");
+     if(activeConversationId!==conversationId)return;
      if(decoded.eventType==="com.klk.message"){
       const payload=decoded.payload;
       if(!payload||typeof payload!=="object"||!["text","sticker","location"].includes(payload.type))throw new Error("Contenido cifrado no válido.");
@@ -3586,7 +3587,7 @@ async function uploadMedia(file, type, durationSeconds = null) {
   const response = await fetch(SUPABASE_URL + "/functions/v1/media", {
    method: "POST",
    headers: { "Content-Type": "application/json", "apikey": SUPABASE_PUBLISHABLE_KEY, "Authorization": "Bearer " + idToken },
-   body: JSON.stringify({ action: "create-upload", type: encryptedAttachment ? "file" : type, size: uploadFile.size, mimeType, ...(activeConversationId ? {conversationId:activeConversationId} : {}) })
+   body: JSON.stringify({ action: "create-upload", type: encryptedAttachment ? "file" : type, size: uploadFile.size, mimeType, ...(activeConversationId ? {conversationId:activeConversationId} : {}), ...(encryptedAttachment ? {encrypted:true} : {}) })
   });
   const signed = await response.json().catch(() => ({}));
   if (!response.ok || !signed.path || !signed.token) throw new Error(signed.error || "No se pudo preparar la carga en Supabase.");
