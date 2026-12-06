@@ -408,6 +408,113 @@ export async function createKlkE2EECryptoEngine({
     }
   }
 
+
+  function bytesToBase64(bytes) {
+    let binary = "";
+    for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+      binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+    }
+    return btoa(binary);
+  }
+
+  function base64ToBytes(value, message) {
+    requireValue(typeof value === "string" && value.length <= 128, message);
+    try {
+      const binary = atob(value);
+      return Uint8Array.from(binary, (character) => character.charCodeAt(0));
+    } catch {
+      throw new Error(message);
+    }
+  }
+
+  /**
+   * Encrypts a file with a fresh AES-256-GCM key, then encrypts that key and
+   * non-sensitive file metadata inside the room's Megolm event. Only ciphertext
+   * bytes are returned for upload; the server never receives the AES key.
+   */
+  async function encryptAttachment({ scope, memberUids, file, metadata = {}, rotate = false }) {
+    ensureOpen();
+    requireValue(file && typeof file.arrayBuffer === "function" && Number.isSafeInteger(file.size),
+      "El archivo seleccionado no es válido.");
+    requireValue(file.size > 0 && file.size <= 20 * 1024 * 1024,
+      "El archivo cifrado debe pesar entre 1 byte y 20 MB.");
+    const plaintext = new Uint8Array(await file.arrayBuffer());
+    const keyBytes = crypto.getRandomValues(new Uint8Array(32));
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const key = await crypto.subtle.importKey("raw", keyBytes, { name: "AES-GCM" }, false, ["encrypt"]);
+    const ciphertext = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, plaintext));
+    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", plaintext));
+    const safeMetadata = {
+      name: typeof metadata.name === "string" ? metadata.name.slice(0, 255) : "archivo",
+      mimeType: typeof metadata.mimeType === "string" ? metadata.mimeType.slice(0, 128) : "application/octet-stream",
+      size: plaintext.byteLength,
+      ...(Number.isFinite(metadata.duration) && metadata.duration >= 0 ? { duration: metadata.duration } : {})
+    };
+    const keyEnvelope = await encryptRoomContent({
+      scope,
+      memberUids,
+      eventType: "com.klk.attachment",
+      content: {
+        version: 1,
+        algorithm: "AES-256-GCM",
+        key: bytesToBase64(keyBytes),
+        iv: bytesToBase64(iv),
+        sha256: bytesToBase64(digest),
+        ...safeMetadata
+      },
+      rotate
+    });
+    keyBytes.fill(0);
+    plaintext.fill(0);
+    return {
+      blob: new Blob([ciphertext], { type: "application/octet-stream" }),
+      encryptedContent: keyEnvelope,
+      ciphertextSize: ciphertext.byteLength,
+      metadata: { ...safeMetadata, mimeType: "application/octet-stream" }
+    };
+  }
+
+  async function decryptAttachment({ scope, senderUid, encryptedContent, ciphertext }) {
+    ensureOpen();
+    requireValue(ciphertext && typeof ciphertext.arrayBuffer === "function" &&
+      Number.isSafeInteger(ciphertext.size) && ciphertext.size >= 16 && ciphertext.size <= 21 * 1024 * 1024,
+      "El archivo cifrado no es válido o supera el límite.");
+    const { payload } = await decryptRoomContent({ scope, senderUid, encryptedContent });
+    requireValue(payload.version === 1 && payload.algorithm === "AES-256-GCM" &&
+      Number.isSafeInteger(payload.size) && payload.size > 0 && payload.size <= 20 * 1024 * 1024,
+      "Los metadatos del archivo cifrado no son válidos.");
+    const keyBytes = base64ToBytes(payload.key, "La clave del archivo está dañada.");
+    const iv = base64ToBytes(payload.iv, "El vector del archivo está dañado.");
+    const expectedDigest = base64ToBytes(payload.sha256, "La huella del archivo está dañada.");
+    requireValue(keyBytes.length === 32 && iv.length === 12 && expectedDigest.length === 32,
+      "Los parámetros de cifrado del archivo no son válidos.");
+    const key = await crypto.subtle.importKey("raw", keyBytes, { name: "AES-GCM" }, false, ["decrypt"]);
+    keyBytes.fill(0);
+    let plaintext;
+    try {
+      plaintext = new Uint8Array(await crypto.subtle.decrypt(
+        { name: "AES-GCM", iv },
+        key,
+        await ciphertext.arrayBuffer()
+      ));
+    } catch {
+      throw new Error("No se pudo autenticar o descifrar el archivo.");
+    }
+    requireValue(plaintext.byteLength === payload.size, "El tamaño del archivo descifrado no coincide.");
+    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", plaintext));
+    requireValue(digest.every((value, index) => value === expectedDigest[index]),
+      "La huella del archivo descifrado no coincide.");
+    return {
+      blob: new Blob([plaintext], { type: payload.mimeType || "application/octet-stream" }),
+      metadata: {
+        name: typeof payload.name === "string" ? payload.name : "archivo",
+        mimeType: typeof payload.mimeType === "string" ? payload.mimeType : "application/octet-stream",
+        size: payload.size,
+        ...(Number.isFinite(payload.duration) ? { duration: payload.duration } : {})
+      }
+    };
+  }
+
   async function decryptRoomContent({ scope, senderUid, encryptedContent }) {
     ensureOpen();
     requireValue(encryptedContent && typeof encryptedContent === "object" &&
@@ -462,6 +569,8 @@ export async function createKlkE2EECryptoEngine({
     prepareRoom,
     encryptRoomContent,
     decryptRoomContent,
+    encryptAttachment,
+    decryptAttachment,
     close() {
       if (closed) return;
       closed = true;
