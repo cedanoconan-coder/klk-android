@@ -34,5 +34,5 @@ El código de este PR no modifica el proyecto alojado. Para habilitar el transpo
 - La lista de cifrado actual cubre mensajes directos. Reenvíos y grupos cifrados siguen pendientes.
 - No hay recuperación de la identidad ni de las claves de sala. El almacén tiene contraseña local, pero perderla o perder el dispositivo puede impedir leer mensajes anteriores. No exportamos secretos privados sin un mecanismo de transferencia verificada y backup de claves de sala.
 - Retirar el consentimiento deja el chat bloqueado. No se permite volver a enviar en claro en esa conversación.
-- Supabase Klk-familia está pausado en este momento. La migración y la Edge Function están en el repositorio, pero no se pueden desplegar ni verificar contra el proyecto alojado mientras esté inactivo.
+- Supabase Klk-familia está pausado y la organización gratuita tiene una restricción de servicio. El intento de restauración fue rechazado por Supabase; solo podrá restaurarse cuando se levante la restricción o al cambiar a un plan pago. La migración y la Edge Function están en el repositorio, pero no se pueden desplegar ni verificar contra el proyecto alojado todavía.
 - E2EE sigue apagado como función pública hasta reactivar el proyecto, desplegar el relay, validar intercambio web↔APK en dos teléfonos y completar recuperación/revisión independiente.
