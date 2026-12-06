@@ -295,7 +295,14 @@ export async function createKlkE2EECryptoEngine({
         try {
           const active = devices.filter((device) => !device.isDeleted());
           if (!active.length) throw new Error("Un participante no tiene dispositivos E2EE activos.");
-          if (active.some((device) => !device.isVerified())) {
+          const untrusted = active.some((device) => {
+            const id = device.deviceId;
+            const idText = String(id);
+            if (id && typeof id.free === "function") id.free();
+            const isCurrentDevice = uid === firebaseUid && idText === deviceId;
+            return !isCurrentDevice && !device.isCrossSigningTrusted();
+          });
+          if (untrusted) {
             throw new Error("Verifica todos los dispositivos del chat antes de cifrar mensajes.");
           }
         } finally {
@@ -369,10 +376,12 @@ export async function createKlkE2EECryptoEngine({
   async function encryptRoomContent({ scope, memberUids, eventType = "com.klk.message", content, rotate = false }) {
     requireValue(typeof eventType === "string" && /^[A-Za-z0-9._-]{1,128}$/.test(eventType), "Tipo de contenido no válido.");
     requireValue(content && typeof content === "object" && !Array.isArray(content), "El contenido del mensaje no es válido.");
+    const plaintext = JSON.stringify(content);
+    requireValue(plaintext.length <= 256 * 1024, "El contenido cifrado supera el límite permitido.");
     await prepareRoom({ scope, memberUids, rotate });
     const room = await createRoomId(scope);
     try {
-      const encrypted = await machine.encryptRoomEvent(room, eventType, JSON.stringify(content));
+      const encrypted = await machine.encryptRoomEvent(room, eventType, plaintext);
       const encryptedContent = parseJson(encrypted, "El motor no devolvió un sobre cifrado válido.");
       requireValue(encryptedContent.algorithm === "m.megolm.v1.aes-sha2", "El motor devolvió un algoritmo no admitido.");
       return {
@@ -389,7 +398,8 @@ export async function createKlkE2EECryptoEngine({
   async function decryptRoomContent({ scope, senderUid, encryptedContent }) {
     ensureOpen();
     requireValue(encryptedContent && typeof encryptedContent === "object" &&
-      encryptedContent.algorithm === "m.megolm.v1.aes-sha2", "El mensaje no contiene un sobre Megolm válido.");
+      encryptedContent.algorithm === "m.megolm.v1.aes-sha2" &&
+      JSON.stringify(encryptedContent).length <= 256 * 1024, "El mensaje no contiene un sobre Megolm válido.");
     const room = await createRoomId(scope);
     const settings = new DecryptionSettings(TrustRequirement.CrossSigned);
     try {
@@ -400,11 +410,12 @@ export async function createKlkE2EECryptoEngine({
         content: encryptedContent
       };
       const decrypted = await machine.decryptRoomEvent(JSON.stringify(event), room, settings);
+      const senderDevice = decrypted.senderDevice;
       try {
         const payload = parseJson(decrypted.event, "El contenido descifrado no es JSON válido.");
-        const info = decrypted.shieldState(true);
-        return { payload, senderDevice: decrypted.senderDevice ? String(decrypted.senderDevice) : null, shieldState: String(info) };
+        return { payload, senderDevice: senderDevice ? String(senderDevice) : null };
       } finally {
+        if (senderDevice && typeof senderDevice.free === "function") senderDevice.free();
         decrypted.free();
       }
     } finally {
