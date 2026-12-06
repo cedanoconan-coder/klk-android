@@ -418,7 +418,25 @@ async function handleAction(admin: ReturnType<typeof createAdmin>, user: Authent
       .order("created_at", { ascending: true })
       .limit(limit);
     if (error) return reply(503, { error: "No se pudieron recibir los sobres pendientes." });
-    return reply(200, { events: data ?? [] });
+    const events = data ?? [];
+    const scopes = [...new Map(events.map((event) => [
+      event.scope_type + ":" + event.scope_id,
+      { scopeType: event.scope_type, scopeId: event.scope_id },
+    ])).values()];
+    const checks = await Promise.all(scopes.map(async (scope) => ({
+      key: scope.scopeType + ":" + scope.scopeId,
+      allowed: Boolean(await verifyScope(scope.scopeType, scope.scopeId, user)),
+    })));
+    const allowedScopes = new Set(checks.filter((check) => check.allowed).map((check) => check.key));
+    const allowedEvents = events.filter((event) => allowedScopes.has(event.scope_type + ":" + event.scope_id));
+    const staleIds = events.filter((event) => !allowedScopes.has(event.scope_type + ":" + event.scope_id)).map((event) => event.id);
+    if (staleIds.length) {
+      await admin.from("e2ee_inbox").delete()
+        .eq("recipient_uid", user.uid)
+        .eq("recipient_device_id", deviceId)
+        .in("id", staleIds);
+    }
+    return reply(200, { events: allowedEvents });
   }
 
   if (action === "ack-inbox") {
