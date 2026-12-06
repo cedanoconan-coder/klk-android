@@ -215,7 +215,7 @@ export async function createKlkE2EECryptoEngine({
     return keyTransport.getKeyCounts({ deviceId });
   }
 
-  async function processToDeviceInbox({ limit = 50 } = {}) {
+  async function processToDeviceInbox({ limit = 50, scope = null } = {}) {
     ensureOpen();
     const page = await keyTransport.pollInbox({ deviceId, limit });
     const events = (page.events || []).map((event) => ({
@@ -234,9 +234,14 @@ export async function createKlkE2EECryptoEngine({
       oneTimeCounts,
       unusedFallback
     );
+    const processedCount = processed.length;
+    for (const item of processed) {
+      if (item && typeof item.free === "function") item.free();
+    }
     const ids = (page.events || []).map((event) => event.id);
     if (ids.length) await keyTransport.acknowledgeInbox({ deviceId, ids });
-    return processed;
+    await flushOutgoingRequests(scope);
+    return { processedCount };
   }
 
   function identity() {
