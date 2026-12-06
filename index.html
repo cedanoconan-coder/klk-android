@@ -1824,6 +1824,17 @@ document.getElementById("login").style.display="block";
    <button id="e2eeWithdrawConsent" type="button" hidden style="background:#fff0f0;color:#8b1e1e">Retirar mi consentimiento y bloquear el chat cifrado</button>
    <p id="e2eeConsentStatus" role="status" aria-live="polite"></p>
   </section>
+  <section id="e2eeRecoveryPanel" hidden style="margin-top:14px;padding:14px;border:1px solid #cbd8d1;border-radius:12px">
+   <h3>Respaldo cifrado de claves de mensajes</h3>
+   <p>La copia permite recuperar claves de mensajes anteriores en esta cuenta. No recupera la identidad del teléfono. El archivo y la frase deben guardarse por separado; quien obtenga ambos podrá leer las conversaciones cifradas incluidas.</p>
+   <label for="e2eeRecoveryPassphrase"><strong>Frase para proteger la copia (mínimo 16 caracteres)</strong></label>
+   <input id="e2eeRecoveryPassphrase" type="password" minlength="16" maxlength="256" autocomplete="new-password" placeholder="Usa una frase distinta y larga">
+   <button id="e2eeExportRecovery" type="button">Descargar copia cifrada</button>
+   <label for="e2eeRecoveryFile"><strong>Recuperar desde una copia</strong></label>
+   <input id="e2eeRecoveryFile" type="file" accept="application/json,.json">
+   <button id="e2eeImportRecovery" type="button">Recuperar claves de mensajes</button>
+   <p id="e2eeRecoveryStatus" role="status" aria-live="polite"></p>
+  </section>
  </section>
 </div>
 <div id="biometricLock" role="dialog" aria-modal="true" aria-label="Desbloquear Klk" style="display:none;position:fixed;z-index:1000;inset:0;background:#f7faf8;color:#15211d;align-items:center;justify-content:center;padding:24px;text-align:center"><div style="width:min(100%,360px);padding:26px;background:#fff;border-radius:22px;box-shadow:0 12px 40px #0002"><div style="font-size:48px">🔐</div><h2>Klk está bloqueado</h2><p class="hint">Confirma tu identidad con la huella, rostro o método seguro configurado en tu teléfono.</p><button id="unlockBiometric" type="button">Desbloquear Klk</button><p id="biometricLockStatus" class="hint" role="status" aria-live="polite"></p></div></div>
@@ -2536,7 +2547,7 @@ async function klkRefreshE2EESecurityModal() {
  catch(error){$("e2eeVaultStatus").textContent=error.message||"No se pudo consultar la conversación.";panel.hidden=true;return;}
  $("e2eeVaultStatus").textContent=security.state==="enabled"?"Los dos participantes aceptaron el cifrado.":security.state==="pending"?"La aceptación está pendiente o fue retirada. El chat queda bloqueado y no vuelve a texto claro.":"El chat todavía usa su modo actual hasta que ambos acepten.";
  if(!engine){panel.hidden=true;passphrase.hidden=false;$("e2eeUnlockLocal").hidden=false;return;}
- passphrase.hidden=true;$("e2eeUnlockLocal").hidden=true;panel.hidden=false;
+ passphrase.hidden=true;$("e2eeUnlockLocal").hidden=true;panel.hidden=false;$("e2eeRecoveryPanel").hidden=false;
  $("e2eeConsentStatus").textContent="Actualizando la lista de dispositivos...";
  try{
   const code=await engine.getConversationVerificationCode({scope:{scopeType:"dm",scopeId:activeConversationId},memberUids:security.members});
@@ -2572,6 +2583,33 @@ $("e2eeUnlockLocal").addEventListener("click",async()=>{
  finally{$("e2eeUnlockLocal").disabled=false;}
 });
 $("e2eeCompareConfirmed").addEventListener("change",()=>{$("e2eeVerifyAndConsent").disabled=!$("e2eeCompareConfirmed").checked;});
+$("e2eeExportRecovery").addEventListener("click",async()=>{
+ const engine=window.klkE2EECryptoEngine,password=$("e2eeRecoveryPassphrase").value,button=$("e2eeExportRecovery");
+ if(!engine)return;
+ if(password.length<16){$("e2eeRecoveryStatus").textContent="Usa una frase distinta de al menos 16 caracteres.";return;}
+ button.disabled=true;$("e2eeRecoveryStatus").textContent="Cifrando las claves de mensajes en este teléfono...";
+ try{
+  const encrypted=await engine.exportEncryptedRoomKeyBackup(password);
+  const blob=new Blob([encrypted],{type:"application/json"});
+  const url=URL.createObjectURL(blob),link=document.createElement("a");
+  link.href=url;link.download="klk-claves-cifradas-"+new Date().toISOString().slice(0,10)+".json";
+  document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  $("e2eeRecoveryStatus").textContent="Copia cifrada descargada. Guarda el archivo y la frase en lugares separados.";
+ }catch(error){$("e2eeRecoveryStatus").textContent=error.message||"No se pudo crear la copia cifrada.";}
+ finally{button.disabled=false;$("e2eeRecoveryPassphrase").value="";}
+});
+$("e2eeImportRecovery").addEventListener("click",async()=>{
+ const engine=window.klkE2EECryptoEngine,file=$("e2eeRecoveryFile").files?.[0],password=$("e2eeRecoveryPassphrase").value,button=$("e2eeImportRecovery");
+ if(!engine)return;
+ if(!file){$("e2eeRecoveryStatus").textContent="Selecciona primero el archivo de respaldo.";return;}
+ if(password.length<16){$("e2eeRecoveryStatus").textContent="Escribe la frase usada para cifrar la copia (mínimo 16 caracteres).";return;}
+ button.disabled=true;$("e2eeRecoveryStatus").textContent="Descifrando y recuperando claves en este teléfono...";
+ try{
+  await engine.importEncryptedRoomKeyBackup(password,await file.text());
+  $("e2eeRecoveryStatus").textContent="Claves de mensajes recuperadas en este almacén. Verifica este teléfono antes de usar chats cifrados.";
+ }catch(error){$("e2eeRecoveryStatus").textContent=error.message||"No se pudo recuperar la copia.";}
+ finally{button.disabled=false;$("e2eeRecoveryPassphrase").value="";$("e2eeRecoveryFile").value="";}
+});
 $("e2eeWithdrawConsent").addEventListener("click",async()=>{
  const user=auth&&auth.currentUser,conversationId=activeConversationId;
  if(!user||!conversationId||!confirm("Retirarás tu aceptación. El chat cifrado quedará bloqueado para ambos y no cambiará a texto claro. ¿Continuar?"))return;
