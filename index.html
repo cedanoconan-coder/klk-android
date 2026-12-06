@@ -3575,8 +3575,10 @@ async function uploadMedia(file, type, durationSeconds = null) {
   if(security.state==="enabled"){
    const engine=window.klkE2EECryptoEngine;
    if(!engine)throw new Error("Este chat tiene cifrado activado. Desbloquea primero la clave local.");
+   const attachmentScope={scopeType:"dm",scopeId:activeConversationId};
+   await engine.processToDeviceInbox({scope:attachmentScope});
    encryptedAttachment=await engine.encryptAttachment({
-    scope:{scopeType:"dm",scopeId:activeConversationId},memberUids:security.members,file:uploadFile,
+    scope:attachmentScope,memberUids:security.members,file:uploadFile,
     metadata:{name:uploadFile.name||"archivo",mimeType,duration:durationSeconds}
    });
    uploadFile=encryptedAttachment.blob;
