@@ -242,7 +242,7 @@ async function handleAction(admin: ReturnType<typeof createAdmin>, user: Authent
       deviceKeys[row.user_id] ??= {};
       deviceKeys[row.user_id][row.device_id] = row.device_keys;
     }
-    return reply(200, { device_keys: deviceKeys, failures: {} });
+    return reply(200, { device_keys: deviceKeys, member_uids: members, failures: {} });
   }
 
   if (action === "upload-one-time-keys") {
