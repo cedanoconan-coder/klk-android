@@ -1821,6 +1821,7 @@ document.getElementById("login").style.display="block";
    <p id="e2eeSafetyCode" style="font-family:monospace;font-size:18px;line-height:1.8;word-break:break-word;font-weight:700"></p>
    <label style="display:flex;align-items:flex-start;gap:8px"><input id="e2eeCompareConfirmed" type="checkbox" style="width:auto;min-width:20px;margin:3px 0"><span>Comparé los ocho bloques en ambos teléfonos y coinciden.</span></label>
    <button id="e2eeVerifyAndConsent" type="button" disabled>Verificar este teléfono y aceptar</button>
+   <button id="e2eeWithdrawConsent" type="button" hidden style="background:#fff0f0;color:#8b1e1e">Retirar mi consentimiento y bloquear el chat cifrado</button>
    <p id="e2eeConsentStatus" role="status" aria-live="polite"></p>
   </section>
  </section>
@@ -2497,10 +2498,11 @@ async function klkGetDmE2EESecurity(conversationId) {
  if(!Array.isArray(members)||members.length!==2||!members.includes(user.uid))throw new Error("La lista de participantes no es válida.");
  const ordered=[...members].sort();
  const consents=await Promise.all(ordered.map(uid=>db.collection("conversations").doc(conversationId).collection("e2eeConsents").doc(uid).get()));
- const acceptedUids=consents.map((snapshot,index)=>snapshot.exists&&snapshot.data().protocol==="klk-e2ee-v1"&&Boolean(snapshot.data().consentedAt)?ordered[index]:null).filter(Boolean);
+ const acceptedUids=consents.map((snapshot,index)=>snapshot.exists&&snapshot.data().protocol==="klk-e2ee-v1"&&Boolean(snapshot.data().consentedAt)&&!snapshot.data().consentRevokedAt?ordered[index]:null).filter(Boolean);
+ const hasConsentRecords=consents.some(snapshot=>snapshot.exists);
  const deviceSetCodes=Object.fromEntries(consents.map((snapshot,index)=>[ordered[index],snapshot.exists&&typeof snapshot.data().deviceSetCode==="string"?snapshot.data().deviceSetCode:null]));
  const codesMatch=acceptedUids.length===2&&/^[A-F0-9]{32}$/.test(deviceSetCodes[ordered[0]]||"")&&deviceSetCodes[ordered[0]]===deviceSetCodes[ordered[1]];
- return {state:acceptedUids.length===0?"off":codesMatch?"enabled":"pending",members:ordered,acceptedUids,deviceSetCodes,codesMatch};
+ return {state:!hasConsentRecords?"off":codesMatch?"enabled":"pending",members:ordered,acceptedUids,deviceSetCodes,codesMatch,hasConsentRecords};
 }
 async function klkAssertE2EEDeviceSetCurrent(conversationId,security,engine) {
  if(!engine||security.acceptedUids.length!==2||!security.codesMatch)throw new Error("Ambos teléfonos deben aceptar el mismo conjunto de dispositivos.");
@@ -2532,7 +2534,7 @@ async function klkRefreshE2EESecurityModal() {
  let security;
  try{security=await klkGetDmE2EESecurity(activeConversationId);}
  catch(error){$("e2eeVaultStatus").textContent=error.message||"No se pudo consultar la conversación.";panel.hidden=true;return;}
- $("e2eeVaultStatus").textContent=security.state==="enabled"?"Los dos participantes aceptaron el cifrado.":security.state==="pending"?"Hay una aceptación pendiente. El envío en claro está bloqueado.":"El chat todavía usa su modo actual hasta que ambos acepten.";
+ $("e2eeVaultStatus").textContent=security.state==="enabled"?"Los dos participantes aceptaron el cifrado.":security.state==="pending"?"La aceptación está pendiente o fue retirada. El chat queda bloqueado y no vuelve a texto claro.":"El chat todavía usa su modo actual hasta que ambos acepten.";
  if(!engine){panel.hidden=true;passphrase.hidden=false;$("e2eeUnlockLocal").hidden=false;return;}
  passphrase.hidden=true;$("e2eeUnlockLocal").hidden=true;panel.hidden=false;
  $("e2eeConsentStatus").textContent="Actualizando la lista de dispositivos...";
@@ -2540,6 +2542,7 @@ async function klkRefreshE2EESecurityModal() {
   const code=await engine.getConversationVerificationCode({scope:{scopeType:"dm",scopeId:activeConversationId},memberUids:security.members});
   $("e2eeSafetyCode").textContent=code;
   $("e2eeCompareConfirmed").checked=false;$("e2eeVerifyAndConsent").disabled=true;
+  $("e2eeWithdrawConsent").hidden=!security.acceptedUids.includes(auth.currentUser.uid);
   const normalizedCode=code.replace(/[^A-F0-9]/gi,"").toUpperCase();
   const codeCurrent=security.members.every(uid=>security.deviceSetCodes[uid]===normalizedCode);
   $("e2eeConsentStatus").textContent=security.acceptedUids.length===2&&!codeCurrent
@@ -2569,6 +2572,20 @@ $("e2eeUnlockLocal").addEventListener("click",async()=>{
  finally{$("e2eeUnlockLocal").disabled=false;}
 });
 $("e2eeCompareConfirmed").addEventListener("change",()=>{$("e2eeVerifyAndConsent").disabled=!$("e2eeCompareConfirmed").checked;});
+$("e2eeWithdrawConsent").addEventListener("click",async()=>{
+ const user=auth&&auth.currentUser,conversationId=activeConversationId;
+ if(!user||!conversationId||!confirm("Retirarás tu aceptación. El chat cifrado quedará bloqueado para ambos y no cambiará a texto claro. ¿Continuar?"))return;
+ const button=$("e2eeWithdrawConsent");button.disabled=true;
+ try{
+  await db.collection("conversations").doc(conversationId).collection("e2eeConsents").doc(user.uid).update({
+   consentRevokedAt:firebase.firestore.FieldValue.serverTimestamp(),
+   consentedAt:firebase.firestore.FieldValue.serverTimestamp()
+  });
+  $("e2eeConsentStatus").textContent="Retiraste tu consentimiento. Este chat quedó bloqueado hasta que ambos vuelvan a verificar y aceptar.";
+  await klkRefreshE2EESecurityModal();
+ }catch(error){$("e2eeConsentStatus").textContent=error.message||"No se pudo retirar el consentimiento."}
+ finally{button.disabled=false;}
+});
 $("e2eeVerifyAndConsent").addEventListener("click",async()=>{
  const engine=window.klkE2EECryptoEngine,user=auth&&auth.currentUser,conversationId=activeConversationId;
  if(!engine||!user||!conversationId)return;
@@ -2581,7 +2598,7 @@ $("e2eeVerifyAndConsent").addEventListener("click",async()=>{
   await engine.verifyConversationDevices({scope,memberUids:security.members,expectedCode:code});
   if(!security.acceptedUids.includes(user.uid)||security.deviceSetCodes[user.uid]!==deviceSetCode){
    await db.collection("conversations").doc(conversationId).collection("e2eeConsents").doc(user.uid).set({
-    protocol:"klk-e2ee-v1",deviceSetCode,consentedAt:firebase.firestore.FieldValue.serverTimestamp()
+    protocol:"klk-e2ee-v1",deviceSetCode,consentedAt:firebase.firestore.FieldValue.serverTimestamp(),consentRevokedAt:firebase.firestore.FieldValue.delete()
    },{merge:true});
   }
   const next=await klkGetDmE2EESecurity(conversationId);
