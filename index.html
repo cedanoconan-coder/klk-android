@@ -1635,6 +1635,8 @@ document.getElementById("login").style.display="block";
   <h2>🦁 León · Asistente de KLK</h2>
   <p class="hint">Te ayuda a usar klk, revisar fallos y encontrar soluciones. La revisión automática solo aplica arreglos seguros; los cambios de servidor o código requieren pruebas.</p>
   <div class="assistantCard">
+   <p class="hint" id="assistantPrivacyNotice"><strong>Privacidad de León:</strong> al enviar una consulta a la IA externa configurada (OpenAI o Google Gemini), se envían tu pregunta y hasta ocho mensajes previos de León. Si pides un diagnóstico, también se envían indicadores técnicos y errores de conexión. Esto no incluye los chats de KLK. El proveedor aplica sus propias políticas y el uso puede generar costos para el proyecto. León pedirá tu autorización antes de enviar estos datos.</p>
+   <button id="assistantConsentReset" type="button" class="secondary">Retirar autorización guardada para IA</button>
    <div class="aiActions">
     <button id="assistantDiagnose" type="button" class="secondary">🔎 Revisar y reparar</button>
     <button id="assistantCheck" type="button" class="secondary">Comprobar IA</button>
@@ -4243,8 +4245,26 @@ function klkAssistantBubble(role, content) {
  box.append(item);
  box.scrollTop=box.scrollHeight;
 }
+const KLK_AI_CONSENT_PREFIX="klk-ai-privacy-consent-v1:";
+function klkAiConsentKey(){return KLK_AI_CONSENT_PREFIX+(auth&&auth.currentUser?auth.currentUser.uid:"anonymous");}
+async function klkEnsureAiPrivacyConsent(){
+ const user=auth&&auth.currentUser;
+ if(!user)throw new Error("Inicia sesión en klk para usar el asistente.");
+ // Confirm the destination before any chat text or diagnostics are sent.
+ const health=await klkAssistantRequest({action:"health"});
+ if(!health.aiConfigured||!["openai","gemini"].includes(String(health.provider||"").toLowerCase()))throw new Error(health.message||"No se pudo verificar el proveedor de IA. No se envió la consulta.");
+ const provider=String(health.provider).toLowerCase(),model=String(health.model||"");
+ let saved=null;
+ try{saved=JSON.parse(localStorage.getItem(klkAiConsentKey())||"null");}catch(e){}
+ if(saved&&saved.accepted===true&&saved.provider===provider&&saved.model===model)return;
+ const name=provider==="openai"?"OpenAI":"Google Gemini";
+ const consent=window.confirm("León enviará tu consulta y hasta ocho mensajes previos de León a "+name+(model?" ("+model+")":"")+". Si solicitaste un diagnóstico, también enviará indicadores técnicos y errores de conexión. No se envían los chats de KLK. El proveedor aplica sus propias políticas de datos y el uso puede generar costos al proyecto. ¿Autorizas este envío?");
+ if(!consent)throw new Error("No se envió tu consulta. No autorizaste compartirla con el proveedor de IA.");
+ localStorage.setItem(klkAiConsentKey(),JSON.stringify({accepted:true,provider,model,acceptedAt:new Date().toISOString()}));
+}
 async function klkAssistantRequest(payload) {
  if(!auth || !auth.currentUser) throw new Error("Inicia sesión en klk para usar el asistente.");
+ if(payload&&payload.action==="chat")await klkEnsureAiPrivacyConsent();
  const token=await auth.currentUser.getIdToken();
  const response=await fetch(KLK_ASSISTANT_URL,{
   method:"POST",
@@ -4371,6 +4391,10 @@ window.$("assistantSend").addEventListener("click",async()=>{
   klkAssistantBubble("assistant",error.message);
   window.$("assistantStatus").textContent=error.code==="AI_NOT_CONFIGURED"?"Falta configurar la clave segura de OpenAI en Supabase.":error.message;
  } finally {button.disabled=false;window.$("assistantQuestion").disabled=false;window.$("assistantQuestion").focus();}
+});
+window.$("assistantConsentReset").addEventListener("click",()=>{
+ try{localStorage.removeItem(klkAiConsentKey());window.$("assistantStatus").textContent="Autorización retirada. León volverá a pedirla antes de enviar datos a una IA externa.";}
+ catch(error){window.$("assistantStatus").textContent="No se pudo retirar la autorización guardada en este teléfono.";}
 });
 window.$("assistantQuestion").addEventListener("keydown",event=>{
  if(event.key==="Enter"&&!event.shiftKey){event.preventDefault();window.$("assistantSend").click();}
