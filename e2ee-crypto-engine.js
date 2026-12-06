@@ -690,6 +690,93 @@ export async function createKlkE2EECryptoEngine({
     }
   }
 
+  async function deriveRecoveryKey(passphrase, salt) {
+    requireValue(typeof passphrase === "string" && passphrase.length >= 16 && passphrase.length <= 256,
+      "Usa una frase de respaldo de al menos 16 caracteres.");
+    const passwordBytes = new TextEncoder().encode(passphrase);
+    const passwordKey = await crypto.subtle.importKey("raw", passwordBytes, "PBKDF2", false, ["deriveKey"]);
+    passwordBytes.fill(0);
+    return crypto.subtle.deriveKey(
+      { name: "PBKDF2", salt, iterations: 600000, hash: "SHA-256" },
+      passwordKey,
+      { name: "AES-GCM", length: 256 },
+      false,
+      ["encrypt", "decrypt"]
+    );
+  }
+
+  async function exportEncryptedRoomKeyBackup(passphrase) {
+    ensureOpen();
+    requireValue(typeof machine.exportRoomKeys === "function", "Esta versión del motor no permite exportar claves de mensajes.");
+    const exported = await machine.exportRoomKeys(() => true);
+    const plaintext = new TextEncoder().encode(JSON.stringify({
+      format: "klk-e2ee-room-keys-v1",
+      userId: account,
+      roomKeys: exported
+    }));
+    requireValue(plaintext.byteLength <= 20 * 1024 * 1024, "La copia de claves supera el límite de 20 MB.");
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    try {
+      const key = await deriveRecoveryKey(passphrase, salt);
+      const ciphertext = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, plaintext));
+      return JSON.stringify({
+        format: "klk-e2ee-recovery-v1",
+        kdf: "PBKDF2-SHA-256",
+        iterations: 600000,
+        salt: bytesToBase64(salt),
+        cipher: "AES-256-GCM",
+        iv: bytesToBase64(iv),
+        ciphertext: bytesToBase64(ciphertext)
+      });
+    } finally {
+      plaintext.fill(0);
+      salt.fill(0);
+      iv.fill(0);
+    }
+  }
+
+  async function importEncryptedRoomKeyBackup(passphrase, backupJson) {
+    ensureOpen();
+    requireValue(typeof machine.importExportedRoomKeys === "function", "Esta versión del motor no permite recuperar claves de mensajes.");
+    requireValue(typeof backupJson === "string" && backupJson.length <= 30 * 1024 * 1024,
+      "El archivo de respaldo no es válido o supera 30 MB.");
+    let backup;
+    try { backup = JSON.parse(backupJson); } catch { throw new Error("El archivo de respaldo no es JSON válido."); }
+    requireValue(backup && backup.format === "klk-e2ee-recovery-v1" &&
+      backup.kdf === "PBKDF2-SHA-256" && backup.iterations === 600000 &&
+      backup.cipher === "AES-256-GCM", "El formato de respaldo no está admitido.");
+    const decode = (value, maxLength, message) => {
+      requireValue(typeof value === "string" && value.length > 0 && value.length <= maxLength, message);
+      try { return Uint8Array.from(atob(value), (character) => character.charCodeAt(0)); }
+      catch { throw new Error(message); }
+    };
+    const salt = decode(backup.salt, 64, "La sal de la copia está dañada.");
+    const iv = decode(backup.iv, 64, "El vector de la copia está dañado.");
+    const ciphertext = decode(backup.ciphertext, 28 * 1024 * 1024, "El contenido de la copia está dañado.");
+    requireValue(salt.length === 16 && iv.length === 12 && ciphertext.length >= 16,
+      "Los parámetros de la copia no son válidos.");
+    let plaintext;
+    try {
+      const key = await deriveRecoveryKey(passphrase, salt);
+      plaintext = new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, ciphertext));
+      const payload = parseJson(new TextDecoder().decode(plaintext), "La copia no contiene claves válidas.");
+      requireValue(payload.format === "klk-e2ee-room-keys-v1" && payload.userId === account &&
+        typeof payload.roomKeys === "string" && payload.roomKeys.length <= 20 * 1024 * 1024,
+        "La copia no pertenece a esta cuenta o no es válida.");
+      const imported = await machine.importExportedRoomKeys(payload.roomKeys, () => {});
+      try { return true; } finally { if (imported && typeof imported.free === "function") imported.free(); }
+    } catch (error) {
+      if (error instanceof TypeError) throw error;
+      throw new Error("No se pudo abrir la copia. Revisa la frase y que el archivo sea de esta cuenta.");
+    } finally {
+      salt.fill(0);
+      iv.fill(0);
+      ciphertext.fill(0);
+      if (plaintext) plaintext.fill(0);
+    }
+  }
+
   function identity() {
     ensureOpen();
     const keys = machine.identityKeys;
@@ -719,6 +806,8 @@ export async function createKlkE2EECryptoEngine({
     decryptRoomContent,
     encryptAttachment,
     decryptAttachment,
+    exportEncryptedRoomKeyBackup,
+    importEncryptedRoomKeyBackup,
     close() {
       if (closed) return;
       closed = true;
