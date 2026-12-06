@@ -8,7 +8,13 @@ service cloud.firestore {
         && exists(/databases/$(database)/documents/conversations/$(conversationId)/e2eeConsents/$(members[0]))
         && exists(/databases/$(database)/documents/conversations/$(conversationId)/e2eeConsents/$(members[1]))
         && get(/databases/$(database)/documents/conversations/$(conversationId)/e2eeConsents/$(members[0])).data.protocol == 'klk-e2ee-v1'
-        && get(/databases/$(database)/documents/conversations/$(conversationId)/e2eeConsents/$(members[1])).data.protocol == 'klk-e2ee-v1';
+        && get(/databases/$(database)/documents/conversations/$(conversationId)/e2eeConsents/$(members[1])).data.protocol == 'klk-e2ee-v1'
+        && get(/databases/$(database)/documents/conversations/$(conversationId)/e2eeConsents/$(members[0])).data.deviceSetCode is string
+        && get(/databases/$(database)/documents/conversations/$(conversationId)/e2eeConsents/$(members[1])).data.deviceSetCode is string
+        && get(/databases/$(database)/documents/conversations/$(conversationId)/e2eeConsents/$(members[0])).data.deviceSetCode.matches('[A-F0-9]{32}')
+        && get(/databases/$(database)/documents/conversations/$(conversationId)/e2eeConsents/$(members[1])).data.deviceSetCode.matches('[A-F0-9]{32}')
+        && get(/databases/$(database)/documents/conversations/$(conversationId)/e2eeConsents/$(members[0])).data.deviceSetCode
+          == get(/databases/$(database)/documents/conversations/$(conversationId)/e2eeConsents/$(members[1])).data.deviceSetCode;
     }
     function hasAnyE2EEConsent(conversationId) {
       let members = get(/databases/$(database)/documents/conversations/$(conversationId)).data.members;
@@ -334,16 +340,27 @@ service cloud.firestore {
       }
     }
     match /conversations/{conversationId}/e2eeConsents/{memberUid} {
-      // Consentimiento inmutable por participante; el modo cifrado solo se activa
-      // cuando ambos integrantes han aceptado explícitamente.
+      // Solo cada participante puede aceptar o volver a verificar su propio dispositivo.
       allow read: if isConversationMember(conversationId);
       allow create: if isConversationMember(conversationId)
         && request.auth.uid == memberUid
-        && request.resource.data.keys().hasOnly(['protocol','consentedAt'])
-        && request.resource.data.keys().hasAll(['protocol','consentedAt'])
+        && request.resource.data.keys().hasOnly(['protocol','deviceSetCode','consentedAt'])
+        && request.resource.data.keys().hasAll(['protocol','deviceSetCode','consentedAt'])
         && request.resource.data.protocol == 'klk-e2ee-v1'
+        && request.resource.data.deviceSetCode is string
+        && request.resource.data.deviceSetCode.matches('[A-F0-9]{32}')
         && request.resource.data.consentedAt == request.time;
-      allow update, delete: if false;
+      allow update: if isConversationMember(conversationId)
+        && request.auth.uid == memberUid
+        && request.resource.data.keys().hasOnly(['protocol','deviceSetCode','consentedAt'])
+        && request.resource.data.keys().hasAll(['protocol','deviceSetCode','consentedAt'])
+        && request.resource.data.protocol == resource.data.protocol
+        && request.resource.data.protocol == 'klk-e2ee-v1'
+        && request.resource.data.deviceSetCode is string
+        && request.resource.data.deviceSetCode.matches('[A-F0-9]{32}')
+        && request.resource.data.consentedAt == request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['deviceSetCode','consentedAt']);
+      allow delete: if false;
     }
 
     match /conversations/{conversationId} {
