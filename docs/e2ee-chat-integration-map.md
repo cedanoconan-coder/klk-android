@@ -37,9 +37,17 @@ Los puntos visibles en `index.html` incluyen `messagesCollection()`, el listener
 6. Mantener los mensajes antiguos identificados como legado. Si un cliente no soporta o no puede descifrar un mensaje nuevo, mostrar un error y detener el envío; nunca recurrir silenciosamente al texto claro.
 7. Revisar reglas Firestore, funciones de almacenamiento/notificaciones y todas las superficies que muestran contenido. Habilitarlo solo después de revisión independiente y compatibilidad entre versiones de clientes.
 
+## Esquema de adjuntos implementado en el motor
+
+- Antes de subir, `encryptAttachment()` cifra los bytes con una clave AES-256-GCM nueva por archivo y un IV de 96 bits.
+- El motor cifra con Megolm la clave, IV, SHA-256, nombre, MIME, tamaño y duración opcional. El mensaje Firestore debe guardar este sobre, nunca esos metadatos en claro.
+- Supabase recibe un `Blob` `application/octet-stream` con ciphertext. La descarga debe obtener esos bytes y pasarlos a `decryptAttachment()`; el helper valida autenticación GCM, tamaño y huella antes de devolver un Blob con su MIME original.
+- Límite actual: 20 MB de contenido original y 21 MB de ciphertext. El cifrado y descifrado cargan el archivo completo en memoria; falta adaptar streaming o límites si se amplían los tamaños.
+- Estas funciones son parte del motor, aún no están conectadas a subida, descarga ni renderizado. No se debe marcar una conversación E2EE ni anunciar archivos cifrados hasta integrar esas rutas en web y APK.
+
 ## Estado
 
-El repositorio todavía escribe y lee cuerpos de mensaje en claro en las rutas actuales. El módulo `e2ee-crypto-engine.js` ya prepara una sesión Megolm y ofrece helpers para cifrar/descifrar payloads, pero los manejadores de chat todavía no los llaman. Este documento no activa E2EE. La función debe permanecer apagada hasta completar toda la secuencia y verificar el comportamiento web y Android.
+El repositorio todavía escribe y lee cuerpos de mensaje en claro en las rutas actuales. El módulo `e2ee-crypto-engine.js` ya prepara sesiones Megolm, cifra/descifra payloads y ofrece cifrado de adjuntos con AES-256-GCM: la clave aleatoria, IV, huella y metadatos viajan dentro de un evento Megolm; Supabase recibe solo los bytes cifrados. Los manejadores de chat todavía no invocan estas operaciones ni descifran adjuntos al mostrarlos. Este documento no activa E2EE. La función debe permanecer apagada hasta completar la integración de todas las rutas y verificar web↔APK.
 
 ## Esquemas y permisos que deben cambiar juntos
 
