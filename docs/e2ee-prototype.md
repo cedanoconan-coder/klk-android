@@ -2,6 +2,8 @@
 
 Estado: prototipo local de generación y almacenamiento de claves, más diseño del transporte. **El cifrado E2EE no está activo en los chats de KLK.** Los mensajes y archivos actuales siguen el flujo de almacenamiento existente; no se deben presentar como cifrados de extremo a extremo.
 
+El siguiente documento mapea las rutas reales de mensajes directos, grupos, archivos, notificaciones y vistas previas que habrá que migrar antes de activar el cifrado: [mapa de integración E2EE](e2ee-chat-integration-map.md).
+
 ## Objetivo
 
 Preparar una única arquitectura de mensajería cifrada para la PWA web y la APK Android (Capacitor/WebView). El servidor puede transportar y guardar paquetes cifrados, pero nunca debe necesitar claves para leer su contenido.
