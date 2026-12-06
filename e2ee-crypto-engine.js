@@ -335,6 +335,14 @@ export async function createKlkE2EECryptoEngine({
         await machine.updateTrackedUsers(trackedUsers);
         await flushOutgoingRequests(scope);
 
+        const queryUsers = members.map((uid) => new UserId(matrixUserId(uid)));
+        const keyQuery = machine.queryKeysForUsers(queryUsers);
+        try {
+          await dispatchRequest(keyQuery, scope);
+        } finally {
+          if (typeof keyQuery.free === "function") keyQuery.free();
+        }
+
         const sessionUsers = members.map((uid) => new UserId(matrixUserId(uid)));
         const claim = await machine.getMissingSessions(sessionUsers);
         if (claim) {
