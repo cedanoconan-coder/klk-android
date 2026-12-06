@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <title>Prototipo E2EE local · KLK</title>
+  <style>
+    :root { color-scheme: light; font: 16px system-ui, sans-serif; background:#f5f7f6; color:#1d2925; }
+    body { max-width:760px; margin:0 auto; padding:20px; }
+    a { color:#075e54; }
+    .card { background:white; border:1px solid #d9e4df; border-radius:16px; padding:20px; margin:16px 0; }
+    .warning { border-color:#e7c96a; background:#fff9df; }
+    label { display:block; font-weight:650; margin:16px 0 6px; }
+    input:not([type="checkbox"]), textarea { box-sizing:border-box; width:100%; padding:12px; border:1px solid #a8b8b0; border-radius:10px; font:inherit; }
+    input[type="checkbox"] { width:auto; display:inline; vertical-align:middle; }
+    button { padding:12px 16px; border:0; border-radius:10px; background:#075e54; color:white; font:inherit; font-weight:700; margin:12px 8px 0 0; }
+    button.secondary { background:#e7efeb; color:#1d2925; }
+    button:disabled { opacity:.55; }
+    pre { white-space:pre-wrap; overflow-wrap:anywhere; padding:12px; border-radius:10px; background:#f0f3f2; }
+    .small { color:#55645e; font-size:.92rem; }
+    #status { min-height:1.5em; font-weight:650; }
+  </style>
+</head>
+<body>
+  <p><a href="../index.html">← Volver a KLK</a></p>
+  <h1>Prototipo técnico E2EE</h1>
+  <section class="card warning">
+    <strong>Prueba local aislada.</strong>
+    Este prototipo solo inicializa el motor y crea/abre un almacén de claves cifrado en el almacenamiento local del navegador o WebView. No cifra, envía ni lee mensajes de KLK; no conecta con Firebase, Supabase ni ningún proveedor.
+  </section>
+  <section class="card">
+    <h2>Crear o abrir almacén local</h2>
+    <p class="small">Usa una contraseña de prueba única, de al menos 12 caracteres. No uses tu contraseña de KLK ni una contraseña que utilices en otro servicio. La contraseña no se guarda; el almacén utiliza IndexedDB local.</p>
+    <label for="storePassphrase">Contraseña local del prototipo</label>
+    <input id="storePassphrase" type="password" autocomplete="new-password" minlength="12" maxlength="128">
+    <button id="openStore">Iniciar motor local</button>
+    <button id="closeStore" class="secondary" disabled>Cerrar motor</button>
+    <p id="status" role="status" aria-live="polite">El motor está cerrado.</p>
+  </section>
+  <section class="card">
+    <h2>Datos públicos de prueba</h2>
+    <p class="small">La identidad es sintética. Solo se muestran claves públicas; las claves privadas permanecen dentro del almacén local cifrado.</p>
+    <dl>
+      <dt>Dispositivo de prueba</dt><dd id="deviceId">—</dd>
+      <dt>Clave pública Curve25519</dt><dd><pre id="curveKey">—</pre></dd>
+      <dt>Clave pública Ed25519</dt><dd><pre id="edKey">—</pre></dd>
+    </dl>
+  </section>
+  <section class="card">
+    <h2>Prueba entre dos dispositivos</h2>
+    <p class="small"><strong>Demostración HPKE de un solo canal.</strong> Usa dos dispositivos y transfiere los paquetes manualmente por copiar/pegar. No uses datos personales. Esta prueba no es la mensajería E2EE final de KLK: no tiene ratchet de chat, persistencia, identidad de contacto ni envío de mensajes de KLK.</p>
+    <ol>
+      <li>En el dispositivo A, crea una invitación y copia su clave pública al dispositivo B.</li>
+      <li>En B, pega la clave pública, crea el saludo y envía el paquete al dispositivo A.</li>
+      <li>En A, acepta el saludo, escribe una respuesta y transfiere el paquete de regreso a B.</li>
+      <li>En ambos dispositivos, compara el código de seguridad por llamada o en persona. Si no coincide, cierra el canal.</li>
+      <li>Solo después de comparar, envía textos de prueba cifrados entre los dispositivos.</li>
+    </ol>
+    <button id="pairCreateInvite">A · Crear invitación de un solo uso</button>
+    <label for="pairPublicKey">A · Clave pública para compartir</label>
+    <textarea id="pairPublicKey" rows="3" readonly></textarea>
+    <label for="pairRemotePublicKey">B · Clave pública recibida de A</label>
+    <textarea id="pairRemotePublicKey" rows="3" autocapitalize="off" spellcheck="false"></textarea>
+    <label for="pairHelloText">B · Saludo de prueba</label>
+    <input id="pairHelloText" maxlength="160" value="Hola, esta es una prueba de cifrado">
+    <button id="pairCreateHello">B · Crear saludo cifrado</button>
+    <label for="pairHelloPacket">B → A · Paquete cifrado</label>
+    <textarea id="pairHelloPacket" rows="4" autocapitalize="off" spellcheck="false"></textarea>
+    <label for="pairIncomingHello">A · Paquete recibido de B</label>
+    <textarea id="pairIncomingHello" rows="4" autocapitalize="off" spellcheck="false"></textarea>
+    <button id="pairAcceptHello">A · Abrir saludo y crear respuesta</button>
+    <p id="pairDecryptedHello" class="small" aria-live="polite"></p>
+    <label for="pairReplyText">A · Respuesta de prueba</label>
+    <input id="pairReplyText" maxlength="160" value="Recibí tu mensaje">
+    <button id="pairCreateReply">A · Crear respuesta cifrada</button>
+    <label for="pairReplyPacket">A → B · Paquete cifrado</label>
+    <textarea id="pairReplyPacket" rows="4" autocapitalize="off" spellcheck="false"></textarea>
+    <label for="pairIncomingReply">B · Paquete recibido de A</label>
+    <textarea id="pairIncomingReply" rows="4" autocapitalize="off" spellcheck="false"></textarea>
+    <button id="pairFinishHandshake">B · Completar canal</button>
+    <p id="pairCheckCode" role="status" aria-live="polite"></p>
+    <label><input id="pairCheckConfirmed" type="checkbox" disabled> Confirmé con la otra persona, por un canal independiente, que los dos códigos coinciden.</label>
+    <p class="small">Este código corto sirve solo para probar la ceremonia de confirmación de HPKE. No sustituye la verificación de identidad de KLK ni es suficiente para autorizar mensajes reales.</p>
+    <hr>
+    <label for="pairMessageText">Texto de prueba</label>
+    <input id="pairMessageText" maxlength="500" placeholder="No escribas información personal">
+    <button id="pairSealMessage" disabled>Cifrar y preparar paquete</button>
+    <label for="pairMessagePacket">Paquete para el otro dispositivo</label>
+    <textarea id="pairMessagePacket" rows="4" readonly></textarea>
+    <label for="pairIncomingMessage">Paquete recibido del otro dispositivo</label>
+    <textarea id="pairIncomingMessage" rows="4" autocapitalize="off" spellcheck="false"></textarea>
+    <button id="pairOpenMessage" disabled>Abrir mensaje cifrado</button>
+    <p id="pairDecryptedMessage" class="small" aria-live="polite"></p>
+    <p id="pairStatus" role="status" aria-live="polite">Canal cerrado. Ningún dato se envía a un servidor.</p>
+    <button id="pairReset" class="secondary">Cerrar y borrar el canal temporal</button>
+  </section>
+  <section class="card">
+    <h2>Qué demuestra y qué falta</h2>
+    <ul>
+      <li>Comprueba que el mismo paquete WebAssembly puede inicializarse en una página web y en el WebView de Capacitor.</li>
+      <li>Abre un almacén IndexedDB con contraseña y genera una identidad de dispositivo sintética.</li>
+      <li>La prueba de dos dispositivos demuestra solo un canal HPKE temporal, después de comparar su código. No implementa la ratchet, la identidad permanente ni el cifrado de archivos que requiere el chat final.</li>
+      <li>Para el chat final faltan un protocolo de mensajería con ratchet, verificación de identidad, gestión de dispositivos, transporte de claves y revisión independiente.</li>
+    </ul>
+  </section>
+  <script type="module" src="./main.js"></script>
+</body>
+</html>

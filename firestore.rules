@@ -2,6 +2,26 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() { return request.auth != null; }
+    function isConversationE2EE(conversationId) {
+      let members = get(/databases/$(database)/documents/conversations/$(conversationId)).data.members;
+      return members is list && members.size() == 2
+        && exists(/databases/$(database)/documents/conversations/$(conversationId)/e2eeConsents/$(members[0]))
+        && exists(/databases/$(database)/documents/conversations/$(conversationId)/e2eeConsents/$(members[1]))
+        && get(/databases/$(database)/documents/conversations/$(conversationId)/e2eeConsents/$(members[0])).data.protocol == 'klk-e2ee-v1'
+        && get(/databases/$(database)/documents/conversations/$(conversationId)/e2eeConsents/$(members[1])).data.protocol == 'klk-e2ee-v1'
+        && get(/databases/$(database)/documents/conversations/$(conversationId)/e2eeConsents/$(members[0])).data.deviceSetCode is string
+        && get(/databases/$(database)/documents/conversations/$(conversationId)/e2eeConsents/$(members[1])).data.deviceSetCode is string
+        && get(/databases/$(database)/documents/conversations/$(conversationId)/e2eeConsents/$(members[0])).data.deviceSetCode.matches('[A-F0-9]{32}')
+        && get(/databases/$(database)/documents/conversations/$(conversationId)/e2eeConsents/$(members[1])).data.deviceSetCode.matches('[A-F0-9]{32}')
+        && get(/databases/$(database)/documents/conversations/$(conversationId)/e2eeConsents/$(members[0])).data.deviceSetCode
+          == get(/databases/$(database)/documents/conversations/$(conversationId)/e2eeConsents/$(members[1])).data.deviceSetCode;
+    }
+    function hasAnyE2EEConsent(conversationId) {
+      let members = get(/databases/$(database)/documents/conversations/$(conversationId)).data.members;
+      return members is list && members.size() == 2
+        && (exists(/databases/$(database)/documents/conversations/$(conversationId)/e2eeConsents/$(members[0]))
+          || exists(/databases/$(database)/documents/conversations/$(conversationId)/e2eeConsents/$(members[1])));
+    }
     function validMessageExpiry(conversationId) {
       let settingsPath = /databases/$(database)/documents/conversations/$(conversationId)/settings/disappearingMessages;
       return (!exists(settingsPath) && !request.resource.data.keys().hasAny(['expiresAt']))
@@ -319,6 +339,32 @@ service cloud.firestore {
         allow update, delete: if false;
       }
     }
+    match /conversations/{conversationId}/e2eeConsents/{memberUid} {
+      // Cada participante administra solo su aceptación y puede retirarla.
+      allow read: if isConversationMember(conversationId);
+      allow create: if isConversationMember(conversationId)
+        && request.auth.uid == memberUid
+        && request.resource.data.keys().hasOnly(['protocol','deviceSetCode','consentedAt'])
+        && request.resource.data.keys().hasAll(['protocol','deviceSetCode','consentedAt'])
+        && request.resource.data.protocol == 'klk-e2ee-v1'
+        && request.resource.data.deviceSetCode is string
+        && request.resource.data.deviceSetCode.matches('[A-F0-9]{32}')
+        && request.resource.data.consentedAt == request.time;
+      allow update: if isConversationMember(conversationId)
+        && request.auth.uid == memberUid
+        && request.resource.data.keys().hasOnly(['protocol','deviceSetCode','consentedAt','consentRevokedAt'])
+        && request.resource.data.keys().hasAll(['protocol','deviceSetCode','consentedAt'])
+        && request.resource.data.protocol == resource.data.protocol
+        && request.resource.data.protocol == 'klk-e2ee-v1'
+        && request.resource.data.deviceSetCode is string
+        && request.resource.data.deviceSetCode.matches('[A-F0-9]{32}')
+        && request.resource.data.consentedAt == request.time
+        && (!request.resource.data.keys().hasAny(['consentRevokedAt'])
+          || request.resource.data.consentRevokedAt == request.time)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['deviceSetCode','consentedAt','consentRevokedAt']);
+      allow delete: if false;
+    }
+
     match /conversations/{conversationId} {
       // Permite comprobar si todavía no existe una conversación, sin revelar documentos existentes.
       allow get: if isConversationMember(conversationId)
@@ -418,9 +464,38 @@ service cloud.firestore {
       }
       match /messages/{messageId} {
         allow read: if isConversationMember(conversationId);
-        allow create: if isConversationMember(conversationId)
-          && validMessageExpiry(conversationId)
-          && request.resource.data.keys().hasOnly([
+        allow create: if (
+            isConversationE2EE(conversationId)
+            && isConversationMember(conversationId)
+            && validMessageExpiry(conversationId)
+            && request.resource.data.keys().hasOnly(['type','uid','createdAt','encryptionVersion','encryptedContent','deviceId','expiresAt','attachmentStoragePath'])
+            && request.resource.data.keys().hasAll(['type','uid','createdAt','encryptionVersion','encryptedContent','deviceId'])
+            && (!request.resource.data.keys().hasAny(['attachmentStoragePath'])
+              || (request.resource.data.attachmentStoragePath is string
+                && request.resource.data.attachmentStoragePath.matches('dm/' + conversationId + '/[^/]+/[^/]+')
+                && request.resource.data.attachmentStoragePath.size() <= 512))
+            && request.resource.data.type == 'encrypted'
+            && request.resource.data.uid == request.auth.uid
+            && request.resource.data.encryptionVersion == 1
+            && request.resource.data.deviceId is string
+            && request.resource.data.deviceId.size() > 0
+            && request.resource.data.deviceId.size() <= 128
+            && request.resource.data.encryptedContent is map
+            && request.resource.data.encryptedContent.keys().hasOnly(['protocol','room_id','event_type','content'])
+            && request.resource.data.encryptedContent.keys().hasAll(['protocol','room_id','event_type','content'])
+            && request.resource.data.encryptedContent.protocol == 'klk-e2ee-v1'
+            && request.resource.data.encryptedContent.event_type == 'm.room.encrypted'
+            && request.resource.data.encryptedContent.room_id is string
+            && request.resource.data.encryptedContent.content is map
+            && request.resource.data.encryptedContent.content.algorithm == 'm.megolm.v1.aes-sha2'
+            && request.resource.data.encryptedContent.content.ciphertext is string
+            && request.resource.data.encryptedContent.content.sender_key is string
+            && request.resource.data.createdAt == request.time
+          ) || (
+            !hasAnyE2EEConsent(conversationId)
+            && isConversationMember(conversationId)
+            && validMessageExpiry(conversationId)
+            && request.resource.data.keys().hasOnly([
             'type','text','storagePath','conversationId','mimeType','fileName',
             'size','duration','latitude','longitude','email','uid','displayName','createdAt','expiresAt','replyTo'
           ])
@@ -481,7 +556,7 @@ service cloud.firestore {
               && ((request.resource.data.type == 'image' && request.resource.data.mimeType.matches('image/.*') && request.resource.data.size <= 10485760)
                 || (request.resource.data.type == 'audio' && request.resource.data.mimeType.matches('audio/.*') && request.resource.data.size <= 20971520)
               || (request.resource.data.type == 'file' && request.resource.data.mimeType is string && request.resource.data.size <= 20971520)))
-          );
+          ));
         // El destinatario puede marcar como leídos los mensajes del otro miembro.
         allow update: if isConversationMember(conversationId)
           && (
