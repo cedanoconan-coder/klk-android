@@ -3532,8 +3532,7 @@ async function uploadMedia(file, type, durationSeconds = null) {
  if (!user || !activeConversationId) { throw new Error("Abre una conversación privada antes de compartir archivos."); }
  if (!file) throw new Error("Selecciona un archivo para enviar.");
  if (sending) throw new Error("Espera a que termine el envío anterior.");
- await klkRequireLegacyDmRoute(activeConversationId);
- const detectedMime=getMediaMimeType(file);
+  const detectedMime=getMediaMimeType(file);
  const normalizedFile=file.type===detectedMime?file:new File([file],file.name||"archivo",{type:detectedMime,lastModified:file.lastModified||Date.now()});
  const isVideo = type === "file" && detectedMime.startsWith("video/");
  if (type === "image" && !detectedMime.startsWith("image/")) { $("chatStatus").textContent = "Selecciona un archivo de imagen."; return; }
@@ -3543,15 +3542,29 @@ async function uploadMedia(file, type, durationSeconds = null) {
  $("chatStatus").textContent = type === "image" ? "Optimizando foto..." : type==="audio"?"Preparando audio...":isVideo?"Preparando video...":"Preparando documento...";
  syncComposerMode(); $("pickPhoto").disabled = true; $("takePhoto").disabled = true; $("recordAudio").disabled = true; $("sendAudio").disabled = true;
  try {
-  const uploadFile = type === "image" ? await compressImage(normalizedFile) : normalizedFile;
+  let uploadFile = type === "image" ? await compressImage(normalizedFile) : normalizedFile;
   const maxBytes = type === "image" ? 10 * 1024 * 1024 : 20 * 1024 * 1024;
   if (uploadFile.size > maxBytes) throw new Error(type === "image" ? "La foto pesa más de 10 MB incluso después de optimizarla." : type === "file" ? (isVideo?"El video no puede superar 20 MB.":"El archivo no puede superar 20 MB.") : "El audio no puede superar 20 MB.");
-  const mimeType = uploadFile.type || (type === "image" ? "image/jpeg" : type === "file" ? "application/octet-stream" : "audio/webm");
+  const security=await klkGetDmE2EESecurity(activeConversationId);
+  if(security.state==="pending")throw new Error("El cifrado está pendiente de aceptación del otro participante. No se subió el archivo.");
+  let encryptedAttachment=null;
+  let mimeType = uploadFile.type || (type === "image" ? "image/jpeg" : type === "file" ? "application/octet-stream" : "audio/webm");
+  if(security.state==="enabled"){
+   const engine=window.klkE2EECryptoEngine;
+   if(!engine)throw new Error("Este chat tiene cifrado activado. Desbloquea primero la clave local.");
+   encryptedAttachment=await engine.encryptAttachment({
+    scope:{scopeType:"dm",scopeId:activeConversationId},memberUids:security.members,file:uploadFile,
+    metadata:{name:uploadFile.name||"archivo",mimeType,duration:durationSeconds}
+   });
+   uploadFile=encryptedAttachment.blob;
+   if(uploadFile.size>20*1024*1024)throw new Error("El archivo cifrado supera el límite de 20 MB.");
+   mimeType="application/octet-stream";
+  }
   const idToken = await user.getIdToken();
   const response = await fetch(SUPABASE_URL + "/functions/v1/media", {
    method: "POST",
    headers: { "Content-Type": "application/json", "apikey": SUPABASE_PUBLISHABLE_KEY, "Authorization": "Bearer " + idToken },
-   body: JSON.stringify({ action: "create-upload", type, size: uploadFile.size, mimeType, ...(activeConversationId ? {conversationId:activeConversationId} : {}) })
+   body: JSON.stringify({ action: "create-upload", type: encryptedAttachment ? "file" : type, size: uploadFile.size, mimeType, ...(activeConversationId ? {conversationId:activeConversationId} : {}) })
   });
   const signed = await response.json().catch(() => ({}));
   if (!response.ok || !signed.path || !signed.token) throw new Error(signed.error || "No se pudo preparar la carga en Supabase.");
@@ -3559,11 +3572,13 @@ async function uploadMedia(file, type, durationSeconds = null) {
   const { error: uploadError } = await getSupabaseClient().storage.from("Chat-media").uploadToSignedUrl(signed.path, signed.token, uploadFile, { contentType: mimeType });
   if (uploadError) throw uploadError;
   klkRecordDataUsage("uploads",uploadFile.size);klkRecordDataUsage("files",1);
-  const sentMessage = await messagesCollection().add({
-   type, storagePath: signed.path, ...(activeConversationId ? {conversationId:activeConversationId} : {}), mimeType, fileName: uploadFile.name || (type === "image" ? "foto" : "nota-de-voz"),
-   size: uploadFile.size, ...(durationSeconds === null ? {} : {duration:durationSeconds}),
-   email:user.email || "", displayName:(peopleCache.get(user.uid) || {}).displayName || (user.email || "Miembro").split("@")[0], uid:user.uid, createdAt:firebase.firestore.FieldValue.serverTimestamp()
-  });
+  const sentMessage = encryptedAttachment
+   ?await messagesCollection().add({type:"encrypted",uid:user.uid,encryptionVersion:1,encryptedContent:encryptedAttachment.encryptedContent,deviceId:window.klkE2EECryptoEngine.deviceId,attachmentStoragePath:signed.path,createdAt:firebase.firestore.FieldValue.serverTimestamp()})
+   :await messagesCollection().add({
+    type, storagePath: signed.path, ...(activeConversationId ? {conversationId:activeConversationId} : {}), mimeType, fileName: uploadFile.name || (type === "image" ? "foto" : "nota-de-voz"),
+    size: uploadFile.size, ...(durationSeconds === null ? {} : {duration:durationSeconds}),
+    email:user.email || "", displayName:(peopleCache.get(user.uid) || {}).displayName || (user.email || "Miembro").split("@")[0], uid:user.uid, createdAt:firebase.firestore.FieldValue.serverTimestamp()
+   });
   if(type==="audio")void playVoiceFeedbackSound("sent");
   await sendKlkPushForMessage(activeConversationId,sentMessage.id);
   $("chatStatus").textContent = type === "image" ? "Foto enviada." : type==="file"?(isVideo?"Video enviado.":"Documento enviado."):"Audio enviado.";
