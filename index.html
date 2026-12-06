@@ -1941,6 +1941,8 @@ window.klkCreateE2EECryptoEngine = async function({storePassphrase, deviceId} = 
   deviceId,
   keyTransport: transport
  });
+ try{await engine.publishInitialKeys();}
+ catch(error){engine.close();throw error;}
  if(window.klkE2EECryptoEngine&&window.klkE2EECryptoEngine!==engine)window.klkE2EECryptoEngine.close();
  window.klkE2EECryptoEngine=engine;
  return engine;
@@ -2494,8 +2496,8 @@ async function klkGetDmE2EESecurity(conversationId) {
  if(!Array.isArray(members)||members.length!==2||!members.includes(user.uid))throw new Error("La lista de participantes no es válida.");
  const ordered=[...members].sort();
  const consents=await Promise.all(ordered.map(uid=>db.collection("conversations").doc(conversationId).collection("e2eeConsents").doc(uid).get()));
- const count=consents.filter(snapshot=>snapshot.exists&&snapshot.data().protocol==="klk-e2ee-v1"&&Boolean(snapshot.data().consentedAt)).length;
- return {state:count===0?"off":count===2?"enabled":"pending",members:ordered};
+ const acceptedUids=consents.map((snapshot,index)=>snapshot.exists&&snapshot.data().protocol==="klk-e2ee-v1"&&Boolean(snapshot.data().consentedAt)?ordered[index]:null).filter(Boolean);
+ return {state:acceptedUids.length===0?"off":acceptedUids.length===2?"enabled":"pending",members:ordered,acceptedUids};
 }
 async function klkEncryptDmMessage(conversationId,payload) {
  const security=await klkGetDmE2EESecurity(conversationId);
@@ -2512,6 +2514,64 @@ async function klkRequireLegacyDmRoute(conversationId) {
  const security=await klkGetDmE2EESecurity(conversationId);
  if(security.state!=="off")throw new Error("Esta función todavía no está integrada con el cifrado de extremo a extremo. No se envió ni subió el contenido.");
 }
+
+async function klkRefreshE2EESecurityModal() {
+ const engine=window.klkE2EECryptoEngine;
+ const panel=$("e2eeVerificationPanel"),passphrase=$("e2eeLocalPassphrase");
+ if(!activeConversationId){$("e2eeVaultStatus").textContent="Abre primero un chat directo.";panel.hidden=true;return;}
+ let security;
+ try{security=await klkGetDmE2EESecurity(activeConversationId);}
+ catch(error){$("e2eeVaultStatus").textContent=error.message||"No se pudo consultar la conversación.";panel.hidden=true;return;}
+ $("e2eeVaultStatus").textContent=security.state==="enabled"?"Los dos participantes aceptaron el cifrado.":security.state==="pending"?"Hay una aceptación pendiente. El envío en claro está bloqueado.":"El chat todavía usa su modo actual hasta que ambos acepten.";
+ if(!engine){panel.hidden=true;passphrase.hidden=false;$("e2eeUnlockLocal").hidden=false;return;}
+ passphrase.hidden=true;$("e2eeUnlockLocal").hidden=true;panel.hidden=false;
+ $("e2eeConsentStatus").textContent="Actualizando la lista de dispositivos...";
+ try{
+  const code=await engine.getConversationVerificationCode({scope:{scopeType:"dm",scopeId:activeConversationId},memberUids:security.members});
+  $("e2eeSafetyCode").textContent=code;
+  $("e2eeConsentStatus").textContent=security.acceptedUids.includes(auth.currentUser.uid)
+   ?"Este teléfono ya aceptó. Compara el código si agregaste dispositivos."
+   :"Compara cada bloque de este código con el otro teléfono antes de confirmar.";
+ }catch(error){$("e2eeSafetyCode").textContent="";$("e2eeConsentStatus").textContent=error.message||"No se pudo generar el código de seguridad.";}
+}
+const e2eeModal=$("e2eeSecurityModal");
+$("e2eeSecurityToggle").addEventListener("click",async()=>{
+ e2eeModal.hidden=false;e2eeModal.style.display="flex";
+ $("e2eeVaultStatus").textContent="Comprobando el chat...";
+ await klkRefreshE2EESecurityModal();
+});
+$("e2eeSecurityClose").addEventListener("click",()=>{e2eeModal.hidden=true;e2eeModal.style.display="none";$("e2eeLocalPassphrase").value="";});
+e2eeModal.addEventListener("click",event=>{if(event.target===e2eeModal){e2eeModal.hidden=true;e2eeModal.style.display="none";$("e2eeLocalPassphrase").value="";}});
+$("e2eeUnlockLocal").addEventListener("click",async()=>{
+ const input=$("e2eeLocalPassphrase"),secret=input.value;
+ if(secret.length<12){$("e2eeVaultStatus").textContent="Usa una frase local de al menos 12 caracteres.";return;}
+ $("e2eeUnlockLocal").disabled=true;$("e2eeVaultStatus").textContent="Abriendo el almacén cifrado y publicando claves públicas...";
+ try{
+  await window.klkCreateE2EECryptoEngine({storePassphrase:secret});
+  input.value="";
+  await klkRefreshE2EESecurityModal();
+ }catch(error){$("e2eeVaultStatus").textContent=error.message||"No se pudo abrir el almacén local.";}
+ finally{$("e2eeUnlockLocal").disabled=false;}
+});
+$("e2eeVerifyAndConsent").addEventListener("click",async()=>{
+ const engine=window.klkE2EECryptoEngine,user=auth&&auth.currentUser,conversationId=activeConversationId;
+ if(!engine||!user||!conversationId)return;
+ const button=$("e2eeVerifyAndConsent");button.disabled=true;$("e2eeConsentStatus").textContent="Verificando dispositivos y preparando el cifrado...";
+ try{
+  const security=await klkGetDmE2EESecurity(conversationId),scope={scopeType:"dm",scopeId:conversationId};
+  const code=await engine.getConversationVerificationCode({scope,memberUids:security.members});
+  await engine.verifyConversationDevices({scope,memberUids:security.members,expectedCode:code});
+  await engine.prepareRoom({scope,memberUids:security.members});
+  if(!security.acceptedUids.includes(user.uid)){
+   await db.collection("conversations").doc(conversationId).collection("e2eeConsents").doc(user.uid).set({
+    protocol:"klk-e2ee-v1",consentedAt:firebase.firestore.FieldValue.serverTimestamp()
+   });
+  }
+  $("e2eeConsentStatus").textContent="Este teléfono quedó verificado y tu consentimiento se guardó.";
+  await klkRefreshE2EESecurityModal();
+ }catch(error){$("e2eeConsentStatus").textContent=error.message||"No se pudo completar la verificación. No se activó el cifrado.";}
+ finally{button.disabled=false;}
+});
 
 function isAcceptedContact(uid) { return Boolean(peopleCache.has(uid)); }
 function isInvitedContact(uid) { return Boolean(peopleCache.has(uid)); }
