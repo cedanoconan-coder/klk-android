@@ -124,8 +124,12 @@ async function activeDevice(admin: ReturnType<typeof createAdmin>, uid: string, 
     .maybeSingle();
 }
 
+function matrixUserId(uid: string): string {
+  return "@"+uid+":klk.local";
+}
+
 function validateDeviceKeys(uid: string, deviceId: string, value: unknown): value is JsonRecord {
-  if (!isRecord(value) || value.user_id !== uid || value.device_id !== deviceId) return false;
+  if (!isRecord(value) || value.user_id !== matrixUserId(uid) || value.device_id !== deviceId) return false;
   if (!Array.isArray(value.algorithms) ||
       !value.algorithms.includes("m.olm.v1.curve25519-aes-sha2") ||
       !value.algorithms.includes("m.megolm.v1.aes-sha2")) return false;
@@ -142,14 +146,14 @@ function validateDeviceKeys(uid: string, deviceId: string, value: unknown): valu
 function validateSignedOneTimeKey(uid: string, deviceId: string, keyId: string, value: unknown): value is JsonRecord {
   if (!/^signed_curve25519:[A-Za-z0-9._=:-]{1,128}$/.test(keyId) || !isRecord(value) || value.fallback === true) return false;
   if (typeof value.key !== "string" || value.key.length < 1 || value.key.length > 256) return false;
-  const signature = value.signatures?.[uid]?.[`ed25519:${deviceId}`];
+  const signature = value.signatures?.[matrixUserId(uid)]?.[`ed25519:${deviceId}`];
   return typeof signature === "string" && signature.length > 0 && signature.length <= 1024;
 }
 
 function validateSignedFallbackKey(uid: string, deviceId: string, keyId: unknown, value: unknown): keyId is string {
   if (typeof keyId !== "string" || !/^signed_curve25519:[A-Za-z0-9._=:-]{1,128}$/.test(keyId) || !isRecord(value)) return false;
   if (value.fallback !== true || typeof value.key !== "string" || value.key.length < 1 || value.key.length > 256) return false;
-  const signature = value.signatures?.[uid]?.[`ed25519:${deviceId}`];
+  const signature = value.signatures?.[matrixUserId(uid)]?.[`ed25519:${deviceId}`];
   return typeof signature === "string" && signature.length > 0 && signature.length <= 1024;
 }
 
