@@ -340,7 +340,7 @@ service cloud.firestore {
       }
     }
     match /conversations/{conversationId}/e2eeConsents/{memberUid} {
-      // Solo cada participante puede aceptar o volver a verificar su propio dispositivo.
+      // Cada participante administra solo su aceptación y puede retirarla.
       allow read: if isConversationMember(conversationId);
       allow create: if isConversationMember(conversationId)
         && request.auth.uid == memberUid
@@ -352,14 +352,16 @@ service cloud.firestore {
         && request.resource.data.consentedAt == request.time;
       allow update: if isConversationMember(conversationId)
         && request.auth.uid == memberUid
-        && request.resource.data.keys().hasOnly(['protocol','deviceSetCode','consentedAt'])
+        && request.resource.data.keys().hasOnly(['protocol','deviceSetCode','consentedAt','consentRevokedAt'])
         && request.resource.data.keys().hasAll(['protocol','deviceSetCode','consentedAt'])
         && request.resource.data.protocol == resource.data.protocol
         && request.resource.data.protocol == 'klk-e2ee-v1'
         && request.resource.data.deviceSetCode is string
         && request.resource.data.deviceSetCode.matches('[A-F0-9]{32}')
         && request.resource.data.consentedAt == request.time
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['deviceSetCode','consentedAt']);
+        && (!request.resource.data.keys().hasAny(['consentRevokedAt'])
+          || request.resource.data.consentRevokedAt == request.time)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['deviceSetCode','consentedAt','consentRevokedAt']);
       allow delete: if false;
     }
 
