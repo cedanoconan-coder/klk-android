@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- KLK_BUILD_20261207_179 -->
+<!-- KLK_BUILD_20261207_180 -->
 <html lang="es">
 <head>
 <meta charset="UTF-8">
@@ -1816,6 +1816,12 @@ document.getElementById("login").style.display="block";
   <input id="e2eeLocalPassphrase" type="password" minlength="12" maxlength="256" autocomplete="current-password" placeholder="Escribe tu frase local">
   <button id="e2eeUnlockLocal" type="button">Desbloquear o crear clave local</button>
   <button id="e2eeRepairLocalStore" type="button" hidden style="margin-top:8px;background:#eef4f1;color:#134e45">Crear un almacén nuevo en este teléfono</button>
+  <section id="e2eeRepairConfirm" hidden style="margin-top:10px;padding:12px;border:1px solid #b7d5ca;border-radius:12px;background:#f1faf6">
+   <strong>Antes de continuar</strong>
+   <p>El almacén anterior se conservará en este teléfono. KLK usará una identidad nueva aquí y retirará la anterior del transporte de claves si existe. Las claves antiguas no estarán disponibles desde el almacén nuevo; ambos teléfonos deberán comparar y verificar el código nuevo.</p>
+   <button id="e2eeRepairConfirmContinue" type="button">Sí, crear almacén nuevo</button>
+   <button id="e2eeRepairConfirmCancel" type="button" style="background:#eef4f1;color:#134e45">Cancelar</button>
+  </section>
   <p id="e2eeVaultStatus" role="status" aria-live="polite"></p>
   <section id="e2eeVerificationPanel" hidden style="margin-top:14px;padding:14px;border:1px solid #cbd8d1;border-radius:12px">
    <h3>Verifica los dispositivos</h3>
@@ -2604,7 +2610,7 @@ $("e2eeSecurityClose").addEventListener("click",()=>{e2eeModal.hidden=true;e2eeM
 e2eeModal.addEventListener("click",event=>{if(event.target===e2eeModal){e2eeModal.hidden=true;e2eeModal.style.display="none";$("e2eeLocalPassphrase").value="";}});
 $("e2eeUnlockLocal").addEventListener("click",async()=>{
  const input=$("e2eeLocalPassphrase"),secret=input.value;
- $("e2eeRepairLocalStore").hidden=true;
+ $("e2eeRepairLocalStore").hidden=true;$("e2eeRepairConfirm").hidden=true;
  if(secret.length<12){$("e2eeVaultStatus").textContent="Usa una frase local de al menos 12 caracteres.";return;}
  $("e2eeUnlockLocal").disabled=true;$("e2eeVaultStatus").textContent="Abriendo el almacén cifrado y publicando claves públicas...";
  try{
@@ -2629,24 +2635,34 @@ $("e2eeUnlockLocal").addEventListener("click",async()=>{
  }
  finally{$("e2eeUnlockLocal").disabled=false;}
 });
-$("e2eeRepairLocalStore").addEventListener("click",async()=>{
- const input=$("e2eeLocalPassphrase"),secret=input.value,user=auth&&auth.currentUser,button=$("e2eeRepairLocalStore");
+$("e2eeRepairLocalStore").addEventListener("click",()=>{
+ const input=$("e2eeLocalPassphrase"),user=auth&&auth.currentUser;
+ if(!user){$("e2eeVaultStatus").textContent="Inicia sesión para reparar el almacén.";return;}
+ if(input.value.length<12){$("e2eeVaultStatus").textContent="Escribe una frase local de al menos 12 caracteres para proteger el almacén nuevo.";return;}
+ $("e2eeRepairConfirm").hidden=false;
+ $("e2eeVaultStatus").textContent="Revisa el aviso y confirma o cancela la creación del almacén nuevo.";
+});
+$("e2eeRepairConfirmCancel").addEventListener("click",()=>{
+ $("e2eeRepairConfirm").hidden=true;
+ $("e2eeVaultStatus").textContent="No se cambió el almacén anterior.";
+});
+$("e2eeRepairConfirmContinue").addEventListener("click",async()=>{
+ const input=$("e2eeLocalPassphrase"),secret=input.value,user=auth&&auth.currentUser,button=$("e2eeRepairConfirmContinue");
  if(!user){$("e2eeVaultStatus").textContent="Inicia sesión para reparar el almacén.";return;}
  if(secret.length<12){$("e2eeVaultStatus").textContent="Escribe una frase local de al menos 12 caracteres para proteger el almacén nuevo.";return;}
- const confirmed=window.confirm("El almacén anterior no se puede abrir. Se conservará en este teléfono, pero KLK creará una identidad nueva para este dispositivo y retirará la anterior del transporte de claves si existe. Las claves antiguas no se podrán usar desde el almacén nuevo y ambos teléfonos deberán verificar el nuevo código. ¿Continuar?");
- if(!confirmed)return;
  const oldDeviceId=localStorage.getItem("klk-e2ee-device-v1:"+user.uid);
  const nextDeviceId="KLK-"+crypto.randomUUID().replaceAll("-","").slice(0,24).toUpperCase();
  if(oldDeviceId)localStorage.setItem("klk-e2ee-pending-revoke-v1:"+user.uid,oldDeviceId);
- button.disabled=true;$("e2eeVaultStatus").textContent="Creando el almacén local nuevo y actualizando la identidad de este teléfono...";
+ button.disabled=true;$("e2eeRepairLocalStore").disabled=true;
+ $("e2eeVaultStatus").textContent="Creando el almacén local nuevo y actualizando la identidad de este teléfono...";
  try{
   await window.klkCreateE2EECryptoEngine({storePassphrase:secret,deviceId:nextDeviceId});
-  input.value="";button.hidden=true;
+  input.value="";$("e2eeRepairLocalStore").hidden=true;$("e2eeRepairConfirm").hidden=true;
   await klkRefreshE2EESecurityModal();
  }catch(error){
   input.value="";
   $("e2eeVaultStatus").textContent=(error&&error.message?error.message:"No se pudo crear el almacén nuevo.")+" · Etapa: "+(error&&error.klkE2EEStage||"desconocida")+". No borres los datos.";
- }finally{button.disabled=false;}
+ }finally{button.disabled=false;$("e2eeRepairLocalStore").disabled=false;}
 });
 $("e2eeCompareConfirmed").addEventListener("change",()=>{$("e2eeVerifyAndConsent").disabled=!$("e2eeCompareConfirmed").checked;});
 $("e2eeExportRecovery").addEventListener("click",async()=>{
