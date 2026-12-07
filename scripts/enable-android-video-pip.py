@@ -2,6 +2,7 @@
 """Enable Android picture-in-picture only while a KLK video call is visible."""
 from pathlib import Path
 import re
+import shutil
 
 manifest = Path("android/app/src/main/AndroidManifest.xml")
 xml = manifest.read_text()
@@ -15,6 +16,7 @@ manifest.write_text(xml)
 activity = Path("android/app/src/main/java/com/klk/familia/MainActivity.java")
 if not activity.exists():
     raise SystemExit("Generated Capacitor MainActivity not found")
+shutil.copyfile(Path("native-e2ee/KlkE2eeVaultPlugin.java"), activity.parent / "KlkE2eeVaultPlugin.java")
 activity.write_text("""package com.klk.familia;
 
 import android.app.PictureInPictureParams;
@@ -54,6 +56,7 @@ public class MainActivity extends BridgeActivity {
     };
 
     @Override public void onCreate(Bundle state) {
+        registerPlugin(KlkE2eeVaultPlugin.class);
         super.onCreate(state);
         handler.post(monitor);
     }
