@@ -76,6 +76,7 @@ export async function createKlkE2EECryptoEngine({
 
   await initAsync();
   const account = matrixUserId(firebaseUid);
+  const requestedDeviceId = deviceId;
   const machine = await OlmMachine.initialize(
     new UserId(account),
     new DeviceId(deviceId),
@@ -95,7 +96,9 @@ export async function createKlkE2EECryptoEngine({
     "El almacén cifrado devolvió un identificador de dispositivo no válido.");
   // Persist an explicitly rotated device ID only after its fresh encrypted store opens.
   const deviceStorageKey = DEVICE_STORAGE_PREFIX + ":" + firebaseUid;
-  if (localStorage.getItem(deviceStorageKey) !== deviceId) localStorage.setItem(deviceStorageKey, deviceId);
+  if (deviceId === requestedDeviceId && localStorage.getItem(deviceStorageKey) !== requestedDeviceId) {
+    localStorage.setItem(deviceStorageKey, requestedDeviceId);
+  }
 
   let closed = false;
   let requestQueue = Promise.resolve();
