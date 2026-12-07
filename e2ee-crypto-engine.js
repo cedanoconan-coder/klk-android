@@ -82,6 +82,17 @@ export async function createKlkE2EECryptoEngine({
     STORE_PREFIX + ":" + firebaseUid + ":" + deviceId,
     storePassphrase
   );
+  // A restored Rust store is the source of truth for its device identifier.
+  // Use that identifier for key registration and every later crypto operation,
+  // while still requiring the signed keys to belong to the authenticated user.
+  const initializedDeviceId = machine.deviceId;
+  try {
+    deviceId = initializedDeviceId.toString();
+  } finally {
+    initializedDeviceId.free();
+  }
+  requireValue(/^[A-Za-z0-9._=:-]{1,128}$/.test(deviceId),
+    "El almacén cifrado devolvió un identificador de dispositivo no válido.");
   // Persist an explicitly rotated device ID only after its fresh encrypted store opens.
   const deviceStorageKey = DEVICE_STORAGE_PREFIX + ":" + firebaseUid;
   if (localStorage.getItem(deviceStorageKey) !== deviceId) localStorage.setItem(deviceStorageKey, deviceId);
