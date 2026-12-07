@@ -72,7 +72,7 @@
         status.textContent = `${item[1]} ${chapterNumber} · ${current.length} versículos · ${editions[lang].short}`;
       } catch (error) { if (currentRequest !== request) return; current = []; status.textContent = "No se pudo cargar el capítulo. Comprueba la conexión e inténtalo de nuevo."; }
     }
-    function fillChapters() { bibleChapter.replaceChildren(); const item = books.find(row => row[0] === bibleBook.value); for (let i = 1; i <= (item?.[2] || 1); i++) { const option = document.createElement("option"); option.value = String(i); option.textContent = String(i); bibleChapter.append(option); } loadChapter(); }
+    function fillChapters(shouldLoad = true) { bibleChapter.replaceChildren(); const item = books.find(row => row[0] === bibleBook.value); for (let i = 1; i <= (item?.[2] || 1); i++) { const option = document.createElement("option"); option.value = String(i); option.textContent = String(i); bibleChapter.append(option); } if (shouldLoad) loadChapter(); }
     function openReader() { if (window.klkNavigateTab) window.klkNavigateTab("tools"); reader.hidden = false; reader.setAttribute("aria-hidden", "false"); loadChapter(); }
     function closeReader() { stopSpeech(); request++; reader.hidden = true; reader.setAttribute("aria-hidden", "true"); entry.focus(); }
     entry.addEventListener("click", openReader); $("klkBibleClose").addEventListener("click", closeReader); edition.addEventListener("change", loadChapter); bibleBook.addEventListener("change", fillChapters); bibleChapter.addEventListener("change", loadChapter);
@@ -99,7 +99,7 @@
         const feedback = $("statusFeedback"); if (feedback) feedback.textContent = "Tarjeta bíblica preparada. Revísala en el editor y pulsa Publicar para compartirla.";
       } catch (error) { status.textContent = "No se pudo pasar la tarjeta al editor de Novedades."; }
     });
-    populateChapters(false);
+    fillChapters(false);
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mount, { once: true }); else mount();
 })();
