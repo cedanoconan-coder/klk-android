@@ -24,10 +24,13 @@ jobs:
           node-version: '22'
       - name: Preparar motor E2EE aislado
         run: bash scripts/prepare-e2ee-prototype.sh
+      - name: Evitar que Jekyll omita los archivos del motor
+        run: touch .nojekyll
       - name: Preparar archivos del sitio
         uses: actions/upload-pages-artifact@v3
         with:
           path: "."
+          include-hidden-files: true
   deploy:
     environment:
       name: github-pages
