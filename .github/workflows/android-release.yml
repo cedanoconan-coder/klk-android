@@ -60,6 +60,20 @@ jobs:
           p.write_text(s.replace(old,f'const installedVersion={code}; // KLK_NATIVE_VERSION_CODE: reemplazado en compilaciones release',1))
           PY
       - run: npx cap add android
+      - name: Aplicar el icono KLK aprobado a Android
+        run: |
+          python3 -m pip install --user Pillow
+          python3 - <<'PY'
+          from pathlib import Path
+          from PIL import Image
+          src = Image.open('assets/klk-icono-oficial(1).png').convert('RGBA')
+          for density, size in [('mdpi',108),('hdpi',162),('xhdpi',216),('xxhdpi',324),('xxxhdpi',432)]:
+              dest = Path('android/app/src/main/res') / ('mipmap-' + density)
+              dest.mkdir(parents=True, exist_ok=True)
+              img = src.resize((size,size), Image.Resampling.LANCZOS)
+              for name in ('ic_launcher.png','ic_launcher_round.png','ic_launcher_foreground.png'):
+                  img.save(dest / name)
+          PY
       - name: Integrar subtítulos locales gratuitos
         run: python3 scripts/inject-offline-call-captions.py
       - name: Configurar Firebase y versión
