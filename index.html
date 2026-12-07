@@ -3380,13 +3380,9 @@ function loadMessages() {
   if (snapshot.empty) { $("messages").textContent = "Todavía no hay mensajes. ¡Envía el primero!";  return; }
   const hasEncryptedDocs=snapshot.docs.some(doc=>doc.data().type==="encrypted");
   let encryptedDeviceSetCurrent=false;
-  if(hasEncryptedDocs&&window.klkE2EECryptoEngine){
-   try{
-    const security=await klkGetDmE2EESecurity(conversationId);
-    await klkAssertE2EEDeviceSetCurrent(conversationId,security,window.klkE2EECryptoEngine);
-    await window.klkE2EECryptoEngine.processToDeviceInbox({scope:{scopeType:"dm",scopeId:conversationId}});
-    encryptedDeviceSetCurrent=true;
-   }catch(error){console.warn("No se puede validar la lista actual de dispositivos E2EE:",error);}
+  if(hasEncryptedDocs){
+   try{await klkPrepareDmE2EE(conversationId);encryptedDeviceSetCurrent=true;}
+   catch(error){console.warn("No se pudo preparar automáticamente el chat cifrado:",error);}
   }
   for (const doc of snapshot.docs.slice().reverse()) {
    if (activeConversationId !== conversationId) return;
