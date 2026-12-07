@@ -1,16 +1,17 @@
 <!DOCTYPE html>
-<!-- KLK_BUILD_20261206_170 -->
+<!-- KLK_BUILD_20261207_175 -->
 <html lang="es">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<meta name="theme-color" content="#075e54">
+<meta name="theme-color" content="#4b0082">
 <meta name="description" content="Chat privado para mantener a la familia conectada.">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="manifest" href="./manifest.webmanifest">
-<link rel="icon" href="./icon.svg" type="image/svg+xml">
+<link rel="icon" href="./icon-192.png" type="image/png" sizes="192x192">
+<link rel="apple-touch-icon" href="./icon-192.png">
 <title>KLK Familia - Chat familiar</title>
 <style>
 *{box-sizing:border-box}html{min-height:100%;background:#efeae2}body{margin:0;font-family:Arial,Helvetica,sans-serif;background:#efeae2;color:#111b21;min-height:100vh;min-height:100dvh;padding-bottom:env(safe-area-inset-bottom)}
@@ -1872,6 +1873,8 @@ document.getElementById("login").style.display="block";
       return;
     }
     const source=event.target&&event.target.src?event.target.src:"";
+    // Supabase is used for media; a CDN outage must not block sign-in or cover the login screen.
+    if(source){try{const url=new URL(source,location.href);if((url.hostname==="cdn.jsdelivr.net"||url.hostname==="unpkg.com")&&url.pathname.includes("/@supabase/supabase-js")){console.warn("KLK: CDN de Supabase no disponible",source);return;}}catch(error){}}
     // Google Auth loads this optional helper dynamically; offline failure must not interrupt cached chats.
     if(!event.message && source){
       try{const url=new URL(source,location.href);if(url.protocol==="https:"&&url.hostname==="apis.google.com"&&url.pathname==="/js/api.js"){console.warn("KLK: servicio auxiliar de Google no disponible",source);return;}}catch(error){console.warn("KLK: URL de recurso inválida",error);}
@@ -1895,7 +1898,16 @@ document.getElementById("login").style.display="block";
 <script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-messaging-compat.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+window.klkLoadSupabaseFallback=function(){
+ const fallback=document.createElement("script");
+ fallback.src="https://unpkg.com/@supabase/supabase-js@2";
+ fallback.async=true;
+ fallback.onerror=function(){console.warn("KLK: los CDN de Supabase no respondieron; las cargas de archivos no estarán disponibles hasta recuperar la conexión.");};
+ document.head.appendChild(fallback);
+};
+</script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" onerror="window.klkLoadSupabaseFallback()"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script>
 // Selector global disponible antes de ejecutar cualquier módulo clásico de KLK.
@@ -3320,6 +3332,8 @@ function loadMessages() {
    if (data.expiresAt && typeof data.expiresAt.toDate === "function" && data.expiresAt.toDate().getTime() <= Date.now()) continue;
    if (Array.isArray(data.deletedFor) && auth.currentUser && data.deletedFor.includes(auth.currentUser.uid)) continue;
    item.className = "msg" + (auth.currentUser && data.uid === auth.currentUser.uid ? " mine" : "");
+   const isStickerMedia=data.type==="image"&&(data.isSticker===true||/^sticker-klk(?:\.|-)/i.test(data.fileName||""));
+   if(isStickerMedia)item.classList.add("stickerMedia");
    item.dataset.messageId=doc.id;
    window.klkMessageRecords.set(doc.id,{ref:doc.ref,data,conversationId});
    const senderProfile = data.uid ? peopleCache.get(data.uid) : null;
@@ -3332,8 +3346,7 @@ function loadMessages() {
       const isPhoto = data.type === "image" && !(data.mimeType||"").startsWith("video/");
       if(isPhoto){
        placeholder.remove();
-       const img=document.createElement("img");img.alt="Foto compartida";img.loading="lazy";img.decoding="async";
-       img.style.minHeight="80px";item.appendChild(img);
+       const img=document.createElement("img");img.alt=isStickerMedia?"Sticker compartido":"Foto compartida";img.loading="lazy";img.decoding="async";if(isStickerMedia)img.className="messageStickerImage";else img.style.minHeight="80px";item.appendChild(img);
        const photoPath=data.storagePath,legacyUrl=data.mediaUrl,localMediaUrl=data.localMediaUrl,conversationAtRender=activeConversationId;
        klkLoadPhotoWhenVisible(img,async()=>{
         if(!img.isConnected || activeConversationId!==conversationAtRender)return;
@@ -3350,7 +3363,7 @@ function loadMessages() {
      placeholder.remove();
      if (data.type === "image") {
       if((data.mimeType||"").startsWith("video/")){const video=document.createElement("video");video.src=url;video.controls=true;video.preload="none";video.playsInline=true;item.appendChild(video);}
-      else { const img = document.createElement("img"); img.src = url; img.alt = "Foto compartida"; img.loading = "lazy"; img.decoding = "async"; item.appendChild(img); }
+      else { const img = document.createElement("img"); img.src = url; img.alt = isStickerMedia?"Sticker compartido":"Foto compartida"; img.loading = "lazy"; img.decoding = "async"; if(isStickerMedia)img.className="messageStickerImage"; item.appendChild(img); }
      }
      else if(data.type==="file"&&(data.mimeType||"").startsWith("video/")){const video=document.createElement("video");video.src=url;video.controls=true;video.preload="none";video.playsInline=true;item.appendChild(video);} else if(data.type==="file"){const link=document.createElement("a");link.href=url;link.target="_blank";link.rel="noopener";link.textContent="📄 "+(data.fileName||"Abrir documento");item.appendChild(link);}
      else {
@@ -3400,7 +3413,7 @@ function loadMessages() {
      placeholder.append(notice,document.createTextNode(" "),retry);
     }
    } else {
-    const body = document.createElement("p"); body.textContent = data.text || (data.type === "image" ? "📷 Foto" : data.type === "audio" ? "🎙️ Nota de voz" : ""); if(data.type==="sticker"){body.className="stickerMessage";body.setAttribute("aria-label","Sticker "+(data.text||""));if(typeof data.text==="string"&&data.text.startsWith("KLK:A")){const gifMap={"KLK:A01":"klk-saludos.gif","KLK:A02":"klk-amor.gif","KLK:A03":"klk-fiesta.gif","KLK:A04":"klk-alegria.gif"};const file=gifMap[data.text];if(file){body.textContent="";body.classList.add("klkAnimatedSticker");const image=document.createElement("img");image.src="assets/"+file;image.alt="Sticker animado de KLK";image.loading="lazy";body.appendChild(image);}}else if(typeof data.text==="string"&&data.text.startsWith("KLK:")){body.textContent="";body.classList.add("klkMessageSticker");const letters=document.createElement("span");letters.className="klkStickerLetters";letters.textContent="KLK";const mood=document.createElement("span");mood.className="klkStickerMood";mood.textContent=data.text.slice(4);body.append(letters,mood);}} if(typeof data.text==="string"&&data.text.startsWith("Contacto de KLK: ")){
+    const body = document.createElement("p"); body.textContent = data.text || (data.type === "image" ? "📷 Foto" : data.type === "audio" ? "🎙️ Nota de voz" : ""); if(data.type==="sticker"){body.className="stickerMessage";body.setAttribute("aria-label","Sticker "+(data.text||""));if(typeof data.text==="string"&&(data.text.startsWith("KLK:A")||data.text.startsWith("KLK:B"))){const gifMap={"KLK:A01":"klk-saludos.gif","KLK:A02":"klk-amor.gif","KLK:A03":"klk-fiesta.gif","KLK:A04":"klk-alegria.gif","KLK:B01":"klk-familia-original-01.webp","KLK:B02":"klk-familia-original-02.webp","KLK:B03":"klk-familia-original-03.webp","KLK:B04":"klk-familia-original-04.webp","KLK:B05":"klk-familia-original-05.webp","KLK:B06":"klk-familia-original-06.webp"};const file=gifMap[data.text];if(file){body.textContent="";body.classList.add("klkAnimatedSticker");const image=document.createElement("img");image.src="assets/"+file;image.alt="Sticker animado de KLK Familia";image.loading="lazy";const fallback=data.text.startsWith("KLK:B")?"assets/klk-familia-original-"+data.text.slice(-2)+".png":"";if(fallback)image.onerror=()=>{image.onerror=null;image.src=fallback};body.appendChild(image);}}else if(typeof data.text==="string"&&data.text.startsWith("KLK:")){body.textContent="";body.classList.add("klkMessageSticker");const letters=document.createElement("span");letters.className="klkStickerLetters";letters.textContent="KLK";const mood=document.createElement("span");mood.className="klkStickerMood";mood.textContent=data.text.slice(4);body.append(letters,mood);}} if(typeof data.text==="string"&&data.text.startsWith("Contacto de KLK: ")){
       // Acepta mensajes antiguos con saltos reales, literales o eliminados.
       const normalized=data.text.replace(/\\n/g,"\n");
       const match=normalized.match(/Contacto\s+de\s+KLK\s*:\s*([\s\S]*?)\s*Identificador\s*:?\s*([A-Za-z0-9_-]{12,128})/i);
@@ -3656,7 +3669,7 @@ function updateStickerPicker(){
  stickerCategoryButtons.forEach(button=>button.classList.toggle("active",button.dataset.stickerCategory===activeStickerCategory));
  stickerEmojiGrid.querySelectorAll("[data-emoji]").forEach(button=>{button.hidden=activeStickerMode!=="emoji"||!!query&&!button.dataset.emoji.toLocaleLowerCase().includes(query);});
  let shown=0;
- stickerItemsGrid.querySelectorAll("[data-sticker]").forEach(button=>{const value=button.dataset.sticker;const isAnimated=value.startsWith("KLK:A");const matchesCategory=activeStickerCategory==="recent"||classifySticker(value)===activeStickerCategory;const matchesPack=activeStickerPack==="all"||button.dataset.klkStickerPack===activeStickerPack;const matchesQuery=!query||value.toLocaleLowerCase().includes(query)||button.title.toLocaleLowerCase().includes(query);button.hidden=activeStickerMode==="gif"?!isAnimated||!matchesQuery:activeStickerMode!=="sticker"||!matchesCategory||!matchesPack||!matchesQuery;if(!button.hidden)shown++;});
+ stickerItemsGrid.querySelectorAll("[data-sticker]").forEach(button=>{const value=button.dataset.sticker;const isAnimated=value.startsWith("KLK:A")||value.startsWith("KLK:B");const matchesCategory=activeStickerCategory==="recent"||classifySticker(value)===activeStickerCategory;const matchesPack=activeStickerPack==="all"||button.dataset.klkStickerPack===activeStickerPack;const matchesQuery=!query||value.toLocaleLowerCase().includes(query)||button.title.toLocaleLowerCase().includes(query);button.hidden=activeStickerMode==="gif"?!isAnimated||!matchesQuery:activeStickerMode!=="sticker"||!matchesCategory||!matchesPack||!matchesQuery;if(!button.hidden)shown++;});
  let empty=stickersPanel.querySelector(".stickerNoResults");
  if(!empty){empty=document.createElement("p");empty.className="stickerNoResults";empty.textContent="No hay stickers en esta categoría.";stickerItemsGrid.after(empty);}
  empty.hidden=(activeStickerMode!=="sticker"&&activeStickerMode!=="gif")||shown>0;
@@ -3713,12 +3726,13 @@ function getMediaMimeType(file){
  const byExtension={jpg:"image/jpeg",jpeg:"image/jpeg",png:"image/png",gif:"image/gif",webp:"image/webp",heic:"image/heic",heif:"image/heif",mp4:"video/mp4",m4v:"video/x-m4v",mov:"video/quicktime",webm:"video/webm","3gp":"video/3gpp",mp3:"audio/mpeg",m4a:"audio/mp4",aac:"audio/aac",wav:"audio/wav",ogg:"audio/ogg",opus:"audio/ogg",pdf:"application/pdf",txt:"text/plain",csv:"text/csv",doc:"application/msword",docx:"application/vnd.openxmlformats-officedocument.wordprocessingml.document",xls:"application/vnd.ms-excel",xlsx:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",ppt:"application/vnd.ms-powerpoint",pptx:"application/vnd.openxmlformats-officedocument.presentationml.presentation",zip:"application/zip"};
  return (!declared||declared==="application/octet-stream")?(byExtension[extension]||declared||"application/octet-stream"):declared;
 }
-async function uploadMedia(file, type, durationSeconds = null) {
+async function uploadMedia(file, type, durationSeconds = null, options = {}) {
  const user = auth && auth.currentUser;
  if (!user || !activeConversationId) { throw new Error("Abre una conversación privada antes de compartir archivos."); }
  if (!file) throw new Error("Selecciona un archivo para enviar.");
  if (sending) throw new Error("Espera a que termine el envío anterior.");
-  const detectedMime=getMediaMimeType(file);
+ const isSticker=options&&options.isSticker===true;
+ const detectedMime=getMediaMimeType(file);
  const normalizedFile=file.type===detectedMime?file:new File([file],file.name||"archivo",{type:detectedMime,lastModified:file.lastModified||Date.now()});
  const isVideo = type === "file" && detectedMime.startsWith("video/");
  if (type === "image" && !detectedMime.startsWith("image/")) { $("chatStatus").textContent = "Selecciona un archivo de imagen."; return; }
@@ -3728,7 +3742,7 @@ async function uploadMedia(file, type, durationSeconds = null) {
  $("chatStatus").textContent = type === "image" ? "Optimizando foto..." : type==="audio"?"Preparando audio...":isVideo?"Preparando video...":"Preparando documento...";
  syncComposerMode(); $("pickPhoto").disabled = true; $("takePhoto").disabled = true; $("recordAudio").disabled = true; $("sendAudio").disabled = true;
  try {
-  let uploadFile = type === "image" ? await compressImage(normalizedFile) : normalizedFile;
+  let uploadFile = type === "image" && !isSticker ? await compressImage(normalizedFile) : normalizedFile;
   const maxBytes = type === "image" ? 10 * 1024 * 1024 : 20 * 1024 * 1024;
   if (uploadFile.size > maxBytes) throw new Error(type === "image" ? "La foto pesa más de 10 MB incluso después de optimizarla." : type === "file" ? (isVideo?"El video no puede superar 20 MB.":"El archivo no puede superar 20 MB.") : "El audio no puede superar 20 MB.");
   const security=await klkGetDmE2EESecurity(activeConversationId);
@@ -3765,7 +3779,7 @@ async function uploadMedia(file, type, durationSeconds = null) {
    ?await messagesCollection().add({type:"encrypted",uid:user.uid,encryptionVersion:1,encryptedContent:encryptedAttachment.encryptedContent,deviceId:window.klkE2EECryptoEngine.deviceId,attachmentStoragePath:signed.path,createdAt:firebase.firestore.FieldValue.serverTimestamp()})
    :await messagesCollection().add({
     type, storagePath: signed.path, ...(activeConversationId ? {conversationId:activeConversationId} : {}), mimeType, fileName: uploadFile.name || (type === "image" ? "foto" : "nota-de-voz"),
-    size: uploadFile.size, ...(durationSeconds === null ? {} : {duration:durationSeconds}),
+    size: uploadFile.size, ...(durationSeconds === null ? {} : {duration:durationSeconds}), ...(isSticker ? {isSticker:true} : {}),
     email:user.email || "", displayName:(peopleCache.get(user.uid) || {}).displayName || (user.email || "Miembro").split("@")[0], uid:user.uid, createdAt:firebase.firestore.FieldValue.serverTimestamp()
    });
   if(type==="audio")void playVoiceFeedbackSound("sent");
@@ -5078,31 +5092,29 @@ grid.prepend(fragment);
 function paintMessages(){
 document.querySelectorAll(".klkMessageSticker").forEach(el=>{const label=el.getAttribute("aria-label")||"";const m=label.match(/KLK:([0-9]{2})/);if(!m||Number(m[1])<1||Number(m[1])>30)return;el.classList.add("klkOriginalMessage");el.style.backgroundPosition=pos(Number(m[1])-1);el.replaceChildren();});
 }
-const img=new Image();img.onload=()=>{addStickers();paintMessages();const root=document.querySelector("#roomMessages")||document.body;new MutationObserver(()=>paintMessages()).observe(root,{childList:true,subtree:true});};img.src=sprite;
+const img=new Image();img.onload=()=>{addStickers();paintMessages();const root=document.querySelector("#messages")||document.body;new MutationObserver(()=>paintMessages()).observe(root,{childList:true,subtree:true});};img.src=sprite;
 })();
 </script><style>
 /* KLK animated stickers: no message bubble; regular text bubbles unchanged */
-#roomMessages .message:has(.stickerMessage),#roomMessages .messageBubble:has(.stickerMessage),#roomMessages .messageContent:has(.stickerMessage){background:transparent!important;box-shadow:none!important;border:0!important;padding:0!important}
-#roomMessages .stickerMessage,#roomMessages .klkMessageSticker{background:transparent!important;box-shadow:none!important;border:0!important;padding:0!important;border-radius:0!important}
+#messages .msg:has(.stickerMessage),#messages .msg:has(.klkMessageSticker),#messages .msg:has(.klkAnimatedSticker),#messages .msg:has(.klkOriginalMessage){background:transparent!important;box-shadow:none!important;border:0!important;padding:0!important}
+#messages .stickerMessage,#messages .klkMessageSticker{background:transparent!important;box-shadow:none!important;border:0!important;padding:0!important;border-radius:0!important}
 .klkAnimatedSticker img{display:block;width:min(132px,38vw);max-height:198px;height:auto;object-fit:contain;margin-inline:auto}
 #stickersPanel .klkAnimatedChoice{padding:1px;background:transparent;border:0}
 #stickersPanel .klkAnimatedChoice img{display:block;width:100%;height:auto;aspect-ratio:1;object-fit:contain}
 </style><script>
 (function(){
-const choices=[["KLK:A01","klk-saludos.gif","Saludos"],["KLK:A02","klk-amor.gif","Amor"],["KLK:A03","klk-fiesta.gif","Fiesta"],["KLK:A04","klk-alegria.gif","Alegría"]];
+const choices=[["KLK:A01","klk-saludos.gif","Saludos"],["KLK:A02","klk-amor.gif","Amor"],["KLK:A03","klk-fiesta.gif","Fiesta"],["KLK:A04","klk-alegria.gif","Alegría"],["KLK:B01","klk-familia-original-01.webp","Saludo y risas","Saludo_Risas"],["KLK:B02","klk-familia-original-02.webp","Abrazo con corazón","Abrazo_Corazon"],["KLK:B03","klk-familia-original-03.webp","Baile de merengue","Baile_Merengue"],["KLK:B04","klk-familia-original-04.webp","Sorpresa","Sorpresa"],["KLK:B05","klk-familia-original-05.webp","Risa compartida","Risa_Compartida"],["KLK:B06","klk-familia-original-06.webp","Pulgar arriba","Pulgar_Arriba"]];
 function install(){const grid=document.querySelector("#stickersPanel .stickersGrid");if(!grid||grid.querySelector('[data-sticker="KLK:A01"]'))return;
-const fragment=document.createDocumentFragment();for(const [id,file,label] of choices){const button=document.createElement("button");button.type="button";button.className="stickerChoice klkAnimatedChoice";button.dataset.sticker=id;button.title="KLK animado: "+label;button.setAttribute("aria-label",button.title);const img=document.createElement("img");img.src="assets/"+file;img.alt=label;img.loading="lazy";button.append(img);fragment.append(button);}grid.prepend(fragment);}
+const fragment=document.createDocumentFragment();for(const [id,file,label] of choices){const button=document.createElement("button");button.type="button";button.className="stickerChoice klkAnimatedChoice";button.dataset.sticker=id;button.title="KLK Familia: "+label;button.dataset.klkStickerPack=id.startsWith("KLK:B")?"familia":"klk";button.setAttribute("aria-label",button.title);const img=document.createElement("img");img.src="assets/"+file;img.alt=label;img.loading="lazy";if(id.startsWith("KLK:B")){const fallback="assets/klk-familia-original-"+id.slice(-2)+".png";img.onerror=()=>{img.onerror=null;img.src=fallback};}button.append(img);fragment.append(button);}grid.prepend(fragment);}
 function stabilize(){install();const grid=document.querySelector("#stickersPanel .stickersGrid");if(!grid)return;const obs=new MutationObserver(()=>{if(!grid.querySelector('[data-sticker="KLK:A01"]'))install();});obs.observe(grid,{childList:true});}
 if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",stabilize);else stabilize();
 })();
 </script><style>
 /* KLK stickers: remove only the sticker message bubble, including the 30 originals */
-#roomMessages :is(.message,.messageBubble,.messageContent,.messageItem,.chatMessage,.messageRow):has(.stickerMessage),
-#roomMessages :is(.message,.messageBubble,.messageContent,.messageItem,.chatMessage,.messageRow):has(.klkOriginalMessage),
-#roomMessages :is(.message,.messageBubble,.messageContent,.messageItem,.chatMessage,.messageRow):has(.klkAnimatedSticker){
+#messages .msg:has(.stickerMessage),#messages .msg:has(.klkOriginalMessage),#messages .msg:has(.klkAnimatedSticker),#messages .msg.stickerMedia{
  background:transparent!important;background-image:none!important;border:0!important;box-shadow:none!important;
 }
-#roomMessages .stickerMessage,#roomMessages .klkMessageSticker,#roomMessages .klkOriginalMessage,#roomMessages .klkAnimatedSticker{
+#messages .stickerMessage,#messages .klkMessageSticker,#messages .klkOriginalMessage,#messages .klkAnimatedSticker{
  background-color:transparent!important;border:0!important;box-shadow:none!important;border-radius:0!important;
  padding:0!important;min-width:0!important;min-height:0!important;
 }
@@ -5849,7 +5861,7 @@ html body #chat.room-open .chatTop .muted,html body #chat.room-open .chatTop .kl
 <style>.klkQuotedMessage{cursor:pointer}.klk-reply-highlight{outline:2px solid #9854c9;outline-offset:3px;transition:outline .2s}</style>
 <style>#callsPanel .klk-group-join-slot{position:static!important;margin:12px 0 18px;z-index:auto}#callsPanel .klk-group-join-slot button{position:static!important;inset:auto!important;transform:none!important;max-width:100%;box-shadow:0 3px 12px #0002}#homeView:not([data-klk-tab="calls"]) .klk-group-join-slot{display:none!important}</style>
 <script>(()=>{const calls=document.getElementById('callsPanel');if(!calls)return;const slot=document.createElement('div');slot.className='klk-group-join-slot';slot.hidden=true;(calls.querySelector('.klkCallsHeading')||calls).insertAdjacentElement('afterend',slot);function relocate(){for(const el of document.querySelectorAll('button,[role="button"]')){if(slot.contains(el)||el.closest('#callsPanel'))continue;const label=(el.textContent||'').replace(/\s+/g,' ').trim().toLowerCase();if(!label.includes('unirse a video grupal'))continue;slot.appendChild(el);slot.hidden=false;}}relocate();new MutationObserver(relocate).observe(document.body,{childList:true,subtree:true});})();</script>
-<script>window.klkSendCustomSticker=(file,type)=>uploadMedia(file,type);</script><script src="./sticker-studio.js?v=3"></script>
+<script>window.klkSendCustomSticker=(file,type)=>uploadMedia(file,type,null,{isSticker:true});</script><script src="./sticker-studio.js?v=3"></script>
 <link rel="stylesheet" href="./ui-cleanup-v432.css?v=432">
 <link rel="stylesheet" href="./status-photo-editor-v433.css?v=433">
 <link rel="stylesheet" href="./status-preview-design.css?v=442">
@@ -5875,4 +5887,38 @@ html[data-theme="dark"] #toolsPanel .klkRoadmapAvailable{background:#193326;bord
 html[data-theme="dark"] #toolsPanel .klkRoadmapBadge{background:#4b4020;color:#ffe4a0}
 html[data-theme="dark"] #toolsPanel .klkRoadmapAvailable .klkRoadmapBadge{background:#244d32;color:#b9f3c7}
 </style>
+<style id="klk-sticker-clean-chat-v1">
+/* Los stickers conservan transparencia y no heredan el fondo verde de los mensajes. */
+#chat.room-open #messages .msg:has(.stickerMessage),
+#chat.room-open #messages .msg:has(.klkMessageSticker),
+#chat.room-open #messages .msg:has(.klkOriginalMessage),
+#chat.room-open #messages .msg:has(.klkAnimatedSticker),
+#chat.room-open #messages .msg.stickerMedia{
+ width:fit-content!important;max-width:100%!important;min-width:0!important;
+ padding:0!important;margin:3px 0!important;background:transparent!important;background-image:none!important;
+ border:0!important;border-radius:0!important;box-shadow:none!important;overflow:visible!important;
+}
+#chat.room-open #messages .msg.mine:has(.stickerMessage),
+#chat.room-open #messages .msg.mine:has(.klkOriginalMessage),
+#chat.room-open #messages .msg.mine:has(.klkAnimatedSticker),
+#chat.room-open #messages .msg.mine.stickerMedia{margin-left:auto!important}
+#chat.room-open #messages .stickerMessage,#chat.room-open #messages .klkMessageSticker,
+#chat.room-open #messages .klkOriginalMessage,#chat.room-open #messages .klkAnimatedSticker{
+ display:block!important;width:auto!important;max-width:min(42vw,148px)!important;min-width:0!important;
+ margin:0!important;padding:0!important;background:transparent!important;background-image:none!important;
+ border:0!important;border-radius:0!important;box-shadow:none!important;text-align:center!important;
+}
+#chat.room-open #messages .msg img.messageStickerImage,
+#chat.room-open #messages .klkAnimatedSticker img{
+ display:block!important;width:min(42vw,148px)!important;height:min(42vw,148px)!important;
+ max-width:min(42vw,148px)!important;max-height:min(42vw,148px)!important;min-height:0!important;
+ margin:0 auto!important;padding:0!important;object-fit:contain!important;background:transparent!important;
+ border:0!important;border-radius:0!important;box-shadow:none!important;
+}
+#chat.room-open #messages .msg.stickerMedia .messageMeta,
+#chat.room-open #messages .msg:has(.stickerMessage) .messageMeta,
+#chat.room-open #messages .msg:has(.klkOriginalMessage) .messageMeta,
+#chat.room-open #messages .msg:has(.klkAnimatedSticker) .messageMeta{margin:0!important;padding:0 3px!important;background:transparent!important}
+</style>
+  <script src="./bible.js?v=20261207-3"></script>
 </body></html>
