@@ -58,7 +58,11 @@
   #klkBiblePanel .klkBibleVerse strong{margin-right:6px;color:var(--klk-accent,#075e54)}
   #klkBiblePanel .klkBibleStatus{min-height:20px;margin:9px 0;color:var(--klk-muted,#68736f);font-size:13px;line-height:1.45}
   #klkBiblePanel .klkBibleSource{margin-top:14px;padding:10px;border-radius:10px;background:var(--klk-message-bg,#f6f7f7);color:var(--klk-muted,#68736f);font-size:11px;line-height:1.45}
-  #klkBiblePanel .klkBibleList{transform-origin:left center;transform-style:preserve-3d;backface-visibility:hidden}\n  #klkBiblePanel .klkBibleList.klkBibleTurning{animation:klkBiblePageTurn .62s cubic-bezier(.2,.68,.25,1) both}\n  @keyframes klkBiblePageTurn{0%{transform:perspective(1100px) rotateY(-76deg);opacity:.25}62%{opacity:1}100%{transform:perspective(1100px) rotateY(0);opacity:1}}\n  @media(prefers-reduced-motion:reduce){#klkBiblePanel .klkBibleList.klkBibleTurning{animation:none}}\n  @media(max-width:360px){#klkBiblePanel{padding-right:12px;padding-left:12px}#klkBiblePanel .klkBibleToolbar button{padding:8px 10px;font-size:13px}}
+  #klkBiblePanel .klkBibleList{transform-origin:left center;transform-style:preserve-3d;backface-visibility:hidden}
+  #klkBiblePanel .klkBibleList.klkBibleTurning{animation:klkBiblePageTurn .62s cubic-bezier(.2,.68,.25,1) both}
+  @keyframes klkBiblePageTurn{0%{transform:perspective(1100px) rotateY(-76deg);opacity:.25}62%{opacity:1}100%{transform:perspective(1100px) rotateY(0);opacity:1}}
+  @media(prefers-reduced-motion:reduce){#klkBiblePanel .klkBibleList.klkBibleTurning{animation:none}}
+  @media(max-width:360px){#klkBiblePanel{padding-right:12px;padding-left:12px}#klkBiblePanel .klkBibleToolbar button{padding:8px 10px;font-size:13px}}
   `;
 
   function el(tag, attrs = {}, text = "") {
@@ -149,7 +153,16 @@
     tools.querySelectorAll(":scope > .klkSettingsIntro, :scope > .klkSettingsList, :scope > #invitePanel, :scope > #klkBibleLaunch").forEach(node => node.hidden = false);
   }
 
-  function animatePageTurn() {\n    const page = document.getElementById("klkBibleVerses");\n    if (!page) return;\n    page.classList.remove("klkBibleTurning");\n    void page.offsetWidth;\n    page.classList.add("klkBibleTurning");\n    page.addEventListener("animationend", () => page.classList.remove("klkBibleTurning"), { once: true });\n  }\n\n  function setStatus(message) {
+  function animatePageTurn() {
+    const page = document.getElementById("klkBibleVerses");
+    if (!page) return;
+    page.classList.remove("klkBibleTurning");
+    void page.offsetWidth;
+    page.classList.add("klkBibleTurning");
+    page.addEventListener("animationend", () => page.classList.remove("klkBibleTurning"), { once: true });
+  }
+
+  function setStatus(message) {
     const status = document.getElementById("klkBibleStatus");
     if (status) status.textContent = message;
   }
