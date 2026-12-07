@@ -417,3 +417,29 @@ test("bloquea reportes sin sesión, contra uno mismo y de perfiles inexistentes"
     details: "", relatedConversationId: "", createdAt: serverTimestamp()
   }));
 });
+
+test("permite mensajes cifrados antes del consentimiento del segundo teléfono y bloquea texto claro tras el primero", async () => {
+  await seedConversation();
+  const db = testEnv.authenticatedContext("member-1").firestore();
+  const conversationId = "member-1__member-2";
+  const messages = collection(db, "conversations/" + conversationId + "/messages");
+  await assertSucceeds(setDoc(doc(messages, "encrypted-first"), {
+    type: "encrypted", uid: "member-1", encryptionVersion: 1, deviceId: "DEVICE1",
+    encryptedContent: {
+      protocol: "klk-e2ee-v1", room_id: "!room:klk.local", event_type: "m.room.encrypted",
+      content: {
+        algorithm: "m.megolm.v1.aes-sha2", ciphertext: "opaque-ciphertext",
+        sender_key: "opaque-sender-key"
+      }
+    },
+    createdAt: serverTimestamp()
+  }));
+
+  await assertSucceeds(setDoc(doc(db, "conversations/" + conversationId + "/e2eeConsents/member-1"), {
+    protocol: "klk-e2ee-v1", deviceSetCode: "0123456789ABCDEF0123456789ABCDEF",
+    consentedAt: serverTimestamp()
+  }));
+  await assertFails(setDoc(doc(messages, "plaintext-after-opt-in"), {
+    type: "text", text: "no debe guardarse", uid: "member-1", createdAt: serverTimestamp()
+  }));
+});
