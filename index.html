@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- KLK_BUILD_20261207_181 -->
+<!-- KLK_BUILD_20261207_182 -->
 <html lang="es">
 <head>
 <meta charset="UTF-8">
@@ -1825,7 +1825,7 @@ document.getElementById("login").style.display="block";
   <p id="e2eeVaultStatus" role="status" aria-live="polite"></p>
   <section id="e2eeVerificationPanel" hidden style="margin-top:14px;padding:14px;border:1px solid #cbd8d1;border-radius:12px">
    <h3>Seguridad del chat</h3>
-   <p>KLK prepara las claves y verifica los dispositivos automáticamente al iniciar sesión y abrir el chat. La comparación manual del código es opcional y añade protección contra una posible suplantación durante la primera conexión.</p>
+   <p>KLK prepara las claves al iniciar sesión y verifica automáticamente los dispositivos cuando envías o recibes un mensaje cifrado. Comparar el código completo en ambos teléfonos es opcional y añade protección contra una posible suplantación al primer contacto.</p>
    <p id="e2eeSafetyCode" style="font-family:monospace;font-size:18px;line-height:1.8;word-break:break-word;font-weight:700"></p>
    <label style="display:flex;align-items:flex-start;gap:8px"><input id="e2eeCompareConfirmed" type="checkbox" style="width:auto;min-width:20px;margin:3px 0"><span>Comparé manualmente los ocho bloques y coinciden.</span></label>
    <button id="e2eeVerifyAndConsent" type="button" disabled>Verificar manualmente este teléfono</button>
@@ -2620,10 +2620,10 @@ async function klkRefreshE2EESecurityModal() {
   const normalizedCode=code.replace(/[^A-F0-9]/gi,"").toUpperCase();
   const codeCurrent=security.members.every(uid=>security.deviceSetCodes[uid]===normalizedCode);
   $("e2eeConsentStatus").textContent=security.acceptedUids.length===2&&!codeCurrent
-   ?"Cambió la lista verificada. Compara este código y vuelve a aceptar en ambos teléfonos."
+   ?"Cambió la lista de dispositivos. KLK la volverá a verificar automáticamente; puedes comparar este código si quieres revisar el cambio."
    :security.acceptedUids.includes(auth.currentUser.uid)&&codeCurrent
-    ?"Este teléfono ya aceptó este conjunto de dispositivos."
-    :"Compara cada bloque de este código con el otro teléfono antes de confirmar.";
+    ?"Este teléfono ya confía en esta lista de dispositivos."
+    :"La lista se verificará automáticamente al enviar o recibir; la comparación manual es opcional.";
  }catch(error){$("e2eeSafetyCode").textContent="";$("e2eeConsentStatus").textContent=error.message||"No se pudo generar el código de seguridad.";}
 }
 const e2eeModal=$("e2eeSecurityModal");
