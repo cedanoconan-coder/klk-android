@@ -14,6 +14,8 @@ import {
   RequestType
 } from "./e2ee-prototype/matrix-sdk-crypto-wasm/index.mjs";
 
+import { loadPlatformSecret, rememberPlatformSecret } from "./e2ee-platform-unlock.js";
+
 const STORE_PREFIX = "klk-e2ee-crypto-v1";
 const DEVICE_STORAGE_PREFIX = "klk-e2ee-device-v1";
 
@@ -65,15 +67,22 @@ function parseJson(value, message) {
 export async function createKlkE2EECryptoEngine({
   firebaseUid,
   storePassphrase,
+  rememberUnlock = false,
   keyTransport,
   deviceId = currentDeviceId(firebaseUid)
 }) {
   requireValue(typeof firebaseUid === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(firebaseUid), "Sesión KLK no válida.");
-  requireValue(typeof storePassphrase === "string" && storePassphrase.length >= 12, "Desbloquea el almacén cifrado con tu clave local.");
+
   requireValue(typeof deviceId === "string" && /^[A-Za-z0-9._=:-]{1,128}$/.test(deviceId), "Identificador de dispositivo no válido.");
   requireValue(keyTransport && typeof keyTransport.registerDevice === "function", "No está disponible el transporte de claves.");
   requireValue(typeof DeviceLists === "function", "La versión del motor no admite las listas de dispositivos necesarias.");
 
+  const savedSecret = await loadPlatformSecret(firebaseUid, deviceId);
+  if (savedSecret !== null) {
+    if (storePassphrase != null && storePassphrase !== savedSecret) throw new Error("La clave no coincide con el almacén protegido.");
+    storePassphrase = savedSecret;
+  }
+  requireValue(typeof storePassphrase === "string" && storePassphrase.length >= 12, "Desbloquea el almacén cifrado con tu clave local.");
   await initAsync();
   const account = matrixUserId(firebaseUid);
   const requestedDeviceId = deviceId;
@@ -99,6 +108,16 @@ export async function createKlkE2EECryptoEngine({
   if (deviceId === requestedDeviceId && localStorage.getItem(deviceStorageKey) !== requestedDeviceId) {
     localStorage.setItem(deviceStorageKey, requestedDeviceId);
   }
+
+  if (rememberUnlock && savedSecret === null && deviceId === requestedDeviceId) {
+    try {
+      await rememberPlatformSecret(firebaseUid, deviceId, storePassphrase);
+    } catch (error) {
+      machine.close();
+      throw error;
+    }
+  }
+  storePassphrase = undefined;
 
   let closed = false;
   let requestQueue = Promise.resolve();
