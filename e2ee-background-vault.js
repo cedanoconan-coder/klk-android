@@ -59,7 +59,7 @@
     const plaintext=new TextEncoder().encode(passphrase);
     try{
       const ciphertext=await crypto.subtle.encrypt({name:"AES-GCM",iv},key,plaintext);
-      return {key,iv,ciphertext};
+      return {key,iv:new Uint8Array(iv),ciphertext};
     }finally{plaintext.fill(0);iv.fill(0);}
   }
 
