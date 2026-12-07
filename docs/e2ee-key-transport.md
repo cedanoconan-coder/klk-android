@@ -24,9 +24,12 @@ El adaptador puede publicar claves iniciales, consultar dispositivos actuales, r
 
 Los chats directos web/APK ya llaman al motor para texto, stickers, ubicaciones y adjuntos. Antes de cifrar, el usuario desbloquea el almacén, compara un código de seguridad y acepta el conjunto de dispositivos; ambos participantes deben aceptar el mismo código. Si cambia el conjunto, el chat se bloquea hasta verificar de nuevo. La interfaz también permite retirar el consentimiento; esto bloquea el chat cifrado y nunca lo degrada a texto claro.
 
-## Despliegue requerido
+## Estado del despliegue (7 de diciembre de 2026)
 
-El código de este PR no modifica el proyecto alojado. Para habilitar el transporte en Supabase se deben aplicar `supabase/migrations/20261206_e2ee_key_transport.sql`, desplegar la función y configurar `FIREBASE_PROJECT_ID` y `SUPABASE_SERVICE_ROLE_KEY` en el runtime de Edge Functions. La función requiere `verify_jwt = false` porque valida directamente el JWT Firebase; no se debe eliminar esa validación ni enviar el service role al cliente.
+La migración `20261206_e2ee_key_transport.sql` está aplicada en el proyecto `nrnqzzhhvjramxkahkqs`. La Edge Function `e2ee-key-transport` está activa en versión 1 con `verify_jwt=false`; el handler verifica por sí mismo el JWT de Firebase y usa los secretos de Supabase disponibles en el entorno del servidor. `FIREBASE_PROJECT_ID` coincide con `klk-familia`. Las tablas E2EE tienen RLS habilitado y no conceden lectura a `anon` ni a `authenticated`; solo el rol de servicio puede leerlas.
+
+El transporte aún necesita una llamada autenticada con un token Firebase válido y una prueba con dos teléfonos. La aplicación sigue en el PR #488; la publicación de reglas de Firestore es un flujo manual separado y debe realizarse antes de activar clientes E2EE. No se ha hecho una publicación de la app.
+
 
 ## Límites
 
@@ -34,5 +37,5 @@ El código de este PR no modifica el proyecto alojado. Para habilitar el transpo
 - La lista de cifrado actual cubre mensajes directos. Reenvíos y grupos cifrados siguen pendientes.
 - Se puede descargar/importar una copia offline de claves de sala ya recibidas, cifrada con AES-256-GCM y PBKDF2-SHA-256 (600 000 iteraciones). No incluye la identidad privada del teléfono ni sustituye un backup automático de cuenta; el nuevo teléfono crea otra identidad y debe verificarse. Esta ruta necesita prueba real de exportación/restauración antes de considerarse recuperación garantizada.
 - Retirar el consentimiento deja el chat bloqueado. No se permite volver a enviar en claro en esa conversación.
-- Supabase Klk-familia está pausado y la organización gratuita tiene una restricción de servicio. El intento de restauración fue rechazado por Supabase; solo podrá restaurarse cuando se levante la restricción o al cambiar a un plan pago. La migración y la Edge Function están en el repositorio, pero no se pueden desplegar ni verificar contra el proyecto alojado todavía.
-- E2EE sigue apagado como función pública hasta reactivar el proyecto, desplegar el relay, validar intercambio web↔APK en dos teléfonos y completar recuperación/revisión independiente.
+- La migración y el relay están desplegados. Las alertas informativas del asesor sobre tablas RLS sin políticas son intencionales: las tablas no aceptan acceso directo de clientes. Falta validar el flujo con un token Firebase real y dos teléfonos.
+- E2EE sigue apagado para usuarios hasta publicar las reglas de Firestore, desplegar el cliente web/APK y completar la verificación en dos teléfonos. Grupos cifrados y reenvíos siguen pendientes.
