@@ -8,6 +8,12 @@
   const books = [["GEN","Génesis",50],["EXO","Éxodo",40],["LEV","Levítico",27],["NUM","Números",36],["DEU","Deuteronomio",34],["JOS","Josué",24],["JDG","Jueces",21],["RUT","Rut",4],["1SA","1 Samuel",31],["2SA","2 Samuel",24],["1KI","1 Reyes",22],["2KI","2 Reyes",25],["1CH","1 Crónicas",29],["2CH","2 Crónicas",36],["EZR","Esdras",10],["NEH","Nehemías",13],["EST","Ester",10],["JOB","Job",42],["PSA","Salmos",150],["PRO","Proverbios",31],["ECC","Eclesiastés",12],["SNG","Cantares",8],["ISA","Isaías",66],["JER","Jeremías",52],["LAM","Lamentaciones",5],["EZK","Ezequiel",48],["DAN","Daniel",12],["HOS","Oseas",14],["JOL","Joel",3],["AMO","Amós",9],["OBA","Abdías",1],["JON","Jonás",4],["MIC","Miqueas",7],["NAM","Nahúm",3],["HAB","Habacuc",3],["ZEP","Sofonías",3],["HAG","Hageo",2],["ZEC","Zacarías",14],["MAL","Malaquías",4],["MAT","Mateo",28],["MRK","Marcos",16],["LUK","Lucas",24],["JHN","Juan",21],["ACT","Hechos",28],["ROM","Romanos",16],["1CO","1 Corintios",16],["2CO","2 Corintios",13],["GAL","Gálatas",6],["EPH","Efesios",6],["PHP","Filipenses",4],["COL","Colosenses",4],["1TH","1 Tesalonicenses",5],["2TH","2 Tesalonicenses",3],["1TI","1 Timoteo",6],["2TI","2 Timoteo",4],["TIT","Tito",3],["PHM","Filemón",1],["HEB","Hebreos",13],["JAS","Santiago",5],["1PE","1 Pedro",5],["2PE","2 Pedro",3],["1JN","1 Juan",5],["2JN","2 Juan",1],["3JN","3 Juan",1],["JUD","Judas",1],["REV","Apocalipsis",22]];
 
   const $ = id => document.getElementById(id);
+  const nativeTts = (() => {
+    const capacitor = window.Capacitor;
+    if (!capacitor?.isNativePlatform?.()) return null;
+    return capacitor.Plugins?.TextToSpeech
+      || (typeof capacitor.registerPlugin === "function" ? capacitor.registerPlugin("TextToSpeech") : null);
+  })();
   const css = document.createElement("style");
   css.textContent = `
     #klkBibleEntry{display:flex;align-items:center;gap:12px;width:calc(100% - 28px);margin:10px 14px 16px;padding:14px;border:1px solid var(--klk-line,#e7ebea);border-radius:15px;background:var(--klk-surface,#fff);color:var(--klk-text,#17211e);text-align:left;font-size:16px}
@@ -55,13 +61,83 @@
     document.body.append(dialog);
 
     const edition = $("klkBibleEdition"), bibleBook = $("klkBibleBook"), bibleChapter = $("klkBibleChapter"), list = $("klkBibleVerses"), page = $("klkBiblePage"), status = $("klkBibleStatus"), makeCard = $("klkBibleMakeCard");
-    const cache = new Map(); let current = [], fontScale = 1, speaking = false, readIndex = 0, request = 0;
+    const cache = new Map(); let current = [], fontScale = 1, speaking = false, readIndex = 0, request = 0, speechRun = 0, activeSpeechLanguage = "";
     books.forEach(([code, name]) => { const option = document.createElement("option"); option.value = code; option.textContent = name; bibleBook.append(option); });
     bibleBook.value = "PSA";
     function pageTurn() { page.classList.remove("turn"); void page.offsetWidth; page.classList.add("turn"); page.addEventListener("animationend", () => page.classList.remove("turn"), { once: true }); }
-    function stopSpeech() { speaking = false; if ("speechSynthesis" in window) speechSynthesis.cancel(); $("klkBiblePause").disabled = true; $("klkBibleStop").disabled = true; $("klkBiblePause").textContent = "⏸ Pausar"; }
-    function say(text, onend, onerror) { if (!("speechSynthesis" in window) || !("SpeechSynthesisUtterance" in window)) { status.textContent = "La lectura en voz alta no está disponible en este dispositivo."; return false; } const utterance = new SpeechSynthesisUtterance(text); utterance.lang = editions[edition.value].speech; utterance.rate = .95; utterance.onend = onend || null; utterance.onerror = onerror || (() => { status.textContent = "No se pudo leer. Comprueba que haya una voz para el idioma elegido."; }); speechSynthesis.speak(utterance); return true; }
-    function speakVerse(verse) { stopSpeech(); say(verse.text); }
+    function setSpeechControls(active) {
+      $("klkBiblePause").disabled = !active || !!nativeTts;
+      $("klkBibleStop").disabled = !active;
+      $("klkBiblePause").textContent = "⏸ Pausar";
+    }
+    function stopSpeech() {
+      speechRun++;
+      speaking = false;
+      if ("speechSynthesis" in window) speechSynthesis.cancel();
+      if (nativeTts && typeof nativeTts.stop === "function") Promise.resolve(nativeTts.stop()).catch(() => {});
+      setSpeechControls(false);
+    }
+    function speechFailure(error, run) {
+      if (run !== speechRun) return;
+      speaking = false;
+      setSpeechControls(false);
+      status.textContent = nativeTts
+        ? "Android no pudo iniciar la voz. Revisa el motor de texto a voz y descarga Español en los ajustes del teléfono."
+        : "No se pudo leer. Comprueba que haya una voz para el idioma elegido.";
+      console.warn("Error de lectura bíblica:", error);
+    }
+    async function resolveNativeLanguage(target) {
+      if (!nativeTts || typeof nativeTts.getSupportedLanguages !== "function") return target;
+      try {
+        const result = await nativeTts.getSupportedLanguages();
+        const languages = Array.isArray(result) ? result : (result?.languages || []);
+        const normalized = target.toLowerCase();
+        return languages.find(lang => String(lang).toLowerCase() === normalized)
+          || languages.find(lang => String(lang).toLowerCase().startsWith(normalized.split("-")[0] + "-"))
+          || null;
+      } catch (error) {
+        return target;
+      }
+    }
+    function say(text, onend, onerror, run = speechRun) {
+      const lang = activeSpeechLanguage || editions[edition.value].speech;
+      if (nativeTts && typeof nativeTts.speak === "function") {
+        status.textContent = "Reproduciendo con la voz del teléfono…";
+        nativeTts.speak({ text, lang, rate: .95, pitch: 1.0, volume: 1.0 })
+          .then(() => { if (run === speechRun && speaking && onend) onend(); })
+          .catch(error => { if (run === speechRun) (onerror || (e => speechFailure(e, run)))(error); });
+        return true;
+      }
+      if (!("speechSynthesis" in window) || !("SpeechSynthesisUtterance" in window)) {
+        status.textContent = "La lectura en voz alta no está disponible en este dispositivo.";
+        return false;
+      }
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.lang = lang;
+      utterance.rate = .95;
+      const voices = speechSynthesis.getVoices();
+      const voice = voices.find(item => item.lang.toLowerCase() === lang.toLowerCase())
+        || voices.find(item => item.lang.toLowerCase().startsWith(lang.split("-")[0].toLowerCase() + "-"));
+      if (voice) utterance.voice = voice;
+      utterance.onstart = () => { if (run === speechRun) status.textContent = "Reproduciendo con la voz del teléfono…"; };
+      utterance.onend = () => { if (run === speechRun && onend) onend(); };
+      utterance.onerror = error => { if (run === speechRun) (onerror || (e => speechFailure(e, run)))(error); };
+      speechSynthesis.speak(utterance);
+      return true;
+    }
+    async function startVerse(verse) {
+      stopSpeech();
+      const run = ++speechRun;
+      speaking = true;
+      setSpeechControls(true);
+      status.textContent = "Preparando la voz del teléfono…";
+      const language = await resolveNativeLanguage(editions[edition.value].speech);
+      if (run !== speechRun) return;
+      if (!language) { speechFailure(new Error("No hay una voz para este idioma"), run); return; }
+      activeSpeechLanguage = language;
+      say(verse.text, () => { speaking = false; setSpeechControls(false); }, error => speechFailure(error, run), run);
+    }
+    function speakVerse(verse) { startVerse(verse); }
     async function loadChapter() {
       stopSpeech(); makeCard.disabled = true; const currentRequest = ++request; const item = books.find(row => row[0] === bibleBook.value); const chapterNumber = Number(bibleChapter.value || 1); const lang = edition.value;
       if (!item) return; status.textContent = `Cargando ${item[1]} ${chapterNumber} · ${editions[lang].label}…`; list.replaceChildren(); $("klkBiblePageTitle").textContent = `${item[1]} ${chapterNumber}`; pageTurn();
@@ -76,9 +152,41 @@
     function openReader() { if (window.klkNavigateTab) window.klkNavigateTab("tools"); reader.hidden = false; reader.setAttribute("aria-hidden", "false"); loadChapter(); }
     function closeReader() { stopSpeech(); request++; reader.hidden = true; reader.setAttribute("aria-hidden", "true"); entry.focus(); }
     entry.addEventListener("click", openReader); $("klkBibleClose").addEventListener("click", closeReader); edition.addEventListener("change", loadChapter); bibleBook.addEventListener("change", fillChapters); bibleChapter.addEventListener("change", loadChapter);
-    $("klkBibleListen").addEventListener("click", () => { if (!current.length || !("speechSynthesis" in window)) return; stopSpeech(); speaking = true; readIndex = 0; $("klkBiblePause").disabled = false; $("klkBibleStop").disabled = false; readNext(); });
-    function readNext() { if (!speaking || readIndex >= current.length) { speaking = false; $("klkBiblePause").disabled = true; $("klkBibleStop").disabled = true; if (readIndex >= current.length) status.textContent = "Terminó la lectura del capítulo."; return; } say(current[readIndex].text, () => { readIndex++; readNext(); }, () => { speaking = false; $("klkBiblePause").disabled = true; $("klkBibleStop").disabled = true; status.textContent = "No se pudo continuar la lectura en el idioma elegido."; }); }
-    $("klkBiblePause").addEventListener("click", () => { if (!speaking) return; if (speechSynthesis.paused) { speechSynthesis.resume(); $("klkBiblePause").textContent = "⏸ Pausar"; } else { speechSynthesis.pause(); $("klkBiblePause").textContent = "▶ Continuar"; } }); $("klkBibleStop").addEventListener("click", stopSpeech);
+    $("klkBibleListen").addEventListener("click", async () => {
+      if (!current.length) { status.textContent = "Espera a que cargue el capítulo y vuelve a tocar Escuchar."; return; }
+      if (!nativeTts && (!("speechSynthesis" in window) || !("SpeechSynthesisUtterance" in window))) {
+        status.textContent = "La lectura en voz alta no está disponible en este dispositivo.";
+        return;
+      }
+      stopSpeech();
+      const run = ++speechRun;
+      speaking = true;
+      readIndex = 0;
+      setSpeechControls(true);
+      status.textContent = "Preparando la voz del teléfono…";
+      const language = await resolveNativeLanguage(editions[edition.value].speech);
+      if (run !== speechRun) return;
+      if (!language) { speechFailure(new Error("No hay una voz para este idioma"), run); return; }
+      activeSpeechLanguage = language;
+      readNext(run);
+    });
+    function readNext(run = speechRun) {
+      if (!speaking || run !== speechRun) return;
+      if (readIndex >= current.length) {
+        speaking = false;
+        setSpeechControls(false);
+        status.textContent = "Terminó la lectura del capítulo.";
+        return;
+      }
+      status.textContent = `Leyendo versículo ${readIndex + 1} de ${current.length}…`;
+      say(current[readIndex].text, () => { if (run !== speechRun) return; readIndex++; readNext(run); }, error => speechFailure(error, run), run);
+    }
+    $("klkBiblePause").addEventListener("click", () => {
+      if (!speaking || nativeTts) return;
+      if (speechSynthesis.paused) { speechSynthesis.resume(); $("klkBiblePause").textContent = "⏸ Pausar"; }
+      else { speechSynthesis.pause(); $("klkBiblePause").textContent = "▶ Continuar"; }
+    });
+    $("klkBibleStop").addEventListener("click", stopSpeech);
     function setFont(value) { fontScale = Math.max(.85, Math.min(1.6, Math.round(value * 10) / 10)); list.querySelectorAll(".klkBibleVerse span:last-child").forEach(node => { node.style.fontSize = `${16 * fontScale}px`; }); }
     $("klkBibleSmaller").addEventListener("click", () => setFont(fontScale - .1)); $("klkBibleLarger").addEventListener("click", () => setFont(fontScale + .1));
     function selection() { const checked = list.querySelector("input:checked"), item = books.find(row => row[0] === bibleBook.value); if (!checked || !item) return null; const number = Number(checked.getAttribute("aria-label").replace(/\D/g, "")); const verse = current.find(row => row.number === number); if (!verse) return null; const ref = `${item[1]} ${bibleChapter.value}:${number}`; return { verse, ref, edition: editions[edition.value], text: `${ref}\n${verse.text}\n— ${editions[edition.value].label}` }; }
