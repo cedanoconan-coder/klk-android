@@ -465,8 +465,7 @@ service cloud.firestore {
       match /messages/{messageId} {
         allow read: if isConversationMember(conversationId);
         allow create: if (
-            isConversationE2EE(conversationId)
-            && isConversationMember(conversationId)
+            isConversationMember(conversationId)
             && validMessageExpiry(conversationId)
             && request.resource.data.keys().hasOnly(['type','uid','createdAt','encryptionVersion','encryptedContent','deviceId','expiresAt','attachmentStoragePath'])
             && request.resource.data.keys().hasAll(['type','uid','createdAt','encryptionVersion','encryptedContent','deviceId'])
