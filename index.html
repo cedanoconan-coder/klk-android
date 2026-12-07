@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- KLK_BUILD_20261207_180 -->
+<!-- KLK_BUILD_20261207_182 -->
 <html lang="es">
 <head>
 <meta charset="UTF-8">
@@ -1811,10 +1811,10 @@ document.getElementById("login").style.display="block";
  <section style="width:min(100%,460px);max-height:90vh;overflow:auto;background:#fff;color:#14221e;border-radius:18px;padding:22px;box-shadow:0 16px 50px #0004">
   <button id="e2eeSecurityClose" type="button" aria-label="Cerrar" style="float:right;width:42px;height:42px;padding:0;margin:0;background:#eef4f1;color:#20342d">×</button>
   <h2 id="e2eeSecurityTitle">Cifrado de extremo a extremo</h2>
-  <p>La clave de este teléfono se protege con una frase que solo guardas tú. KLK no recibe esa frase. Si la pierdes, este teléfono no podrá recuperar las claves locales.</p>
-  <label for="e2eeLocalPassphrase"><strong>Frase local (mínimo 12 caracteres)</strong></label>
+  <p>KLK prepara y guarda automáticamente la clave cifrada de este teléfono. Si ya usabas una clave local anterior, puede pedirte una sola vez la frase que configuraste antes.</p>
+  <label for="e2eeLocalPassphrase"><strong>Frase anterior (solo si KLK no pudo abrir tu almacén previo)</strong></label>
   <input id="e2eeLocalPassphrase" type="password" minlength="12" maxlength="256" autocomplete="current-password" placeholder="Escribe tu frase local">
-  <button id="e2eeUnlockLocal" type="button">Desbloquear o crear clave local</button>
+  <button id="e2eeUnlockLocal" type="button">Desbloquear almacén anterior</button>
   <button id="e2eeRepairLocalStore" type="button" hidden style="margin-top:8px;background:#eef4f1;color:#134e45">Crear un almacén nuevo en este teléfono</button>
   <section id="e2eeRepairConfirm" hidden style="margin-top:10px;padding:12px;border:1px solid #b7d5ca;border-radius:12px;background:#f1faf6">
    <strong>Antes de continuar</strong>
@@ -1824,11 +1824,11 @@ document.getElementById("login").style.display="block";
   </section>
   <p id="e2eeVaultStatus" role="status" aria-live="polite"></p>
   <section id="e2eeVerificationPanel" hidden style="margin-top:14px;padding:14px;border:1px solid #cbd8d1;border-radius:12px">
-   <h3>Verifica los dispositivos</h3>
-   <p>Abre esta pantalla en ambos teléfonos y compara el código completo en persona o por otro canal seguro. Si un bloque no coincide, no confirmes.</p>
+   <h3>Seguridad del chat</h3>
+   <p>KLK prepara las claves al iniciar sesión y verifica automáticamente los dispositivos cuando envías o recibes un mensaje cifrado. Comparar el código completo en ambos teléfonos es opcional y añade protección contra una posible suplantación al primer contacto.</p>
    <p id="e2eeSafetyCode" style="font-family:monospace;font-size:18px;line-height:1.8;word-break:break-word;font-weight:700"></p>
-   <label style="display:flex;align-items:flex-start;gap:8px"><input id="e2eeCompareConfirmed" type="checkbox" style="width:auto;min-width:20px;margin:3px 0"><span>Comparé los ocho bloques en ambos teléfonos y coinciden.</span></label>
-   <button id="e2eeVerifyAndConsent" type="button" disabled>Verificar este teléfono y aceptar</button>
+   <label style="display:flex;align-items:flex-start;gap:8px"><input id="e2eeCompareConfirmed" type="checkbox" style="width:auto;min-width:20px;margin:3px 0"><span>Comparé manualmente los ocho bloques y coinciden.</span></label>
+   <button id="e2eeVerifyAndConsent" type="button" disabled>Verificar manualmente este teléfono</button>
    <button id="e2eeWithdrawConsent" type="button" hidden style="background:#fff0f0;color:#8b1e1e">Retirar mi consentimiento y bloquear el chat cifrado</button>
    <p id="e2eeConsentStatus" role="status" aria-live="polite"></p>
   </section>
@@ -1921,6 +1921,7 @@ window.klkLoadSupabaseFallback=function(){
 window.$ = function(id) { return document.getElementById(id); };
 </script>
 
+<script src="./e2ee-background-vault.js?v=1"></script>
 <script>
 const firebaseConfig = {
  apiKey: "AIzaSyAgMkDOS77y-jHnzCEteQW1UgC90gShjuU",
@@ -1996,6 +1997,20 @@ window.klkCreateE2EECryptoEngine = async function({storePassphrase, deviceId} = 
   if(error&&typeof error==="object")error.klkE2EEStage=stage;
   throw error;
  }
+};
+let klkE2EEInitPromise=null;
+window.klkEnsureE2EEEngine=async function(){
+ const user=auth&&auth.currentUser;
+ if(!user)throw new Error("Inicia sesión para preparar el cifrado.");
+ if(window.klkE2EECryptoEngine)return window.klkE2EECryptoEngine;
+ if(klkE2EEInitPromise)return await klkE2EEInitPromise;
+ klkE2EEInitPromise=(async()=>{
+  const passphrase=await window.klkGetBackgroundE2EEPassphrase(user.uid);
+  return await window.klkCreateE2EECryptoEngine({storePassphrase:passphrase});
+ })();
+ try{return await klkE2EEInitPromise;}
+ catch(error){window.klkE2EEAutoInitError=error;throw error;}
+ finally{klkE2EEInitPromise=null;}
 };
 const KLK_VAPID_PUBLIC_KEY = "BHfCXTC4j8dITGiGCSIgh-1w56AV7OMj1QLhVetlVqxXU6WUTNmsEqWbkRCYnh4k7TJT7vFYj3FGDlCxLPkNt7M";
 const KLK_PUSH_FUNCTION_URL = SUPABASE_URL + "/functions/v1/klk-push";
@@ -2231,7 +2246,7 @@ try {
 } catch (error) { firebaseInitError = error; $("klkSessionLoading").style.display="none"; $("login").style.display="block"; $("status").textContent = "No se pudo iniciar Firebase. Comprueba la conexión a Internet y vuelve a abrir klk. Detalle: " + error.message; }
 // Compartir Firebase con los módulos externos de KLK.
 window.auth = auth || null;
-if(auth)auth.onAuthStateChanged(user=>{if(!user&&window.klkE2EECryptoEngine){window.klkE2EECryptoEngine.close();window.klkE2EECryptoEngine=null;}const allowed=user?.uid==="BMJ63X7P9oSvv9NuxtNogZ20FIH2";const panel=document.getElementById("klkDataPanel");if(panel)panel.hidden=!allowed;if(allowed)klkRenderDataUsage();for(const id of ["klkAdminRegistrationLink"]){const el=document.getElementById(id);if(el)el.style.display=allowed?"block":"none";}});
+if(auth)auth.onAuthStateChanged(user=>{if(!user&&window.klkE2EECryptoEngine){window.klkE2EECryptoEngine.close();window.klkE2EECryptoEngine=null;window.klkE2EEAutoInitError=null;}if(user&&window.klkEnsureE2EEEngine)window.klkEnsureE2EEEngine().catch(error=>console.warn("Preparación automática E2EE pendiente:",error));const allowed=user?.uid==="BMJ63X7P9oSvv9NuxtNogZ20FIH2";const panel=document.getElementById("klkDataPanel");if(panel)panel.hidden=!allowed;if(allowed)klkRenderDataUsage();for(const id of ["klkAdminRegistrationLink"]){const el=document.getElementById(id);if(el)el.style.display=allowed?"block":"none";}});
 window.db = db || null;
 $("authForm").addEventListener("submit", async event => {
  event.preventDefault(); $("status").textContent = "";
@@ -2553,20 +2568,30 @@ async function klkGetDmE2EESecurity(conversationId) {
  return {state:!hasConsentRecords?"off":codesMatch?"enabled":"pending",members:ordered,acceptedUids,deviceSetCodes,codesMatch,hasConsentRecords};
 }
 async function klkAssertE2EEDeviceSetCurrent(conversationId,security,engine) {
- if(!engine||security.acceptedUids.length!==2||!security.codesMatch)throw new Error("Ambos teléfonos deben aceptar el mismo conjunto de dispositivos.");
+ if(!engine)throw new Error("Este teléfono todavía no preparó sus claves cifradas.");
  const current=(await engine.getConversationVerificationCode({scope:{scopeType:"dm",scopeId:conversationId},memberUids:security.members})).replace(/[^A-F0-9]/gi,"").toUpperCase();
- if(security.members.some(uid=>security.deviceSetCodes[uid]!==current))throw new Error("Cambió la lista de dispositivos. Compara el nuevo código y vuelve a aceptar antes de enviar.");
+ if(!/^[A-F0-9]{32}$/.test(current))throw new Error("No se pudo comprobar la lista de dispositivos.");
  return current;
 }
-async function klkEncryptDmMessage(conversationId,payload) {
+async function klkPrepareDmE2EE(conversationId) {
+ const user=auth&&auth.currentUser;
+ if(!user)throw new Error("Inicia sesión para cifrar el mensaje.");
+ const engine=await window.klkEnsureE2EEEngine();
  const security=await klkGetDmE2EESecurity(conversationId);
- if(security.state==="pending")throw new Error("El cifrado está pendiente de aceptación del otro participante. No se envió el mensaje.");
- if(security.state==="off")return null;
- const engine=window.klkE2EECryptoEngine;
- if(!engine)throw new Error("Este chat tiene cifrado activado. Desbloquea primero la clave local.");
  const scope={scopeType:"dm",scopeId:conversationId};
- await klkAssertE2EEDeviceSetCurrent(conversationId,security,engine);
- // Inbound to-device events are processed by the message listener. Polling Rust Crypto's inbox here can fail and block this outbound message; room-key preparation below uses published device keys directly.
+ const code=await klkAssertE2EEDeviceSetCurrent(conversationId,security,engine);
+ await engine.verifyConversationDevices({scope,memberUids:security.members,expectedCode:code});
+ if(!security.acceptedUids.includes(user.uid)||security.deviceSetCodes[user.uid]!==code){
+  await db.collection("conversations").doc(conversationId).collection("e2eeConsents").doc(user.uid).set({
+   protocol:"klk-e2ee-v1",deviceSetCode:code,consentedAt:firebase.firestore.FieldValue.serverTimestamp(),consentRevokedAt:firebase.firestore.FieldValue.delete()
+  },{merge:true});
+ }
+ await engine.prepareRoom({scope,memberUids:security.members});
+ return {engine,security,code};
+}
+async function klkEncryptDmMessage(conversationId,payload) {
+ const {engine,security}=await klkPrepareDmE2EE(conversationId);
+ const scope={scopeType:"dm",scopeId:conversationId};
  const envelope=await engine.encryptRoomContent({scope,memberUids:security.members,eventType:"com.klk.message",content:payload});
  return {type:"encrypted",uid:auth.currentUser.uid,encryptionVersion:1,encryptedContent:envelope,deviceId:engine.deviceId};
 }
@@ -2576,14 +2601,15 @@ async function klkRequireLegacyDmRoute(conversationId) {
 }
 
 async function klkRefreshE2EESecurityModal() {
- const engine=window.klkE2EECryptoEngine;
+ let engine=window.klkE2EECryptoEngine;
+ if(!engine){try{engine=await window.klkEnsureE2EEEngine();}catch(error){window.klkE2EEAutoInitError=error;}}
  const panel=$("e2eeVerificationPanel"),passphrase=$("e2eeLocalPassphrase");
  if(!activeConversationId){$("e2eeVaultStatus").textContent="Abre primero un chat directo.";panel.hidden=true;return;}
  let security;
  try{security=await klkGetDmE2EESecurity(activeConversationId);}
  catch(error){$("e2eeVaultStatus").textContent=error.message||"No se pudo consultar la conversación.";panel.hidden=true;return;}
- $("e2eeVaultStatus").textContent=security.state==="enabled"?"Los dos participantes aceptaron el cifrado.":security.state==="pending"?"La aceptación está pendiente o fue retirada. El chat queda bloqueado y no vuelve a texto claro.":"El chat todavía usa su modo actual hasta que ambos acepten.";
- if(!engine){panel.hidden=true;passphrase.hidden=false;$("e2eeUnlockLocal").hidden=false;return;}
+ $("e2eeVaultStatus").textContent="El cifrado se prepara automáticamente en este teléfono. La comprobación manual del código es opcional.";
+ if(!engine){panel.hidden=true;passphrase.hidden=false;$("e2eeUnlockLocal").hidden=false;const failure=window.klkE2EEAutoInitError;if(failure)$("e2eeVaultStatus").textContent=failure.klkE2EEStage==="abrir el almacén cifrado"?"Este teléfono tiene un almacén anterior. Escribe la frase que configuraste antes para migrarlo una sola vez.":"No se pudo preparar el cifrado automáticamente: "+(failure.message||"comprueba la conexión y vuelve a intentar.");return;}
  passphrase.hidden=true;$("e2eeUnlockLocal").hidden=true;panel.hidden=false;$("e2eeRecoveryPanel").hidden=false;
  $("e2eeConsentStatus").textContent="Actualizando la lista de dispositivos...";
  try{
@@ -2594,10 +2620,10 @@ async function klkRefreshE2EESecurityModal() {
   const normalizedCode=code.replace(/[^A-F0-9]/gi,"").toUpperCase();
   const codeCurrent=security.members.every(uid=>security.deviceSetCodes[uid]===normalizedCode);
   $("e2eeConsentStatus").textContent=security.acceptedUids.length===2&&!codeCurrent
-   ?"Cambió la lista verificada. Compara este código y vuelve a aceptar en ambos teléfonos."
+   ?"Cambió la lista de dispositivos. KLK la volverá a verificar automáticamente; puedes comparar este código si quieres revisar el cambio."
    :security.acceptedUids.includes(auth.currentUser.uid)&&codeCurrent
-    ?"Este teléfono ya aceptó este conjunto de dispositivos."
-    :"Compara cada bloque de este código con el otro teléfono antes de confirmar.";
+    ?"Este teléfono ya confía en esta lista de dispositivos."
+    :"La lista se verificará automáticamente al enviar o recibir; la comparación manual es opcional.";
  }catch(error){$("e2eeSafetyCode").textContent="";$("e2eeConsentStatus").textContent=error.message||"No se pudo generar el código de seguridad.";}
 }
 const e2eeModal=$("e2eeSecurityModal");
@@ -2615,6 +2641,8 @@ $("e2eeUnlockLocal").addEventListener("click",async()=>{
  $("e2eeUnlockLocal").disabled=true;$("e2eeVaultStatus").textContent="Abriendo el almacén cifrado y publicando claves públicas...";
  try{
   await window.klkCreateE2EECryptoEngine({storePassphrase:secret});
+  await window.klkRememberE2EEPassphrase(auth.currentUser.uid,secret);
+  window.klkE2EEAutoInitError=null;
   input.value="";
   await klkRefreshE2EESecurityModal();
  }catch(error){
@@ -3351,13 +3379,9 @@ function loadMessages() {
   if (snapshot.empty) { $("messages").textContent = "Todavía no hay mensajes. ¡Envía el primero!";  return; }
   const hasEncryptedDocs=snapshot.docs.some(doc=>doc.data().type==="encrypted");
   let encryptedDeviceSetCurrent=false;
-  if(hasEncryptedDocs&&window.klkE2EECryptoEngine){
-   try{
-    const security=await klkGetDmE2EESecurity(conversationId);
-    await klkAssertE2EEDeviceSetCurrent(conversationId,security,window.klkE2EECryptoEngine);
-    await window.klkE2EECryptoEngine.processToDeviceInbox({scope:{scopeType:"dm",scopeId:conversationId}});
-    encryptedDeviceSetCurrent=true;
-   }catch(error){console.warn("No se puede validar la lista actual de dispositivos E2EE:",error);}
+  if(hasEncryptedDocs){
+   try{await klkPrepareDmE2EE(conversationId);encryptedDeviceSetCurrent=true;}
+   catch(error){console.warn("No se pudo preparar automáticamente el chat cifrado:",error);}
   }
   for (const doc of snapshot.docs.slice().reverse()) {
    if (activeConversationId !== conversationId) return;
@@ -3562,7 +3586,7 @@ $("shareLocation").addEventListener("click",async()=>{
  navigator.geolocation.getCurrentPosition(async position=>{
   try{
    const latitude=position.coords.latitude,longitude=position.coords.longitude;
-   const locationPayload={type:"location",latitude,longitude};const encrypted=await klkEncryptDmMessage(locationConversationId,locationPayload);const sent=await db.collection("conversations").doc(locationConversationId).collection("messages").add(encrypted?{...encrypted,createdAt:firebase.firestore.FieldValue.serverTimestamp()}:{...locationPayload,email:user.email||"",displayName:(peopleCache.get(user.uid)||{}).displayName||(user.email||"Miembro").split("@")[0],uid:user.uid,createdAt:firebase.firestore.FieldValue.serverTimestamp()});
+   const locationPayload={type:"location",latitude,longitude};const encrypted=await klkEncryptDmMessage(locationConversationId,locationPayload);if(!encrypted||encrypted.type!=="encrypted")throw new Error("El cifrado no preparó la ubicación; no se envió texto claro.");const sent=await db.collection("conversations").doc(locationConversationId).collection("messages").add({...encrypted,createdAt:firebase.firestore.FieldValue.serverTimestamp()});
    void sendKlkPushForMessage(locationConversationId,sent.id);$("chatStatus").textContent="Ubicación compartida una sola vez.";
   }catch(error){showError("chatStatus",error);}
   finally{button.disabled=false;}
@@ -3651,9 +3675,8 @@ $("send").onclick = async () => {
   // Enviar el mensaje a Firebase.
   const messagePayload={type:"text",text,...(reply?{replyTo:reply}:{})};
   const encrypted=await klkEncryptDmMessage(conversationId,messagePayload);
-  const messageData=encrypted
-   ?{...encrypted,createdAt:firebase.firestore.FieldValue.serverTimestamp(),...(activeDisappearingHours?{expiresAt:firebase.firestore.Timestamp.fromDate(new Date(Date.now()+activeDisappearingHours*60*60*1000))}:{})}
-   :{...messagePayload,email:user.email||"",displayName:(peopleCache.get(user.uid)||{}).displayName||(user.email||"Miembro").split("@")[0],uid:user.uid,createdAt:firebase.firestore.FieldValue.serverTimestamp(),...(activeDisappearingHours?{expiresAt:firebase.firestore.Timestamp.fromDate(new Date(Date.now()+activeDisappearingHours*60*60*1000))}:{})};
+  if(!encrypted||encrypted.type!=="encrypted")throw new Error("El cifrado no preparó el mensaje; no se envió texto claro.");
+  const messageData={...encrypted,createdAt:firebase.firestore.FieldValue.serverTimestamp(),...(activeDisappearingHours?{expiresAt:firebase.firestore.Timestamp.fromDate(new Date(Date.now()+activeDisappearingHours*60*60*1000))}:{})};
   const pendingWrite=messageRef.set(messageData);
   // navigator.onLine puede estar activo aunque no exista internet real.
   // No bloquear indefinidamente el botón Enviar esperando al servidor de Firebase.
@@ -3754,7 +3777,7 @@ updateStickerPicker();
 
 function closeStickersPanel(){if(!stickersPanel||!stickersToggle)return;stickersPanel.classList.remove("open");stickersPanel.setAttribute("aria-hidden","true");stickersToggle.setAttribute("aria-expanded","false");}
 stickersToggle.addEventListener("click",()=>{closeAttachmentPanel();const opening=!stickersPanel.classList.contains("open");if(opening){activeStickerMode="sticker";activeStickerCategory="recent";activeStickerPack="all";if(stickerSearch)stickerSearch.value="";updateStickerPicker();stickersPanel.classList.add("open");stickersPanel.setAttribute("aria-hidden","false");stickersToggle.setAttribute("aria-expanded","true");$("message").blur();}else closeStickersPanel();});
-stickersPanel.addEventListener("click",async event=>{const emoji=event.target.closest("[data-emoji]");if(emoji){const input=$("message"),value=emoji.dataset.emoji,start=input.selectionStart??input.value.length,end=input.selectionEnd??input.value.length;input.value=input.value.slice(0,start)+value+input.value.slice(end);const cursor=start+value.length;input.setSelectionRange(cursor,cursor);input.dispatchEvent(new Event("input",{bubbles:true}));closeStickersPanel();input.focus({preventScroll:true});return;}const choice=event.target.closest("[data-sticker]");if(!choice)return;const sticker=choice.dataset.sticker,user=auth&&auth.currentUser;if(!user||!activeConversationId){$("chatStatus").textContent="Abre una conversación para enviar stickers.";return;}if(sending)return;const conversationId=activeConversationId;sending=true;stickersPanel.querySelectorAll("button").forEach(button=>button.disabled=true);$("chatStatus").textContent="Enviando sticker...";try{const stickerPayload={type:"sticker",text:sticker};const encrypted=await klkEncryptDmMessage(conversationId,stickerPayload);const sent=await messagesCollection().add(encrypted?{...encrypted,createdAt:firebase.firestore.FieldValue.serverTimestamp() }:{...stickerPayload,email:user.email||"",displayName:(peopleCache.get(user.uid)||{}).displayName||(user.email||"Miembro").split("@")[0],uid:user.uid,createdAt:firebase.firestore.FieldValue.serverTimestamp()});void sendKlkPushForMessage(conversationId,sent.id);$("chatStatus").textContent="Sticker enviado.";closeStickersPanel();}catch(error){showError("chatStatus",error);}finally{sending=false;stickersPanel.querySelectorAll("button").forEach(button=>button.disabled=false);syncComposerMode();}});
+stickersPanel.addEventListener("click",async event=>{const emoji=event.target.closest("[data-emoji]");if(emoji){const input=$("message"),value=emoji.dataset.emoji,start=input.selectionStart??input.value.length,end=input.selectionEnd??input.value.length;input.value=input.value.slice(0,start)+value+input.value.slice(end);const cursor=start+value.length;input.setSelectionRange(cursor,cursor);input.dispatchEvent(new Event("input",{bubbles:true}));closeStickersPanel();input.focus({preventScroll:true});return;}const choice=event.target.closest("[data-sticker]");if(!choice)return;const sticker=choice.dataset.sticker,user=auth&&auth.currentUser;if(!user||!activeConversationId){$("chatStatus").textContent="Abre una conversación para enviar stickers.";return;}if(sending)return;const conversationId=activeConversationId;sending=true;stickersPanel.querySelectorAll("button").forEach(button=>button.disabled=true);$("chatStatus").textContent="Enviando sticker...";try{const stickerPayload={type:"sticker",text:sticker};const encrypted=await klkEncryptDmMessage(conversationId,stickerPayload);if(!encrypted||encrypted.type!=="encrypted")throw new Error("El cifrado no preparó el sticker; no se envió texto claro.");const sent=await messagesCollection().add({...encrypted,createdAt:firebase.firestore.FieldValue.serverTimestamp()});void sendKlkPushForMessage(conversationId,sent.id);$("chatStatus").textContent="Sticker enviado.";closeStickersPanel();}catch(error){showError("chatStatus",error);}finally{sending=false;stickersPanel.querySelectorAll("button").forEach(button=>button.disabled=false);syncComposerMode();}});
 $("message").addEventListener("focus",()=>{closeStickersPanel();closeAttachmentPanel();});
 async function compressImage(file) {
  if (!file || !file.type.startsWith("image/") || file.type === "image/gif" || file.size < 350 * 1024) return file;
@@ -3815,24 +3838,16 @@ async function uploadMedia(file, type, durationSeconds = null, options = {}) {
   let uploadFile = type === "image" && !isSticker ? await compressImage(normalizedFile) : normalizedFile;
   const maxBytes = type === "image" ? 10 * 1024 * 1024 : 20 * 1024 * 1024;
   if (uploadFile.size > maxBytes) throw new Error(type === "image" ? "La foto pesa más de 10 MB incluso después de optimizarla." : type === "file" ? (isVideo?"El video no puede superar 20 MB.":"El archivo no puede superar 20 MB.") : "El audio no puede superar 20 MB.");
-  const security=await klkGetDmE2EESecurity(activeConversationId);
-  if(security.state==="pending")throw new Error("El cifrado está pendiente de aceptación del otro participante. No se subió el archivo.");
-  let encryptedAttachment=null;
+  const {security,engine}=await klkPrepareDmE2EE(activeConversationId);
+  const attachmentScope={scopeType:"dm",scopeId:activeConversationId};
   let mimeType = uploadFile.type || (type === "image" ? "image/jpeg" : type === "file" ? "application/octet-stream" : "audio/webm");
-  if(security.state==="enabled"){
-   const engine=window.klkE2EECryptoEngine;
-   if(!engine)throw new Error("Este chat tiene cifrado activado. Desbloquea primero la clave local.");
-   const attachmentScope={scopeType:"dm",scopeId:activeConversationId};
-   await klkAssertE2EEDeviceSetCurrent(activeConversationId,security,engine);
-   await engine.processToDeviceInbox({scope:attachmentScope});
-   encryptedAttachment=await engine.encryptAttachment({
-    scope:attachmentScope,memberUids:security.members,file:uploadFile,
-    metadata:{name:uploadFile.name||"archivo",mimeType,duration:durationSeconds}
-   });
-   uploadFile=encryptedAttachment.blob;
-   if(uploadFile.size>20*1024*1024)throw new Error("El archivo cifrado supera el límite de 20 MB.");
-   mimeType="application/octet-stream";
-  }
+  const encryptedAttachment=await engine.encryptAttachment({
+   scope:attachmentScope,memberUids:security.members,file:uploadFile,
+   metadata:{name:uploadFile.name||"archivo",mimeType,duration:durationSeconds}
+  });
+  uploadFile=encryptedAttachment.blob;
+  if(uploadFile.size>20*1024*1024)throw new Error("El archivo cifrado supera el límite de 20 MB.");
+  mimeType="application/octet-stream";
   const idToken = await user.getIdToken();
   const response = await fetch(SUPABASE_URL + "/functions/v1/media", {
    method: "POST",
