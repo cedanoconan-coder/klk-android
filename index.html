@@ -2687,6 +2687,8 @@ $("e2eeRepairConfirmContinue").addEventListener("click",async()=>{
  $("e2eeVaultStatus").textContent="Creando el almacén local nuevo y actualizando la identidad de este teléfono...";
  try{
   await window.klkCreateE2EECryptoEngine({storePassphrase:secret,deviceId:nextDeviceId});
+  await window.klkRememberE2EEPassphrase(user.uid,secret);
+  window.klkE2EEAutoInitError=null;
   input.value="";$("e2eeRepairLocalStore").hidden=true;$("e2eeRepairConfirm").hidden=true;
   await klkRefreshE2EESecurityModal();
  }catch(error){
