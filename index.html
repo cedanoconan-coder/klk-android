@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- KLK_BUILD_20261207_177 -->
+<!-- KLK_BUILD_20261207_178 -->
 <html lang="es">
 <head>
 <meta charset="UTF-8">
@@ -1956,21 +1956,30 @@ window.klkGetE2EEKeyTransport = function() {
 window.klkCreateE2EECryptoEngine = async function({storePassphrase, deviceId} = {}) {
  const user = auth && auth.currentUser;
  if (!user) throw new Error("Inicia sesión para abrir el motor de cifrado.");
- const [transport, cryptoModule] = await Promise.all([
-  window.klkGetE2EEKeyTransport(),
-  import("./e2ee-crypto-engine.js")
- ]);
- const engine=await cryptoModule.createKlkE2EECryptoEngine({
-  firebaseUid: user.uid,
-  storePassphrase,
-  deviceId,
-  keyTransport: transport
- });
- try{await engine.publishInitialKeys();}
- catch(error){engine.close();throw error;}
- if(window.klkE2EECryptoEngine&&window.klkE2EECryptoEngine!==engine)window.klkE2EECryptoEngine.close();
- window.klkE2EECryptoEngine=engine;
- return engine;
+ let stage="preparar el motor";
+ try{
+  const [transport, cryptoModule] = await Promise.all([
+   window.klkGetE2EEKeyTransport(),
+   import("./e2ee-crypto-engine.js")
+  ]);
+  stage="abrir el almacén cifrado";
+  const engine=await cryptoModule.createKlkE2EECryptoEngine({
+   firebaseUid:user.uid,
+   storePassphrase,
+   deviceId,
+   keyTransport:transport
+  });
+  try{
+   stage="publicar las claves iniciales";
+   await engine.publishInitialKeys();
+  }catch(error){engine.close();throw error;}
+  if(window.klkE2EECryptoEngine&&window.klkE2EECryptoEngine!==engine)window.klkE2EECryptoEngine.close();
+  window.klkE2EECryptoEngine=engine;
+  return engine;
+ }catch(error){
+  if(error&&typeof error==="object")error.klkE2EEStage=stage;
+  throw error;
+ }
 };
 const KLK_VAPID_PUBLIC_KEY = "BHfCXTC4j8dITGiGCSIgh-1w56AV7OMj1QLhVetlVqxXU6WUTNmsEqWbkRCYnh4k7TJT7vFYj3FGDlCxLPkNt7M";
 const KLK_PUSH_FUNCTION_URL = SUPABASE_URL + "/functions/v1/klk-push";
@@ -2594,9 +2603,11 @@ $("e2eeUnlockLocal").addEventListener("click",async()=>{
  }catch(error){
   const message=String(error&&error.message||"");
   if(/failed to be decrypted while unpickling|unpickling/i.test(message)){
-   $("e2eeVaultStatus").textContent="No se pudo abrir el almacén cifrado. Comprueba que escribiste la misma frase local que usaste antes en este teléfono. Si la frase es correcta, el almacén podría estar dañado o no ser compatible. No borres los datos ni reinstales KLK, porque podrías perder las claves locales.";
+   $("e2eeVaultStatus").textContent=error&&error.klkE2EEStage==="publicar las claves iniciales"
+    ?"El almacén local se abrió, pero falló al leer o publicar las claves iniciales. No cambies la frase ni borres los datos. Cierra y vuelve a probar; si persiste, envía esta captura."
+    :"No se pudo abrir el almacén local. Como este error ocurre desde el primer intento, no cambies la frase ni borres los datos. Cierra y vuelve a probar; si persiste, envía esta captura.";
   }else{
-   $("e2eeVaultStatus").textContent=message||"No se pudo abrir el almacén local.";
+   $("e2eeVaultStatus").textContent=(message?message+" · Etapa: "+(error&&error.klkE2EEStage||"desconocida"):"No se pudo abrir el almacén local.");
   }
   input.value="";
  }
