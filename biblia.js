@@ -220,6 +220,7 @@
         label.append(check, copy);
         list.appendChild(label);
       });
+      animatePageTurn();
       setStatus(`${book[1]} ${chapter} · ${verses.length} versículos · ${VERSION}`);
       share.disabled = true;
       renderCardPreview();
