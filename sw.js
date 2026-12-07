@@ -54,8 +54,8 @@ messaging.onBackgroundMessage(payload => {
     vibrate: [180, 80, 180]
   });
 });
-const CACHE_NAME = "klk-shell-chat-mirror-v453";
-const APP_SHELL = ["./klk-nearby-chat.js", "./", "./index.html", "./manifest.webmanifest", "./icon.svg", "./calls.js?v=237", "./klk-call-theme.css?v=3", "./navigation.js", "./chat-camera.js?v=233", "./sticker-studio.js?v=2", "./status-camera-effects.js?v=431", "./version.json", "./klk-language.js?v=4", "./klk-live-wallpapers.css?v=2", "./klk-drive-backup.js?v=2"];
+const CACHE_NAME = "klk-shell-chat-mirror-v454";
+const APP_SHELL = ["./klk-nearby-chat.js", "./", "./index.html", "./manifest.webmanifest", "./icon.svg", "./calls.js?v=237", "./klk-call-theme.css?v=3", "./navigation.js", "./chat-camera.js?v=233", "./sticker-studio.js?v=2", "./status-camera-effects.js?v=431", "./version.json", "./klk-language.js?v=4", "./klk-live-wallpapers.css?v=2", "./klk-drive-backup.js?v=2", ...Array.from({length:6}, (_,i) => `./assets/klk-familia-original-${String(i+1).padStart(2,"0")}.webp`), ...Array.from({length:6}, (_,i) => `./assets/klk-familia-original-${String(i+1).padStart(2,"0")}.png`)];
 self.addEventListener("install", event => {
   event.waitUntil(caches.open(CACHE_NAME).then(cache => Promise.allSettled(APP_SHELL.map(path => cache.add(path)))));
   self.skipWaiting();
@@ -71,7 +71,7 @@ self.addEventListener("fetch", event => {
   if(url.origin !== self.location.origin)return;
   // No almacenar invitaciones ni respuestas de servicios privados.
   if(url.searchParams.has("invite"))return;
-  const isShell = request.mode === "navigate" || /\.(?:js|css|svg|webmanifest|html)$/.test(url.pathname) || url.pathname.endsWith("/");
+  const isShell = request.mode === "navigate" || /\.(?:js|css|svg|webmanifest|html)$/.test(url.pathname) || url.pathname.endsWith("/") || /\/assets\/klk-familia-original-\d{2}\.(?:webp|png)$/.test(url.pathname);
   if(!isShell)return;
   event.respondWith((async()=>{
     const cache=await caches.open(CACHE_NAME);
