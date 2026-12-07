@@ -70,6 +70,7 @@ export async function createKlkE2EECryptoEngine({
 }) {
   requireValue(typeof firebaseUid === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(firebaseUid), "Sesión KLK no válida.");
   requireValue(typeof storePassphrase === "string" && storePassphrase.length >= 12, "Desbloquea el almacén cifrado con tu clave local.");
+  requireValue(typeof deviceId === "string" && /^[A-Za-z0-9._=:-]{1,128}$/.test(deviceId), "Identificador de dispositivo no válido.");
   requireValue(keyTransport && typeof keyTransport.registerDevice === "function", "No está disponible el transporte de claves.");
   requireValue(typeof DeviceLists === "function", "La versión del motor no admite las listas de dispositivos necesarias.");
 
@@ -81,6 +82,9 @@ export async function createKlkE2EECryptoEngine({
     STORE_PREFIX + ":" + firebaseUid + ":" + deviceId,
     storePassphrase
   );
+  // Persist an explicitly rotated device ID only after its fresh encrypted store opens.
+  const deviceStorageKey = DEVICE_STORAGE_PREFIX + ":" + firebaseUid;
+  if (localStorage.getItem(deviceStorageKey) !== deviceId) localStorage.setItem(deviceStorageKey, deviceId);
 
   let closed = false;
   let requestQueue = Promise.resolve();
