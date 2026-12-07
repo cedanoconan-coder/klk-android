@@ -21,6 +21,13 @@ Este runbook prepara el despliegue del relay cuando Supabase permita restaurar e
 6. Probar en entorno controlado: petición sin token rechazada; token Firebase inválido rechazado; usuario no miembro rechazado; miembros pueden publicar/consultar claves; clave de un solo uso se reclama una sola vez; dispositivo revocado no puede reclamar/publicar; los eventos de la bandeja solo contienen ciphertext.
 7. Probar web↔web, web↔APK y APK↔APK con dos teléfonos. Confirmar mensajes, adjuntos, restauración de backup, cambio/revocación de dispositivos y reconexión. No activar E2EE para todos ni publicar una APK de actualización antes de que estas pruebas terminen.
 
-## Estado mientras exista la restricción
+## Estado de activación (7 de diciembre de 2026)
 
-La migración y el código de la función están listos en el repositorio. Supabase rechazó la restauración del proyecto mientras la organización permanezca bajo restricción. No se desplegó nada ni se cambió el plan. Cuando el proyecto vuelva a estar activo, seguir este runbook desde el paso 1; no repetir una migración ya aplicada.
+Supabase ya reporta el proyecto como `ACTIVE_HEALTHY`; no se cambió el plan. Pasos 1–4 completados:
+
+- Se aplicó la migración `e2ee_key_transport_20261206` (versión registrada `20261207163400`).
+- La función `e2ee-key-transport` está activa en versión 1, con `verify_jwt=false`; el handler valida el token Firebase, y usa el proyecto `klk-familia`.
+- Las cinco tablas E2EE tienen RLS. La consulta de privilegios confirmó que `anon` y `authenticated` no tienen acceso de lectura; solo `service_role`.
+- Los asesores muestran avisos informativos de RLS sin políticas en esas tablas. Es intencional: el acceso se canaliza exclusivamente por la Edge Function.
+
+Quedan los pasos 5–7: publicar las reglas Firestore mediante el flujo manual `firestore-deploy.yml`, obtener una llamada autenticada con token Firebase válido, y probar los flujos entre web y APK en dos teléfonos. E2EE todavía permanece apagado para usuarios hasta completar esas verificaciones. No desplegar clientes E2EE a producción antes de confirmarlas.
