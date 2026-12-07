@@ -208,6 +208,13 @@ export async function createKlkE2EECryptoEngine({
       const results = [];
       for (const request of requests) {
         try {
+          // Initial key publication has no conversation context. Keep scoped
+          // requests queued until a chat/group is active, without acknowledging
+          // them to the crypto machine.
+          if (!scope && request.type !== RequestType.KeysUpload) {
+            results.push({ deferred: true, type: request.type });
+            continue;
+          }
           results.push(await dispatchRequest(request, scope));
         } finally {
           if (typeof request.free === "function") request.free();
