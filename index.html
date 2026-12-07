@@ -2566,7 +2566,7 @@ async function klkEncryptDmMessage(conversationId,payload) {
  if(!engine)throw new Error("Este chat tiene cifrado activado. Desbloquea primero la clave local.");
  const scope={scopeType:"dm",scopeId:conversationId};
  await klkAssertE2EEDeviceSetCurrent(conversationId,security,engine);
- await engine.processToDeviceInbox({scope});
+ // Inbound to-device events are processed by the message listener. Polling Rust Crypto's inbox here can fail and block this outbound message; room-key preparation below uses published device keys directly.
  const envelope=await engine.encryptRoomContent({scope,memberUids:security.members,eventType:"com.klk.message",content:payload});
  return {type:"encrypted",uid:auth.currentUser.uid,encryptionVersion:1,encryptedContent:envelope,deviceId:engine.deviceId};
 }
