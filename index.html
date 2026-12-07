@@ -1380,7 +1380,8 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),textarea,se
 #toolsPanel .klkFeatureGuide .klkHelpTopic>summary:after{content:"⌄";float:right;color:var(--klk-muted,#68736f)}
 #toolsPanel .klkFeatureGuide .klkHelpTopic[open]>summary:after{content:"⌃"}
 #toolsPanel .klkFeatureGuide .klkHelpTopic>p{margin:0;padding:0 12px 12px;color:var(--klk-muted,#53615d);font-size:13px;line-height:1.55}
-</style></head>
+</style><style id="klk-chat-status-visible">#chat.room-open .composer{position:relative!important}#chat.room-open .composer #chatStatus{position:absolute;left:10px;right:10px;bottom:calc(100% + 4px);z-index:12;margin:0;padding:7px 10px;border:1px solid #d8e5df;border-radius:12px;background:#fff;color:#263238;font-size:13px;line-height:1.35;overflow-wrap:anywhere;box-shadow:0 2px 8px #0002;pointer-events:none}#chat.room-open .composer #chatStatus:empty{display:none}</style>
+</head>
 <body>
 
 <main>
@@ -1696,6 +1697,7 @@ document.getElementById("login").style.display="block";
 <div id="dmPanel"><p class="hint">Elige un miembro de la familia para abrir una conversación privada.</p></div>
 <div id="messages" aria-live="polite"><p class="muted">Cargando mensajes...</p></div>
 <div class="composer">
+ <p id="chatStatus" class="hint chatStatusInline" role="status" aria-live="polite"></p>
  <button id="stickersToggle" class="stickersToggle" type="button" aria-label="Abrir emojis y stickers" aria-expanded="false" title="Emojis y stickers">😊</button>
  <div class="messageInputShell">
   <input id="message" maxlength="2000" placeholder="Mensaje" autocomplete="off" aria-label="Escribe un mensaje">
@@ -1804,7 +1806,7 @@ document.getElementById("login").style.display="block";
  <button id="resetSettings" class="secondary" type="button">Restablecer ajustes</button>
  
 </section>
-<div class="chatFoot"><p id="chatStatus" class="hint" role="status" aria-live="polite"></p><button id="logout" class="secondary" type="button">Cerrar sesión</button></div>
+<div class="chatFoot"><button id="logout" class="secondary" type="button">Cerrar sesión</button></div>
 </section>
 </main>
 <div id="e2eeSecurityModal" hidden role="dialog" aria-modal="true" aria-labelledby="e2eeSecurityTitle" style="position:fixed;z-index:1200;inset:0;background:#0008;align-items:center;justify-content:center;padding:18px">
