@@ -369,26 +369,29 @@ export async function createKlkE2EECryptoEngine({
           let activeDeviceCount = 0;
           try {
             for (const device of devices) {
-              if (device.isDeleted()) continue;
-              activeDeviceCount++;
-              const id = device.deviceId;
-              const curve = device.curve25519Key;
-              const ed = device.ed25519Key;
+              let id, curve, ed;
               try {
+                if (device.isDeleted()) continue;
+                activeDeviceCount++;
+                id = device.deviceId;
+                curve = device.curve25519Key;
+                ed = device.ed25519Key;
                 const deviceIdText = String(id);
                 const curve25519 = curve?.toBase64();
                 const ed25519 = ed?.toBase64();
                 requireValue(curve25519 && ed25519, "Un dispositivo no publicó claves de identidad completas.");
-                result.push({ uid, deviceId: deviceIdText, curve25519, ed25519, device });
+                // Keep only primitive key data. WASM Device handles are scoped to
+                // this user-device collection and must not escape its lifetime.
+                result.push({ uid, deviceId: deviceIdText, curve25519, ed25519 });
               } finally {
                 if (id && typeof id.free === "function") id.free();
                 if (curve && typeof curve.free === "function") curve.free();
                 if (ed && typeof ed.free === "function") ed.free();
+                if (device && typeof device.free === "function") device.free();
               }
             }
           } finally {
-            // Device wrappers are independently owned and remain valid until each
-            // wrapper is freed; the enclosing list is released after collection.
+            // Each WASM device wrapper is released before its parent collection.
           }
           requireValue(activeDeviceCount > 0, "Cada participante debe tener al menos un dispositivo E2EE activo.");
         } finally {
@@ -399,7 +402,6 @@ export async function createKlkE2EECryptoEngine({
       requireValue(result.length > 0, "No se encontraron dispositivos cifrados activos.");
       return result;
     } catch (error) {
-      result.forEach((entry) => entry.device.free());
       throw error;
     }
   }
@@ -420,30 +422,51 @@ export async function createKlkE2EECryptoEngine({
     try {
       return await verificationCodeForDevices(devices);
     } finally {
-      devices.forEach((entry) => entry.device.free());
+      // Entries contain only copied key strings, never WASM object handles.
     }
   }
 
   async function verifyConversationDevices({ scope, memberUids, expectedCode }) {
     ensureOpen();
     requireValue(typeof expectedCode === "string", "Confirma el código que comparaste con el otro teléfono.");
-    const devices = await collectConversationDevices(scope, memberUids);
-    try {
-      const actual = await verificationCodeForDevices(devices);
-      const normalize = (value) => value.replace(/[^a-f0-9]/gi, "").toUpperCase();
-      requireValue(normalize(expectedCode) === normalize(actual),
-        "El código no coincide con el de los otros dispositivos. No se verificó ninguno.");
-      let verifiedCount = 0;
-      for (const entry of devices) {
-        if (entry.uid === firebaseUid && entry.deviceId === deviceId) continue;
-        if (entry.device.isCrossSigningTrusted() || entry.device.isLocallyTrusted()) continue;
-        await entry.device.setLocalTrust(LocalTrust.Verified);
-        verifiedCount++;
+    const members = normalizeMembers(scope, memberUids);
+    const devices = await collectConversationDevices(scope, members);
+    const actual = await verificationCodeForDevices(devices);
+    const normalize = (value) => value.replace(/[^a-f0-9]/gi, "").toUpperCase();
+    requireValue(normalize(expectedCode) === normalize(actual),
+      "El código no coincide con el de los otros dispositivos. No se verificó ninguno.");
+
+    let verifiedCount = 0;
+    for (const uid of members) {
+      const user = new UserId(matrixUserId(uid));
+      let userDevices;
+      try {
+        userDevices = await machine.getUserDevices(user);
+        const deviceList = userDevices.devices();
+        try {
+          for (const device of deviceList) {
+            let id;
+            try {
+              if (device.isDeleted()) continue;
+              id = device.deviceId;
+              const isCurrentDevice = uid === firebaseUid && String(id) === deviceId;
+              if (isCurrentDevice || device.isCrossSigningTrusted() || device.isLocallyTrusted()) continue;
+              await device.setLocalTrust(LocalTrust.Verified);
+              verifiedCount++;
+            } finally {
+              if (id && typeof id.free === "function") id.free();
+              if (device && typeof device.free === "function") device.free();
+            }
+          }
+        } finally {
+          // Release each Device wrapper before freeing the owning user collection.
+        }
+      } finally {
+        if (userDevices) userDevices.free();
+        user.free();
       }
-      return { verifiedCount, code: actual };
-    } finally {
-      devices.forEach((entry) => entry.device.free());
     }
+    return { verifiedCount, code: actual };
   }
 
   async function prepareRoom({ scope, memberUids, rotate = false }) {
