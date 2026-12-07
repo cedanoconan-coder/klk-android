@@ -12,7 +12,7 @@ import {
   DecryptionSettings,
   TrustRequirement,
   RequestType
-} from "./e2ee-prototype/matrix-sdk-crypto-wasm/index.mjs";
+} from "./e2ee-crypto-wasm-index.js";
 
 const STORE_PREFIX = "klk-e2ee-crypto-v1";
 const DEVICE_STORAGE_PREFIX = "klk-e2ee-device-v1";
