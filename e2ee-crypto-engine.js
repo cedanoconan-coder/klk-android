@@ -116,9 +116,13 @@ export async function createKlkE2EECryptoEngine({
   async function processKeysUpload(request) {
     const payload = parseJson(request.body, "La solicitud de claves del motor no es válida.");
     const publicKeys = payload.device_keys;
-    requireValue(publicKeys && publicKeys.user_id === account && publicKeys.device_id === deviceId,
-      "La identidad pública no corresponde a esta cuenta/dispositivo.");
-    await keyTransport.registerDevice({ deviceId, deviceKeys: publicKeys });
+    // Matrix may replenish one-time keys without repeating device identity keys.
+    // The authenticated relay must still require an already registered device.
+    if (publicKeys !== undefined) {
+      requireValue(publicKeys && publicKeys.user_id === account && publicKeys.device_id === deviceId,
+        "La identidad pública no corresponde a esta cuenta/dispositivo.");
+      await keyTransport.registerDevice({ deviceId, deviceKeys: publicKeys });
+    }
 
     const oneTimeKeys = payload.one_time_keys || {};
     if (Object.keys(oneTimeKeys).length) {
