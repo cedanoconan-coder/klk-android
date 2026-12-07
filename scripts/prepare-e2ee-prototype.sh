@@ -18,6 +18,13 @@ test -s "$SOURCE_DIR/pkg/matrix_sdk_crypto_wasm_bg.wasm"
 rm -rf "$VENDOR_DIR"
 mkdir -p "$VENDOR_DIR"
 cp -R "$SOURCE_DIR/." "$VENDOR_DIR/"
+# Keep browser runtime assets at the Pages root: nested prototype paths are not served reliably.
+sed \
+  -e 's#"\./pkg/matrix_sdk_crypto_wasm_bg\.js"#"./e2ee-crypto-wasm-bindings.js"#g' \
+  -e 's#"\./pkg/matrix_sdk_crypto_wasm_bg\.wasm"#"./e2ee-crypto-wasm-bg.wasm"#g' \
+  "$VENDOR_DIR/index.mjs" > e2ee-crypto-wasm-index.js
+cp "$VENDOR_DIR/pkg/matrix_sdk_crypto_wasm_bg.js" e2ee-crypto-wasm-bindings.js
+cp "$VENDOR_DIR/pkg/matrix_sdk_crypto_wasm_bg.wasm" e2ee-crypto-wasm-bg.wasm
 rm -rf "$PACKAGE_DIR/node_modules"
 
 printf 'Preparado %s@%s para el prototipo aislado.\n' "$PACKAGE_NAME" "$PACKAGE_VERSION"
