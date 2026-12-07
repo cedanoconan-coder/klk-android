@@ -220,7 +220,8 @@ export async function createKlkE2EECryptoEngine({
   }
 
   function flushOutgoingRequests(scope) {
-    requestQueue = requestQueue.then(async () => {
+    // A failed relay operation must reject its caller, not poison future retries.
+    const operation = requestQueue.then(async () => {
       ensureOpen();
       const requests = await machine.outgoingRequests();
       const results = [];
@@ -240,7 +241,8 @@ export async function createKlkE2EECryptoEngine({
       }
       return results;
     });
-    return requestQueue;
+    requestQueue = operation.catch(() => {});
+    return operation;
   }
 
   async function publishInitialKeys() {
