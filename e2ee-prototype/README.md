@@ -21,6 +21,6 @@ Desde la raíz del repositorio:
 bash scripts/prepare-e2ee-prototype.sh
 ```
 
-El script instala la versión exacta, copia su paquete WASM a `e2ee-prototype/vendor/` y elimina `node_modules`. GitHub Pages y los flujos de APK ejecutan el mismo script para servir la misma versión local en ambos entornos.
+El script instala la versión exacta, copia su paquete WASM a `e2ee-prototype/matrix-sdk-crypto-wasm/` y elimina `node_modules`. GitHub Pages y los flujos de APK ejecutan el mismo script para servir la misma versión local en ambos entornos.
 
 La demostración solo crea un canal HPKE temporal para intercambio fuera de banda; no cambia el protocolo ni los mensajes existentes. Antes de considerar el E2EE real de KLK todavía se requiere un protocolo de mensajería con ratchet, verificación de identidad, gestión y rotación de dispositivos, cifrado de archivos, transporte de claves, interoperabilidad y revisión independiente.

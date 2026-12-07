@@ -5,7 +5,7 @@ PACKAGE_DIR="e2ee-prototype"
 PACKAGE_NAME="@matrix-org/matrix-sdk-crypto-wasm"
 PACKAGE_VERSION="19.1.0"
 SOURCE_DIR="$PACKAGE_DIR/node_modules/$PACKAGE_NAME"
-VENDOR_DIR="$PACKAGE_DIR/vendor/matrix-sdk-crypto-wasm"
+VENDOR_DIR="$PACKAGE_DIR/matrix-sdk-crypto-wasm"
 
 npm --prefix "$PACKAGE_DIR" install \
   --no-save --no-package-lock --ignore-scripts --no-audit --no-fund

@@ -6,7 +6,7 @@ import {
   Curve25519PublicKey,
   HpkeRecipientChannel,
   HpkeSenderChannel
-} from "./vendor/matrix-sdk-crypto-wasm/index.mjs";
+} from "./matrix-sdk-crypto-wasm/index.mjs";
 
 const STORE_NAME = "klk-e2ee-prototype-v1";
 const SYNTHETIC_USER_ID = "@klk-prototype:example.invalid";
