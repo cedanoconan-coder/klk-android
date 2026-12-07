@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- KLK_BUILD_20261207_178 -->
+<!-- KLK_BUILD_20261207_179 -->
 <html lang="es">
 <head>
 <meta charset="UTF-8">
@@ -1815,6 +1815,7 @@ document.getElementById("login").style.display="block";
   <label for="e2eeLocalPassphrase"><strong>Frase local (mínimo 12 caracteres)</strong></label>
   <input id="e2eeLocalPassphrase" type="password" minlength="12" maxlength="256" autocomplete="current-password" placeholder="Escribe tu frase local">
   <button id="e2eeUnlockLocal" type="button">Desbloquear o crear clave local</button>
+  <button id="e2eeRepairLocalStore" type="button" hidden style="margin-top:8px;background:#eef4f1;color:#134e45">Crear un almacén nuevo en este teléfono</button>
   <p id="e2eeVaultStatus" role="status" aria-live="polite"></p>
   <section id="e2eeVerificationPanel" hidden style="margin-top:14px;padding:14px;border:1px solid #cbd8d1;border-radius:12px">
    <h3>Verifica los dispositivos</h3>
@@ -1956,14 +1957,14 @@ window.klkGetE2EEKeyTransport = function() {
 window.klkCreateE2EECryptoEngine = async function({storePassphrase, deviceId} = {}) {
  const user = auth && auth.currentUser;
  if (!user) throw new Error("Inicia sesión para abrir el motor de cifrado.");
- let stage="preparar el motor";
+ let stage="preparar el motor",engine=null;
  try{
   const [transport, cryptoModule] = await Promise.all([
    window.klkGetE2EEKeyTransport(),
    import("./e2ee-crypto-engine.js")
   ]);
   stage="abrir el almacén cifrado";
-  const engine=await cryptoModule.createKlkE2EECryptoEngine({
+  engine=await cryptoModule.createKlkE2EECryptoEngine({
    firebaseUid:user.uid,
    storePassphrase,
    deviceId,
@@ -1972,11 +1973,20 @@ window.klkCreateE2EECryptoEngine = async function({storePassphrase, deviceId} = 
   try{
    stage="publicar las claves iniciales";
    await engine.publishInitialKeys();
-  }catch(error){engine.close();throw error;}
+  }catch(error){engine.close();engine=null;throw error;}
+  const pendingRevokeKey="klk-e2ee-pending-revoke-v1:"+user.uid;
+  const oldDeviceId=localStorage.getItem(pendingRevokeKey);
+  if(oldDeviceId&&oldDeviceId!==engine.deviceId){
+   stage="retirar el dispositivo anterior";
+   try{await transport.revokeDevice({deviceId:oldDeviceId});}
+   catch(error){if(error.status!==404)throw error;}
+   localStorage.removeItem(pendingRevokeKey);
+  }
   if(window.klkE2EECryptoEngine&&window.klkE2EECryptoEngine!==engine)window.klkE2EECryptoEngine.close();
   window.klkE2EECryptoEngine=engine;
   return engine;
  }catch(error){
+  if(engine&&window.klkE2EECryptoEngine!==engine)engine.close();
   if(error&&typeof error==="object")error.klkE2EEStage=stage;
   throw error;
  }
@@ -2594,6 +2604,7 @@ $("e2eeSecurityClose").addEventListener("click",()=>{e2eeModal.hidden=true;e2eeM
 e2eeModal.addEventListener("click",event=>{if(event.target===e2eeModal){e2eeModal.hidden=true;e2eeModal.style.display="none";$("e2eeLocalPassphrase").value="";}});
 $("e2eeUnlockLocal").addEventListener("click",async()=>{
  const input=$("e2eeLocalPassphrase"),secret=input.value;
+ $("e2eeRepairLocalStore").hidden=true;
  if(secret.length<12){$("e2eeVaultStatus").textContent="Usa una frase local de al menos 12 caracteres.";return;}
  $("e2eeUnlockLocal").disabled=true;$("e2eeVaultStatus").textContent="Abriendo el almacén cifrado y publicando claves públicas...";
  try{
@@ -2603,15 +2614,39 @@ $("e2eeUnlockLocal").addEventListener("click",async()=>{
  }catch(error){
   const message=String(error&&error.message||"");
   if(/failed to be decrypted while unpickling|unpickling/i.test(message)){
+   const openFailed=error&&error.klkE2EEStage==="abrir el almacén cifrado";
    $("e2eeVaultStatus").textContent=error&&error.klkE2EEStage==="publicar las claves iniciales"
-    ?"El almacén local se abrió, pero falló al leer o publicar las claves iniciales. No cambies la frase ni borres los datos. Cierra y vuelve a probar; si persiste, envía esta captura."
-    :"No se pudo abrir el almacén local. Como este error ocurre desde el primer intento, no cambies la frase ni borres los datos. Cierra y vuelve a probar; si persiste, envía esta captura.";
+    ?"El almacén se abrió, pero falló la publicación de claves. No borres datos. Reintenta y envía esta captura si persiste."
+    :openFailed
+     ?"No se pudo abrir este almacén local. Puedes conservarlo y crear otro para este teléfono con un identificador nuevo."
+     :"No se pudo completar la operación E2EE. No borres datos; envía esta captura.";
+   $("e2eeRepairLocalStore").hidden=!openFailed;
   }else{
+   $("e2eeRepairLocalStore").hidden=true;
    $("e2eeVaultStatus").textContent=(message?message+" · Etapa: "+(error&&error.klkE2EEStage||"desconocida"):"No se pudo abrir el almacén local.");
   }
   input.value="";
  }
  finally{$("e2eeUnlockLocal").disabled=false;}
+});
+$("e2eeRepairLocalStore").addEventListener("click",async()=>{
+ const input=$("e2eeLocalPassphrase"),secret=input.value,user=auth&&auth.currentUser,button=$("e2eeRepairLocalStore");
+ if(!user){$("e2eeVaultStatus").textContent="Inicia sesión para reparar el almacén.";return;}
+ if(secret.length<12){$("e2eeVaultStatus").textContent="Escribe una frase local de al menos 12 caracteres para proteger el almacén nuevo.";return;}
+ const confirmed=window.confirm("El almacén anterior no se puede abrir. Se conservará en este teléfono, pero KLK creará una identidad nueva para este dispositivo y retirará la anterior del transporte de claves si existe. Las claves antiguas no se podrán usar desde el almacén nuevo y ambos teléfonos deberán verificar el nuevo código. ¿Continuar?");
+ if(!confirmed)return;
+ const oldDeviceId=localStorage.getItem("klk-e2ee-device-v1:"+user.uid);
+ const nextDeviceId="KLK-"+crypto.randomUUID().replaceAll("-","").slice(0,24).toUpperCase();
+ if(oldDeviceId)localStorage.setItem("klk-e2ee-pending-revoke-v1:"+user.uid,oldDeviceId);
+ button.disabled=true;$("e2eeVaultStatus").textContent="Creando el almacén local nuevo y actualizando la identidad de este teléfono...";
+ try{
+  await window.klkCreateE2EECryptoEngine({storePassphrase:secret,deviceId:nextDeviceId});
+  input.value="";button.hidden=true;
+  await klkRefreshE2EESecurityModal();
+ }catch(error){
+  input.value="";
+  $("e2eeVaultStatus").textContent=(error&&error.message?error.message:"No se pudo crear el almacén nuevo.")+" · Etapa: "+(error&&error.klkE2EEStage||"desconocida")+". No borres los datos.";
+ }finally{button.disabled=false;}
 });
 $("e2eeCompareConfirmed").addEventListener("change",()=>{$("e2eeVerifyAndConsent").disabled=!$("e2eeCompareConfirmed").checked;});
 $("e2eeExportRecovery").addEventListener("click",async()=>{
