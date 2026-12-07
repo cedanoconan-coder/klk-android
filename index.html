@@ -2591,7 +2591,15 @@ $("e2eeUnlockLocal").addEventListener("click",async()=>{
   await window.klkCreateE2EECryptoEngine({storePassphrase:secret});
   input.value="";
   await klkRefreshE2EESecurityModal();
- }catch(error){$("e2eeVaultStatus").textContent=error.message||"No se pudo abrir el almacén local.";}
+ }catch(error){
+  const message=String(error&&error.message||"");
+  if(/failed to be decrypted while unpickling|unpickling/i.test(message)){
+   $("e2eeVaultStatus").textContent="No se pudo abrir el almacén cifrado. Comprueba que escribiste la misma frase local que usaste antes en este teléfono. Si la frase es correcta, el almacén podría estar dañado o no ser compatible. No borres los datos ni reinstales KLK, porque podrías perder las claves locales.";
+  }else{
+   $("e2eeVaultStatus").textContent=message||"No se pudo abrir el almacén local.";
+  }
+  input.value="";
+ }
  finally{$("e2eeUnlockLocal").disabled=false;}
 });
 $("e2eeCompareConfirmed").addEventListener("change",()=>{$("e2eeVerifyAndConsent").disabled=!$("e2eeCompareConfirmed").checked;});
