@@ -31,6 +31,9 @@ jobs:
       - name: Instalar dependencias
         run: npm install --no-audit --no-fund
 
+      - name: Preparar motor E2EE aislado
+        run: bash scripts/prepare-e2ee-prototype.sh
+
       - name: Probar reglas de seguridad de Firestore
         run: npm run test:rules
 
@@ -42,6 +45,8 @@ jobs:
           # El HTML importa muchos módulos JS/CSS; empaquetarlos todos evita errores 404 en APK.
           cp ./*.js ./*.css www/
           if [ -d assets ]; then cp -R assets www/; fi
+          mkdir -p www/e2ee-prototype
+          cp -R e2ee-prototype/. www/e2ee-prototype/
           # Evitar generar una APK incompleta si falta un recurso esencial.
           test -s www/group-calls.js
           test -s www/chat-camera.js

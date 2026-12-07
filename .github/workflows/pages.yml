@@ -18,6 +18,12 @@ jobs:
         uses: actions/checkout@v4
       - name: Configurar GitHub Pages
         uses: actions/configure-pages@v5
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Preparar motor E2EE aislado
+        run: bash scripts/prepare-e2ee-prototype.sh
       - name: Preparar archivos del sitio
         uses: actions/upload-pages-artifact@v3
         with:
