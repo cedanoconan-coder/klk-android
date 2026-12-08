@@ -3399,7 +3399,7 @@ function loadMessages() {
     if(!engine){const locked=document.createElement("div");locked.className="msg";locked.textContent="🔒 Mensaje cifrado. Desbloquea la clave local para leerlo."; $("messages").appendChild(locked);continue;}
     try{
      const scope={scopeType:"dm",scopeId:conversationId};
-     const rawEncryptedContent=data.encryptedContent?.content?.content;
+     const rawEncryptedContent=data.encryptedContent?.content;
      const decoded=await engine.decryptRoomContent({scope,senderUid:data.uid,encryptedContent:rawEncryptedContent});
      if(decoded.senderDevice&&String(decoded.senderDevice)!==data.deviceId)throw new Error("La identidad del dispositivo no coincide.");
      if(activeConversationId!==conversationId)return;
