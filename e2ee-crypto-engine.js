@@ -116,8 +116,25 @@ export async function createKlkE2EECryptoEngine({
   async function processKeysUpload(request) {
     const payload = parseJson(request.body, "La solicitud de claves del motor no es válida.");
     const publicKeys = payload.device_keys;
-    requireValue(publicKeys && publicKeys.user_id === account && publicKeys.device_id === deviceId,
-      "La identidad pública no corresponde a esta cuenta/dispositivo.");
+    requireValue(publicKeys && typeof publicKeys === "object" && !Array.isArray(publicKeys),
+      "La solicitud no contiene claves públicas del dispositivo.");
+    requireValue(publicKeys.user_id === account,
+      "Las claves públicas de este almacén pertenecen a otra cuenta. No se publicó ninguna clave.");
+
+    // Re-read the Rust store's canonical device ID before registering keys.
+    // This keeps the relay ID aligned if the restored store differs from the UI cache.
+    const currentDevice = machine.deviceId;
+    try {
+      const currentDeviceId = currentDevice.toString();
+      requireValue(/^[A-Za-z0-9._=:-]{1,128}$/.test(currentDeviceId),
+        "El almacén cifrado devolvió un identificador de dispositivo no válido.");
+      deviceId = currentDeviceId;
+      localStorage.setItem(DEVICE_STORAGE_PREFIX + ":" + firebaseUid, deviceId);
+    } finally {
+      if (currentDevice && typeof currentDevice.free === "function") currentDevice.free();
+    }
+    requireValue(typeof publicKeys.device_id === "string" && publicKeys.device_id === deviceId,
+      "El identificador de las claves firmadas no coincide con el almacén local. No se publicó ninguna clave.");
     await keyTransport.registerDevice({ deviceId, deviceKeys: publicKeys });
 
     const oneTimeKeys = payload.one_time_keys || {};
