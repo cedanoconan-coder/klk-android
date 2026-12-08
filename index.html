@@ -2249,7 +2249,7 @@ try {
 } catch (error) { firebaseInitError = error; $("klkSessionLoading").style.display="none"; $("login").style.display="block"; $("status").textContent = "No se pudo iniciar Firebase. Comprueba la conexión a Internet y vuelve a abrir klk. Detalle: " + error.message; }
 // Compartir Firebase con los módulos externos de KLK.
 window.auth = auth || null;
-if(auth)auth.onAuthStateChanged(user=>{if(!user&&window.klkE2EECryptoEngine){window.klkE2EECryptoEngine.close();window.klkE2EECryptoEngine=null;window.klkE2EEAutoInitError=null;}if(user&&window.klkEnsureE2EEEngine)window.klkEnsureE2EEEngine().catch(error=>console.warn("Preparación automática E2EE pendiente:",error));const allowed=user?.uid==="BMJ63X7P9oSvv9NuxtNogZ20FIH2";const panel=document.getElementById("klkDataPanel");if(panel)panel.hidden=!allowed;if(allowed)klkRenderDataUsage();for(const id of ["klkAdminRegistrationLink"]){const el=document.getElementById(id);if(el)el.style.display=allowed?"block":"none";}});
+if(auth)auth.onAuthStateChanged(user=>{if(!user){window.klkDecryptedMessageCache?.clear();if(window.klkE2EECryptoEngine){window.klkE2EECryptoEngine.close();window.klkE2EECryptoEngine=null;window.klkE2EEAutoInitError=null;}}if(user&&window.klkEnsureE2EEEngine)window.klkEnsureE2EEEngine().catch(error=>console.warn("Preparación automática E2EE pendiente:",error));const allowed=user?.uid==="BMJ63X7P9oSvv9NuxtNogZ20FIH2";const panel=document.getElementById("klkDataPanel");if(panel)panel.hidden=!allowed;if(allowed)klkRenderDataUsage();for(const id of ["klkAdminRegistrationLink"]){const el=document.getElementById(id);if(el)el.style.display=allowed?"block":"none";}});
 window.db = db || null;
 $("authForm").addEventListener("submit", async event => {
  event.preventDefault(); $("status").textContent = "";
@@ -3359,6 +3359,18 @@ function formatMessageTime(value) {
  if (Number.isNaN(date.getTime())) return "";
  return new Intl.DateTimeFormat("es-DO",{hour:"2-digit",minute:"2-digit"}).format(date);
 }
+function klkShowOptimisticText(conversationId,text) {
+ if(activeConversationId!==conversationId)return null;
+ const item=document.createElement("div");item.className="msg mine";item.dataset.localPendingMessage="true";
+ const body=document.createElement("p");body.textContent=text;item.appendChild(body);
+ const meta=document.createElement("div");meta.className="messageMeta";
+ const time=document.createElement("time");const now=new Date();time.dateTime=now.toISOString();time.textContent=formatMessageTime(now);
+ const tick=document.createElement("span");tick.className="messageTick";tick.setAttribute("aria-label","Pendiente");tick.textContent="◷";
+ meta.append(time,tick);item.appendChild(meta);
+ const pane=$("messages");pane.appendChild(item);pane.scrollTop=pane.scrollHeight;
+ return item;
+}
+window.klkDecryptedMessageCache=window.klkDecryptedMessageCache||new Map();
 function loadMessages() {
  if (messagesLoadingTimeout) clearTimeout(messagesLoadingTimeout);
  window.klkNotificationsReady = false;
@@ -3429,8 +3441,19 @@ function loadMessages() {
   const decryptFailureNotices=new Set();
   for (const doc of snapshot.docs.slice().reverse()) {
    if (activeConversationId !== conversationId || renderGeneration !== messagesRenderGeneration) return;
-   let data = doc.data({serverTimestamps:"estimate"});
-   if(data.type==="encrypted"){
+   const rawMessageData=doc.data({serverTimestamps:"estimate"});
+   let data=rawMessageData;
+   const isEncryptedMessage=rawMessageData.type==="encrypted";
+   const encryptedFingerprint=isEncryptedMessage?JSON.stringify({uid:rawMessageData.uid,deviceId:rawMessageData.deviceId,encryptionVersion:rawMessageData.encryptionVersion,encryptedContent:rawMessageData.encryptedContent,attachmentStoragePath:rawMessageData.attachmentStoragePath}):"";
+   const encryptedCacheKey=conversationId+":"+doc.id;
+   const cachedDecrypted=isEncryptedMessage&&encryptedDeviceSetCurrent?window.klkDecryptedMessageCache.get(encryptedCacheKey):null;
+   const reusedDecrypted=Boolean(cachedDecrypted&&cachedDecrypted.fingerprint===encryptedFingerprint&&cachedDecrypted.data);
+   if(reusedDecrypted){
+    data={...rawMessageData,...cachedDecrypted.data};
+    data.createdAt=rawMessageData.createdAt;data.readBy=rawMessageData.readBy;
+    data.expiresAt=rawMessageData.expiresAt;data.deletedFor=rawMessageData.deletedFor;
+   }
+   if(data.type==="encrypted"&&!reusedDecrypted){
     const engine=window.klkE2EECryptoEngine;
     if(!encryptedDeviceSetCurrent){if(!encryptionNoticeShown){const locked=document.createElement("div");locked.className="msg";locked.textContent="🔒 Hay mensajes cifrados. Verifica el código actual con el botón 🔐 para mostrarlos y continuar."; renderedMessages.appendChild(locked);encryptionNoticeShown=true;}continue;}
     if(!engine){const locked=document.createElement("div");locked.className="msg";locked.textContent="🔒 Mensaje cifrado. Desbloquea la clave local para leerlo."; renderedMessages.appendChild(locked);continue;}
@@ -3489,6 +3512,11 @@ function loadMessages() {
      }
      continue;
     }
+   }
+   if(isEncryptedMessage){
+    const cache=window.klkDecryptedMessageCache;
+    cache.set(encryptedCacheKey,{fingerprint:encryptedFingerprint,data});
+    if(cache.size>300)cache.delete(cache.keys().next().value);
    }
    const item = document.createElement("div");
    if (data.expiresAt && typeof data.expiresAt.toDate === "function" && data.expiresAt.toDate().getTime() <= Date.now()) continue;
@@ -3739,6 +3767,7 @@ $("send").onclick = async () => {
  if (!text || klkTextSending) return;
  const conversationId=activeConversationId;
  const reply=klkReplyTarget&&klkReplyTarget.conversationId===conversationId?{...klkReplyTarget}:null;
+ const optimisticMessage=klkShowOptimisticText(conversationId,text);
  klkTextSending=true;
  $("chatStatus").textContent=navigator.onLine?"":"Sin conexión. Guardando mensaje en este teléfono...";
  try {
@@ -3776,6 +3805,7 @@ $("send").onclick = async () => {
   if(activeConversationId===conversationId)$("chatStatus").textContent="";
  } catch(error) {
   // No perder el texto cuando Firestore rechaza o no puede completar el envío.
+  if(optimisticMessage)optimisticMessage.remove();
   if(activeConversationId===conversationId){
    if(!input.value.trim())input.value=text;
    showError("chatStatus",error);
