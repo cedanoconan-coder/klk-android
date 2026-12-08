@@ -281,61 +281,43 @@ export async function createKlkE2EECryptoEngine({
       ["signed_curve25519", Number(counts.one_time_key_counts?.signed_curve25519 || 0)]
     ]);
     const unusedFallback = new Set(counts.unused_fallback_key_types || []);
-    const groups = new Map();
+    let processedCount = 0;
+    let deferredCount = 0;
 
-    // Inbox rows belong to individual chats. Keep each batch and its outgoing
-    // crypto requests scoped to the chat that carried those encrypted events.
+    // Process one envelope at a time. The relay can contain events from several
+    // conversations, and Matrix may return UTD/invalid results without throwing.
+    // Keeping each request scoped to its row also prevents cross-chat replies.
     for (const row of inboxEvents) {
       requireValue((row.scope_type === "dm" || row.scope_type === "group") &&
         typeof row.scope_id === "string" && row.scope_id.length > 0 &&
         typeof row.id === "string" && row.id.length > 0,
         "La bandeja contiene una clave sin una conversación válida.");
-      const key = row.scope_type + ":" + row.scope_id;
-      let group = groups.get(key);
-      if (!group) {
-        group = {
-          scope: { scopeType: row.scope_type, scopeId: row.scope_id },
-          events: [],
-          ids: []
-        };
-        groups.set(key, group);
-      }
-      group.events.push({
+      const rowScope = { scopeType: row.scope_type, scopeId: row.scope_id };
+      const event = {
         type: row.event_type,
         sender: matrixUserId(row.sender_uid),
         content: row.encrypted_content
-      });
-      group.ids.push(row.id);
-    }
-
-    let processedCount = 0;
-    let deferredCount = 0;
-    for (const group of groups.values()) {
+      };
       const changedDevices = new DeviceLists();
       let processed = [];
       try {
         processed = await machine.receiveSyncChangesMsc4186(
-          JSON.stringify(group.events),
+          JSON.stringify([event]),
           changedDevices,
           oneTimeCounts,
           unusedFallback
         );
         processedCount += processed.length;
+        await flushOutgoingRequests(rowScope);
 
-        // Process generated replies in the same scope as the incoming keys.
-        await flushOutgoingRequests(group.scope);
-
-        // Rust Crypto can return UTD/invalid events without throwing. Keep
-        // those envelopes in the relay so a later Olm session/key update can
-        // retry them instead of acknowledging and permanently losing them.
-        const completelyProcessed = processed.length === group.events.length &&
-          processed.every((item) =>
-            item && item.type === ProcessedToDeviceEventType.Decrypted
-          );
-        if (completelyProcessed) {
-          await keyTransport.acknowledgeInbox({ deviceId, ids: group.ids });
+        const decrypted = processed.length === 1 &&
+          processed[0]?.type === ProcessedToDeviceEventType.Decrypted;
+        if (decrypted) {
+          await keyTransport.acknowledgeInbox({ deviceId, ids: [row.id] });
         } else {
-          deferredCount += group.ids.length;
+          // Keep UTD/invalid envelopes in the relay for another pass instead of
+          // acknowledging and permanently losing a room key.
+          deferredCount++;
         }
       } finally {
         for (const item of processed) {
@@ -345,11 +327,10 @@ export async function createKlkE2EECryptoEngine({
       }
     }
 
-    // Preserve the old scoped flush behavior when there was no inbox data.
-    if (groups.size === 0) await flushOutgoingRequests(scope);
+    // Preserve the scoped flush when there are no new inbox events.
+    if (inboxEvents.length === 0) await flushOutgoingRequests(scope);
     return { processedCount, deferredCount };
   }
-
   function withRoomLock(key, operation) {
     const previous = roomQueues.get(key) || Promise.resolve();
     const current = previous.then(operation, operation);
