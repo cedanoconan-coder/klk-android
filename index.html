@@ -2589,9 +2589,12 @@ async function klkPrepareDmE2EE(conversationId,{forceRefresh=false}={}) {
  const user=auth&&auth.currentUser;
  if(!user)throw new Error("Inicia sesión para cifrar el mensaje.");
  const engine=await window.klkEnsureE2EEEngine();
- const security=await klkGetDmE2EESecurity(conversationId);
  const scope={scopeType:"dm",scopeId:conversationId};
- await engine.processToDeviceInbox({scope});
+ // Comprueba privacidad y procesa las claves de sala en paralelo para reducir la espera al enviar.
+ const [security]=await Promise.all([
+  klkGetDmE2EESecurity(conversationId),
+  engine.processToDeviceInbox({scope})
+ ]);
  const cacheKey=user.uid+"|"+engine.deviceId+"|"+conversationId;
  const cached=klkDmDeviceSetCodeCache.get(cacheKey);
  const consentsMatch=cached&&security.state==="enabled"&&security.members.every(uid=>security.deviceSetCodes[uid]===cached.code);
@@ -3207,7 +3210,7 @@ async function openPrivateConversation(otherUid, otherName) {
   klkPushView("conversation");$("chat").classList.add("room-open"); const chatFooter=$("chat").querySelector(".chatFoot"); if(chatFooter){chatFooter.hidden=false;chatFooter.style.display="block";} $("chatTitle").textContent = otherName; updateRoomAvatar(otherUid);
   $("dmPanel").style.display = "none"; $("messages").style.display = "block";
   const composer=document.querySelector(".composer"); if(composer) composer.style.display="flex"; const recordStatus=$("recordStatus"); if(recordStatus) recordStatus.style.display="block";
-  $("chatStatus").textContent = "Conversación privada con " + otherName; $("roomWallpaperPanel").hidden=true; applyRoomWallpaper(); klkRestoreReplyDraft(); loadMessages();
+  const privateNotice="Conversación privada con "+otherName; $("chatStatus").textContent=privateNotice; setTimeout(()=>{if(activeConversationId===conversationId&&$("chatStatus").textContent===privateNotice)$("chatStatus").textContent="";},2200); $("roomWallpaperPanel").hidden=true; applyRoomWallpaper(); klkRestoreReplyDraft(); loadMessages();
  } catch(error) { showError("chatStatus",error); }
 }
 $("showGroup").onclick = () => { $("chatStatus").textContent = "klk permite conversaciones privadas entre miembros."; };
