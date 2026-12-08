@@ -3774,6 +3774,8 @@ $("send").onclick = async () => {
   const messageRef=db.collection("conversations").doc(conversationId).collection("messages").doc();
   input.value="";
   syncComposerMode();
+  // Deja que WebView pinte el eco local antes de iniciar operaciones criptográficas.
+  await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
   // Enviar el mensaje a Firebase.
   const messagePayload={type:"text",text,...(reply?{replyTo:reply}:{})};
   const encrypted=await klkEncryptDmMessage(conversationId,messagePayload);
