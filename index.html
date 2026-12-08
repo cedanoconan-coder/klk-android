@@ -740,7 +740,7 @@ main,#chat,.homeView{overscroll-behavior-y:contain}
  #chat.room-open .voiceWaveBar.played{background:#1685d9}
  #chat.room-open .voicePlayerMeta{font-size:11px;color:#667781}
  #chat.room-open .voiceSpeedButton{font-size:11px;color:#667781;background:transparent}
- #chat.room-open .composer{position:relative;z-index:9;flex:0 0 auto;display:flex;align-items:center;gap:7px;width:100%;padding:8px 10px calc(8px + env(safe-area-inset-bottom));background:#f7f8f8;border-top:1px solid #e7ebed}
+ #chat.room-open .composer{position:relative;z-index:9;flex:0 0 auto;display:flex;align-items:center;gap:7px;width:100%;padding:8px 10px calc(8px + max(env(safe-area-inset-bottom),30px));background:#f7f8f8;border-top:1px solid #e7ebed}
  #chat.room-open .stickersToggle{width:38px;height:44px;flex:0 0 38px;margin:0;background:transparent;color:#596970;font-size:25px}
  #chat.room-open .messageInputShell{display:flex;align-items:center;flex:1;min-width:0;gap:0;padding:0 5px 0 0;min-height:48px;border-radius:26px;background:#fff;border:1px solid #edf0f1}
  #chat.room-open .messageInputShell input{height:46px;min-width:0;flex:1;margin:0;padding:0 10px;border:0;border-radius:24px;background:transparent!important;color:#111b21;font-size:16px;box-shadow:none!important}
@@ -3399,13 +3399,13 @@ function loadMessages() {
   }
   lastRenderedFingerprint=renderFingerprint;
   const renderGeneration=++messagesRenderGeneration;
-  klkClearEncryptedMediaObjectUrls();
-  $("messages").innerHTML = "";
+  const renderedMessages=document.createDocumentFragment();
+  const previousEncryptedMediaUrls=new Set(klkEncryptedMediaObjectUrls);
   if(disappearingExpiryTimer)clearTimeout(disappearingExpiryTimer);
   const nextExpiry=snapshot.docs.map(doc=>doc.data().expiresAt).filter(value=>value&&typeof value.toDate==="function").map(value=>value.toDate().getTime()).filter(time=>time>Date.now()).sort((a,b)=>a-b)[0];
   if(nextExpiry)disappearingExpiryTimer=setTimeout(()=>{if(activeConversationId)loadMessages();},Math.min(nextExpiry-Date.now()+250,2147483000));
   window.klkMessageRecords = new Map();
-  if (snapshot.empty) { $("messages").textContent = "Todavía no hay mensajes. ¡Envía el primero!";  return; }
+  if (snapshot.empty) { klkClearEncryptedMediaObjectUrls(); $("messages").textContent = "Todavía no hay mensajes. ¡Envía el primero!"; return; }
   const hasEncryptedDocs=snapshot.docs.some(doc=>doc.data().type==="encrypted");
   let encryptedDeviceSetCurrent=false;
   if(hasEncryptedDocs){
@@ -3420,8 +3420,8 @@ function loadMessages() {
    let data = doc.data({serverTimestamps:"estimate"});
    if(data.type==="encrypted"){
     const engine=window.klkE2EECryptoEngine;
-    if(!encryptedDeviceSetCurrent){if(!encryptionNoticeShown){const locked=document.createElement("div");locked.className="msg";locked.textContent="🔒 Hay mensajes cifrados. Verifica el código actual con el botón 🔐 para mostrarlos y continuar."; $("messages").appendChild(locked);encryptionNoticeShown=true;}continue;}
-    if(!engine){const locked=document.createElement("div");locked.className="msg";locked.textContent="🔒 Mensaje cifrado. Desbloquea la clave local para leerlo."; $("messages").appendChild(locked);continue;}
+    if(!encryptedDeviceSetCurrent){if(!encryptionNoticeShown){const locked=document.createElement("div");locked.className="msg";locked.textContent="🔒 Hay mensajes cifrados. Verifica el código actual con el botón 🔐 para mostrarlos y continuar."; renderedMessages.appendChild(locked);encryptionNoticeShown=true;}continue;}
+    if(!engine){const locked=document.createElement("div");locked.className="msg";locked.textContent="🔒 Mensaje cifrado. Desbloquea la clave local para leerlo."; renderedMessages.appendChild(locked);continue;}
     try{
      const scope={scopeType:"dm",scopeId:conversationId};
      const rawEncryptedContent=data.encryptedContent?.content;
@@ -3473,7 +3473,7 @@ function loadMessages() {
       decryptFailureNotices.add(failureKey);
       const locked=document.createElement("div");locked.className="msg";
       locked.textContent="🔒 No se pudo descifrar ("+stage+"): "+detail;
-      $("messages").appendChild(locked);
+      renderedMessages.appendChild(locked);
      }
      continue;
     }
@@ -3490,7 +3490,7 @@ function loadMessages() {
    if(data.replyTo&&data.replyTo.text){const quote=document.createElement("div");quote.className="klkQuotedMessage";const who=document.createElement("strong");who.textContent=data.replyTo.name||"Mensaje";const excerpt=document.createElement("span");excerpt.textContent=data.replyTo.text;quote.append(who,excerpt);item.appendChild(quote);}
 
    if ((data.type === "image" || data.type === "audio" || data.type === "file") && (data.storagePath || data.mediaUrl)) {
-    const placeholder = document.createElement("p"); placeholder.textContent = "Cargando archivo..."; item.appendChild(placeholder); $("messages").appendChild(item);
+    const placeholder = document.createElement("p"); placeholder.textContent = "Cargando archivo..."; item.appendChild(placeholder); renderedMessages.appendChild(item);
     try {
      const mediaConversationId = data.storagePath && data.storagePath.startsWith("dm/") ? (data.conversationId || activeConversationId) : null;
       const isPhoto = data.type === "image" && !(data.mimeType||"").startsWith("video/");
@@ -3601,10 +3601,15 @@ const meta=document.createElement("div");meta.className="messageMeta";
    const time=document.createElement("time");time.dateTime=data.createdAt&&typeof data.createdAt.toDate==="function"?data.createdAt.toDate().toISOString():"";time.textContent=formatMessageTime(data.createdAt);meta.appendChild(time);
    if(item.classList.contains("mine")){const tick=document.createElement("span");const peerUid=activeConversationPeerUid||activeConversationId.split("__").find(uid=>uid!==auth.currentUser.uid);const isRead=Array.isArray(data.readBy)&&data.readBy.includes(peerUid);tick.className="messageTick"+(isRead?" read":"");tick.setAttribute("aria-label",doc.metadata.hasPendingWrites?"Pendiente":isRead?"Leído":"Enviado");tick.textContent=doc.metadata.hasPendingWrites?"◷":isRead?"✓✓":"✓";meta.appendChild(tick);}
    item.appendChild(meta);
-   $("messages").appendChild(item);
+   renderedMessages.appendChild(item);
    if(data.uid!==auth.currentUser.uid&&(!Array.isArray(data.readBy)||!data.readBy.includes(auth.currentUser.uid))){doc.ref.update({readBy:firebase.firestore.FieldValue.arrayUnion(auth.currentUser.uid)}).catch(error=>console.warn("No se pudo guardar la confirmación de lectura:",error));}
   }
   
+  const nextEncryptedMediaUrls=[...klkEncryptedMediaObjectUrls].filter(url=>!previousEncryptedMediaUrls.has(url));
+  nextEncryptedMediaUrls.forEach(url=>klkEncryptedMediaObjectUrls.delete(url));
+  klkClearEncryptedMediaObjectUrls();
+  nextEncryptedMediaUrls.forEach(url=>klkEncryptedMediaObjectUrls.add(url));
+  $("messages").replaceChildren(renderedMessages);
   // Mantener visible el mensaje más reciente al entrar y al actualizar el chat.
   const messagePane=$("messages");
   const goToLatest=()=>{if(messagePane.isConnected)messagePane.scrollTop=messagePane.scrollHeight;};
@@ -3723,7 +3728,7 @@ $("send").onclick = async () => {
  const conversationId=activeConversationId;
  const reply=klkReplyTarget&&klkReplyTarget.conversationId===conversationId?{...klkReplyTarget}:null;
  klkTextSending=true;
- $("chatStatus").textContent=navigator.onLine?"Enviando mensaje...":"Sin conexión. Guardando mensaje en este teléfono...";
+ $("chatStatus").textContent=navigator.onLine?"":"Sin conexión. Guardando mensaje en este teléfono...";
  try {
   const messageRef=db.collection("conversations").doc(conversationId).collection("messages").doc();
   input.value="";
