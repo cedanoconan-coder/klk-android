@@ -2922,6 +2922,11 @@ async function openContactProfile(uid,person,returnTo="people"){
 async function renderContactSharedMedia(type){document.querySelectorAll(".contactMediaTabs button").forEach(b=>b.classList.toggle("active",b.dataset.mediaTab===type));const box=$("contactSharedMedia");if(!activeContactProfileUid||!auth.currentUser||!isAcceptedContact(activeContactProfileUid)){box.textContent="Abre primero una conversación privada con este miembro para consultar el contenido compartido.";return;}box.textContent="Cargando contenido...";const cid=[auth.currentUser.uid,activeContactProfileUid].sort().join("__");try{const snap=await db.collection("conversations").doc(cid).collection("messages").orderBy("createdAt","desc").limit(100).get();box.innerHTML="";const data=snap.docs.map(d=>d.data()).filter(d=>d.type==="image"||d.type==="file").filter(d=>type==="all"||d.type===type);if(!data.length){box.textContent=type==="image"?"No hay fotos compartidas.":type==="file"?"No hay documentos compartidos.":"No hay contenido compartido.";return;}for(const item of data){try{const url=await getMediaUrl(item.storagePath,cid);if(item.type==="image"){const img=document.createElement("img");img.src=url;img.alt=item.fileName||"Foto compartida";img.loading="lazy";img.onclick=()=>window.open(url,"_blank","noopener");box.append(img);}else{const a=document.createElement("a");a.href=url;a.target="_blank";a.rel="noopener";a.textContent="📄 "+(item.fileName||"Documento");box.append(a);}}catch(e){const p=document.createElement("p");p.textContent="Archivo no disponible";box.append(p);}}}catch(e){box.textContent="No se pudo consultar el contenido: "+e.message;}}
 $("contactProfileBack").addEventListener("click",closeContactProfile);/* El título usa el único controlador openActiveContactProfile definido más abajo. */document.querySelectorAll(".contactMediaTabs button").forEach(b=>b.addEventListener("click",()=>renderContactSharedMedia(b.dataset.mediaTab)));
 
+async function resolveContactPhoto(person) {
+ const directUrl=person&&(person.photoURL||person.photoUrl||person.avatarUrl||person.profilePhotoURL||person.profilePhoto);
+ if(person?.photoPath){try{const url=await getMediaUrl(person.photoPath);if(url)return url;}catch(error){console.warn("No se pudo resolver la ruta de la foto del contacto:",error);}}
+ return typeof directUrl==="string"&&/^https?:\/\//i.test(directUrl)?directUrl:"";
+}
 function renderPeople() {
  const list = $("peopleList"); if (!list) return;
  list.innerHTML = "";
@@ -2945,7 +2950,7 @@ function renderPeople() {
   const info = document.createElement("span"); info.className = "contactDirectoryName";
   const name = document.createElement("strong"); name.textContent = person.displayName || person.email || "Miembro";
   info.append(name); head.append(avatar,info);
-  if (person.photoPath) getMediaUrl(person.photoPath).then(url => { if (url && avatar.isConnected) avatar.src = url; }).catch(error => console.warn("Foto de contacto no disponible:", error));
+  resolveContactPhoto(person).then(url => { if (url && avatar.isConnected) avatar.src = url; }).catch(error => console.warn("Foto de contacto no disponible:", error));
   const details = document.createElement("div"); details.className = "contactDirectoryDetails"; details.hidden = true;
   const about = document.createElement("p"); about.className = "contactDirectoryAbout"; about.textContent = person.about || "Este miembro todavía no ha añadido información personal.";
   details.append(about);
@@ -3067,9 +3072,9 @@ function syncConversationListeners(){
     entry.messagesInitialized=true;entry.lastMessageId=lastDoc?lastDoc.id:null;
     const latestPerson=peopleCache.get(uid)||person;
     const unreadCount=messages.docs.reduce((count,doc)=>{const message=doc.data();return count+(message.uid!==user.uid&&(!Array.isArray(message.readBy)||!message.readBy.includes(user.uid))?1:0);},0);
-     const cached={unreadCount,uid,name:latestPerson.displayName||latestPerson.email||"Contacto",photoUrl:null,preview:last?(last.type==="image"?"📷 Foto":last.type==="audio"?"🎙️ Nota de voz":last.type==="file"?"📎 Documento":last.text||"Mensaje"):"Todavía no hay mensajes",time:last?formatConversationTime(last.createdAt):"",sortTime:last&&last.createdAt&&last.createdAt.toMillis?last.createdAt.toMillis():0};
+     const directPhoto=latestPerson.photoURL||latestPerson.photoUrl||latestPerson.avatarUrl||latestPerson.profilePhotoURL||latestPerson.profilePhoto||"";const cached={unreadCount,uid,name:latestPerson.displayName||latestPerson.email||"Contacto",photoUrl:/^https?:\/\//i.test(directPhoto)?directPhoto:null,preview:last?(last.type==="image"?"📷 Foto":last.type==="audio"?"🎙️ Nota de voz":last.type==="file"?"📎 Documento":last.text||"Mensaje"):"Todavía no hay mensajes",time:last?formatConversationTime(last.createdAt):"",sortTime:last&&last.createdAt&&last.createdAt.toMillis?last.createdAt.toMillis():0};
     conversationCache.set(id,cached);
-    if(latestPerson.photoPath)getMediaUrl(latestPerson.photoPath).then(url=>{if(conversationCache.get(id)===cached && cached.photoUrl!==url){cached.photoUrl=url;renderConversations();}}).catch(()=>{});
+    if(latestPerson.photoPath)resolveContactPhoto(latestPerson).then(url=>{if(conversationCache.get(id)===cached && url && cached.photoUrl!==url){cached.photoUrl=url;renderConversations();}}).catch(()=>{});
     renderConversations();
    },error=>showError("chatStatus",error));
   }
