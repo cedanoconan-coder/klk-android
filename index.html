@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- KLK_BUILD_20261208_186 -->
+<!-- KLK_BUILD_20261208_187 -->
 <html lang="es">
 <head>
 <meta charset="UTF-8">
@@ -2579,24 +2579,35 @@ async function klkAssertE2EEDeviceSetCurrent(conversationId,security,engine) {
 function klkE2EELocalVerificationKey(uid,deviceId,conversationId) {
  return "klk-e2ee-verified-device-set-v1:"+uid+":"+deviceId+":"+conversationId;
 }
-async function klkPrepareDmE2EE(conversationId) {
+const KLK_DM_DEVICE_SET_CACHE_MS=45000;
+const klkDmDeviceSetCodeCache=new Map();
+function klkInvalidateDmDeviceSetCode(conversationId) {
+ const suffix="|"+conversationId;
+ for(const key of klkDmDeviceSetCodeCache.keys())if(key.endsWith(suffix))klkDmDeviceSetCodeCache.delete(key);
+}
+async function klkPrepareDmE2EE(conversationId,{forceRefresh=false}={}) {
  const user=auth&&auth.currentUser;
  if(!user)throw new Error("Inicia sesión para cifrar el mensaje.");
  const engine=await window.klkEnsureE2EEEngine();
  const security=await klkGetDmE2EESecurity(conversationId);
  const scope={scopeType:"dm",scopeId:conversationId};
  await engine.processToDeviceInbox({scope});
- const code=await klkAssertE2EEDeviceSetCurrent(conversationId,security,engine);
+ const cacheKey=user.uid+"|"+engine.deviceId+"|"+conversationId;
+ const cached=klkDmDeviceSetCodeCache.get(cacheKey);
+ const consentsMatch=cached&&security.state==="enabled"&&security.members.every(uid=>security.deviceSetCodes[uid]===cached.code);
+ const code=!forceRefresh&&cached&&cached.expiresAt>Date.now()&&consentsMatch?cached.code:await klkAssertE2EEDeviceSetCurrent(conversationId,security,engine);
  const bothConsented=security.state==="enabled"&&security.members.every(uid=>security.deviceSetCodes[uid]===code);
  if(!bothConsented)throw new Error("Los dos participantes deben comparar y aceptar el código de seguridad actual antes de enviar o leer mensajes cifrados.");
  const localCode=localStorage.getItem(klkE2EELocalVerificationKey(user.uid,engine.deviceId,conversationId));
  if(localCode!==code)throw new Error("Compara este código con el otro teléfono y confirma la verificación en este dispositivo.");
+ if(cached&&cached.code!==code)klkInvalidateDmDeviceSetCode(conversationId);
+ klkDmDeviceSetCodeCache.set(cacheKey,{code,expiresAt:Date.now()+KLK_DM_DEVICE_SET_CACHE_MS});
  return {engine,security,code};
 }
 async function klkEncryptDmMessage(conversationId,payload) {
  const {engine,security}=await klkPrepareDmE2EE(conversationId);
  const scope={scopeType:"dm",scopeId:conversationId};
- const envelope=await engine.encryptRoomContent({scope,memberUids:security.members,eventType:"com.klk.message",content:payload});
+ const envelope=await engine.encryptRoomContent({scope,memberUids:security.members,eventType:"com.klk.message",content:payload,rotate:false});
  return {type:"encrypted",uid:auth.currentUser.uid,encryptionVersion:1,encryptedContent:envelope,deviceId:engine.deviceId};
 }
 async function klkRequireLegacyDmRoute(conversationId) {
@@ -2746,6 +2757,7 @@ $("e2eeVerifyAndConsent").addEventListener("click",async()=>{
  if(!engine||!user||!conversationId)return;
  const button=$("e2eeVerifyAndConsent");button.disabled=true;$("e2eeConsentStatus").textContent="Verificando dispositivos y preparando el cifrado...";
  try{
+  klkInvalidateDmDeviceSetCode(conversationId);
   const security=await klkGetDmE2EESecurity(conversationId),scope={scopeType:"dm",scopeId:conversationId};
   const code=$("e2eeSafetyCode").textContent.trim();
   const deviceSetCode=code.replace(/[^A-F0-9]/gi,"").toUpperCase();
@@ -2760,7 +2772,7 @@ $("e2eeVerifyAndConsent").addEventListener("click",async()=>{
   const next=await klkGetDmE2EESecurity(conversationId);
   if(next.state==="enabled"){
    await klkAssertE2EEDeviceSetCurrent(conversationId,next,engine);
-   await engine.prepareRoom({scope,memberUids:security.members});
+   await engine.prepareRoom({scope,memberUids:security.members,forceRefresh:true});
    $("e2eeConsentStatus").textContent="Los dos participantes aceptaron y verificaron este conjunto de dispositivos.";
   }else{
    $("e2eeConsentStatus").textContent="Este teléfono quedó verificado y tu consentimiento se guardó. Falta la aceptación compatible del otro participante.";
