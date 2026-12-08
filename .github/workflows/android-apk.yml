@@ -44,6 +44,8 @@ jobs:
           cp index.html icon.svg manifest.webmanifest www/
           # El HTML importa muchos módulos JS/CSS; empaquetarlos todos evita errores 404 en APK.
           cp ./*.js ./*.css www/
+          # Matrix Rust Crypto carga este binario en tiempo de ejecución para abrir el almacén E2EE.
+          cp ./*.wasm www/
           if [ -d assets ]; then cp -R assets www/; fi
           mkdir -p www/e2ee-prototype
           cp -R e2ee-prototype/. www/e2ee-prototype/
@@ -53,6 +55,7 @@ jobs:
           test -s www/qr-contacts.js
           test -s www/index.html
           test -s www/navigation.js
+          test -s www/e2ee-crypto-wasm-bg.wasm
 
       - name: Verificar sintaxis JavaScript
         run: |
