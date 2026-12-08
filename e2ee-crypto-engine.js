@@ -607,7 +607,8 @@ export async function createKlkE2EECryptoEngine({
     });
   }
 
-  async function encryptRoomContent({ scope, memberUids, eventType = "com.klk.message", content, rotate = false }) {
+  // Rotate before every outgoing event and share the new room key to the current verified devices. This lets a newly provisioned phone receive new messages even when it lacks an older room key; older history still needs its original key.
+  async function encryptRoomContent({ scope, memberUids, eventType = "com.klk.message", content, rotate = true }) {
     requireValue(typeof eventType === "string" && /^[A-Za-z0-9._-]{1,128}$/.test(eventType), "Tipo de contenido no válido.");
     requireValue(content && typeof content === "object" && !Array.isArray(content), "El contenido del mensaje no es válido.");
     const plaintext = JSON.stringify(content);
