@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- KLK_BUILD_20261208_189 -->
+<!-- KLK_BUILD_20261208_190 -->
 <html lang="es">
 <head>
 <meta charset="UTF-8">
@@ -3008,6 +3008,8 @@ function klkShowChatActions(){document.getElementById("klkChatActionMenu")?.remo
  const dismiss=e=>{if(!menu.isConnected){document.removeEventListener("pointerdown",dismiss,true);return;}if(menu.contains(e.target)||e.target.closest?.(".chatRow.klkChatSelected"))return;menu.remove();klkSelectedChats.clear();document.removeEventListener("pointerdown",dismiss,true);renderConversations()};
  setTimeout(()=>document.addEventListener("pointerdown",dismiss,true),0);
 }
+let conversationRenderDebounce=null;
+function scheduleConversationRender(){if(conversationRenderDebounce!==null)return;conversationRenderDebounce=setTimeout(()=>{conversationRenderDebounce=null;renderConversations();},50)}
 function renderConversations() {
  const list=$("chatsList"); if(!list)return;
  list.innerHTML="";
@@ -3071,8 +3073,8 @@ function syncConversationListeners(){
     const unreadCount=messages.docs.reduce((count,doc)=>{const message=doc.data();return count+(message.uid!==user.uid&&(!Array.isArray(message.readBy)||!message.readBy.includes(user.uid))?1:0);},0);
      const directPhoto=latestPerson.photoURL||latestPerson.photoUrl||latestPerson.avatarUrl||latestPerson.profilePhotoURL||latestPerson.profilePhoto||"";const cached={unreadCount,uid,name:latestPerson.displayName||latestPerson.email||"Contacto",photoUrl:/^https?:\/\//i.test(directPhoto)?directPhoto:null,preview:last?(last.type==="image"?"📷 Foto":last.type==="audio"?"🎙️ Nota de voz":last.type==="file"?"📎 Documento":last.text||"Mensaje"):"Todavía no hay mensajes",time:last?formatConversationTime(last.createdAt):"",sortTime:last&&last.createdAt&&last.createdAt.toMillis?last.createdAt.toMillis():0};
     conversationCache.set(id,cached);
-    if(latestPerson.photoPath)resolveContactPhoto(latestPerson).then(url=>{if(conversationCache.get(id)===cached && url && cached.photoUrl!==url){cached.photoUrl=url;renderConversations();}}).catch(()=>{});
-    renderConversations();
+    if(latestPerson.photoPath)resolveContactPhoto(latestPerson).then(url=>{if(conversationCache.get(id)===cached && url && cached.photoUrl!==url){cached.photoUrl=url;scheduleConversationRender();}}).catch(()=>{});
+    scheduleConversationRender();
    },error=>showError("chatStatus",error));
   }
   renderConversations();
@@ -3408,14 +3410,15 @@ function loadMessages() {
   const changes = snapshot.docChanges();
   if (window.klkNotificationsReady) changes.filter(change => change.type === "added").forEach(change => {const raw=change.doc.data();window.klkNotifyIncoming&&window.klkNotifyIncoming(raw.type==="encrypted"?{type:"text",text:"Nuevo mensaje cifrado",uid:raw.uid,createdAt:raw.createdAt}:raw,change.doc.id);});
   else window.klkNotificationsReady = true;
-  const renderFingerprint=snapshot.docs.map(doc=>{const data=doc.data({serverTimestamps:"estimate"});const {readBy,createdAt,...renderData}=data;return doc.id+":"+JSON.stringify(renderData)}).join("\n");
+  const renderFingerprint=snapshot.docs.map(doc=>{const data=doc.data({serverTimestamps:"estimate"});const deleted=Array.isArray(data.deletedFor)&&auth?.currentUser&&data.deletedFor.includes(auth.currentUser.uid);return doc.id+":"+(deleted?"deleted":"visible")}).join("\n");
   if(lastRenderedFingerprint===renderFingerprint){
    const pane=$("messages");
+   const messageElements=new Map(Array.from(pane.querySelectorAll(".msg[data-message-id]"),node=>[node.dataset.messageId,node]));
    for(const doc of snapshot.docs){
     const data=doc.data({serverTimestamps:"estimate"});
     const record=window.klkMessageRecords&&window.klkMessageRecords.get(doc.id);
     if(record)record.data={...record.data,readBy:Array.isArray(data.readBy)?data.readBy:[]};
-    const item=Array.from(pane.querySelectorAll(".msg[data-message-id]")).find(node=>node.dataset.messageId===doc.id);
+    const item=messageElements.get(doc.id);
     if(!item)continue;
     const time=item.querySelector("time");
     if(time){time.dateTime=data.createdAt&&typeof data.createdAt.toDate==="function"?data.createdAt.toDate().toISOString():"";time.textContent=formatMessageTime(data.createdAt);}
