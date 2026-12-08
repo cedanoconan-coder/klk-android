@@ -86,6 +86,10 @@ export async function createKlkE2EECryptoEngine({
     STORE_PREFIX + ":" + firebaseUid + ":" + deviceId,
     storePassphrase
   );
+  // Recover Megolm room keys if an initial to-device share was missed.
+  // Forwarding is restricted by Matrix Rust Crypto to verified devices.
+  machine.roomKeyRequestsEnabled = true;
+  machine.roomKeyForwardingEnabled = true;
   // A restored Rust store is the source of truth for its device identifier.
   // Use that identifier for key registration and every later crypto operation,
   // while still requiring the signed keys to belong to the authenticated user.
