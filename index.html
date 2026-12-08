@@ -3459,9 +3459,20 @@ function loadMessages() {
   if (snapshot.empty) { klkClearEncryptedMediaObjectUrls(); $("messages").textContent = "Todavía no hay mensajes. ¡Envía el primero!"; return; }
   const hasEncryptedDocs=snapshot.docs.some(doc=>doc.data().type==="encrypted");
   let encryptedDeviceSetCurrent=false;
+  let e2eePreparationError=null;
   if(hasEncryptedDocs){
-   try{await klkPrepareDmE2EE(conversationId);encryptedDeviceSetCurrent=true;}
-   catch(error){console.warn("No se pudo preparar automáticamente el chat cifrado:",error);}
+   for(let attempt=0;attempt<2;attempt++){
+    try{
+     await klkPrepareDmE2EE(conversationId);
+     encryptedDeviceSetCurrent=true;
+     e2eePreparationError=null;
+     break;
+    }catch(error){
+     e2eePreparationError=error;
+     if(attempt===0)await new Promise(resolve=>setTimeout(resolve,700));
+    }
+   }
+   if(e2eePreparationError)console.warn("No se pudo preparar automáticamente el chat cifrado:",e2eePreparationError);
   }
   if(activeConversationId!==conversationId||renderGeneration!==messagesRenderGeneration)return;
   let encryptionNoticeShown=false;
@@ -3482,7 +3493,17 @@ function loadMessages() {
    }
    if(data.type==="encrypted"&&!reusedDecrypted){
     const engine=window.klkE2EECryptoEngine;
-    if(!encryptedDeviceSetCurrent){if(!encryptionNoticeShown){const locked=document.createElement("div");locked.className="msg";locked.textContent="🔒 Hay mensajes cifrados. Verifica el código actual con el botón 🔐 para mostrarlos y continuar."; renderedMessages.appendChild(locked);encryptionNoticeShown=true;}continue;}
+    if(!encryptedDeviceSetCurrent){
+     if(!encryptionNoticeShown){
+      const locked=document.createElement("div");locked.className="msg";
+      const detail=e2eePreparationError&&e2eePreparationError.message?String(e2eePreparationError.message).slice(0,160):"Error no especificado";
+      locked.textContent="🔒 No se pudo preparar el descifrado automático: "+detail+". La comparación del candado verifica identidad; no corrige este error.";
+      const retry=document.createElement("button");retry.type="button";retry.textContent="Reintentar";
+      retry.addEventListener("click",loadMessages);locked.appendChild(document.createElement("br"));locked.appendChild(retry);
+      renderedMessages.appendChild(locked);encryptionNoticeShown=true;
+     }
+     continue;
+    }
     if(!engine){const locked=document.createElement("div");locked.className="msg";locked.textContent="🔒 Mensaje cifrado. Desbloquea la clave local para leerlo."; renderedMessages.appendChild(locked);continue;}
     try{
      const scope={scopeType:"dm",scopeId:conversationId};
