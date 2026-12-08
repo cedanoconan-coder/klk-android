@@ -1827,7 +1827,7 @@ document.getElementById("login").style.display="block";
   <p id="e2eeVaultStatus" role="status" aria-live="polite"></p>
   <section id="e2eeVerificationPanel" hidden style="margin-top:14px;padding:14px;border:1px solid #cbd8d1;border-radius:12px">
    <h3>Seguridad del chat</h3>
-   <p>KLK prepara las claves al iniciar sesión y verifica automáticamente los dispositivos cuando envías o recibes un mensaje cifrado. Comparar el código completo en ambos teléfonos es opcional y añade protección contra una posible suplantación al primer contacto.</p>
+   <p>Para enviar y leer mensajes cifrados, compara el código de seguridad completo en ambos teléfonos y confirma la verificación en cada uno. Si cambia la lista de dispositivos, tendrás que repetir la comparación.</p>
    <p id="e2eeSafetyCode" style="font-family:monospace;font-size:18px;line-height:1.8;word-break:break-word;font-weight:700"></p>
    <label style="display:flex;align-items:flex-start;gap:8px"><input id="e2eeCompareConfirmed" type="checkbox" style="width:auto;min-width:20px;margin:3px 0"><span>Comparé manualmente los ocho bloques y coinciden.</span></label>
    <button id="e2eeVerifyAndConsent" type="button" disabled>Verificar manualmente este teléfono</button>
@@ -2228,9 +2228,9 @@ function showError(target, error) {
   "auth/api-key-not-valid.-please-pass-a-valid-api-key.":"La clave de Firebase no es válida.",
   "permission-denied":"Firebase bloqueó la operación. Hay que revisar las reglas de seguridad."
  };
- const code = error && error.code ? error.code : "sin código";
+ const code = error && typeof error.code === "string" ? error.code : "";
  const detail = error && error.message ? error.message : "Sin detalle técnico";
- $(target).textContent = (messages[code] || detail || "Ocurrió un error. Inténtalo de nuevo.") + " [ " + code + " ]";
+ $(target).textContent = (messages[code] || detail || "Ocurrió un error. Inténtalo de nuevo.") + (code ? " [ " + code + " ]" : "");
 }
 function setBusy(busy) {
  $("enter").disabled = busy; $("register").disabled = busy; $("forgot").disabled = busy;
@@ -3390,12 +3390,13 @@ function loadMessages() {
    try{await klkPrepareDmE2EE(conversationId);encryptedDeviceSetCurrent=true;}
    catch(error){console.warn("No se pudo preparar automáticamente el chat cifrado:",error);}
   }
+  let encryptionNoticeShown=false;
   for (const doc of snapshot.docs.slice().reverse()) {
    if (activeConversationId !== conversationId) return;
    let data = doc.data({serverTimestamps:"estimate"});
    if(data.type==="encrypted"){
     const engine=window.klkE2EECryptoEngine;
-    if(!encryptedDeviceSetCurrent){const locked=document.createElement("div");locked.className="msg";locked.textContent="🔒 Cambió la lista verificada o falta consentimiento. Compara el nuevo código para continuar."; $("messages").appendChild(locked);continue;}
+    if(!encryptedDeviceSetCurrent){if(!encryptionNoticeShown){const locked=document.createElement("div");locked.className="msg";locked.textContent="🔒 Hay mensajes cifrados. Verifica el código actual con el botón 🔐 para mostrarlos y continuar."; $("messages").appendChild(locked);encryptionNoticeShown=true;}continue;}
     if(!engine){const locked=document.createElement("div");locked.className="msg";locked.textContent="🔒 Mensaje cifrado. Desbloquea la clave local para leerlo."; $("messages").appendChild(locked);continue;}
     try{
      const scope={scopeType:"dm",scopeId:conversationId};
