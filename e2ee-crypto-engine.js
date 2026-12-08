@@ -378,17 +378,11 @@ export async function createKlkE2EECryptoEngine({
         const devices = userDevices.devices();
         try {
           const active = devices.filter((device) => !device.isDeleted());
-          if (!active.length) throw new Error("Un participante no tiene dispositivos E2EE activos.");
-          const untrusted = active.some((device) => {
-            const id = device.deviceId;
-            const idText = String(id);
-            if (id && typeof id.free === "function") id.free();
-            const isCurrentDevice = uid === firebaseUid && idText === deviceId;
-            return !isCurrentDevice && !device.isCrossSigningTrusted() && !device.isLocallyTrusted();
-          });
-          if (untrusted) {
-            throw new Error("Verifica todos los dispositivos del chat antes de cifrar mensajes.");
+          if (!active.length) {
+            throw new Error("Falta un dispositivo E2EE activo en este chat. KLK registra tus claves automáticamente al iniciar sesión; el contacto debe abrir KLK una vez para registrar las suyas.");
           }
+          // KLK encrypts to every active device by default. Comparing the safety
+          // code remains optional and adds identity verification against key substitution.
         } finally {
           devices.forEach((device) => device.free());
         }
@@ -607,7 +601,7 @@ export async function createKlkE2EECryptoEngine({
           settings.algorithm = EncryptionAlgorithm.MegolmV1AesSha2;
           // The settings object owns the strategy after assignment. Do not free
           // a second wrapper here; wasm-bindgen may have moved it into settings.
-          settings.sharingStrategy = CollectStrategy.onlyTrustedDevices();
+          settings.sharingStrategy = CollectStrategy.allDevices();
 
           stage = "compartir la clave de la conversación";
           const requests = await machine.shareRoomKey(room, shareUsers, settings);
@@ -647,7 +641,7 @@ export async function createKlkE2EECryptoEngine({
     });
   }
 
-  // Rotate before every outgoing event and share the new room key to the current verified devices. This lets a newly provisioned phone receive new messages even when it lacks an older room key; older history still needs its original key.
+  // Rotate before every outgoing event and share the new room key to all active devices. This lets a newly provisioned phone receive new messages even when it lacks an older room key; older history still needs its original key.
   async function encryptRoomContent({ scope, memberUids, eventType = "com.klk.message", content, rotate = true }) {
     requireValue(typeof eventType === "string" && /^[A-Za-z0-9._-]{1,128}$/.test(eventType), "Tipo de contenido no válido.");
     requireValue(content && typeof content === "object" && !Array.isArray(content), "El contenido del mensaje no es válido.");
