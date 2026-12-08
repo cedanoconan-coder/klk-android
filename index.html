@@ -3749,7 +3749,7 @@ $("send").onclick = async () => {
   const messagePayload={type:"text",text,...(reply?{replyTo:reply}:{})};
   const encrypted=await klkEncryptDmMessage(conversationId,messagePayload);
   if(!encrypted||encrypted.type!=="encrypted")throw new Error("El cifrado no preparó el mensaje; no se envió texto claro.");
-  const messageData={...encrypted,createdAt:firebase.firestore.Timestamp.now(),...(activeDisappearingHours?{expiresAt:firebase.firestore.Timestamp.fromDate(new Date(Date.now()+activeDisappearingHours*60*60*1000))}:{})};
+  const messageData={...encrypted,createdAt:firebase.firestore.FieldValue.serverTimestamp(),...(activeDisappearingHours?{expiresAt:firebase.firestore.Timestamp.fromDate(new Date(Date.now()+activeDisappearingHours*60*60*1000))}:{})};
   const pendingWrite=messageRef.set(messageData);
   // navigator.onLine puede estar activo aunque no exista internet real.
   // No bloquear indefinidamente el botón Enviar esperando al servidor de Firebase.
