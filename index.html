@@ -2071,7 +2071,7 @@ let auth, db, firebaseInitError = null, unsubscribe = null, sending = false, med
 let authPersistenceReady = Promise.resolve(), firestorePersistenceReady = Promise.resolve(true);
 // Inicializar antes de cualquier apertura de chat que pueda llamar loadMessages().
 let messagesLoadingTimeout = null, disappearingExpiryTimer = null;
-let messagesRenderGeneration=0,messagesRenderConversationId=null,messagesRenderFingerprint=null;
+let messagesRenderGeneration=0;
 let klkActivityUnsubscribe=null,klkActivityTimeout=null,klkLastActivitySent=0,klkPresenceInterval=null,klkPeerActivityState=null,klkPresenceError=false;setInterval(()=>{if(activeConversationId&&document.visibilityState==="visible"&&document.getElementById("chat")?.classList.contains("room-open"))klkRenderPeerPresence()},10000);
 async function klkPublishActivity(kind){
  if(!db||!auth?.currentUser||!activeConversationId)return;
@@ -3353,6 +3353,7 @@ function loadMessages() {
  if (unsubscribe) unsubscribe();
  if (!activeConversationId) { $("messages").textContent = "Abre una conversación con una persona a la que hayas invitado o que te haya invitado."; return; }
  const conversationId = activeConversationId;
+ let lastRenderedFingerprint=null;
  $("messages").textContent = "Cargando mensajes...";
  
  messagesLoadingTimeout = setTimeout(() => {
@@ -3379,7 +3380,7 @@ function loadMessages() {
   if (window.klkNotificationsReady) changes.filter(change => change.type === "added").forEach(change => {const raw=change.doc.data();window.klkNotifyIncoming&&window.klkNotifyIncoming(raw.type==="encrypted"?{type:"text",text:"Nuevo mensaje cifrado",uid:raw.uid,createdAt:raw.createdAt}:raw,change.doc.id);});
   else window.klkNotificationsReady = true;
   const renderFingerprint=snapshot.docs.map(doc=>{const data=doc.data({serverTimestamps:"estimate"});const {readBy,createdAt,...renderData}=data;return doc.id+":"+JSON.stringify(renderData)}).join("\n");
-  if(messagesRenderConversationId===conversationId&&messagesRenderFingerprint===renderFingerprint){
+  if(lastRenderedFingerprint===renderFingerprint){
    const pane=$("messages");
    for(const doc of snapshot.docs){
     const data=doc.data({serverTimestamps:"estimate"});
@@ -3396,9 +3397,8 @@ function loadMessages() {
    }
    return;
   }
+  lastRenderedFingerprint=renderFingerprint;
   const renderGeneration=++messagesRenderGeneration;
-  messagesRenderConversationId=conversationId;
-  messagesRenderFingerprint=renderFingerprint;
   klkClearEncryptedMediaObjectUrls();
   $("messages").innerHTML = "";
   if(disappearingExpiryTimer)clearTimeout(disappearingExpiryTimer);
