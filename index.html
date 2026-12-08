@@ -3432,6 +3432,23 @@ function loadMessages() {
   }
   lastRenderedFingerprint=renderFingerprint;
   const renderGeneration=++messagesRenderGeneration;
+  // También se cubre el trabajo posterior al snapshot (preparación E2EE, descifrado y medios).
+  // Antes solo se aplicaba el timeout hasta recibir el primer snapshot, por lo que un await
+  // pendiente podía dejar el indicador de carga visible indefinidamente.
+  messagesLoadingTimeout = setTimeout(() => {
+   if (activeConversationId !== conversationId || messagesRenderGeneration !== renderGeneration) return;
+   messagesRenderGeneration++;
+   messagesLoadingTimeout = null;
+   const pane = $("messages");
+   const notice = document.createElement("p");
+   notice.className = "muted";
+   notice.textContent = "La preparación de los mensajes está tardando. Comprueba tu conexión y vuelve a intentarlo.";
+   const retry = document.createElement("button");
+   retry.type = "button";
+   retry.textContent = "Reintentar";
+   retry.addEventListener("click", loadMessages);
+   pane.replaceChildren(notice, retry);
+  }, 15000);
   const renderedMessages=document.createDocumentFragment();
   const activeEncryptedMediaUrls=new Set();
   if(disappearingExpiryTimer)clearTimeout(disappearingExpiryTimer);
@@ -3659,6 +3676,9 @@ const meta=document.createElement("div");meta.className="messageMeta";
   for(const url of klkEncryptedMediaObjectUrls){if(!activeEncryptedMediaUrls.has(url))URL.revokeObjectURL(url);}
   klkEncryptedMediaObjectUrls.clear();
   activeEncryptedMediaUrls.forEach(url=>klkEncryptedMediaObjectUrls.add(url));
+  if (activeConversationId !== conversationId || messagesRenderGeneration !== renderGeneration) return;
+  if (messagesLoadingTimeout) clearTimeout(messagesLoadingTimeout);
+  messagesLoadingTimeout = null;
   $("messages").replaceChildren(renderedMessages);
   renderedMessagesConversationId = conversationId;
   // Mantener visible el mensaje más reciente al entrar y al actualizar el chat.
