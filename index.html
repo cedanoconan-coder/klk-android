@@ -1970,7 +1970,7 @@ window.klkCreateE2EECryptoEngine = async function({storePassphrase, deviceId} = 
  try{
   const [transport, cryptoModule] = await Promise.all([
    window.klkGetE2EEKeyTransport(),
-   import("./e2ee-crypto-engine.js?v=191")
+   import("./e2ee-crypto-engine.js?v=192")
   ]);
   stage="abrir el almacén cifrado";
   engine=await cryptoModule.createKlkE2EECryptoEngine({
@@ -2575,23 +2575,21 @@ async function klkAssertE2EEDeviceSetCurrent(conversationId,security,engine) {
  if(!/^[A-F0-9]{32}$/.test(current))throw new Error("No se pudo comprobar la lista de dispositivos.");
  return current;
 }
+function klkE2EELocalVerificationKey(uid,deviceId,conversationId) {
+ return "klk-e2ee-verified-device-set-v1:"+uid+":"+deviceId+":"+conversationId;
+}
 async function klkPrepareDmE2EE(conversationId) {
  const user=auth&&auth.currentUser;
  if(!user)throw new Error("Inicia sesión para cifrar el mensaje.");
  const engine=await window.klkEnsureE2EEEngine();
  const security=await klkGetDmE2EESecurity(conversationId);
  const scope={scopeType:"dm",scopeId:conversationId};
- // Process encrypted room-key shares from the authenticated relay before
- // verifying, preparing, encrypting, or decrypting conversation messages.
  await engine.processToDeviceInbox({scope});
  const code=await klkAssertE2EEDeviceSetCurrent(conversationId,security,engine);
- await engine.verifyConversationDevices({scope,memberUids:security.members,expectedCode:code});
- if(!security.acceptedUids.includes(user.uid)||security.deviceSetCodes[user.uid]!==code){
-  await db.collection("conversations").doc(conversationId).collection("e2eeConsents").doc(user.uid).set({
-   protocol:"klk-e2ee-v1",deviceSetCode:code,consentedAt:firebase.firestore.FieldValue.serverTimestamp(),consentRevokedAt:firebase.firestore.FieldValue.delete()
-  },{merge:true});
- }
- await engine.prepareRoom({scope,memberUids:security.members});
+ const bothConsented=security.state==="enabled"&&security.members.every(uid=>security.deviceSetCodes[uid]===code);
+ if(!bothConsented)throw new Error("Los dos participantes deben comparar y aceptar el código de seguridad actual antes de enviar o leer mensajes cifrados.");
+ const localCode=localStorage.getItem(klkE2EELocalVerificationKey(user.uid,engine.deviceId,conversationId));
+ if(localCode!==code)throw new Error("Compara este código con el otro teléfono y confirma la verificación en este dispositivo.");
  return {engine,security,code};
 }
 async function klkEncryptDmMessage(conversationId,payload) {
@@ -2613,7 +2611,7 @@ async function klkRefreshE2EESecurityModal() {
  let security;
  try{security=await klkGetDmE2EESecurity(activeConversationId);}
  catch(error){$("e2eeVaultStatus").textContent=error.message||"No se pudo consultar la conversación.";panel.hidden=true;return;}
- $("e2eeVaultStatus").textContent="El cifrado se prepara automáticamente en este teléfono. La comprobación manual del código es opcional.";
+ $("e2eeVaultStatus").textContent="Para activar el cifrado, compara el código en ambos teléfonos y confirma cada dispositivo.";
  if(!engine){panel.hidden=true;passphrase.hidden=false;$("e2eeUnlockLocal").hidden=false;const failure=window.klkE2EEAutoInitError;const canCreateNew=Boolean(failure&&failure.klkE2EEStage==="abrir el almacén cifrado");$("e2eeRepairLocalStore").hidden=!canCreateNew;const phraseLabel=document.querySelector('label[for="e2eeLocalPassphrase"] strong');if(phraseLabel)phraseLabel.textContent=canCreateNew?"Frase anterior para recuperar o frase nueva (mínimo 12 caracteres) para crear otro almacén":"Frase anterior (solo si KLK no pudo abrir tu almacén previo)";if(failure)$("e2eeVaultStatus").textContent=canCreateNew?"Este teléfono tiene un almacén anterior que no se pudo abrir. Escribe la frase anterior para recuperarlo o una frase nueva y pulsa “Crear un almacén nuevo” para continuar.":"No se pudo preparar el cifrado automáticamente: "+(failure.message||"comprueba la conexión y vuelve a intentar.");return;}
  passphrase.hidden=true;$("e2eeUnlockLocal").hidden=true;panel.hidden=false;$("e2eeRecoveryPanel").hidden=false;
  $("e2eeConsentStatus").textContent="Actualizando la lista de dispositivos...";
@@ -2624,11 +2622,12 @@ async function klkRefreshE2EESecurityModal() {
   $("e2eeWithdrawConsent").hidden=!security.acceptedUids.includes(auth.currentUser.uid);
   const normalizedCode=code.replace(/[^A-F0-9]/gi,"").toUpperCase();
   const codeCurrent=security.members.every(uid=>security.deviceSetCodes[uid]===normalizedCode);
-  $("e2eeConsentStatus").textContent=security.acceptedUids.length===2&&!codeCurrent
-   ?"Cambió la lista de dispositivos. KLK la volverá a verificar automáticamente; puedes comparar este código si quieres revisar el cambio."
-   :security.acceptedUids.includes(auth.currentUser.uid)&&codeCurrent
-    ?"Este teléfono ya confía en esta lista de dispositivos."
-    :"La lista se verificará automáticamente al enviar o recibir; la comparación manual es opcional.";
+  const localCode=localStorage.getItem(klkE2EELocalVerificationKey(auth.currentUser.uid,engine.deviceId,activeConversationId));
+  $("e2eeConsentStatus").textContent=!codeCurrent
+   ?"Cambió la lista de dispositivos. Ambos deben comparar este código y aceptar de nuevo."
+   :security.state==="enabled"&&localCode===normalizedCode
+    ?"Este teléfono verificó este conjunto. Compara y acepta también en el otro teléfono."
+    :"Compara el código completo con el otro teléfono y confirma aquí para habilitar el chat cifrado.";
  }catch(error){$("e2eeSafetyCode").textContent="";const stage=error&&error.klkE2EEStage?" · Etapa: "+error.klkE2EEStage:"";$("e2eeConsentStatus").textContent=(error.message||"No se pudo generar el código de seguridad.")+stage;}
 }
 const e2eeModal=$("e2eeSecurityModal");
@@ -2751,6 +2750,7 @@ $("e2eeVerifyAndConsent").addEventListener("click",async()=>{
   const deviceSetCode=code.replace(/[^A-F0-9]/gi,"").toUpperCase();
   if(!/^[A-F0-9]{32}$/.test(deviceSetCode))throw new Error("No se generó un código válido para comparar.");
   await engine.verifyConversationDevices({scope,memberUids:security.members,expectedCode:code});
+  localStorage.setItem(klkE2EELocalVerificationKey(user.uid,engine.deviceId,conversationId),deviceSetCode);
   if(!security.acceptedUids.includes(user.uid)||security.deviceSetCodes[user.uid]!==deviceSetCode){
    await db.collection("conversations").doc(conversationId).collection("e2eeConsents").doc(user.uid).set({
     protocol:"klk-e2ee-v1",deviceSetCode,consentedAt:firebase.firestore.FieldValue.serverTimestamp(),consentRevokedAt:firebase.firestore.FieldValue.delete()
