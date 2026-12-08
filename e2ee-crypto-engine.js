@@ -502,15 +502,23 @@ export async function createKlkE2EECryptoEngine({
     const room = await createRoomId(scope);
     const roomKey = String(room);
     return await withRoomLock(roomKey, async () => {
+      let stage = "preparar la sesión del chat";
       try {
         const priorMembers = roomMembers.get(roomKey);
         const membershipChanged = priorMembers && priorMembers.join("|") !== members.join("|");
-        if (rotate || membershipChanged) await machine.invalidateGroupSession(room);
+        if (rotate || membershipChanged) {
+          stage = "rotar la sesión del chat";
+          await machine.invalidateGroupSession(room);
+        }
 
+        stage = "actualizar los dispositivos participantes";
         const trackedUsers = members.map((uid) => new UserId(matrixUserId(uid)));
         await machine.updateTrackedUsers(trackedUsers);
+
+        stage = "publicar solicitudes de claves pendientes";
         await flushOutgoingRequests(scope);
 
+        stage = "consultar las claves de los dispositivos";
         const queryUsers = members.map((uid) => new UserId(matrixUserId(uid)));
         const keyQuery = machine.queryKeysForUsers(queryUsers);
         try {
@@ -519,6 +527,7 @@ export async function createKlkE2EECryptoEngine({
           if (typeof keyQuery.free === "function") keyQuery.free();
         }
 
+        stage = "reclamar sesiones de cifrado";
         const sessionUsers = members.map((uid) => new UserId(matrixUserId(uid)));
         const claim = await machine.getMissingSessions(sessionUsers);
         if (claim) {
@@ -528,34 +537,43 @@ export async function createKlkE2EECryptoEngine({
             if (typeof claim.free === "function") claim.free();
           }
         }
+
+        stage = "comprobar dispositivos confiables";
         await assertTrustedParticipants(members);
 
         const shareUsers = members.map((uid) => new UserId(matrixUserId(uid)));
         const settings = new EncryptionSettings();
-        const sharing = CollectStrategy.onlyTrustedDevices();
         try {
           settings.algorithm = EncryptionAlgorithm.MegolmV1AesSha2;
-          settings.sharingStrategy = sharing;
+          // The settings object owns the strategy after assignment. Do not free
+          // a second wrapper here; wasm-bindgen may have moved it into settings.
+          settings.sharingStrategy = CollectStrategy.onlyTrustedDevices();
+
+          stage = "compartir la clave de la conversación";
           const requests = await machine.shareRoomKey(room, shareUsers, settings);
           try {
             for (const request of requests) {
               try {
+                stage = "enviar una clave cifrada al dispositivo";
                 await dispatchRequest(request, scope);
               } finally {
                 if (typeof request.free === "function") request.free();
               }
             }
           } catch (error) {
+            stage = "invalidar la sesión tras fallar el envío de claves";
             await machine.invalidateGroupSession(room);
             throw error;
           }
         } finally {
           settings.free();
-          sharing.free();
         }
 
         roomMembers.set(roomKey, members);
         return roomKey;
+      } catch (error) {
+        if (error && typeof error === "object") error.klkE2EEStage = error.klkE2EEStage || stage;
+        throw error;
       } finally {
         room.free();
       }
