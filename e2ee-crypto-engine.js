@@ -436,60 +436,56 @@ export async function createKlkE2EECryptoEngine({
     requireValue(normalize(expectedCode) === normalize(actual),
       "El código no coincide con el de los otros dispositivos. No se verificó ninguno.");
 
-    // Take a snapshot of device IDs first, then ask OlmMachine for a fresh
-    // Device handle for each trust operation. Device wrappers returned by a
-    // UserDevices collection are tied to that collection's lifetime; using
-    // them across async setLocalTrust calls can leave a moved/null WASM handle.
     let verifiedCount = 0;
     for (const uid of members) {
-      const user = new UserId(matrixUserId(uid));
+      const deviceIds = [];
+      const listingUser = new UserId(matrixUserId(uid));
       let userDevices;
-      let deviceIds = [];
       try {
-        userDevices = await machine.getUserDevices(user);
+        userDevices = await machine.getUserDevices(listingUser);
         const listedDevices = userDevices.devices();
-        try {
-          for (const listedDevice of listedDevices) {
-            let listedId;
-            try {
-              if (listedDevice.isDeleted()) continue;
-              listedId = listedDevice.deviceId;
-              deviceIds.push(String(listedId));
-            } finally {
-              if (listedId && typeof listedId.free === "function") listedId.free();
-              if (listedDevice && typeof listedDevice.free === "function") listedDevice.free();
-            }
-          }
-        } finally {
-          // Each listed Device wrapper has been freed before its parent collection.
-        }
-      } finally {
-        if (userDevices) userDevices.free();
-      }
-
-      try {
-        for (const deviceIdText of deviceIds) {
-          const lookupId = new DeviceId(deviceIdText);
-          let device;
+        for (const listedDevice of listedDevices) {
+          let listedId;
           try {
-            device = await machine.getDevice(user, lookupId);
-            if (!device || device.isDeleted()) continue;
-            const isCurrentDevice = uid === firebaseUid && deviceIdText === deviceId;
-            if (isCurrentDevice || device.isCrossSigningTrusted() || device.isLocallyTrusted()) continue;
-            await device.setLocalTrust(LocalTrust.Verified);
-            verifiedCount++;
+            if (listedDevice.isDeleted()) continue;
+            listedId = listedDevice.deviceId;
+            deviceIds.push(String(listedId));
           } finally {
-            if (device && typeof device.free === "function") device.free();
-            lookupId.free();
+            if (listedId && typeof listedId.free === "function") listedId.free();
+            if (listedDevice && typeof listedDevice.free === "function") listedDevice.free();
           }
         }
       } catch (error) {
-        if (error && typeof error === "object") {
-          error.klkE2EEStage = error.klkE2EEStage || "marcar como confiable un dispositivo verificado";
-        }
+        if (error && typeof error === "object") error.klkE2EEStage = error.klkE2EEStage || "leer dispositivos para verificar";
         throw error;
       } finally {
-        user.free();
+        if (userDevices && typeof userDevices.free === "function") userDevices.free();
+        if (typeof listingUser.free === "function") listingUser.free();
+      }
+
+      for (const deviceIdText of deviceIds) {
+        // getUserDevices and getDevice each receive their own WASM-owned IDs.
+        // Never reuse a wrapper across async Rust calls.
+        const lookupUser = new UserId(matrixUserId(uid));
+        const lookupId = new DeviceId(deviceIdText);
+        let device;
+        try {
+          device = await machine.getDevice(lookupUser, lookupId);
+          if (!device || device.isDeleted()) continue;
+          const isCurrentDevice = uid === firebaseUid && deviceIdText === deviceId;
+          if (isCurrentDevice || device.isCrossSigningTrusted() || device.isLocallyTrusted()) continue;
+          await device.setLocalTrust(LocalTrust.Verified);
+          verifiedCount++;
+        } catch (error) {
+          if (error && typeof error === "object") {
+            error.klkE2EEStage = error.klkE2EEStage || "marcar como confiable un dispositivo verificado";
+          }
+          throw error;
+        } finally {
+          if (device && typeof device.free === "function") device.free();
+          if (typeof lookupId.free === "function") lookupId.free();
+          if (typeof lookupUser.free === "function") lookupUser.free();
+        }
       }
     }
     return { verifiedCount, code: actual };
