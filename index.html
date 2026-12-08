@@ -3402,7 +3402,21 @@ function loadMessages() {
     try{
      const scope={scopeType:"dm",scopeId:conversationId};
      const rawEncryptedContent=data.encryptedContent?.content;
-     const decoded=await engine.decryptRoomContent({scope,senderUid:data.uid,encryptedContent:rawEncryptedContent});
+     let decoded,lastDecryptError;
+     for(let attempt=0;attempt<4;attempt++){
+      try{
+       decoded=await engine.decryptRoomContent({scope,senderUid:data.uid,encryptedContent:rawEncryptedContent});
+       lastDecryptError=null;
+       break;
+      }catch(error){
+       lastDecryptError=error;
+       const stage=error&&error.klkE2EEStage?String(error.klkE2EEStage):"";
+       if(stage!=="descifrar con la clave de sala"||attempt===3)throw error;
+       await engine.processToDeviceInbox({scope});
+       await new Promise(resolve=>setTimeout(resolve,350*(attempt+1)));
+      }
+     }
+     if(lastDecryptError)throw lastDecryptError;
      if(decoded.senderDevice&&String(decoded.senderDevice)!==data.deviceId)throw new Error("La identidad del dispositivo no coincide.");
      if(activeConversationId!==conversationId)return;
      if(decoded.eventType==="com.klk.message"){
