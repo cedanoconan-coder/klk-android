@@ -561,8 +561,13 @@ export async function createKlkE2EECryptoEngine({
               }
             }
           } catch (error) {
-            stage = "invalidar la sesión tras fallar el envío de claves";
-            await machine.invalidateGroupSession(room);
+            const failedStage = stage;
+            try {
+              await machine.invalidateGroupSession(room);
+            } catch {
+              // Preserve the original send failure for diagnostics.
+            }
+            if (error && typeof error === "object") error.klkE2EEStage = error.klkE2EEStage || failedStage;
             throw error;
           }
         } finally {
