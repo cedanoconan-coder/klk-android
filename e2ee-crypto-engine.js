@@ -734,12 +734,12 @@ export async function createKlkE2EECryptoEngine({
     }
   }
 
-  async function decryptAttachment({ scope, senderUid, encryptedContent, ciphertext }) {
+  async function decryptAttachment({ scope, senderUid, encryptedContent, ciphertext, eventId, originServerTs }) {
     ensureOpen();
     requireValue(ciphertext && typeof ciphertext.arrayBuffer === "function" &&
       Number.isSafeInteger(ciphertext.size) && ciphertext.size >= 16 && ciphertext.size <= 21 * 1024 * 1024,
       "El archivo cifrado no es válido o supera el límite.");
-    const decryptedEvent = await decryptRoomContent({ scope, senderUid, encryptedContent });
+    const decryptedEvent = await decryptRoomContent({ scope, senderUid, encryptedContent, eventId, originServerTs });
     const { payload, senderDevice } = decryptedEvent;
     requireValue(decryptedEvent.eventType === "com.klk.attachment" &&
       payload.version === 1 && payload.algorithm === "AES-256-GCM" &&
@@ -782,7 +782,7 @@ export async function createKlkE2EECryptoEngine({
     }
   }
 
-  async function decryptRoomContent({ scope, senderUid, encryptedContent }) {
+  async function decryptRoomContent({ scope, senderUid, encryptedContent, eventId, originServerTs }) {
     ensureOpen();
     let stage = "validar el sobre Megolm";
     requireValue(encryptedContent && typeof encryptedContent === "object" &&
@@ -791,11 +791,20 @@ export async function createKlkE2EECryptoEngine({
     const room = await createRoomId(scope);
     const settings = new DecryptionSettings(TrustRequirement.Untrusted);
     try {
+      const firestoreId = typeof eventId === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(eventId)
+        ? eventId
+        : crypto.randomUUID().replaceAll("-", "");
+      const timestamp = Number.isSafeInteger(originServerTs) && originServerTs >= 0
+        ? originServerTs
+        : Date.now();
       const event = {
         type: "m.room.encrypted",
         room_id: String(room),
+        event_id: "$klk_" + firestoreId + ":klk.local",
+        origin_server_ts: timestamp,
         sender: matrixUserId(senderUid),
-        content: encryptedContent
+        content: encryptedContent,
+        unsigned: {}
       };
       stage = "descifrar con la clave de sala";
       const decrypted = await machine.decryptRoomEvent(JSON.stringify(event), room, settings);
