@@ -1970,7 +1970,7 @@ window.klkCreateE2EECryptoEngine = async function({storePassphrase, deviceId} = 
  try{
   const [transport, cryptoModule] = await Promise.all([
    window.klkGetE2EEKeyTransport(),
-   import("./e2ee-crypto-engine.js?v=192")
+   import("./e2ee-crypto-engine.js?v=193")
   ]);
   stage="abrir el almacén cifrado";
   engine=await cryptoModule.createKlkE2EECryptoEngine({
@@ -3391,6 +3391,7 @@ function loadMessages() {
    catch(error){console.warn("No se pudo preparar automáticamente el chat cifrado:",error);}
   }
   let encryptionNoticeShown=false;
+  const decryptFailureNotices=new Set();
   for (const doc of snapshot.docs.slice().reverse()) {
    if (activeConversationId !== conversationId) return;
    let data = doc.data({serverTimestamps:"estimate"});
@@ -3427,7 +3428,17 @@ function loadMessages() {
       data={...data,type,storagePath:path,conversationId,mimeType,fileName:decrypted.metadata.name,size:decrypted.metadata.size,...(decrypted.metadata.duration===undefined?{}:{duration:decrypted.metadata.duration}),localMediaUrl:attachmentUrl};
      }else throw new Error("Tipo de evento cifrado no admitido.");
     }catch(error){
-     const locked=document.createElement("div");locked.className="msg";locked.textContent="🔒 No se pudo verificar o descifrar este mensaje."; $("messages").appendChild(locked);continue;
+     const detail=(error&&error.message?String(error.message):"Error interno del motor criptográfico").slice(0,180);
+     const stage=error&&error.klkE2EEStage?String(error.klkE2EEStage):"sin etapa reportada";
+     const failureKey=stage+"|"+detail;
+     console.warn("Fallo E2EE al abrir mensaje cifrado:",{stage,message:detail,error});
+     if(!decryptFailureNotices.has(failureKey)){
+      decryptFailureNotices.add(failureKey);
+      const locked=document.createElement("div");locked.className="msg";
+      locked.textContent="🔒 No se pudo descifrar ("+stage+"): "+detail;
+      $("messages").appendChild(locked);
+     }
+     continue;
     }
    }
    const item = document.createElement("div");

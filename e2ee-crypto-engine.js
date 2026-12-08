@@ -748,6 +748,7 @@ export async function createKlkE2EECryptoEngine({
 
   async function decryptRoomContent({ scope, senderUid, encryptedContent }) {
     ensureOpen();
+    let stage = "validar el sobre Megolm";
     requireValue(encryptedContent && typeof encryptedContent === "object" &&
       encryptedContent.algorithm === "m.megolm.v1.aes-sha2" &&
       JSON.stringify(encryptedContent).length <= 256 * 1024, "El mensaje no contiene un sobre Megolm válido.");
@@ -760,17 +761,21 @@ export async function createKlkE2EECryptoEngine({
         sender: matrixUserId(senderUid),
         content: encryptedContent
       };
+      stage = "descifrar con la clave de sala";
       const decrypted = await machine.decryptRoomEvent(JSON.stringify(event), room, settings);
       const senderDevice = decrypted.senderDevice;
       let senderUser = null, senderDeviceObject = null;
       try {
         requireValue(senderDevice, "El mensaje cifrado no identifica un dispositivo de origen.");
+        stage = "localizar la identidad del dispositivo emisor";
         senderUser = new UserId(matrixUserId(senderUid));
         senderDeviceObject = await machine.getDevice(senderUser, senderDevice);
         requireValue(senderDeviceObject && !senderDeviceObject.isDeleted(),
           "El mensaje procede de un dispositivo que ya no está registrado.");
+        stage = "comprobar que el dispositivo emisor esté verificado";
         requireValue(senderDeviceObject.isCrossSigningTrusted() || senderDeviceObject.isLocallyTrusted(),
           "Verifica este dispositivo comparando el código de seguridad antes de leer mensajes.");
+        stage = "comparar las claves de identidad del emisor";
         const curveKey = senderDeviceObject.curve25519Key;
         const edKey = senderDeviceObject.ed25519Key;
         try {
@@ -783,6 +788,7 @@ export async function createKlkE2EECryptoEngine({
           if (curveKey && typeof curveKey.free === "function") curveKey.free();
           if (edKey && typeof edKey.free === "function") edKey.free();
         }
+        stage = "validar el evento descifrado";
         const decryptedEvent = parseJson(decrypted.event, "El evento descifrado no es JSON válido.");
         requireValue(typeof decryptedEvent.type === "string" && /^[A-Za-z0-9._-]{1,128}$/.test(decryptedEvent.type),
           "El evento descifrado no tiene un tipo válido.");
@@ -799,6 +805,9 @@ export async function createKlkE2EECryptoEngine({
         if (senderDevice && typeof senderDevice.free === "function") senderDevice.free();
         decrypted.free();
       }
+    } catch (error) {
+      if (error && typeof error === "object") error.klkE2EEStage = error.klkE2EEStage || stage;
+      throw error;
     } finally {
       settings.free();
       room.free();
