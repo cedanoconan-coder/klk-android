@@ -2581,6 +2581,9 @@ async function klkPrepareDmE2EE(conversationId) {
  const engine=await window.klkEnsureE2EEEngine();
  const security=await klkGetDmE2EESecurity(conversationId);
  const scope={scopeType:"dm",scopeId:conversationId};
+ // Process encrypted room-key shares from the authenticated relay before
+ // verifying, preparing, encrypting, or decrypting conversation messages.
+ await engine.processToDeviceInbox({scope});
  const code=await klkAssertE2EEDeviceSetCurrent(conversationId,security,engine);
  await engine.verifyConversationDevices({scope,memberUids:security.members,expectedCode:code});
  if(!security.acceptedUids.includes(user.uid)||security.deviceSetCodes[user.uid]!==code){
