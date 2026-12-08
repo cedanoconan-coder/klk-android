@@ -2108,7 +2108,7 @@ function klkWatchActivity(){
   klkPresenceError=false;klkPeerActivityState=data;klkRenderPeerPresence()
  },e=>{console.warn("No se pudo observar actividad del contacto; verifica las reglas publicadas en Firebase",e);klkPresenceError=true;klkPeerActivityState=null;klkRenderPeerPresence()});
 }
-let activeConversationId = null, activeConversationName = null, activeConversationPeerUid = null, peopleUnsubscribe = null, incomingRequestsUnsubscribe = null, outgoingRequestsUnsubscribe = null, conversationListUnsubscribe = null;
+let activeConversationId = null, activeConversationName = null, activeConversationPeerUid = null, peopleUnsubscribe = null, incomingRequestsUnsubscribe = null, outgoingRequestsUnsubscribe = null, conversationListUnsubscribe = null, renderedMessagesConversationId = null;
 const incomingRequests = new Map(), outgoingRequests = new Map(), peopleCache = new Map(), conversationSubscriptions = new Map(), conversationCache = new Map();
 
 window.klkGetCallInviteContacts=()=>[...peopleCache.entries()].filter(([id])=>id!==auth.currentUser?.uid&&!blockedUsers.has(id)).map(([uid,p])=>({uid,name:p.displayName||p.name||'Contacto',photoURL:p.photoURL||p.photoUrl||p.avatarUrl||p.profilePhotoURL||p.profilePhoto||'',photoPath:p.photoPath||''}));
@@ -3385,7 +3385,8 @@ function loadMessages() {
  if (!activeConversationId) { $("messages").textContent = "Abre una conversación con una persona a la que hayas invitado o que te haya invitado."; return; }
  const conversationId = activeConversationId;
  let lastRenderedFingerprint=null;
- $("messages").textContent = "Cargando mensajes...";
+ const hasRenderedConversation = renderedMessagesConversationId === conversationId;
+ if (!hasRenderedConversation) $("messages").textContent = "Cargando mensajes...";
  
  messagesLoadingTimeout = setTimeout(() => {
   if (activeConversationId !== conversationId) return;
@@ -3437,6 +3438,7 @@ function loadMessages() {
   const nextExpiry=snapshot.docs.map(doc=>doc.data().expiresAt).filter(value=>value&&typeof value.toDate==="function").map(value=>value.toDate().getTime()).filter(time=>time>Date.now()).sort((a,b)=>a-b)[0];
   if(nextExpiry)disappearingExpiryTimer=setTimeout(()=>{if(activeConversationId)loadMessages();},Math.min(nextExpiry-Date.now()+250,2147483000));
   window.klkMessageRecords = new Map();
+  renderedMessagesConversationId = conversationId;
   if (snapshot.empty) { klkClearEncryptedMediaObjectUrls(); $("messages").textContent = "Todavía no hay mensajes. ¡Envía el primero!"; return; }
   const hasEncryptedDocs=snapshot.docs.some(doc=>doc.data().type==="encrypted");
   let encryptedDeviceSetCurrent=false;
@@ -3455,7 +3457,7 @@ function loadMessages() {
    const encryptedFingerprint=isEncryptedMessage?JSON.stringify({uid:rawMessageData.uid,deviceId:rawMessageData.deviceId,encryptionVersion:rawMessageData.encryptionVersion,encryptedContent:rawMessageData.encryptedContent,attachmentStoragePath:rawMessageData.attachmentStoragePath}):"";
    const encryptedCacheKey=conversationId+":"+doc.id;
    const cachedDecrypted=isEncryptedMessage&&encryptedDeviceSetCurrent?window.klkDecryptedMessageCache.get(encryptedCacheKey):null;
-   const reusedDecrypted=Boolean(cachedDecrypted&&cachedDecrypted.fingerprint===encryptedFingerprint&&cachedDecrypted.data);
+   const reusedDecrypted=Boolean(cachedDecrypted&&cachedDecrypted.fingerprint===encryptedFingerprint&&cachedDecrypted.data&&(!cachedDecrypted.data.localMediaUrl||klkEncryptedMediaObjectUrls.has(cachedDecrypted.data.localMediaUrl)));
    if(reusedDecrypted){
     data={...rawMessageData,...cachedDecrypted.data};
     data.createdAt=rawMessageData.createdAt;data.readBy=rawMessageData.readBy;
@@ -3658,6 +3660,7 @@ const meta=document.createElement("div");meta.className="messageMeta";
   klkClearEncryptedMediaObjectUrls();
   nextEncryptedMediaUrls.forEach(url=>klkEncryptedMediaObjectUrls.add(url));
   $("messages").replaceChildren(renderedMessages);
+  renderedMessagesConversationId = conversationId;
   // Mantener visible el mensaje más reciente al entrar y al actualizar el chat.
   const messagePane=$("messages");
   const goToLatest=()=>{if(messagePane.isConnected)messagePane.scrollTop=messagePane.scrollHeight;};
@@ -3672,6 +3675,10 @@ const meta=document.createElement("div");meta.className="messageMeta";
   if (messagesLoadingTimeout) clearTimeout(messagesLoadingTimeout);
   messagesLoadingTimeout = null;
   const messages = $("messages");
+  if (renderedMessagesConversationId === conversationId && messages.querySelector(".msg[data-message-id]")) {
+   showError("chatStatus", error);
+   return;
+  }
   messages.innerHTML = "";
   const notice = document.createElement("p");
   notice.className = "muted";
