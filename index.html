@@ -2626,7 +2626,7 @@ async function klkRefreshE2EESecurityModal() {
    :security.acceptedUids.includes(auth.currentUser.uid)&&codeCurrent
     ?"Este teléfono ya confía en esta lista de dispositivos."
     :"La lista se verificará automáticamente al enviar o recibir; la comparación manual es opcional.";
- }catch(error){$("e2eeSafetyCode").textContent="";$("e2eeConsentStatus").textContent=error.message||"No se pudo generar el código de seguridad.";}
+ }catch(error){$("e2eeSafetyCode").textContent="";const stage=error&&error.klkE2EEStage?" · Etapa: "+error.klkE2EEStage:"";$("e2eeConsentStatus").textContent=(error.message||"No se pudo generar el código de seguridad.")+stage;}
 }
 const e2eeModal=$("e2eeSecurityModal");
 $("e2eeSecurityToggle").addEventListener("click",async()=>{
@@ -2762,7 +2762,7 @@ $("e2eeVerifyAndConsent").addEventListener("click",async()=>{
    $("e2eeConsentStatus").textContent="Este teléfono quedó verificado y tu consentimiento se guardó. Falta la aceptación compatible del otro participante.";
   }
   await klkRefreshE2EESecurityModal();
- }catch(error){$("e2eeConsentStatus").textContent=error.message||"No se pudo completar la verificación. No se activó el cifrado.";}
+ }catch(error){const stage=error&&error.klkE2EEStage?" · Etapa: "+error.klkE2EEStage:"";$("e2eeConsentStatus").textContent=(error.message||"No se pudo completar la verificación. No se activó el cifrado.")+stage;}
  finally{button.disabled=!$("e2eeCompareConfirmed").checked;}
 });
 
