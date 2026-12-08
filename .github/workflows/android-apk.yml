@@ -34,6 +34,9 @@ jobs:
       - name: Preparar motor E2EE aislado
         run: bash scripts/prepare-e2ee-prototype.sh
 
+      - name: Probar cola de operaciones E2EE
+        run: npm run test:e2ee
+
       - name: Probar reglas de seguridad de Firestore
         run: npm run test:rules
 
@@ -43,7 +46,7 @@ jobs:
           mkdir -p www
           cp index.html icon.svg manifest.webmanifest www/
           # El HTML importa muchos módulos JS/CSS; empaquetarlos todos evita errores 404 en APK.
-          cp ./*.js ./*.css www/
+          cp ./*.js ./*.mjs ./*.css www/
           # Matrix Rust Crypto carga este binario en tiempo de ejecución para abrir el almacén E2EE.
           cp ./*.wasm www/
           if [ -d assets ]; then cp -R assets www/; fi
@@ -100,6 +103,8 @@ jobs:
           node --check android-back-navigation.js
           node --check chat-camera.js
           node --check qr-contacts.js
+          node --check e2ee-crypto-engine.js
+          node --check e2ee-operation-queue.mjs
 
       - name: Generar proyecto Android
         run: npx cap add android

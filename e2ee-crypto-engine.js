@@ -1,3 +1,5 @@
+import { createE2EEOperationQueue } from "./e2ee-operation-queue.mjs";
+
 import {
   initAsync,
   OlmMachine,
@@ -101,7 +103,7 @@ export async function createKlkE2EECryptoEngine({
   }
 
   let closed = false;
-  let requestQueue = Promise.resolve();
+  const requestQueue = createE2EEOperationQueue();
   const roomMembers = new Map();
   const roomQueues = new Map();
 
@@ -241,7 +243,7 @@ export async function createKlkE2EECryptoEngine({
   }
 
   function flushOutgoingRequests(scope) {
-    requestQueue = requestQueue.then(async () => {
+    return requestQueue.run(async () => {
       ensureOpen();
       const requests = await machine.outgoingRequests();
       const results = [];
@@ -261,7 +263,6 @@ export async function createKlkE2EECryptoEngine({
       }
       return results;
     });
-    return requestQueue;
   }
 
   async function publishInitialKeys() {
@@ -906,26 +907,41 @@ export async function createKlkE2EECryptoEngine({
     }
   }
 
+  const machineOperationQueue = createE2EEOperationQueue();
+  let shutdownRequested = false;
+  let closePromise = null;
+
+  function wrap(operation) {
+    return (...args) => {
+      if (shutdownRequested) return Promise.reject(new Error("El motor de cifrado ya está cerrándose."));
+      return machineOperationQueue.run(() => operation(...args));
+    };
+  }
+
   return Object.freeze({
     userId: account,
     deviceId,
-    identity,
-    publishInitialKeys,
-    flushOutgoingRequests,
-    processToDeviceInbox,
-    prepareRoom,
-    getConversationVerificationCode,
-    verifyConversationDevices,
-    encryptRoomContent,
-    decryptRoomContent,
-    encryptAttachment,
-    decryptAttachment,
-    exportEncryptedRoomKeyBackup,
-    importEncryptedRoomKeyBackup,
+    identity: wrap(identity),
+    publishInitialKeys: wrap(publishInitialKeys),
+    flushOutgoingRequests: wrap(flushOutgoingRequests),
+    processToDeviceInbox: wrap(processToDeviceInbox),
+    prepareRoom: wrap(prepareRoom),
+    getConversationVerificationCode: wrap(getConversationVerificationCode),
+    verifyConversationDevices: wrap(verifyConversationDevices),
+    encryptRoomContent: wrap(encryptRoomContent),
+    decryptRoomContent: wrap(decryptRoomContent),
+    encryptAttachment: wrap(encryptAttachment),
+    decryptAttachment: wrap(decryptAttachment),
+    exportEncryptedRoomKeyBackup: wrap(exportEncryptedRoomKeyBackup),
+    importEncryptedRoomKeyBackup: wrap(importEncryptedRoomKeyBackup),
     close() {
-      if (closed) return;
-      closed = true;
-      machine.close();
+      if (closePromise) return closePromise;
+      shutdownRequested = true;
+      closePromise = machineOperationQueue.run(async () => {
+        closed = true;
+        await machine.close();
+      });
+      return closePromise;
     }
   });
 }
