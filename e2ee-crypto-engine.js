@@ -110,6 +110,7 @@ export async function createKlkE2EECryptoEngine({
   let closed = false;
   const requestQueue = createE2EEOperationQueue();
   const roomMembers = new Map();
+  const roomPreparedAt = new Map();
   const roomQueues = new Map();
 
   function ensureOpen() {
@@ -548,14 +549,9 @@ export async function createKlkE2EECryptoEngine({
     return { verifiedCount, code: actual };
   }
 
-  async function prepareRoom({ scope, memberUids, rotate = false }) {
+  async function prepareRoom({ scope, memberUids, rotate = false, forceRefresh = false }) {
     ensureOpen();
     const members = normalizeMembers(scope, memberUids);
-    const membership = await keyTransport.listDeviceKeys(scope);
-    const authorizedMembers = Array.isArray(membership.member_uids) ? [...membership.member_uids].sort() : [];
-    requireValue(authorizedMembers.length === members.length &&
-      authorizedMembers.every((uid, index) => uid === members[index]),
-      "La lista de participantes del chat cambió. Actualiza la conversación antes de cifrar.");
     const room = await createRoomId(scope);
     const roomKey = String(room);
     return await withRoomLock(roomKey, async () => {
@@ -563,6 +559,13 @@ export async function createKlkE2EECryptoEngine({
       try {
         const priorMembers = roomMembers.get(roomKey);
         const membershipChanged = priorMembers && priorMembers.join("|") !== members.join("|");
+        const preparedAt = roomPreparedAt.get(roomKey) || 0;
+        if (!rotate && !forceRefresh && priorMembers && !membershipChanged && Date.now() - preparedAt < 5 * 60 * 1000) return roomKey;
+        const membership = await keyTransport.listDeviceKeys(scope);
+        const authorizedMembers = Array.isArray(membership.member_uids) ? [...membership.member_uids].sort() : [];
+        requireValue(authorizedMembers.length === members.length &&
+          authorizedMembers.every((uid, index) => uid === members[index]),
+          "La lista de participantes del chat cambió. Actualiza la conversación antes de cifrar.");
         if (rotate || membershipChanged) {
           stage = "rotar la sesión del chat";
           await machine.invalidateGroupSession(room);
@@ -632,8 +635,10 @@ export async function createKlkE2EECryptoEngine({
         }
 
         roomMembers.set(roomKey, members);
+        roomPreparedAt.set(roomKey, Date.now());
         return roomKey;
       } catch (error) {
+        roomPreparedAt.delete(roomKey);
         if (error && typeof error === "object") error.klkE2EEStage = error.klkE2EEStage || stage;
         throw error;
       } finally {
