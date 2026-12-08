@@ -2110,6 +2110,12 @@ function klkWatchActivity(){
 }
 let activeConversationId = null, activeConversationName = null, activeConversationPeerUid = null, peopleUnsubscribe = null, incomingRequestsUnsubscribe = null, outgoingRequestsUnsubscribe = null, conversationListUnsubscribe = null, renderedMessagesConversationId = null;
 const incomingRequests = new Map(), outgoingRequests = new Map(), peopleCache = new Map(), conversationSubscriptions = new Map(), conversationCache = new Map();
+const renderedMessageFingerprints = new Map();
+function rememberRenderedMessageFingerprint(conversationId,fingerprint){
+ renderedMessageFingerprints.delete(conversationId);
+ renderedMessageFingerprints.set(conversationId,fingerprint);
+ while(renderedMessageFingerprints.size>50)renderedMessageFingerprints.delete(renderedMessageFingerprints.keys().next().value);
+}
 
 window.klkGetCallInviteContacts=()=>[...peopleCache.entries()].filter(([id])=>id!==auth.currentUser?.uid&&!blockedUsers.has(id)).map(([uid,p])=>({uid,name:p.displayName||p.name||'Contacto',photoURL:p.photoURL||p.photoUrl||p.avatarUrl||p.profilePhotoURL||p.profilePhoto||'',photoPath:p.photoPath||''}));
 const blockedUsers = new Set();
@@ -2143,9 +2149,13 @@ async function setContactBlocked(uid,shouldBlock){
   if(status)status.textContent=shouldBlock?"Contacto bloqueado. Ya no podrá iniciar una conversación contigo.":"Contacto desbloqueado.";
   await loadBlockedUsers();
   if(shouldBlock&&activeConversationPeerUid===uid){
+   const blockedConversationId=activeConversationId;
    if(unsubscribe){unsubscribe();unsubscribe=null;}
    if(disappearingSettingsUnsubscribe){disappearingSettingsUnsubscribe();disappearingSettingsUnsubscribe=null;}
    activeConversationId=null;activeConversationPeerUid=null;
+   renderedMessagesConversationId=null;renderedMessageFingerprints.delete(blockedConversationId);
+   if(window.klkDecryptedMessageCache)for(const key of window.klkDecryptedMessageCache.keys())if(key.startsWith(blockedConversationId+":"))window.klkDecryptedMessageCache.delete(key);
+   klkClearEncryptedMediaObjectUrls();
    $("chat").classList.remove("room-open");
    $("messages").innerHTML="";
    $("contactProfileStatus").textContent="Has bloqueado a este contacto.";
@@ -2548,7 +2558,11 @@ auth && auth.onAuthStateChanged(async user => {
   for (const entry of conversationSubscriptions.values()) { if (entry.messages) entry.messages(); if (entry.conversation) entry.conversation(); }
   conversationSubscriptions.clear(); conversationCache.clear();
   incomingRequests.clear(); outgoingRequests.clear(); peopleCache.clear();
-  activeConversationId = null; $("messages").innerHTML = "";
+  activeConversationId = null; activeConversationName = null; activeConversationPeerUid = null;
+  renderedMessagesConversationId = null; renderedMessageFingerprints.clear();
+  if(window.klkDecryptedMessageCache)window.klkDecryptedMessageCache.clear();
+  klkClearEncryptedMediaObjectUrls();
+  $("messages").innerHTML = "";
  }
 });
 function messagesCollection() {
@@ -3195,7 +3209,8 @@ async function openPrivateConversation(otherUid, otherName) {
  const user = auth.currentUser;
  if (!user || !otherUid || otherUid === user.uid) return;
  const members = [user.uid,otherUid].sort(), conversationId = members.join("__");
- $("chatStatus").textContent = "Comprobando privacidad...";
+ if(renderedMessagesConversationId!==conversationId)$("chatStatus").textContent = "Comprobando privacidad...";
+ else $("chatStatus").textContent = "";
  try {
   const ref = db.collection("conversations").doc(conversationId);
   if (!navigator.onLine) {
@@ -3205,8 +3220,8 @@ async function openPrivateConversation(otherUid, otherName) {
     $("chatStatus").textContent="Esta conversación necesita conexión para abrirse por primera vez."; return;
    }
   } else {
-   if(await isUserBlockedEitherWay(otherUid)){ $("chatStatus").textContent="No puedes abrir este chat porque uno de los dos miembros ha bloqueado al otro."; return; }
-   const existing = await ref.get();
+   const [blockedEither,existing] = await Promise.all([isUserBlockedEitherWay(otherUid),ref.get()]);
+   if(blockedEither){ $("chatStatus").textContent="No puedes abrir este chat porque uno de los dos miembros ha bloqueado al otro."; return; }
    if (!existing.exists) await ref.set({members,createdAt:firebase.firestore.FieldValue.serverTimestamp()});
   }
   if (auth.currentUser?.uid !== user.uid) return;
@@ -3384,8 +3399,8 @@ function loadMessages() {
  if (unsubscribe) unsubscribe();
  if (!activeConversationId) { $("messages").textContent = "Abre una conversación con una persona a la que hayas invitado o que te haya invitado."; return; }
  const conversationId = activeConversationId;
- let lastRenderedFingerprint=null;
  const hasRenderedConversation = renderedMessagesConversationId === conversationId;
+ let lastRenderedFingerprint=hasRenderedConversation?(renderedMessageFingerprints.get(conversationId)||null):null;
  if (!hasRenderedConversation) $("messages").textContent = "Cargando mensajes...";
  
  messagesLoadingTimeout = setTimeout(() => {
@@ -3411,7 +3426,7 @@ function loadMessages() {
   const changes = snapshot.docChanges();
   if (window.klkNotificationsReady) changes.filter(change => change.type === "added").forEach(change => {const raw=change.doc.data();window.klkNotifyIncoming&&window.klkNotifyIncoming(raw.type==="encrypted"?{type:"text",text:"Nuevo mensaje cifrado",uid:raw.uid,createdAt:raw.createdAt}:raw,change.doc.id);});
   else window.klkNotificationsReady = true;
-  const renderFingerprint=snapshot.docs.map(doc=>{const data=doc.data({serverTimestamps:"estimate"});const deleted=Array.isArray(data.deletedFor)&&auth?.currentUser&&data.deletedFor.includes(auth.currentUser.uid);return doc.id+":"+(deleted?"deleted":"visible")}).join("\n");
+  const renderFingerprint=snapshot.docs.map(doc=>{const data=doc.data({serverTimestamps:"estimate"});const deleted=Array.isArray(data.deletedFor)&&auth?.currentUser&&data.deletedFor.includes(auth.currentUser.uid);const expiry=data.expiresAt&&typeof data.expiresAt.toDate==="function"&&data.expiresAt.toDate().getTime()<=Date.now();return doc.id+":"+(deleted?"deleted":expiry?"expired":"visible")}).join("\n");
   if(lastRenderedFingerprint===renderFingerprint){
    const pane=$("messages");
    const messageElements=new Map(Array.from(pane.querySelectorAll(".msg[data-message-id]"),node=>[node.dataset.messageId,node]));
@@ -3439,7 +3454,7 @@ function loadMessages() {
   if(nextExpiry)disappearingExpiryTimer=setTimeout(()=>{if(activeConversationId)loadMessages();},Math.min(nextExpiry-Date.now()+250,2147483000));
   window.klkMessageRecords = new Map();
   renderedMessagesConversationId = conversationId;
-  if (snapshot.empty) { klkClearEncryptedMediaObjectUrls(); $("messages").textContent = "Todavía no hay mensajes. ¡Envía el primero!"; return; }
+  if (snapshot.empty) { rememberRenderedMessageFingerprint(conversationId,renderFingerprint); klkClearEncryptedMediaObjectUrls(); $("messages").textContent = "Todavía no hay mensajes. ¡Envía el primero!"; return; }
   const hasEncryptedDocs=snapshot.docs.some(doc=>doc.data().type==="encrypted");
   let encryptedDeviceSetCurrent=false;
   if(hasEncryptedDocs){
@@ -3660,6 +3675,7 @@ const meta=document.createElement("div");meta.className="messageMeta";
   klkEncryptedMediaObjectUrls.clear();
   activeEncryptedMediaUrls.forEach(url=>klkEncryptedMediaObjectUrls.add(url));
   $("messages").replaceChildren(renderedMessages);
+  rememberRenderedMessageFingerprint(conversationId,renderFingerprint);
   renderedMessagesConversationId = conversationId;
   // Mantener visible el mensaje más reciente al entrar y al actualizar el chat.
   const messagePane=$("messages");
@@ -4624,11 +4640,16 @@ window.addEventListener("popstate",()=>{
 
 window.$("homeMenu").addEventListener("click",toggleKlkSettings);
 window.$("backToChats").addEventListener("click",()=>{
+ const closedConversationId=activeConversationId;
+ if(messagesLoadingTimeout){clearTimeout(messagesLoadingTimeout);messagesLoadingTimeout=null;}
+ if(disappearingExpiryTimer){clearTimeout(disappearingExpiryTimer);disappearingExpiryTimer=null;}
  if(unsubscribe){unsubscribe();unsubscribe=null;}
- if(disappearingSettingsUnsubscribe){disappearingSettingsUnsubscribe();disappearingSettingsUnsubscribe=null;} activeConversationId=null;activeConversationName=null;
+ if(disappearingSettingsUnsubscribe){disappearingSettingsUnsubscribe();disappearingSettingsUnsubscribe=null;} activeConversationId=null;activeConversationName=null;activeConversationPeerUid=null;
  window.$("chat").classList.remove("room-open");
  const chatFooter=window.$("chat").querySelector(".chatFoot"); if(chatFooter) chatFooter.style.display="";
- window.$("messages").innerHTML="";
+ window.$("messages").querySelectorAll("audio,video").forEach(media=>media.pause());
+ // Retain the last rendered pane so reopening the same chat skips the blank/loading state.
+ if(closedConversationId&&renderedMessagesConversationId!==closedConversationId)renderedMessageFingerprints.delete(closedConversationId);
  setHomeTab("chats");
  window.$("chatSearch").value="";
  window.$("homeStatus").textContent="";
