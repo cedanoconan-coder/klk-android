@@ -13,7 +13,8 @@ import {
   LocalTrust,
   DecryptionSettings,
   TrustRequirement,
-  RequestType
+  RequestType,
+  ProcessedToDeviceEventType
 } from "./e2ee-crypto-wasm-index.js";
 
 const STORE_PREFIX = "klk-e2ee-crypto-v1";
@@ -274,32 +275,62 @@ export async function createKlkE2EECryptoEngine({
   async function processToDeviceInbox({ limit = 50, scope = null } = {}) {
     ensureOpen();
     const page = await keyTransport.pollInbox({ deviceId, limit });
-    const events = (page.events || []).map((event) => ({
-      type: event.event_type,
-      sender: matrixUserId(event.sender_uid),
-      content: event.encrypted_content
-    }));
+    const inboxEvents = page.events || [];
     const counts = await keyTransport.getKeyCounts({ deviceId });
     const oneTimeCounts = new Map([
       ["signed_curve25519", Number(counts.one_time_key_counts?.signed_curve25519 || 0)]
     ]);
     const unusedFallback = new Set(counts.unused_fallback_key_types || []);
-    const processed = await machine.receiveSyncChangesMsc4186(
-      JSON.stringify(events),
-      new DeviceLists(),
-      oneTimeCounts,
-      unusedFallback
-    );
-    const processedCount = processed.length;
-    for (const item of processed) {
-      if (item && typeof item.free === "function") item.free();
-    }
-    const ids = (page.events || []).map((event) => event.id);
-    if (ids.length) await keyTransport.acknowledgeInbox({ deviceId, ids });
-    await flushOutgoingRequests(scope);
-    return { processedCount };
-  }
+    let processedCount = 0;
+    let deferredCount = 0;
 
+    // Process one envelope at a time. The relay can contain events from several
+    // conversations, and Matrix may return UTD/invalid results without throwing.
+    // Keeping each request scoped to its row also prevents cross-chat replies.
+    for (const row of inboxEvents) {
+      requireValue((row.scope_type === "dm" || row.scope_type === "group") &&
+        typeof row.scope_id === "string" && row.scope_id.length > 0 &&
+        typeof row.id === "string" && row.id.length > 0,
+        "La bandeja contiene una clave sin una conversación válida.");
+      const rowScope = { scopeType: row.scope_type, scopeId: row.scope_id };
+      const event = {
+        type: row.event_type,
+        sender: matrixUserId(row.sender_uid),
+        content: row.encrypted_content
+      };
+      const changedDevices = new DeviceLists();
+      let processed = [];
+      try {
+        processed = await machine.receiveSyncChangesMsc4186(
+          JSON.stringify([event]),
+          changedDevices,
+          oneTimeCounts,
+          unusedFallback
+        );
+        processedCount += processed.length;
+        await flushOutgoingRequests(rowScope);
+
+        const decrypted = processed.length === 1 &&
+          processed[0]?.type === ProcessedToDeviceEventType.Decrypted;
+        if (decrypted) {
+          await keyTransport.acknowledgeInbox({ deviceId, ids: [row.id] });
+        } else {
+          // Keep UTD/invalid envelopes in the relay for another pass instead of
+          // acknowledging and permanently losing a room key.
+          deferredCount++;
+        }
+      } finally {
+        for (const item of processed) {
+          if (item && typeof item.free === "function") item.free();
+        }
+        changedDevices.free();
+      }
+    }
+
+    // Preserve the scoped flush when there are no new inbox events.
+    if (inboxEvents.length === 0) await flushOutgoingRequests(scope);
+    return { processedCount, deferredCount };
+  }
   function withRoomLock(key, operation) {
     const previous = roomQueues.get(key) || Promise.resolve();
     const current = previous.then(operation, operation);
