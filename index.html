@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- KLK_BUILD_20261208_185 -->
+<!-- KLK_BUILD_20261208_186 -->
 <html lang="es">
 <head>
 <meta charset="UTF-8">
@@ -1970,7 +1970,7 @@ window.klkCreateE2EECryptoEngine = async function({storePassphrase, deviceId} = 
  try{
   const [transport, cryptoModule] = await Promise.all([
    window.klkGetE2EEKeyTransport(),
-   import("./e2ee-crypto-engine.js?v=195")
+   import("./e2ee-crypto-engine.js?v=196")
   ]);
   stage="abrir el almacén cifrado";
   engine=await cryptoModule.createKlkE2EECryptoEngine({
@@ -3428,7 +3428,7 @@ function loadMessages() {
      let decoded,lastDecryptError;
      for(let attempt=0;attempt<4;attempt++){
       try{
-       decoded=await engine.decryptRoomContent({scope,senderUid:data.uid,encryptedContent:rawEncryptedContent});
+       decoded=await engine.decryptRoomContent({scope,senderUid:data.uid,encryptedContent:rawEncryptedContent,eventId:doc.id,originServerTs:data.createdAt&&typeof data.createdAt.toMillis==="function"?data.createdAt.toMillis():Date.now()});
        lastDecryptError=null;
        break;
       }catch(error){
@@ -3456,7 +3456,7 @@ function loadMessages() {
       const response=await fetch(signedUrl,{credentials:"omit"});
       if(!response.ok)throw new Error("No se pudo descargar el archivo cifrado.");
       const ciphertext=await response.blob();
-      const decrypted=await engine.decryptAttachment({scope,senderUid:data.uid,encryptedContent:rawEncryptedContent,ciphertext});
+      const decrypted=await engine.decryptAttachment({scope,senderUid:data.uid,encryptedContent:rawEncryptedContent,ciphertext,eventId:doc.id,originServerTs:data.createdAt&&typeof data.createdAt.toMillis==="function"?data.createdAt.toMillis():Date.now()});
       if(decrypted.senderDevice&&String(decrypted.senderDevice)!==data.deviceId)throw new Error("La identidad del dispositivo no coincide.");
       const mimeType=decrypted.metadata.mimeType||"application/octet-stream";
       const attachmentUrl=URL.createObjectURL(decrypted.blob);
