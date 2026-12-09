@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   deploy:
-    if: github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'Deploy validated status privacy rules 2026-12-09'
+    if: github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'Deploy validated view once rules 2026-12-09'
     name: Desplegar reglas
     runs-on: ubuntu-latest
 
@@ -45,7 +45,7 @@ jobs:
           test -s firebase.json
           test -s firestore.rules
           if [ "$GITHUB_EVENT_NAME" = push ]; then
-            test "$(git hash-object firestore.rules)" = b73d2918db477da0780d0df13aeac703682807da
+            test "$(git hash-object firestore.rules)" = c2c03f1ee68c64472eb7afdf71da748761004e1e
           fi
 
       - name: Publicar reglas
