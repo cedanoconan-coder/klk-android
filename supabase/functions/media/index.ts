@@ -86,7 +86,8 @@ async function verifyStatusVisible(statusId: string, token: string, expectedOwne
   if (!/^[A-Za-z0-9_-]{1,128}$/.test(statusId) ||
       !/^[A-Za-z0-9_-]{1,128}$/.test(expectedOwnerUid) || !token) return false;
   try {
-    const url = `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents/statuses/${encodeURIComponent(statusId)}`;
+    const collection = /^restricted_[A-Za-z0-9]{20}$/.test(statusId) ? "restrictedStatuses" : "statuses";
+    const url = `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents/${collection}/${encodeURIComponent(statusId)}`;
     // This uses the caller's Firebase token, so Firestore rules still decide whether
     // this specific status is visible to this person (including contact and block rules).
     const response = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
