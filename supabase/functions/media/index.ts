@@ -20,6 +20,7 @@ try {
 }
 const BUCKET = "Chat-media";
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+const MAX_STATUS_VIDEO_BYTES = 50 * 1024 * 1024;
 const MAX_AUDIO_BYTES = 20 * 1024 * 1024;
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
 const MAX_AVATAR_BYTES = 5 * 1024 * 1024;
@@ -153,11 +154,12 @@ Deno.serve(async (request) => {
     const isAvatar = type === "avatar" && mimeType.startsWith("image/");
     const isCover = type === "cover" && mimeType.startsWith("image/");
     const isStatus = type === "status" && mimeType.startsWith("image/");
+    const isStatusVideo = type === "status" && mimeType.startsWith("video/");
     const isStatusAudio = type === "status-audio" && mimeType.startsWith("audio/");
-    if ((!isImage && !isAudio && !isAvatar && !isCover && !isStatus && !isStatusAudio && !isFile) || !Number.isSafeInteger(size) || size <= 0) {
+    if ((!isImage && !isAudio && !isAvatar && !isCover && !isStatus && !isStatusVideo && !isStatusAudio && !isFile) || !Number.isSafeInteger(size) || size <= 0) {
       return reply(400, { error: "Tipo o tamaño de archivo no válido." });
     }
-    if ((isImage && size > MAX_IMAGE_BYTES) || (isAudio && size > MAX_AUDIO_BYTES) || (isAvatar && size > MAX_AVATAR_BYTES) || (isCover && size > MAX_COVER_BYTES) || (isStatus && size > MAX_IMAGE_BYTES) || (isStatusAudio && size > MAX_AUDIO_BYTES) || (isFile && size > MAX_FILE_BYTES)) {
+    if ((isImage && size > MAX_IMAGE_BYTES) || (isAudio && size > MAX_AUDIO_BYTES) || (isAvatar && size > MAX_AVATAR_BYTES) || (isCover && size > MAX_COVER_BYTES) || (isStatus && size > MAX_IMAGE_BYTES) || (isStatusVideo && size > MAX_STATUS_VIDEO_BYTES) || (isStatusAudio && size > MAX_AUDIO_BYTES) || (isFile && size > MAX_FILE_BYTES)) {
       return reply(413, { error: "El archivo supera el límite permitido." });
     }
 
@@ -170,7 +172,7 @@ Deno.serve(async (request) => {
       path = `avatars/${uid}/${crypto.randomUUID()}.${extension}`;
     } else if (isCover) {
       path = `covers/${uid}/${crypto.randomUUID()}.${extension}`;
-    } else if (isStatus || isStatusAudio) {
+    } else if (isStatus || isStatusVideo || isStatusAudio) {
       path = `statuses/${uid}/${crypto.randomUUID()}.${extension}`;
     } else if (body.conversationId) {
       const members = await verifyConversationMember(body.conversationId, firebaseToken, uid);

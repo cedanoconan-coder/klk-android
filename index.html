@@ -4358,7 +4358,8 @@ function klkConfirmDeleteStatus(){
   const selected=window.klkStatusEditedFiles&&window.klkStatusEditedFiles.length?window.klkStatusEditedFiles:files,batch=selected.length?selected:[null],music=window.klkStatusMusicSelection?.()||null;
   if(!user){$("statusFeedback").textContent="Inicia sesión para publicar.";return;}
   if(!text&&!selected.length){$("statusFeedback").textContent="Escribe algo o selecciona una foto o video.";return;}
-  if(selected.some(file=>!(file.type.startsWith("image/")||file.type.startsWith("video/"))||file.size>(file.type.startsWith("video/")?150*1048576:30*1048576))){$("statusFeedback").textContent="Las fotos deben pesar hasta 10 MB y los videos hasta 50 MB.";return;}
+  if(selected.some(file=>!(file.type.startsWith("image/")||file.type.startsWith("video/")))){$("statusFeedback").textContent="Formato no compatible. Selecciona una foto o un video MP4, MOV, 3GP o WEBM.";return;}
+  if(selected.some(file=>file.size>(file.type.startsWith("video/")?150*1048576:30*1048576))){$("statusFeedback").textContent="El archivo original supera el máximo de selección: video 150 MB, foto 30 MB.";return;}
   if(music&&music.file.size>20*1048576){$("statusFeedback").textContent="La música debe pesar hasta 20 MB.";return;}
   btn.disabled=true;$("statusFeedback").textContent="Preparando archivos para publicar...";
   try{
@@ -4376,7 +4377,7 @@ function klkConfirmDeleteStatus(){
     if(file){
      $("statusFeedback").textContent="Optimizando y subiendo "+(file.type.startsWith("video/")?"video":"foto")+"...";
      const upload=file.type.startsWith("video/")?await klkCompressStatusVideo(file,msg=>$("statusFeedback").textContent=msg):await compressImage(file);
-     if(upload.size>(file.type.startsWith("video/")?52428800:10485760))throw new Error("El archivo sigue siendo demasiado grande después de optimizarlo. Prueba un video más corto.");
+     if(upload.size>(file.type.startsWith("video/")?52428800:10485760))throw new Error(file.type.startsWith("video/")?"El video supera 50 MB incluso después de optimizarlo. Recorta su duración e inténtalo de nuevo.":"La foto supera 10 MB incluso después de optimizarla.");
      mime=(upload.type||file.type).split(";")[0].trim().toLowerCase();size=upload.size;const token=await user.getIdToken();
      const response=await fetch(window.KLK_SUPABASE_URL+"/functions/v1/media",{method:"POST",headers:{"Content-Type":"application/json","apikey":window.KLK_SUPABASE_PUBLISHABLE_KEY,"Authorization":"Bearer "+token},body:JSON.stringify({action:"create-upload",type:"status",size,mimeType:mime})});
      const signed=await response.json().catch(()=>({}));if(!response.ok||!signed.path||!signed.token)throw new Error(signed.error||"No se pudo preparar el archivo. Comprueba el servicio de almacenamiento.");
