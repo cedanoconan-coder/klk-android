@@ -4206,8 +4206,8 @@ async function uploadMedia(file, type, durationSeconds = null, options = {}) {
  const isSticker=options&&options.isSticker===true;
  const viewOnce=!isSticker&&klkViewOnceForConversation===conversationId;klkSetViewOnce(false);
  const detectedMime=getMediaMimeType(file);
- if(viewOnce&&!/^(image|audio|video)\//i.test(detectedMime))throw Error("La vista única admite fotos, videos y audio. Envía otros documentos en modo normal.");
- if(viewOnce){const ready=await klkViewOnceRequest(user,{action:"view-once-capability"});const data=await ready.json().catch(()=>({}));if(!ready.ok||data.viewOnce!==true)throw Error("La vista única aún no está disponible en el servidor. No se envió el archivo.");}
+ if(viewOnce&&!/^(image|audio|video)\//i.test(detectedMime)){$("chatStatus").textContent="La vista única admite fotos, videos y audio. Envía otros documentos en modo normal.";return;}
+ if(viewOnce){try{const ready=await klkViewOnceRequest(user,{action:"view-once-capability"});const data=await ready.json().catch(()=>({}));if(!ready.ok||data.viewOnce!==true)throw Error("La vista única aún no está disponible en el servidor. No se envió el archivo.");if(auth.currentUser?.uid!==user.uid||activeConversationId!==conversationId||sending)throw Error("El chat cambió o hay otro envío en curso.");}catch(error){$("chatStatus").textContent=error.message||"No se pudo comprobar la vista única.";return;}}
  const normalizedFile=file.type===detectedMime?file:new File([file],file.name||"archivo",{type:detectedMime,lastModified:file.lastModified||Date.now()});
  const isVideo = type === "file" && detectedMime.startsWith("video/");
  if (type === "image" && !detectedMime.startsWith("image/")) { $("chatStatus").textContent = "Selecciona un archivo de imagen."; return; }
@@ -4262,7 +4262,7 @@ async function uploadMedia(file, type, durationSeconds = null, options = {}) {
   sending = false; syncComposerMode(); $("pickPhoto").disabled = false; $("takePhoto").disabled = false; $("recordAudio").disabled = false; $("sendAudio").disabled = !audioBlob;
  }
 }
-$("pickPhoto").onclick = () => { const panel=$("attachmentPanel"); const opening=!panel.classList.contains("open"); panel.classList.toggle("open",opening); panel.setAttribute("aria-hidden",String(!opening)); $("pickPhoto").setAttribute("aria-expanded",String(opening)); closeStickersPanel(); };
+$("pickPhoto").onclick = () => { const panel=$("attachmentPanel"); const opening=!panel.classList.contains("open"); if(opening)klkSetViewOnce(false);panel.classList.toggle("open",opening); panel.setAttribute("aria-hidden",String(!opening)); $("pickPhoto").setAttribute("aria-expanded",String(opening)); closeStickersPanel(); };
 $("takePhoto").addEventListener("click",()=>{closeStickersPanel();closeAttachmentPanel();if(typeof window.klkOpenChatCamera==="function")window.klkOpenChatCamera();else $("chatStatus").textContent="La cámara KLK todavía no está lista. Recarga la página.";});
 
 $("galleryInput").addEventListener("change", async event => { const file = event.target.files && event.target.files[0]; if (file) await uploadMedia(file,getMediaMimeType(file).startsWith("video/")?"file":"image"); event.target.value = ""; });
