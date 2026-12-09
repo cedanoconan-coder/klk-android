@@ -3478,14 +3478,44 @@ function klkSetVoiceAvatar(img,uid,conversationId){
  }
  void request.then(show).catch(()=>{});
 }
+function klkCreateVoicePlayer(url,uid,conversationId,durationHint){
+      const layout=document.createElement("div");layout.className="voiceMessageLayout";
+      const avatar=document.createElement("img");avatar.className="voiceMessageAvatar";avatar.alt="Foto de perfil del remitente";
+      avatar.src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='32' fill='%23e7eeeb'/%3E%3Ctext x='32' y='44' text-anchor='middle' font-size='34'%3E%F0%9F%91%A4%3C/text%3E%3C/svg%3E";
+      klkSetVoiceAvatar(avatar,uid,conversationId);
+      const player=document.createElement("div");player.className="voicePlayer";
+      const audio=document.createElement("audio");audio.preload="none";audio.src=url;
+      const play=document.createElement("button");play.type="button";play.className="voicePlayButton";play.textContent="▶";play.setAttribute("aria-label","Reproducir nota de voz");
+      const main=document.createElement("div");main.className="voicePlayerMain";
+      const waveform=document.createElement("div");waveform.className="voiceWaveform";waveform.setAttribute("role","slider");waveform.setAttribute("tabindex","0");waveform.setAttribute("aria-label","Progreso de la nota de voz");waveform.setAttribute("aria-valuemin","0");waveform.setAttribute("aria-valuemax","100");waveform.setAttribute("aria-valuenow","0");
+      const scale=document.createElement("span");scale.className="voiceTubeScale";scale.setAttribute("aria-hidden","true");
+      const marks=[0,1,2,3].map(()=>document.createElement("span"));scale.append(...marks);
+      const tube=document.createElement("span");tube.className="voiceTubeTrack";tube.setAttribute("aria-hidden","true");
+      const fill=document.createElement("span");fill.className="voiceTubeFill";
+      const thumb=document.createElement("span");thumb.className="voiceTubeThumb";tube.append(fill,thumb);waveform.append(scale,tube);
+      const meta=document.createElement("div");meta.className="voicePlayerMeta";
+      const elapsed=document.createElement("span");elapsed.textContent="00:00";
+      const total=document.createElement("span");total.textContent=formatVoiceTime(Number(durationHint)||0);
+      meta.append(elapsed,total);main.append(waveform,meta);
+      const speed=document.createElement("button");speed.type="button";speed.className="voiceSpeedButton";speed.textContent="1×";speed.setAttribute("aria-label","Velocidad de reproducción: normal");
+      const updateProgress=()=>{const duration=Number.isFinite(audio.duration)&&audio.duration>0?audio.duration:Number(durationHint)||0;const ratio=duration>0?Math.min(1,audio.currentTime/duration):0;waveform.style.setProperty("--voice-progress",(ratio*100)+"%");marks.forEach((mark,index)=>{mark.textContent=duration>0?String(Math.round(duration*index/3)):"–";});elapsed.textContent=formatVoiceTime(audio.currentTime||0);if(Number.isFinite(audio.duration)){total.textContent=formatVoiceTime(audio.duration);}waveform.setAttribute("aria-valuenow",String(Math.round(ratio*100)));};
+      play.addEventListener("click",async()=>{if(audio.paused){try{await audio.play();}catch(error){$("chatStatus").textContent="No se pudo reproducir la nota de voz: "+(error.message||"error");}}else audio.pause();});
+      audio.addEventListener("play",()=>{play.textContent="Ⅱ";play.setAttribute("aria-label","Pausar nota de voz");});
+      audio.addEventListener("pause",()=>{play.textContent="▶";play.setAttribute("aria-label","Reproducir nota de voz");});
+      audio.addEventListener("ended",()=>{audio.currentTime=0;updateProgress();});
+      audio.addEventListener("timeupdate",updateProgress);audio.addEventListener("loadedmetadata",updateProgress);
+      const seekAt=event=>{const rect=tube.getBoundingClientRect();if(!rect.width)return;const ratio=Math.max(0,Math.min(1,(event.clientX-rect.left)/rect.width));const duration=Number.isFinite(audio.duration)&&audio.duration>0?audio.duration:Number(durationHint)||0;if(duration>0){audio.currentTime=ratio*duration;updateProgress();}};
+      waveform.addEventListener("click",seekAt);waveform.addEventListener("keydown",event=>{if(event.key==="ArrowRight"||event.key==="ArrowLeft"){event.preventDefault();const duration=Number.isFinite(audio.duration)&&audio.duration>0?audio.duration:Number(durationHint)||0;if(duration>0){audio.currentTime=Math.max(0,Math.min(duration,audio.currentTime+(event.key==="ArrowRight"?5:-5)));updateProgress();}}});
+      const speeds=[0.5,1,1.5,2];let speedIndex=1;speed.addEventListener("click",()=>{speedIndex=(speedIndex+1)%speeds.length;audio.playbackRate=speeds[speedIndex];speed.textContent=speeds[speedIndex]+"×";speed.setAttribute("aria-label","Velocidad de reproducción: "+speeds[speedIndex]+" veces");});
+      player.append(play,main,speed);layout.append(avatar,player,audio);updateProgress();return layout;
+}
 function klkShowPendingMedia(id,conversationId,uid,file,type,duration){
  if(type!=="audio"&&type!=="image")return null;
  const url=URL.createObjectURL(file),node=document.createElement("div");node.className="msg mine";node.dataset.localPendingMessage="true";
  const media=document.createElement(type==="image"?"img":"audio");
  media.src=url;if(type==="image"){media.alt="Foto compartida";media.style.maxWidth="100%";}else{media.controls=true;media.preload="none";media.style.maxWidth="100%";}
- if(type==="audio"){const layout=document.createElement("div");layout.className="voiceMessageLayout";const avatar=document.createElement("img");avatar.alt="Foto de perfil del remitente";klkSetVoiceAvatar(avatar,uid,conversationId);media.style.minWidth="0";media.style.flex="1";layout.append(avatar,media);node.append(layout);}else node.appendChild(media);
+ if(type==="audio"){media.removeAttribute("src");node.appendChild(klkCreateVoicePlayer(url,uid,conversationId,duration));}else node.appendChild(media);
  const meta=document.createElement("div");meta.className="messageMeta";
- if(type==="audio"&&duration!=null){const length=document.createElement("span");length.textContent=formatVoiceTime(duration);meta.appendChild(length);}
  const time=document.createElement("time");time.textContent=formatMessageTime(new Date());
  const tick=document.createElement("span");tick.className="messageTick";tick.textContent="◷";tick.setAttribute("aria-label","Pendiente");
  meta.append(time,tick);node.appendChild(meta);
@@ -3723,31 +3753,7 @@ function loadMessages() {
      }
      else if(data.type==="file"&&(data.mimeType||"").startsWith("video/")){const video=document.createElement("video");video.src=url;video.controls=true;video.preload="none";video.playsInline=true;item.appendChild(video);} else if(data.type==="file"){const link=document.createElement("a");link.href=url;link.target="_blank";link.rel="noopener";link.textContent="📄 "+(data.fileName||"Abrir documento");item.appendChild(link);}
      else {
-      const layout=document.createElement("div");layout.className="voiceMessageLayout";
-      const avatar=document.createElement("img");avatar.className="voiceMessageAvatar";avatar.alt="Foto de perfil del remitente";
-      avatar.src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='32' fill='%23e7eeeb'/%3E%3Ctext x='32' y='44' text-anchor='middle' font-size='34'%3E%F0%9F%91%A4%3C/text%3E%3C/svg%3E";
-      klkSetVoiceAvatar(avatar,data.uid,conversationId);
-      const player=document.createElement("div");player.className="voicePlayer";
-      const audio=document.createElement("audio");audio.preload="none";audio.src=url;
-      const play=document.createElement("button");play.type="button";play.className="voicePlayButton";play.textContent="▶";play.setAttribute("aria-label","Reproducir nota de voz");
-      const main=document.createElement("div");main.className="voicePlayerMain";
-      const waveform=document.createElement("div");waveform.className="voiceWaveform";waveform.setAttribute("role","slider");waveform.setAttribute("tabindex","0");waveform.setAttribute("aria-label","Progreso de la nota de voz");waveform.setAttribute("aria-valuemin","0");waveform.setAttribute("aria-valuemax","100");waveform.setAttribute("aria-valuenow","0");
-      const bars=[];for(let i=0;i<48;i++){const bar=document.createElement("span");bar.className="voiceWaveBar";const height=18+((i*17+Math.floor(i/3)*11)%25);bar.style.setProperty("--bar-height",height+"%");waveform.appendChild(bar);bars.push(bar);}
-      const meta=document.createElement("div");meta.className="voicePlayerMeta";
-      const elapsed=document.createElement("span");elapsed.textContent="00:00";
-      const total=document.createElement("span");total.textContent=formatVoiceTime(Number(data.duration)||0);
-      meta.append(elapsed,total);main.append(waveform,meta);
-      const speed=document.createElement("button");speed.type="button";speed.className="voiceSpeedButton";speed.textContent="1×";speed.setAttribute("aria-label","Velocidad de reproducción: normal");
-      const updateProgress=()=>{const duration=audio.duration||Number(data.duration)||0;const ratio=duration>0?Math.min(1,audio.currentTime/duration):0;const played=Math.floor(ratio*bars.length);bars.forEach((bar,index)=>bar.classList.toggle("played",index<played));elapsed.textContent=formatVoiceTime(audio.currentTime||0);if(Number.isFinite(audio.duration)){total.textContent=formatVoiceTime(audio.duration);}waveform.setAttribute("aria-valuenow",String(Math.round(ratio*100)));};
-      play.addEventListener("click",async()=>{if(audio.paused){try{await audio.play();}catch(error){$("chatStatus").textContent="No se pudo reproducir la nota de voz: "+(error.message||"error");}}else audio.pause();});
-      audio.addEventListener("play",()=>{play.textContent="Ⅱ";play.setAttribute("aria-label","Pausar nota de voz");});
-      audio.addEventListener("pause",()=>{play.textContent="▶";play.setAttribute("aria-label","Reproducir nota de voz");});
-      audio.addEventListener("ended",()=>{audio.currentTime=0;updateProgress();});
-      audio.addEventListener("timeupdate",updateProgress);audio.addEventListener("loadedmetadata",updateProgress);
-      const seekAt=event=>{const rect=waveform.getBoundingClientRect();const ratio=Math.max(0,Math.min(1,(event.clientX-rect.left)/rect.width));const duration=audio.duration||Number(data.duration)||0;if(duration>0){audio.currentTime=ratio*duration;updateProgress();}};
-      waveform.addEventListener("click",seekAt);waveform.addEventListener("keydown",event=>{if(event.key==="ArrowRight"||event.key==="ArrowLeft"){event.preventDefault();const duration=audio.duration||Number(data.duration)||0;if(duration>0){audio.currentTime=Math.max(0,Math.min(duration,audio.currentTime+(event.key==="ArrowRight"?5:-5)));updateProgress();}}});
-      const speeds=[0.5,1,1.5,2];let speedIndex=1;speed.addEventListener("click",()=>{speedIndex=(speedIndex+1)%speeds.length;audio.playbackRate=speeds[speedIndex];speed.textContent=speeds[speedIndex]+"×";speed.setAttribute("aria-label","Velocidad de reproducción: "+speeds[speedIndex]+" veces");});
-      player.append(play,main,speed);layout.append(avatar,player,audio);item.appendChild(layout);updateProgress();
+      item.appendChild(klkCreateVoicePlayer(url,data.uid,conversationId,data.duration));
      }
      }
     } catch(error) {
@@ -5878,18 +5884,25 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
 @media(max-width:380px){#chat.room-open .msg{font-size:16px!important;max-width:91%!important}#chat.room-open .msg .voiceMessageLayout{width:min(300px,77vw)!important}}
 </style>
 <style id="klk-wave-117">
-/* KLK Wave: identidad visual exclusiva de notas de voz. */
-#chat.room-open .msg:has(.voiceMessageLayout){border-radius:22px 22px 22px 7px!important;padding:9px 11px!important;background:#f0e8ff!important;border:1px solid #d8c4fa!important;box-shadow:0 2px 5px #5f3b9020!important}
-#chat.room-open .msg.mine:has(.voiceMessageLayout){border-radius:22px 22px 7px 22px!important;background:#e2f6e8!important;border-color:#b7e8ca!important}
-#chat.room-open .msg .voicePlayer{border-radius:19px!important;background:transparent!important}
-#chat.room-open .msg .voicePlayButton{background:#7948c7!important;color:white!important;border-radius:50%!important;font-size:18px!important;box-shadow:0 2px 7px #7948c744!important;transition:transform .18s ease!important}
-#chat.room-open .msg .voicePlayButton:active{transform:scale(.94)}
-#chat.room-open .msg .voiceWaveform{accent-color:#7948c7!important}
-#chat.room-open .msg .voiceWaveform>*{border-radius:5px!important}
-#chat.room-open .msg .voiceSpeedButton{border-radius:16px!important;background:#7948c71c!important;color:#6034aa!important;font-weight:800!important;padding:2px 5px!important}
-#chat.room-open .msg .voicePlayerMeta{font-size:12px!important;color:#625474!important}
-#chat.room-open .msg .voiceMessageAvatar{border:2px solid #aa81e6!important;box-shadow:0 0 0 2px #ffffff99!important}
-@media(prefers-reduced-motion:reduce){#chat.room-open .msg .voicePlayButton{transition:none!important}}
+/* KLK Tube: compact player with real elapsed time and seek position. */
+#chat.room-open #messages .msg:has(.voiceMessageLayout){--tube-accent:#8c39ca;--tube-deep:#6533a7;--tube-bright:#dc78cf;--tube-edge:#ad83d4;--tube-ink:#645477;box-sizing:border-box;width:min(286px,86%)!important;max-width:86%!important;border-radius:15px!important;padding:5px 7px 4px!important;margin-top:3px!important;margin-bottom:3px!important;background:linear-gradient(145deg,#f7f0ff,#ede4fa)!important;border:1px solid #d8c8ef!important;box-shadow:0 1px 3px #523a781c!important}
+#chat.room-open #messages .msg.mine:has(.voiceMessageLayout){--tube-accent:#159b85;--tube-deep:#087869;--tube-bright:#77e4b9;--tube-edge:#78bcaa;--tube-ink:#366b61;background:linear-gradient(145deg,#edfbee,#dff5e6)!important;border-color:#bce4c8!important;margin-left:auto!important}
+#chat.room-open #messages .msg .voiceMessageLayout{width:100%!important;max-width:100%!important;gap:7px!important;padding:0!important;margin:0!important;min-width:0!important}
+#chat.room-open #messages .msg .voiceMessageAvatar{box-sizing:border-box;width:34px!important;height:34px!important;flex:0 0 34px!important;border-radius:9px!important;border:1.5px solid var(--tube-edge)!important;box-shadow:0 0 0 1px #fff!important;margin:0!important;object-fit:cover}
+#chat.room-open #messages .msg .voicePlayer{grid-template-columns:34px minmax(0,1fr) 32px!important;gap:5px!important;min-height:42px!important;padding:0!important;border-radius:0!important;background:transparent!important}
+#chat.room-open #messages .msg .voicePlayButton{position:relative;width:34px!important;height:34px!important;min-width:34px!important;border-radius:50%!important;margin:0!important;padding:0!important;border:2px solid var(--tube-edge)!important;background:radial-gradient(ellipse at 29% 17%,#ffffffb5 0%,transparent 35%),linear-gradient(155deg,var(--tube-bright),var(--tube-accent) 50%,var(--tube-deep))!important;color:#fff!important;font-size:15px!important;box-shadow:inset 0 0 0 1px #ffffffb0,0 1px 3px #0003!important;transition:transform .15s ease}
+#chat.room-open #messages .msg .voicePlayButton:active{transform:scale(.94)}
+#chat.room-open #messages .msg .voicePlayerMain{gap:2px!important;min-width:0}
+#chat.room-open #messages .msg .voiceWaveform{height:23px!important;min-height:23px!important;display:flex!important;flex-direction:column!important;align-items:stretch!important;justify-content:flex-end!important;gap:1px!important;position:relative;--voice-progress:0%}
+#chat.room-open #messages .msg .voiceTubeScale{height:11px;display:flex;justify-content:space-between;align-items:flex-start;position:relative;padding:0 1px 3px;color:var(--tube-ink);font:7px/1 system-ui;background:repeating-linear-gradient(90deg,var(--tube-edge) 0 1px,transparent 1px 4px) bottom/100% 3px no-repeat;white-space:nowrap;overflow:hidden}
+#chat.room-open #messages .msg .voiceTubeTrack{height:8px;flex:0 0 8px;position:relative;display:block;border:1px solid var(--tube-edge);border-radius:8px;background:linear-gradient(#b8c4cc,#fbffff 46%,#dce1e9 70%,#a7b2c0);box-shadow:inset 0 1px 2px #0002}
+#chat.room-open #messages .msg .voiceTubeFill{position:absolute;inset:0 auto 0 0;width:var(--voice-progress);border-radius:7px;background:linear-gradient(180deg,#ffffffa0,transparent 45%),linear-gradient(90deg,var(--tube-deep),var(--tube-accent),var(--tube-bright))}
+#chat.room-open #messages .msg .voiceTubeThumb{position:absolute;left:clamp(2px,var(--voice-progress),calc(100% - 2px));top:50%;transform:translate(-50%,-50%);width:6px;height:13px;border:1px solid var(--tube-deep);border-radius:5px;background:linear-gradient(#fff,var(--tube-bright) 50%,var(--tube-accent));box-shadow:0 1px 2px #0003}
+#chat.room-open #messages .msg .voiceSpeedButton{width:32px!important;min-width:32px!important;height:23px!important;border-radius:12px!important;border:1px solid var(--tube-edge)!important;background:linear-gradient(#fff,#eae5f4)!important;color:var(--tube-ink)!important;font-size:10px!important;font-weight:800!important;padding:0!important;margin:0!important;box-shadow:0 1px 2px #0001}
+#chat.room-open #messages .msg .voicePlayerMeta{font-size:10px!important;line-height:1!important;color:var(--tube-ink)!important;font-variant-numeric:tabular-nums;gap:2px!important}
+#chat.room-open #messages .msg:has(.voiceMessageLayout) .messageMeta{margin-top:1px!important;font-size:10px!important;line-height:1.1!important}
+@media(max-width:360px){#chat.room-open #messages .msg:has(.voiceMessageLayout){width:min(260px,88%)!important;max-width:88%!important;padding:4px 6px!important}#chat.room-open #messages .msg .voiceMessageAvatar{width:30px!important;height:30px!important;flex-basis:30px!important}#chat.room-open #messages .msg .voiceMessageLayout{gap:5px!important}#chat.room-open #messages .msg .voicePlayer{grid-template-columns:30px minmax(0,1fr) 30px!important;gap:4px!important}#chat.room-open #messages .msg .voicePlayButton{width:30px!important;height:30px!important;min-width:30px!important}#chat.room-open #messages .msg .voiceSpeedButton{width:30px!important;min-width:30px!important}}
+@media(prefers-reduced-motion:reduce){#chat.room-open #messages .msg .voicePlayButton{transition:none!important}}
 </style>
 <style id="klk-status-contacts-118">#statusesFeed .klkStatusSectionTitle{font-size:14px;font-weight:700;color:var(--klk-muted,#667781);margin:18px 5px 9px}#statusesFeed .statusCard{display:flex;align-items:center;gap:12px;padding:11px 8px;border-bottom:1px solid #88888818;cursor:pointer}#statusesFeed .statusAvatar{flex:0 0 54px;width:54px;height:54px;border:3px solid #25d366;border-radius:50%;overflow:hidden;display:grid;place-items:center}#statusesFeed .statusAvatar img{width:100%;height:100%;object-fit:cover;border-radius:50%}#statusesFeed .statusCardBody{flex:1;min-width:0}#statusesFeed .statusCardBody strong{font-size:16px}#statusesFeed .statusCardBody p{font-size:13px;margin-top:3px}</style>
 <style id="klk-groups-v145">
