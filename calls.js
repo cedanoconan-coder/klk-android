@@ -1006,7 +1006,7 @@
 
  window.klkGetPrivateCallContext=()=>callRef&&callState==="active"&&localStream&&klkPeerUid?{id:callRef.id,peerUid:klkPeerUid,mode:callMode,stream:localStream}:null;
  window.klkPrivateCallBusy=()=>!!(callRef||callStarting||incomingCall);
- window.klkCompleteGroupUpgrade=async callId=>{if(!callRef||callRef.id!==callId||callState!=="active")return false;const ref=callRef;try{await ref.update({status:"ended",endedAt:firebase.firestore.FieldValue.serverTimestamp(),updatedAt:firebase.firestore.FieldValue.serverTimestamp()});}catch(error){console.warn("No se pudo cerrar señal privada tras migración",error);return false;}if(callRef?.id===callId)cleanup();return true;};
+ window.klkCompleteGroupUpgrade=async callId=>{if(!callRef||callRef.id!==callId||!["active","ended"].includes(callState))return false;const ref=callRef,state=callState;cleanup();if(state==="active")ref.update({status:"ended",endedAt:firebase.firestore.FieldValue.serverTimestamp(),updatedAt:firebase.firestore.FieldValue.serverTimestamp()}).catch(error=>console.warn("Cierre de señal privada tras migración",error));return true;};
  window.klkStartCall=startCall;
  window.klkEndCallWith=async uid=>{
   if(incomingCall&&incomingCall.data&&incomingCall.data.callerUid===uid){await rejectCall();return true;}
