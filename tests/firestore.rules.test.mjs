@@ -475,3 +475,29 @@ test("estado dedicado: solo autor y contacto seleccionado; consultas y reaccione
   await assertFails(getDoc(doc(elegido,path)));
   await assertSucceeds(deleteDoc(doc(owner,path)));
 });
+
+
+test("vista única: solo el destinatario puede marcar una apertura, sin revertirla ni repetirla", async () => {
+  await seedConversation();
+  const cid = "member-1__member-2";
+  const path = "conversations/" + cid + "/messages/once-test";
+  const sender = testEnv.authenticatedContext("member-1").firestore();
+  const receiver = testEnv.authenticatedContext("member-2").firestore();
+  const outsider = testEnv.authenticatedContext("outsider").firestore();
+  const payload = {
+    type: "encrypted", uid: "member-1", encryptionVersion: 1, deviceId: "DEVICE1",
+    encryptedContent: {protocol:"klk-e2ee-v1",room_id:"!room:klk.local",event_type:"m.room.encrypted",content:{algorithm:"m.megolm.v1.aes-sha2",ciphertext:"opaque-ciphertext",sender_key:"opaque-sender-key"}},
+    attachmentStoragePath: "once/" + cid + "/member-1/once-test/12345678-1234-1234-1234-123456789abc.bin",
+    createdAt: serverTimestamp()
+  };
+  await assertSucceeds(setDoc(doc(sender,path),payload));
+  await assertFails(setDoc(doc(sender,path),{viewOnceOpenedAt:serverTimestamp()},{merge:true}));
+  await assertFails(setDoc(doc(outsider,path),{viewOnceOpenedAt:serverTimestamp()},{merge:true}));
+  await assertSucceeds(setDoc(doc(receiver,path),{viewOnceOpenedAt:serverTimestamp()},{merge:true}));
+  await assertFails(setDoc(doc(receiver,path),{viewOnceOpenedAt:serverTimestamp()},{merge:true}));
+  await assertFails(setDoc(doc(receiver,path),{viewOnceOpenedAt:null},{merge:true}));
+  await assertFails(setDoc(doc(sender,"conversations/"+cid+"/messages/wrong-id"),payload));
+  const regular="conversations/"+cid+"/messages/regular";
+  await assertSucceeds(setDoc(doc(sender,regular),{...payload,attachmentStoragePath:"dm/"+cid+"/member-1/normal.bin"}));
+  await assertFails(setDoc(doc(receiver,regular),{viewOnceOpenedAt:serverTimestamp()},{merge:true}));
+});
