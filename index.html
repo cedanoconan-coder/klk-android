@@ -1381,7 +1381,17 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),textarea,se
 #toolsPanel .klkFeatureGuide .klkHelpTopic[open]>summary:after{content:"⌃"}
 #toolsPanel .klkFeatureGuide .klkHelpTopic>p{margin:0;padding:0 12px 12px;color:var(--klk-muted,#53615d);font-size:13px;line-height:1.55}
 </style><style id="klk-chat-status-visible">#chat.room-open .composer{position:relative!important}#chat.room-open .composer #chatStatus{position:absolute;left:10px;right:10px;bottom:calc(100% + 4px);z-index:12;margin:0;padding:7px 10px;border:1px solid #d8e5df;border-radius:12px;background:#fff;color:#263238;font-size:13px;line-height:1.35;overflow-wrap:anywhere;box-shadow:0 2px 8px #0002;pointer-events:none}#chat.room-open .composer #chatStatus:empty{display:none!important}</style>
-<style id="klk-status-music-credit-css">#statusViewerContent [data-status-music-credit]{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:6px 12px;margin:8px auto 12px;color:#eee;font-size:12px;line-height:1.35;text-align:center}#statusViewerContent [data-status-music-credit] a{color:#e8c6ff;text-decoration:underline}</style></head>
+<style id="klk-status-music-credit-css">
+#statusViewerMeta .klkStatusMusicRow{display:flex;align-items:center;gap:8px;min-width:0;margin:6px 0 0;color:#fff}
+#statusViewerMeta .klkStatusMusicTrack{display:flex;align-items:center;gap:7px;min-width:0;max-width:100%;flex:0 1 auto;align-self:center;background:transparent;border:0;box-shadow:none;padding:2px 0;color:inherit;font:inherit;text-align:left}
+#statusViewerMeta .klkStatusMusicIcon{flex:none;font-size:14px;line-height:1}
+#statusViewerMeta .klkStatusMusicName{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:500;line-height:1.4}
+#statusViewerMeta .klkStatusMusicState{flex:none;font-size:11px;opacity:.7}
+#statusViewerMeta .klkStatusMusicInfo{flex:none;align-self:center;width:26px;height:26px;padding:0;border:0;border-radius:50%;background:#ffffff15;color:#eee;font-size:15px;line-height:1}
+#statusViewerMeta [data-status-music-credit]{margin:5px 0 0;padding:8px 10px;border-radius:8px;background:#ffffff12;color:#eee;font-size:12px;line-height:1.4;overflow-wrap:anywhere}
+#statusViewerMeta [data-status-music-credit][hidden]{display:none!important}
+#statusViewerMeta [data-status-music-credit] a{display:inline-block;margin:4px 12px 0 0;color:#e8c6ff;text-decoration:underline}
+</style></head>
 <body>
 
 <main>
@@ -4363,7 +4373,36 @@ $("sendAudio").onclick = async () => {
   $("statusViewerMeta").appendChild(strip);
   const box=$("statusViewerContent");box.querySelectorAll("audio,video").forEach(media=>{media.pause();media.removeAttribute("src");media.load()});box.replaceChildren();
   const musicSeconds=Number(item.musicDuration),hasMusic=!!item.musicUrl&&Number.isFinite(musicSeconds)&&musicSeconds>0;
-  if(hasMusic){klkViewerRemaining=Math.max(5000,Math.min(40000,musicSeconds*1000));const musicButton=document.createElement("button");musicButton.type="button";musicButton.dataset.statusTrack="";musicButton.textContent="♫ Reproducir música";musicButton.setAttribute("aria-label","Reproducir música: "+(item.musicName||"audio"));musicButton.title=item.musicName||"Música del estado";const musicAudio=document.createElement("audio");musicAudio.src=item.musicUrl;musicAudio.preload="auto";musicAudio.volume=item.type==="video"?.38:.8;musicAudio.style.display="none";const musicStart=Math.max(0,Number(item.musicStart)||0),musicEnd=musicStart+Math.min(40,musicSeconds);musicAudio.addEventListener("loadedmetadata",()=>{musicAudio.currentTime=Math.min(musicStart,Math.max(0,musicAudio.duration-.1));musicAudio.play().then(()=>{musicButton.textContent="♫ Música · Pausar"}).catch(()=>{musicButton.textContent="♫ Reproducir música"})},{once:true});musicAudio.addEventListener("timeupdate",()=>{if(musicAudio.currentTime>=musicEnd)musicAudio.pause()});musicAudio.addEventListener("play",()=>{musicButton.textContent="♫ Música · Pausar"});musicAudio.addEventListener("pause",()=>{musicButton.textContent="♫ Reproducir música"});musicButton.onclick=()=>{if(musicAudio.paused){if(musicAudio.currentTime<musicStart||musicAudio.currentTime>=musicEnd)musicAudio.currentTime=musicStart;musicAudio.play().catch(()=>{})}else musicAudio.pause()};box.append(musicButton,musicAudio);if(item.musicCredit){const credit=document.createElement("div");credit.dataset.statusMusicCredit="";const label=document.createElement("span");label.textContent=item.musicCredit+(item.musicChanges?" · "+item.musicChanges:"");credit.appendChild(label);if(item.musicSourceUrl){const source=document.createElement("a");source.href=item.musicSourceUrl;source.target="_blank";source.rel="noopener noreferrer";source.textContent="Fuente";credit.appendChild(source)}if(item.musicLicenseUrl){const license=document.createElement("a");license.href=item.musicLicenseUrl;license.target="_blank";license.rel="noopener noreferrer";license.textContent="Licencia CC BY 4.0";credit.appendChild(license)}box.appendChild(credit)}}
+  if(hasMusic){
+   klkViewerRemaining=Math.max(5000,Math.min(40000,musicSeconds*1000));
+   const musicRow=document.createElement("div");musicRow.className="klkStatusMusicRow";
+   const musicButton=document.createElement("button");musicButton.type="button";musicButton.dataset.statusTrack="";musicButton.className="klkStatusMusicTrack";
+   const trackName=String(item.musicCredit||item.musicName||"Música del estado").replace(/\.(mp3|m4a|aac|wav|ogg|opus|flac)$/i,"");
+   musicButton.title=trackName;
+   const note=document.createElement("span");note.className="klkStatusMusicIcon";note.textContent="♫";note.setAttribute("aria-hidden","true");
+   const name=document.createElement("span");name.className="klkStatusMusicName";name.textContent=trackName;
+   const state=document.createElement("span");state.className="klkStatusMusicState";state.setAttribute("aria-hidden","true");
+   musicButton.append(note,name,state);musicRow.appendChild(musicButton);
+   $("statusViewerMeta").insertBefore(musicRow,strip);
+   const musicAudio=document.createElement("audio");musicAudio.src=item.musicUrl;musicAudio.preload="auto";musicAudio.volume=item.type==="video"?.38:.8;musicAudio.style.display="none";
+   const musicStart=Math.max(0,Number(item.musicStart)||0),musicEnd=musicStart+Math.min(40,musicSeconds);
+   const updateMusicButton=()=>{const playing=!musicAudio.paused;state.textContent=playing?"Ⅱ":"▶";musicButton.setAttribute("aria-label",(playing?"Pausar música: ":"Reproducir música: ")+trackName);};
+   updateMusicButton();
+   musicAudio.addEventListener("loadedmetadata",()=>{musicAudio.currentTime=Math.min(musicStart,Math.max(0,musicAudio.duration-.1));musicAudio.play().catch(updateMusicButton)},{once:true});
+   musicAudio.addEventListener("timeupdate",()=>{if(musicAudio.currentTime>=musicEnd)musicAudio.pause()});
+   musicAudio.addEventListener("play",updateMusicButton);musicAudio.addEventListener("pause",updateMusicButton);musicAudio.addEventListener("ended",updateMusicButton);
+   musicButton.onclick=()=>{if(musicAudio.paused){if(musicAudio.currentTime<musicStart||musicAudio.currentTime>=musicEnd)musicAudio.currentTime=musicStart;musicAudio.play().catch(updateMusicButton)}else musicAudio.pause()};
+   box.appendChild(musicAudio);
+   if(item.musicCredit||item.musicSourceUrl||item.musicLicenseUrl||item.musicChanges){
+    const credit=document.createElement("div");credit.dataset.statusMusicCredit="";credit.hidden=true;credit.id="klkStatusTrackCredit";
+    const label=document.createElement("span");label.textContent=trackName+(item.musicChanges?" · "+item.musicChanges:"");credit.appendChild(label);
+    if(item.musicSourceUrl){const source=document.createElement("a");source.href=item.musicSourceUrl;source.target="_blank";source.rel="noopener noreferrer";source.textContent="Fuente";credit.appendChild(source)}
+    if(item.musicLicenseUrl){const license=document.createElement("a");license.href=item.musicLicenseUrl;license.target="_blank";license.rel="noopener noreferrer";license.textContent="Licencia CC BY 4.0";credit.appendChild(license)}
+    const info=document.createElement("button");info.type="button";info.className="klkStatusMusicInfo";info.textContent="ⓘ";info.setAttribute("aria-label","Créditos y licencia de la música");info.setAttribute("aria-controls",credit.id);info.setAttribute("aria-expanded","false");
+    info.onclick=()=>{credit.hidden=!credit.hidden;info.setAttribute("aria-expanded",String(!credit.hidden));if(credit.hidden)klkResumeViewer();else klkPauseViewer();};
+    musicRow.appendChild(info);$("statusViewerMeta").insertBefore(credit,strip);
+   }
+  }
   if(item.type==="video"&&(item.storagePath||item.url)){
    const video=document.createElement("video");video.controls=true;video.autoplay=true;video.volume=.78;video.playsInline=true;video.preload="metadata";video.style.cssText="max-width:100%;max-height:58vh;object-fit:contain";
    const feedback=document.createElement("p");feedback.className="statusViewerText";feedback.textContent="Cargando video…";
