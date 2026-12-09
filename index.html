@@ -1861,7 +1861,7 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
 <div id="biometricLock" role="dialog" aria-modal="true" aria-label="Desbloquear Klk" style="display:none;position:fixed;z-index:1000;inset:0;background:#f7faf8;color:#15211d;align-items:center;justify-content:center;padding:24px;text-align:center"><div style="width:min(100%,360px);padding:26px;background:#fff;border-radius:22px;box-shadow:0 12px 40px #0002"><div style="font-size:48px">🔐</div><h2>Klk está bloqueado</h2><p class="hint">Confirma tu identidad con la huella, rostro o método seguro configurado en tu teléfono.</p><button id="unlockBiometric" type="button">Desbloquear Klk</button><p id="biometricLockStatus" class="hint" role="status" aria-live="polite"></p></div></div>
 <div id="statusViewer" class="statusViewer" role="dialog" aria-modal="true" aria-label="Ver estado"><div id="statusViewerMeta"></div><div id="statusViewerContent"></div><button id="closeStatusViewer" type="button">Cerrar</button></div>
 <script src="./navigation.js"></script>
-<script src="./android-back-navigation.js?v=4"></script>
+<script src="./android-back-navigation.js?v=5"></script>
 
 <script>
 /* Diagnóstico temporal visible: identifica errores que detienen los controles de KLK. */
@@ -3414,8 +3414,8 @@ document.getElementById("klkDataReset")?.addEventListener("click",()=>{if(auth?.
 window.klkResolveProfilePhoto = (path) => getMediaUrl(path); const mediaUrlPending = new Map();
 const mediaUrlRetryAfter = new Map();
 async function getMediaUrl(path, conversationId = null, statusId = null, forceRefresh = false) {
- if (!path) return "";
- const key = String(conversationId || "") + "|" + (statusId ? "status:"+statusId+"|" : "") + path;
+ const mediaUser=auth?.currentUser;if (!path || !mediaUser) return "";
+ const key = mediaUser.uid + "|" + String(conversationId || "") + "|" + (statusId ? "status:"+statusId+"|" : "") + path;
  if(forceRefresh)mediaUrlCache.delete(key);
  const cached = mediaUrlCache.get(key);
  if (cached && cached.expiresAt > Date.now() + 60000) return cached.url;
@@ -3423,8 +3423,8 @@ async function getMediaUrl(path, conversationId = null, statusId = null, forceRe
  if (retryAfter > Date.now()) throw new Error("Servicio de archivos temporalmente limitado. Inténtalo de nuevo en unos minutos.");
  if (mediaUrlPending.has(key)) return mediaUrlPending.get(key);
  const pending = (async () => {
-  const user = auth && auth.currentUser;
-  if (!user) return "";
+  const user=mediaUser;
+  if(auth?.currentUser?.uid!==user.uid)return "";
   const idToken = await user.getIdToken();
   const response = await fetch(SUPABASE_URL + "/functions/v1/media", {
    method: "POST",
@@ -3438,6 +3438,7 @@ async function getMediaUrl(path, conversationId = null, statusId = null, forceRe
    else if (response.status === 403) mediaUrlRetryAfter.set(key, Date.now() + 30000);
    throw new Error(result.error || "No se pudo abrir el archivo multimedia.");
   }
+  if(auth?.currentUser?.uid!==user.uid)return "";
   mediaUrlRetryAfter.delete(key);
   mediaUrlCache.set(key, { url: result.signedUrl, expiresAt: Date.now() + Number(result.expiresIn || 3600) * 1000 });
   return result.signedUrl;
@@ -4380,7 +4381,7 @@ $("sendAudio").onclick = async () => {
 (()=>{const $=id=>document.getElementById(id);const expiryMs=86400000;
  const composer=$("statusComposer"),searchWrap=$("statusSearchWrap"),searchInput=$("statusSearchInput");
  function openStatusComposer(focusText=false){if(!composer)return;composer.hidden=false;if(focusText)setTimeout(()=>$("statusText")?.focus(),60);composer.scrollIntoView({behavior:"smooth",block:"nearest"});}
- function closeStatusComposer(){if(composer)composer.hidden=true;window.klkStatusMusicReset?.();}
+ function closeStatusComposer(){if(composer)composer.hidden=true;window.klkStatusMusicReset?.();resetPrivacy();}
  $("closeStatusComposer")?.addEventListener("click",closeStatusComposer);
  document.querySelectorAll("[data-home-tab],.bottomNav button,.homeNav button").forEach(tab=>tab.addEventListener("click",()=>{if(!tab.closest("#statusComposer"))closeStatusComposer();}));
  $("addStatusButton")?.addEventListener("click",()=>openStatusComposer(true));
