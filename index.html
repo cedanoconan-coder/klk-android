@@ -3919,7 +3919,7 @@ updateStickerPicker();
 
 function closeStickersPanel(){if(!stickersPanel||!stickersToggle)return;stickersPanel.classList.remove("open");stickersPanel.setAttribute("aria-hidden","true");stickersToggle.setAttribute("aria-expanded","false");}
 stickersToggle.addEventListener("click",()=>{closeAttachmentPanel();const opening=!stickersPanel.classList.contains("open");if(opening){activeStickerMode="sticker";activeStickerCategory="recent";activeStickerPack="all";if(stickerSearch)stickerSearch.value="";updateStickerPicker();stickersPanel.classList.add("open");stickersPanel.setAttribute("aria-hidden","false");stickersToggle.setAttribute("aria-expanded","true");$("message").blur();}else closeStickersPanel();});
-stickersPanel.addEventListener("click",async event=>{const emoji=event.target.closest("[data-emoji]");if(emoji){const input=$("message"),value=emoji.dataset.emoji,start=input.selectionStart??input.value.length,end=input.selectionEnd??input.value.length;input.value=input.value.slice(0,start)+value+input.value.slice(end);const cursor=start+value.length;input.setSelectionRange(cursor,cursor);input.dispatchEvent(new Event("input",{bubbles:true}));closeStickersPanel();input.focus({preventScroll:true});return;}const choice=event.target.closest("[data-sticker]");if(!choice)return;const sticker=choice.dataset.sticker,user=auth&&auth.currentUser;if(!user||!activeConversationId){$("chatStatus").textContent="Abre una conversación para enviar stickers.";return;}if(sending)return;const conversationId=activeConversationId;sending=true;stickersPanel.querySelectorAll("button").forEach(button=>button.disabled=true);$("chatStatus").textContent="Enviando sticker...";try{const stickerPayload={type:"sticker",text:sticker};const encrypted=await klkEncryptDmMessage(conversationId,stickerPayload);if(!encrypted||encrypted.type!=="encrypted")throw new Error("El cifrado no preparó el sticker; no se envió texto claro.");const sent=await messagesCollection().add({...encrypted,createdAt:firebase.firestore.FieldValue.serverTimestamp()});void sendKlkPushForMessage(conversationId,sent.id);$("chatStatus").textContent="Sticker enviado.";closeStickersPanel();}catch(error){showError("chatStatus",error);}finally{sending=false;stickersPanel.querySelectorAll("button").forEach(button=>button.disabled=false);syncComposerMode();}});
+stickersPanel.addEventListener("click",async event=>{const emoji=event.target.closest("[data-emoji]");if(emoji){const input=$("message"),value=emoji.dataset.emoji,start=input.selectionStart??input.value.length,end=input.selectionEnd??input.value.length;input.value=input.value.slice(0,start)+value+input.value.slice(end);const cursor=start+value.length;input.setSelectionRange(cursor,cursor);input.dispatchEvent(new Event("input",{bubbles:true}));closeStickersPanel();input.focus({preventScroll:true});return;}const choice=event.target.closest("[data-sticker]");if(!choice)return;const sticker=choice.dataset.sticker,user=auth&&auth.currentUser;if(!user||!activeConversationId){$("chatStatus").textContent="Abre una conversación para enviar stickers.";return;}if(sending)return;const conversationId=activeConversationId;sending=true;stickersPanel.querySelectorAll("button").forEach(button=>button.disabled=true);$("chatStatus").textContent="";try{const stickerPayload={type:"sticker",text:sticker};const encrypted=await klkEncryptDmMessage(conversationId,stickerPayload);if(!encrypted||encrypted.type!=="encrypted")throw new Error("El cifrado no preparó el sticker; no se envió texto claro.");const sent=await messagesCollection().add({...encrypted,createdAt:firebase.firestore.FieldValue.serverTimestamp()});void sendKlkPushForMessage(conversationId,sent.id);$("chatStatus").textContent="";closeStickersPanel();}catch(error){showError("chatStatus",error);}finally{sending=false;stickersPanel.querySelectorAll("button").forEach(button=>button.disabled=false);syncComposerMode();}});
 $("message").addEventListener("focus",()=>{closeStickersPanel();closeAttachmentPanel();});
 async function compressImage(file) {
  if (!file || !file.type.startsWith("image/") || file.type === "image/gif" || file.size < 350 * 1024) return file;
@@ -3974,7 +3974,7 @@ async function uploadMedia(file, type, durationSeconds = null, options = {}) {
  if (type === "audio" && !detectedMime.startsWith("audio/")) { $("chatStatus").textContent = "No se pudo reconocer el formato del audio."; return; }
  if(type==="file" && file.size>20*1024*1024){$("chatStatus").textContent="El documento no puede superar 20 MB.";return;}
  sending = true;
- $("chatStatus").textContent = type === "image" ? "Optimizando foto..." : type==="audio"?"Preparando audio...":isVideo?"Preparando video...":"Preparando documento...";
+ $("chatStatus").textContent = "";
  syncComposerMode(); $("pickPhoto").disabled = true; $("takePhoto").disabled = true; $("recordAudio").disabled = true; $("sendAudio").disabled = true;
  try {
   let uploadFile = type === "image" && !isSticker ? await compressImage(normalizedFile) : normalizedFile;
@@ -3998,7 +3998,7 @@ async function uploadMedia(file, type, durationSeconds = null, options = {}) {
   });
   const signed = await response.json().catch(() => ({}));
   if (!response.ok || !signed.path || !signed.token) throw new Error(signed.error || "No se pudo preparar la carga en Supabase.");
-  $("chatStatus").textContent = type === "image" ? "Subiendo foto..." : type==="audio"?"Subiendo audio...":isVideo?"Subiendo video...":"Subiendo documento...";
+  $("chatStatus").textContent = "";
   const { error: uploadError } = await getSupabaseClient().storage.from("Chat-media").uploadToSignedUrl(signed.path, signed.token, uploadFile, { contentType: mimeType });
   if (uploadError) throw uploadError;
   klkRecordDataUsage("uploads",uploadFile.size);klkRecordDataUsage("files",1);
@@ -4011,7 +4011,7 @@ async function uploadMedia(file, type, durationSeconds = null, options = {}) {
    });
   if(type==="audio")void playVoiceFeedbackSound("sent");
   await sendKlkPushForMessage(activeConversationId,sentMessage.id);
-  $("chatStatus").textContent = type === "image" ? "Foto enviada." : type==="file"?(isVideo?"Video enviado.":"Documento enviado."):"Audio enviado.";
+  $("chatStatus").textContent = "";
   return sentMessage.id;
  } catch(error) {
   console.error("Error al enviar archivo:", error);
@@ -4113,9 +4113,9 @@ async function startVoiceHold() {
    if(!blob.size){$("recordStatus").textContent="No se capturó audio. Mantén presionado un poco más.";return;}
    const ext=type.includes("mp4")?"m4a":"webm";
    const voiceFile=new File([blob],"nota-de-voz."+ext,{type});
-   $("recordStatus").textContent="Enviando nota de voz ("+formatVoiceTime(seconds)+")…";
+   $("recordStatus").textContent="";
    try { await uploadMedia(voiceFile,"audio",seconds); audioBlob=null; } catch(error) { audioBlob=blob; $("sendAudio").disabled=false; $("recordStatus").textContent="Audio no enviado. Reintenta con internet."; return; }
-   if($("chatStatus").textContent)$("recordStatus").textContent=$("chatStatus").textContent;
+   $("recordStatus").textContent="";
   };
   recorder.start(250);
   void klkPublishActivity("recording");
