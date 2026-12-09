@@ -1402,7 +1402,13 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),textarea,se
 .klkForwardCheck{margin-left:auto;flex:0 0 23px;width:23px;height:23px;display:grid;place-items:center;border:1.5px solid #c7bfd2;border-radius:50%;color:transparent;font-size:14px}.klkForwardContact[aria-pressed=true] .klkForwardCheck{background:#8738da;border-color:#8738da;color:#fff}
 .klkForwardSheet footer{border-top:1px solid #eee8f2;padding-top:9px;justify-content:space-between}.klkForwardSheet footer button{width:49px;height:49px;margin:0;padding:0;border:0;border-radius:50%;background:#8738da;color:#fff;font-size:24px}.klkForwardSheet footer button:disabled{opacity:.35}.klkForwardEmpty{padding:14px;color:#77717e}
 </style>
-</head>
+<style id="klk-view-once-css">
+#klkViewOnceToggle{width:100%;margin:4px 0 10px;padding:9px 12px;border:1px solid #d8c5ef;border-radius:14px;background:#f3ebfa;color:#6833a3;text-align:center;font-weight:650}
+#klkViewOnceToggle[aria-pressed=true]{background:#8738da;color:white;border-color:#8738da}
+.klkOnceBubble{border:0;background:transparent;color:inherit;font-size:15px;font-weight:650;width:auto;margin:0;padding:8px 12px}.klkOnceBubble:disabled{opacity:.7}
+.klkOnceViewer{position:fixed;inset:0;z-index:2147483640;background:#09090d;display:flex;align-items:center;justify-content:center;padding:12px;box-sizing:border-box;user-select:none;-webkit-touch-callout:none}
+.klkOnceViewer img,.klkOnceViewer video{max-width:100%;max-height:90dvh;object-fit:contain}.klkOnceViewer audio{max-width:100%}.klkOnceViewer>button{position:absolute;top:calc(12px + env(safe-area-inset-top,0px));right:12px;width:44px;height:44px;border-radius:50%;background:#ffffff30;color:white;font-size:26px;padding:0;margin:0;z-index:1}
+</style></head>
 <body>
 
 <main>
@@ -1723,6 +1729,7 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
 <section id="attachmentPanel" aria-label="Compartir archivos" aria-hidden="true">
  <div class="klkAttachmentDragHandle" role="button" tabindex="0" aria-label="Desliza hacia abajo para cerrar archivos adjuntos"><span></span></div>
  <div class="attachmentPanelHead">Compartir en klk</div>
+ <button type="button" id="klkViewOnceToggle" aria-pressed="false" title="Solo para fotos, videos y audio"><span>①</span> Ver una sola vez</button>
  <div class="attachmentGrid">
   <button id="shareGallery" type="button" aria-label="Fotos y videos"><span class="attachmentIcon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9" r="1.5"/><path d="m21 15-5-5L5 20"/></svg></span><small>Fotos</small></button>
   <button id="shareDocument" type="button" aria-label="Documento"><span class="attachmentIcon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h8"/></svg></span><small>Documento</small></button>
@@ -3603,7 +3610,7 @@ function loadMessages() {
   const changes = snapshot.docChanges();
   if (window.klkNotificationsReady) changes.filter(change => change.type === "added").forEach(change => {const raw=change.doc.data();window.klkNotifyIncoming&&window.klkNotifyIncoming(raw.type==="encrypted"?{type:"text",text:"Nuevo mensaje cifrado",uid:raw.uid,createdAt:raw.createdAt}:raw,change.doc.id);});
   else window.klkNotificationsReady = true;
-  const renderFingerprint=snapshot.docs.map(doc=>{const data=doc.data({serverTimestamps:"estimate"});const deleted=Array.isArray(data.deletedFor)&&auth?.currentUser&&data.deletedFor.includes(auth.currentUser.uid);return doc.id+":"+(deleted?"deleted":"visible")}).join("\n");
+  const renderFingerprint=snapshot.docs.map(doc=>{const data=doc.data({serverTimestamps:"estimate"});const deleted=Array.isArray(data.deletedFor)&&auth?.currentUser&&data.deletedFor.includes(auth.currentUser.uid);return doc.id+":"+(deleted?"deleted":"visible")+":"+(data.viewOnceOpenedAt?"opened":"")}).join("\n");
   if(lastRenderedFingerprint===renderFingerprint){
    const pane=$("messages");
    const messageElements=new Map(Array.from(pane.querySelectorAll(".msg[data-message-id]"),node=>[node.dataset.messageId,node]));
@@ -3677,6 +3684,13 @@ function loadMessages() {
    let preserveSlot=false;
    try {
    const rawMessageData=doc.data({serverTimestamps:"estimate"});
+   if(String(rawMessageData.attachmentStoragePath||"").startsWith("once/")){
+    const own=rawMessageData.uid===auth.currentUser?.uid,item=document.createElement("div"),button=document.createElement("button"),meta=document.createElement("div"),time=document.createElement("time");
+    item.className="msg"+(own?" mine":"");item.dataset.messageId=doc.id;
+    button.type="button";button.className="klkOnceBubble";button.textContent=rawMessageData.viewOnceOpenedAt?"① Abierto":own?"① Archivo de una sola vista":"① Abrir archivo";
+    button.disabled=own||!!rawMessageData.viewOnceOpenedAt;button.onclick=()=>klkOpenViewOnce(doc,rawMessageData,conversationId,button);
+    time.textContent=formatMessageTime(rawMessageData.createdAt);meta.className="messageMeta";meta.append(time);item.append(button,meta);renderedMessages.append(item);continue;
+   }
    let data=rawMessageData;
    const isEncryptedMessage=rawMessageData.type==="encrypted";
    const encryptedFingerprint=isEncryptedMessage?JSON.stringify({uid:rawMessageData.uid,deviceId:rawMessageData.deviceId,encryptionVersion:rawMessageData.encryptionVersion,encryptedContent:rawMessageData.encryptedContent,attachmentStoragePath:rawMessageData.attachmentStoragePath}):"";
@@ -4155,6 +4169,34 @@ function getMediaMimeType(file){
  const byExtension={jpg:"image/jpeg",jpeg:"image/jpeg",png:"image/png",gif:"image/gif",webp:"image/webp",heic:"image/heic",heif:"image/heif",mp4:"video/mp4",m4v:"video/x-m4v",mov:"video/quicktime",webm:"video/webm","3gp":"video/3gpp",mp3:"audio/mpeg",m4a:"audio/mp4",aac:"audio/aac",wav:"audio/wav",ogg:"audio/ogg",opus:"audio/ogg",pdf:"application/pdf",txt:"text/plain",csv:"text/csv",doc:"application/msword",docx:"application/vnd.openxmlformats-officedocument.wordprocessingml.document",xls:"application/vnd.ms-excel",xlsx:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",ppt:"application/vnd.ms-powerpoint",pptx:"application/vnd.openxmlformats-officedocument.presentationml.presentation",zip:"application/zip"};
  return (!declared||declared==="application/octet-stream")?(byExtension[extension]||declared||"application/octet-stream"):declared;
 }
+let klkViewOnceForConversation=null;
+function klkSetViewOnce(enabled){klkViewOnceForConversation=enabled?activeConversationId:null;const b=$("klkViewOnceToggle");if(b)b.setAttribute("aria-pressed",String(!!klkViewOnceForConversation));}
+$("klkViewOnceToggle")?.addEventListener("click",()=>klkSetViewOnce(klkViewOnceForConversation!==activeConversationId));
+async function klkViewOnceRequest(user,body){const token=await user.getIdToken();return fetch(SUPABASE_URL+"/functions/v1/media",{method:"POST",headers:{"Content-Type":"application/json","apikey":SUPABASE_PUBLISHABLE_KEY,"Authorization":"Bearer "+token},body:JSON.stringify(body),cache:"no-store"});}
+async function klkOpenViewOnce(doc,raw,conversationId,button){
+ if(button.disabled||!auth?.currentUser||raw.uid===auth.currentUser.uid||raw.viewOnceOpenedAt)return;
+ const user=auth.currentUser;button.disabled=true;let consumed=false;
+ try{
+  const {engine}=await klkPrepareDmE2EE(conversationId);
+  if(auth.currentUser?.uid!==user.uid||activeConversationId!==conversationId)throw Error("El chat cambió.");
+  const response=await klkViewOnceRequest(user,{action:"open-view-once",conversationId,messageId:doc.id});
+  if(!response.ok){const info=await response.json().catch(()=>({}));throw Error(info.error||"No se pudo abrir el archivo.");}
+  consumed=true;button.textContent="① Abierto";
+  const ciphertext=await response.blob(),decoded=await engine.decryptAttachment({scope:{scopeType:"dm",scopeId:conversationId},senderUid:raw.uid,encryptedContent:raw.encryptedContent?.content,ciphertext,eventId:doc.id,originServerTs:raw.createdAt?.toMillis?.()||Date.now()});
+  if(decoded.senderDevice&&String(decoded.senderDevice)!==raw.deviceId)throw Error("La identidad del dispositivo no coincide.");
+  if(auth.currentUser?.uid!==user.uid||activeConversationId!==conversationId||document.hidden)return;
+  const mime=decoded.metadata.mimeType||"",tag=mime.startsWith("image/")?"img":mime.startsWith("video/")?"video":mime.startsWith("audio/")?"audio":null;
+  if(!tag)throw Error("Este formato no tiene vista protegida.");
+  const url=URL.createObjectURL(decoded.blob),overlay=document.createElement("div"),media=document.createElement(tag),close=document.createElement("button");
+  overlay.className="klkOnceViewer";overlay.setAttribute("role","dialog");overlay.setAttribute("aria-modal","true");overlay.setAttribute("aria-label","Archivo de una sola vista");
+  close.type="button";close.textContent="×";close.setAttribute("aria-label","Cerrar archivo");media.src=url;media.draggable=false;
+  if(tag!=="img"){media.controls=true;media.playsInline=true;media.controlsList="nodownload noremoteplayback";media.disablePictureInPicture=true;}
+  function finish(){if(tag!=="img")media.pause();media.removeAttribute("src");URL.revokeObjectURL(url);overlay.remove();document.removeEventListener("visibilitychange",hidden);document.removeEventListener("keydown",key);}
+  function hidden(){if(document.hidden)finish()}function key(e){if(e.key==="Escape")finish()}
+  overlay.addEventListener("contextmenu",e=>e.preventDefault());close.onclick=finish;overlay.append(close,media);document.body.append(overlay);document.addEventListener("visibilitychange",hidden);document.addEventListener("keydown",key);
+ }catch(error){$("chatStatus").textContent=error.message||"No se pudo abrir el archivo.";}
+ finally{if(!consumed)button.disabled=false;}
+}
 async function uploadMedia(file, type, durationSeconds = null, options = {}) {
  const user = auth && auth.currentUser;
  if (!user || !activeConversationId) { throw new Error("Abre una conversación privada antes de compartir archivos."); }
@@ -4162,14 +4204,17 @@ async function uploadMedia(file, type, durationSeconds = null, options = {}) {
  if (sending) throw new Error("Espera a que termine el envío anterior.");
  const conversationId=activeConversationId;
  const isSticker=options&&options.isSticker===true;
+ const viewOnce=!isSticker&&klkViewOnceForConversation===conversationId;klkSetViewOnce(false);
  const detectedMime=getMediaMimeType(file);
+ if(viewOnce&&!/^(image|audio|video)\//i.test(detectedMime))throw Error("La vista única admite fotos, videos y audio. Envía otros documentos en modo normal.");
+ if(viewOnce){const ready=await klkViewOnceRequest(user,{action:"view-once-capability"});const data=await ready.json().catch(()=>({}));if(!ready.ok||data.viewOnce!==true)throw Error("La vista única aún no está disponible en el servidor. No se envió el archivo.");}
  const normalizedFile=file.type===detectedMime?file:new File([file],file.name||"archivo",{type:detectedMime,lastModified:file.lastModified||Date.now()});
  const isVideo = type === "file" && detectedMime.startsWith("video/");
  if (type === "image" && !detectedMime.startsWith("image/")) { $("chatStatus").textContent = "Selecciona un archivo de imagen."; return; }
  if (type === "audio" && !detectedMime.startsWith("audio/")) { $("chatStatus").textContent = "No se pudo reconocer el formato del audio."; return; }
  if(type==="file" && file.size>20*1024*1024){$("chatStatus").textContent="El documento no puede superar 20 MB.";return;}
  const messageRef=db.collection("conversations").doc(conversationId).collection("messages").doc();
- const pending=klkShowPendingMedia(messageRef.id,conversationId,user.uid,normalizedFile,type,durationSeconds);
+ const pending=viewOnce?null:klkShowPendingMedia(messageRef.id,conversationId,user.uid,normalizedFile,type,durationSeconds);
  sending = true;
  $("chatStatus").textContent = "";
  syncComposerMode(); $("pickPhoto").disabled = true; $("takePhoto").disabled = true; $("recordAudio").disabled = true; $("sendAudio").disabled = true;
@@ -4192,10 +4237,11 @@ async function uploadMedia(file, type, durationSeconds = null, options = {}) {
   const response = await fetch(SUPABASE_URL + "/functions/v1/media", {
    method: "POST",
    headers: { "Content-Type": "application/json", "apikey": SUPABASE_PUBLISHABLE_KEY, "Authorization": "Bearer " + idToken },
-   body: JSON.stringify({ action: "create-upload", type: encryptedAttachment ? "file" : type, size: uploadFile.size, mimeType, conversationId, encrypted:true })
+   body: JSON.stringify({ action: "create-upload", type: encryptedAttachment ? "file" : type, size: uploadFile.size, mimeType, conversationId, encrypted:true, ...(viewOnce?{viewOnce:true,messageId:messageRef.id}:{}) })
   });
   const signed = await response.json().catch(() => ({}));
   if (!response.ok || !signed.path || !signed.token) throw new Error(signed.error || "No se pudo preparar la carga en Supabase.");
+  if(viewOnce&&!signed.path.startsWith("once/"+conversationId+"/"+user.uid+"/"+messageRef.id+"/"))throw Error("El servidor no confirmó la protección de una sola vista.");
   $("chatStatus").textContent = "";
   const { error: uploadError } = await getSupabaseClient().storage.from("Chat-media").uploadToSignedUrl(signed.path, signed.token, uploadFile, { contentType: mimeType });
   if (uploadError) throw uploadError;

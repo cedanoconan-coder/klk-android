@@ -471,7 +471,8 @@ service cloud.firestore {
             && request.resource.data.keys().hasAll(['type','uid','createdAt','encryptionVersion','encryptedContent','deviceId'])
             && (!request.resource.data.keys().hasAny(['attachmentStoragePath'])
               || (request.resource.data.attachmentStoragePath is string
-                && request.resource.data.attachmentStoragePath.matches('dm/' + conversationId + '/[^/]+/[^/]+')
+                && (request.resource.data.attachmentStoragePath.matches('dm/' + conversationId + '/[^/]+/[^/]+')
+                  || request.resource.data.attachmentStoragePath.matches('once/' + conversationId + '/' + request.auth.uid + '/' + messageId + '/[^/]+'))
                 && request.resource.data.attachmentStoragePath.size() <= 512))
             && request.resource.data.type == 'encrypted'
             && request.resource.data.uid == request.auth.uid
@@ -561,6 +562,13 @@ service cloud.firestore {
         // El destinatario puede marcar como leídos los mensajes del otro miembro.
         allow update: if isConversationMember(conversationId)
           && (
+            (resource.data.uid != request.auth.uid
+              && resource.data.type == 'encrypted'
+              && resource.data.get('attachmentStoragePath', '').matches('once/' + conversationId + '/' + resource.data.uid + '/' + messageId + '/[^/]+')
+              && !resource.data.keys().hasAny(['viewOnceOpenedAt'])
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['viewOnceOpenedAt'])
+              && request.resource.data.viewOnceOpenedAt == request.time)
+            ||
             (resource.data.uid != request.auth.uid
               && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readBy'])
               && request.resource.data.readBy is list

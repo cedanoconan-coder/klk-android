@@ -134,7 +134,7 @@ Deno.serve(async (request) => {
   const authHeader = request.headers.get("Authorization") ?? "";
   const firebaseToken = authHeader.startsWith("Bearer ") ? authHeader.slice(7) : "";
 
-  let body: { action?: string; type?: string; size?: number; mimeType?: string; path?: string; conversationId?: string; statusId?: string; encrypted?: boolean };
+  let body: { action?: string; type?: string; size?: number; mimeType?: string; path?: string; conversationId?: string; statusId?: string; encrypted?: boolean; viewOnce?: boolean; messageId?: string };
   try {
     body = await request.json();
   } catch {
@@ -143,6 +143,8 @@ Deno.serve(async (request) => {
 
   // Authenticated, read-only readiness check for private status attachments.
   if (body.action === "status-privacy-capability") return reply(200, { restrictedStatuses: true, version: 1 });
+
+  if (body.action === "view-once-capability") return reply(200, { viewOnce: true, version: 1 });
 
   const admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, {
     auth: { persistSession: false, autoRefreshToken: false },
@@ -188,7 +190,10 @@ Deno.serve(async (request) => {
       if (body.encrypted === true && (consentCount !== members.length || type !== "file" || mimeType !== "application/octet-stream")) {
         return reply(400, { error: "La solicitud de archivo cifrado no coincide con la seguridad de la conversación." });
       }
-      path = `dm/${body.conversationId}/${uid}/${crypto.randomUUID()}.${extension}`;
+      if (body.viewOnce === true) {
+        if (body.encrypted !== true || !/^[A-Za-z0-9_-]{1,128}$/.test(body.messageId ?? "")) return reply(400, { error: "Archivo de una sola vista no válido." });
+        path = `once/${body.conversationId}/${uid}/${body.messageId}/${crypto.randomUUID()}.bin`;
+      } else path = `dm/${body.conversationId}/${uid}/${crypto.randomUUID()}.${extension}`;
     } else {
       path = `${uid}/${crypto.randomUUID()}.${extension}`;
     }
@@ -200,8 +205,30 @@ Deno.serve(async (request) => {
     return reply(200, { path, token: data.token, bucket: BUCKET, mimeType });
   }
 
+  if (body.action === "open-view-once") {
+    const cid = body.conversationId ?? "", mid = body.messageId ?? "";
+    if (!/^[A-Za-z0-9_-]{1,256}$/.test(cid) || !/^[A-Za-z0-9_-]{1,128}$/.test(mid)) return reply(400, { error: "Mensaje no válido." });
+    if (!(await verifyConversationMember(cid, firebaseToken, uid))) return reply(403, { error: "Sin acceso al chat." });
+    const root = `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents`;
+    const name = `projects/${PROJECT_ID}/databases/(default)/documents/conversations/${cid}/messages/${mid}`;
+    const headers = { Authorization: `Bearer ${firebaseToken}`, "Content-Type": "application/json" };
+    const result = await fetch(`${root}/conversations/${cid}/messages/${mid}`, { headers });
+    if (!result.ok) return reply(403, { error: "Mensaje no disponible." });
+    const document = await result.json(), fields = document.fields ?? {};
+    const sender = fields.uid?.stringValue, path = fields.attachmentStoragePath?.stringValue;
+    if (!sender || sender === uid || fields.type?.stringValue !== "encrypted" || typeof path !== "string" || !path.startsWith(`once/${cid}/${sender}/${mid}/`) || path.split("/").length !== 5 || !/^[A-Za-z0-9-]{36}[.]bin$/.test(path.split("/")[4])) return reply(403, { error: "No puedes abrir este archivo." });
+    if (fields.viewOnceOpenedAt || (fields.expiresAt?.timestampValue && Date.parse(fields.expiresAt.timestampValue) <= Date.now()) || fields.deletedFor?.arrayValue?.values?.some((v: {stringValue?: string}) => v.stringValue === uid)) return reply(410, { error: "Este archivo ya no está disponible." });
+    const { data: ciphertext, error } = await admin.storage.from(BUCKET).download(path);
+    if (error || !ciphertext) return reply(404, { error: "Archivo no disponible." });
+    const claim = await fetch(root + ":commit", { method: "POST", headers, body: JSON.stringify({ writes: [{ transform: { document: name, fieldTransforms: [{ fieldPath: "viewOnceOpenedAt", setToServerValue: "REQUEST_TIME" }] }, currentDocument: { updateTime: document.updateTime } }] }) });
+    if (!claim.ok) return reply(409, { error: "No se pudo reservar la única apertura. Comprueba si ya se abrió." });
+    await admin.storage.from(BUCKET).remove([path]).catch(() => {});
+    return new Response(ciphertext, { status: 200, headers: { ...corsHeaders, "Content-Type": "application/octet-stream", "Cache-Control": "no-store, private" } });
+  }
+
   if (body.action === "create-download-url") {
     const path = typeof body.path === "string" ? body.path : "";
+    if (path.startsWith("once/")) return reply(403, { error: "Este archivo solo se puede abrir una vez." });
     if (body.conversationId) {
       const members = await verifyConversationMember(body.conversationId, firebaseToken, uid);
       if (!members || !path.startsWith(`dm/${body.conversationId}/`) ||
