@@ -1391,7 +1391,18 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),textarea,se
 #statusViewerMeta [data-status-music-credit]{margin:5px 0 0;padding:8px 10px;border-radius:8px;background:#ffffff12;color:#eee;font-size:12px;line-height:1.4;overflow-wrap:anywhere}
 #statusViewerMeta [data-status-music-credit][hidden]{display:none!important}
 #statusViewerMeta [data-status-music-credit] a{display:inline-block;margin:4px 12px 0 0;color:#e8c6ff;text-decoration:underline}
-</style></head>
+</style><style id="klk-forward-contact-picker">
+.klkForwardOverlay{position:fixed;inset:0;z-index:2147483000;background:#10091a99;display:flex;align-items:flex-end;justify-content:center;padding:0;box-sizing:border-box}
+.klkForwardSheet{width:min(100%,520px);max-height:85dvh;min-height:260px;display:flex;flex-direction:column;box-sizing:border-box;background:#fff;color:#24202a;border-radius:24px 24px 0 0;padding:12px 16px calc(12px + env(safe-area-inset-bottom,0px));gap:10px;box-shadow:0 -8px 40px #0003}
+.klkForwardSheet header,.klkForwardSheet footer{display:flex;align-items:center;gap:12px;flex:none}.klkForwardSheet header>div{display:flex;flex-direction:column;gap:3px}.klkForwardSheet header strong{font-size:20px}.klkForwardSheet small,.klkForwardSheet footer span{color:#77717e;font-size:13px}
+.klkForwardSheet header button{width:44px;height:44px;margin:0;border:0;background:#f4effa;color:#7132be;border-radius:50%;font-size:30px;padding:0;line-height:1}
+.klkForwardSheet input{box-sizing:border-box;width:100%;margin:0;padding:12px 15px;border:0;border-radius:24px;background:#f2eff5;color:#25202a;font-size:16px}
+.klkForwardList{flex:1 1 auto;min-height:100px;overflow:auto;overscroll-behavior:contain}.klkForwardContact{display:flex;align-items:center;gap:12px;width:100%;min-height:62px;margin:0;padding:8px;border:0;background:#fff;color:#24202a;text-align:left;border-radius:14px;font-size:16px;font-weight:600}
+.klkForwardContact[hidden],.klkForwardEmpty[hidden]{display:none!important}.klkForwardContact[aria-pressed=true]{background:#f4eaff}.klkForwardAvatar{width:46px;height:46px;flex:0 0 46px;display:grid;place-items:center;border-radius:50%;background:#e8dcfa;color:#7132be;overflow:hidden}.klkForwardAvatar img{width:100%;height:100%;object-fit:cover}
+.klkForwardCheck{margin-left:auto;flex:0 0 23px;width:23px;height:23px;display:grid;place-items:center;border:1.5px solid #c7bfd2;border-radius:50%;color:transparent;font-size:14px}.klkForwardContact[aria-pressed=true] .klkForwardCheck{background:#8738da;border-color:#8738da;color:#fff}
+.klkForwardSheet footer{border-top:1px solid #eee8f2;padding-top:9px;justify-content:space-between}.klkForwardSheet footer button{width:49px;height:49px;margin:0;padding:0;border:0;border-radius:50%;background:#8738da;color:#fff;font-size:24px}.klkForwardSheet footer button:disabled{opacity:.35}.klkForwardEmpty{padding:14px;color:#77717e}
+</style>
+</head>
 <body>
 
 <main>
@@ -5307,6 +5318,82 @@ window.$("assistantQuestion").addEventListener("keydown",event=>{
 })();
 
 
+
+/* Reenvío: selector visual y cifrado independiente para cada destinatario. */
+function klkChooseForwardContacts(candidates,count){
+ return new Promise(resolve=>{
+  const overlay=document.createElement("div");overlay.className="klkForwardOverlay";
+  overlay.innerHTML='<section class="klkForwardSheet" role="dialog" aria-modal="true" aria-label="Reenviar a contactos"><header><button type="button" data-close aria-label="Cerrar">‹</button><div><strong>Reenviar a...</strong><small></small></div></header><input type="search" placeholder="Buscar contacto" aria-label="Buscar contacto"><div class="klkForwardList"></div><footer><span aria-live="polite">Selecciona contactos</span><button type="button" data-send disabled aria-label="Enviar a los contactos seleccionados">➤</button></footer></section>';
+  const sheet=overlay.querySelector("section"),list=overlay.querySelector(".klkForwardList"),search=overlay.querySelector("input"),send=overlay.querySelector("[data-send]"),summary=overlay.querySelector("footer span"),chosen=new Set(),rows=[];
+  sheet.querySelector("small").textContent=count+" mensaje"+(count===1?"":"s");
+  const previous=document.activeElement;
+  function sync(){send.disabled=!chosen.size;summary.textContent=chosen.size?chosen.size+" contacto"+(chosen.size===1?" seleccionado":"s seleccionados"):"Selecciona contactos";}
+  function finish(result){document.removeEventListener("keydown",key);overlay.remove();if(previous?.isConnected)previous.focus({preventScroll:true});resolve(result)}
+  function key(e){if(e.key==="Escape"){e.preventDefault();finish([])}}
+  const empty=document.createElement("p");empty.className="klkForwardEmpty";empty.textContent="No se encontraron contactos.";
+  for(const [uid,p] of [...candidates].sort((a,b)=>(a[1].displayName||a[1].name||"Contacto").localeCompare(b[1].displayName||b[1].name||"Contacto","es"))){
+   const name=p.displayName||p.name||"Contacto",row=document.createElement("button"),avatar=document.createElement("span"),label=document.createElement("span"),check=document.createElement("span");
+   row.type="button";row.className="klkForwardContact";row.setAttribute("aria-pressed","false");avatar.className="klkForwardAvatar";avatar.textContent=name.slice(0,1).toUpperCase();label.textContent=name;check.className="klkForwardCheck";check.textContent="✓";row.append(avatar,label,check);list.append(row);
+   row.onclick=()=>{if(chosen.has(uid))chosen.delete(uid);else chosen.add(uid);row.setAttribute("aria-pressed",String(chosen.has(uid)));sync()};
+   rows.push({row,name:name.toLocaleLowerCase("es")});
+   Promise.resolve(resolveContactPhoto(p)).then(url=>{if(!url||!overlay.isConnected)return;const img=document.createElement("img");img.alt="";img.onload=()=>avatar.replaceChildren(img);img.src=url;}).catch(()=>{});
+  }
+  list.append(empty);empty.hidden=rows.length>0;
+  search.oninput=()=>{const q=search.value.trim().toLocaleLowerCase("es");let visible=0;for(const {row,name} of rows){row.hidden=!name.includes(q);if(!row.hidden)visible++}empty.hidden=visible>0};
+  send.onclick=()=>{if(chosen.size)finish(candidates.filter(([uid])=>chosen.has(uid)))};
+  overlay.querySelector("[data-close]").onclick=()=>finish([]);overlay.onclick=e=>{if(e.target===overlay)finish([])};document.addEventListener("keydown",key);document.body.append(overlay);sync();
+ });
+}
+let klkForwardBusy=false;
+async function klkForwardEncrypted(items,status,onSuccess){
+ if(klkForwardBusy||!items.length||!auth?.currentUser)return;
+ klkForwardBusy=true;
+ const user=auth.currentUser,uid=user.uid;let delivered=0,expected=0;
+ try{
+  const candidates=[...peopleCache.entries()].filter(([id])=>id!==uid&&isAcceptedContact(id)&&!blockedUsers.has(id));
+  if(!candidates.length)throw Error("No hay contactos disponibles para reenviar.");
+  const targets=await klkChooseForwardContacts(candidates,items.length);if(!targets.length)return;
+  expected=items.length*targets.length;
+  const ensureSession=()=>{if(auth.currentUser?.uid!==uid)throw Error("La sesión cambió durante el reenvío.");};
+  const prepared=[];
+  for(const item of items){
+   ensureSession();const d=item.data;
+   if(["image","audio","file"].includes(d.type)){
+    if(d.encryptedContent&&!d.localMediaUrl)throw Error("Abre primero el archivo cifrado.");
+    const source=d.localMediaUrl||item.url||(d.storagePath?await getMediaUrl(d.storagePath,item.conversationId):d.mediaUrl);
+    if(!source)throw Error("No se pudo abrir un archivo seleccionado.");
+    const response=await fetch(source,{credentials:"omit"});if(!response.ok)throw Error("No se pudo leer el archivo seleccionado.");
+    const blob=await response.blob(),mimeType=d.mimeType||blob.type||"application/octet-stream";
+    prepared.push({file:new File([blob],d.fileName||"archivo compartido",{type:mimeType}),duration:d.duration??null});
+   }else if(["text","sticker"].includes(d.type)&&typeof d.text==="string"&&d.text){prepared.push({payload:{type:d.type,text:d.text}});}
+   else if(d.type==="location"&&Number.isFinite(d.latitude)&&Number.isFinite(d.longitude)){prepared.push({payload:{type:"location",latitude:d.latitude,longitude:d.longitude}});}
+   else throw Error("Uno de los mensajes no está disponible para reenviar.");
+  }
+  status.textContent="";
+  for(const [targetUid] of targets){
+   ensureSession();if(!isAcceptedContact(targetUid)||blockedUsers.has(targetUid))throw Error("Un contacto ya no está disponible.");
+   const ids=[uid,targetUid].sort(),conversationId=ids.join("__"),conversation=db.collection("conversations").doc(conversationId);
+   const snap=await conversation.get();ensureSession();if(!snap.exists)await conversation.set({members:ids,createdAt:firebase.firestore.FieldValue.serverTimestamp()});
+   for(const entry of prepared){
+    ensureSession();let encrypted;
+    if(entry.file){
+     const {engine,security}=await klkPrepareDmE2EE(conversationId);
+     const attachment=await engine.encryptAttachment({scope:{scopeType:"dm",scopeId:conversationId},memberUids:security.members,file:entry.file,metadata:{name:entry.file.name,mimeType:entry.file.type,duration:entry.duration}});
+     const blob=attachment.blob;if(blob.size>20*1024*1024)throw Error("El archivo cifrado supera 20 MB.");
+     ensureSession();const token=await user.getIdToken(),response=await fetch(SUPABASE_URL+"/functions/v1/media",{method:"POST",headers:{"Content-Type":"application/json","apikey":SUPABASE_PUBLISHABLE_KEY,"Authorization":"Bearer "+token},body:JSON.stringify({action:"create-upload",type:"file",size:blob.size,mimeType:"application/octet-stream",conversationId,encrypted:true})});
+     const signed=await response.json().catch(()=>({}));if(!response.ok||!signed.path||!signed.token)throw Error(signed.error||"No se pudo preparar el archivo cifrado.");
+     ensureSession();const uploaded=await getSupabaseClient().storage.from("Chat-media").uploadToSignedUrl(signed.path,signed.token,blob,{contentType:"application/octet-stream"});if(uploaded.error)throw uploaded.error;
+     encrypted={type:"encrypted",uid,encryptionVersion:1,encryptedContent:attachment.encryptedContent,deviceId:engine.deviceId,attachmentStoragePath:signed.path};
+    }else encrypted=await klkEncryptDmMessage(conversationId,entry.payload);
+    ensureSession();if(encrypted?.type!=="encrypted")throw Error("No se pudo cifrar el reenvío.");
+    const sent=await conversation.collection("messages").add({...encrypted,createdAt:firebase.firestore.FieldValue.serverTimestamp()});delivered++;void sendKlkPushForMessage(conversationId,sent.id);
+   }
+  }
+  status.textContent="";onSuccess?.();
+ }catch(error){status.textContent=(delivered?delivered+" de "+expected+" envíos completados. ":"")+"No se pudo completar el reenvío: "+(error.message||"error");}
+ finally{klkForwardBusy=false;}
+}
+
 /* Galería de fotos y videos por conversación: selección, descarga, reenvío y borrado */
 (function(){
  const $id=id=>document.getElementById(id);
@@ -5353,29 +5440,7 @@ window.$("assistantQuestion").addEventListener("keydown",event=>{
    status.textContent="Archivos eliminados.";await open();
   }catch(error){status.textContent="No se pudieron eliminar todos los archivos: "+(error.message||"error");}
  }
- async function forwardSelected(){
-  const items=chosen();if(!items.length)return;
-  const candidates=[...peopleCache.entries()].filter(([uid])=>uid!==auth.currentUser.uid&&isAcceptedContact(uid));
-  if(!candidates.length){status.textContent="No hay otros contactos disponibles para reenviar.";return;}
-  const choice=window.prompt("Reenviar a:\n"+candidates.map(([uid,p],i)=>(i+1)+". "+(p.displayName||p.email||"Contacto")).join("\n")+"\n\nEscribe el número:");
-  if(choice===null)return;const target=candidates[Number(choice)-1];if(!target){status.textContent="Número de contacto no válido.";return;}
-  const ids=[auth.currentUser.uid,target[0]].sort(),targetId=ids.join("__");
-  try{
-   const conversationRef=db.collection("conversations").doc(targetId);const conversationSnap=await conversationRef.get();
-   if(!conversationSnap.exists)await conversationRef.set({members:ids,createdAt:firebase.firestore.FieldValue.serverTimestamp()});
-   for(const x of items){
-    const response=await fetch(x.url);if(!response.ok)throw new Error("No se pudo descargar un archivo para reenviarlo.");
-    const blob=await response.blob();const mimeType=x.data.mimeType||blob.type||"application/octet-stream";
-    const token=await auth.currentUser.getIdToken();
-    const uploadResponse=await fetch(window.KLK_SUPABASE_URL+"/functions/v1/media",{method:"POST",headers:{"Content-Type":"application/json","apikey":window.KLK_SUPABASE_PUBLISHABLE_KEY,"Authorization":"Bearer "+token},body:JSON.stringify({action:"create-upload",type:mimeType.startsWith("video/")?"file":"image",size:blob.size,mimeType,conversationId:targetId})});
-    const signed=await uploadResponse.json().catch(()=>({}));if(!uploadResponse.ok||!signed.path||!signed.token)throw new Error(signed.error||"No se pudo preparar la copia del archivo.");
-    const {error}=await getSupabaseClient().storage.from("Chat-media").uploadToSignedUrl(signed.path,signed.token,blob,{contentType:mimeType});if(error)throw error;
-    const sent=await conversationRef.collection("messages").add({type:mimeType.startsWith("video/")?"file":"image",storagePath:signed.path,conversationId:targetId,mimeType,fileName:x.data.fileName||"archivo compartido",size:blob.size,email:auth.currentUser.email||"",displayName:(peopleCache.get(auth.currentUser.uid)||{}).displayName||(auth.currentUser.email||"Miembro").split("@")[0],uid:auth.currentUser.uid,createdAt:firebase.firestore.FieldValue.serverTimestamp()});
-    void sendKlkPushForMessage(targetId,sent.id);
-   }
-   status.textContent="Archivo(s) reenviado(s) a "+(target[1].displayName||"tu contacto")+".";
-  }catch(error){status.textContent="No se pudo completar el reenvío: "+(error.message||"error");}
- }
+ async function forwardSelected(){await klkForwardEncrypted(chosen().map(x=>({...x,conversationId:activeConversationId})),status,()=>{selected.clear();grid.querySelectorAll('input[type=checkbox]').forEach(el=>{el.checked=false;el.closest('.roomMediaCard')?.classList.remove('selected')});syncActions()});}
  const openButton=$id("roomMediaToggle");if(openButton)openButton.addEventListener("click",open);$id("closeRoomMedia").addEventListener("click",close);
  $id("roomMediaDownload").addEventListener("click",downloadSelected);$id("roomMediaDelete").addEventListener("click",deleteSelected);$id("roomMediaForward").addEventListener("click",forwardSelected);
  gallery.addEventListener("click",event=>{if(event.target===gallery)close();});
@@ -5505,45 +5570,7 @@ window.$("assistantQuestion").addEventListener("keydown",event=>{
    cancel();
   }catch(error){document.getElementById("chatStatus").textContent="No se pudieron eliminar todos los mensajes: "+(error.message||"error");}
  }
- async function forwardSelected(){
-  const items=ordered();if(!items.length||!auth?.currentUser)return;
-  const candidates=[...peopleCache.entries()].filter(([uid])=>uid!==auth.currentUser.uid&&isAcceptedContact(uid));
-  if(!candidates.length){document.getElementById("chatStatus").textContent="No hay otros contactos disponibles para reenviar.";return;}
-  const choice=window.prompt("Enviar los "+items.length+" mensajes a:\n"+candidates.map(([uid,p],i)=>(i+1)+". "+(p.displayName||p.email||"Contacto")).join("\n")+"\n\nEscribe el número:");
-  if(choice===null)return;const target=candidates[Number(choice)-1];
-  if(!target){document.getElementById("chatStatus").textContent="Número de contacto no válido.";return;}
-  const ids=[auth.currentUser.uid,target[0]].sort(),targetId=ids.join("__");
-  const status=document.getElementById("chatStatus");
-  try{
-   const conversationRef=db.collection("conversations").doc(targetId);
-   const conversationSnap=await conversationRef.get();
-   if(!conversationSnap.exists)await conversationRef.set({members:ids,createdAt:firebase.firestore.FieldValue.serverTimestamp()});
-   for(const item of items){
-    const d=item.data;
-    const payload={type:d.type||"text",email:auth.currentUser.email||"",displayName:(peopleCache.get(auth.currentUser.uid)||{}).displayName||(auth.currentUser.email||"Miembro").split("@")[0],uid:auth.currentUser.uid,createdAt:firebase.firestore.FieldValue.serverTimestamp()};
-    if(["text","sticker"].includes(d.type)){payload.text=d.text||"";}
-    else if(d.type==="location"){payload.latitude=d.latitude;payload.longitude=d.longitude;}
-    else if(["image","audio","file"].includes(d.type)){
-     const sourceUrl=d.storagePath?await getMediaUrl(d.storagePath,item.conversationId):d.mediaUrl;
-     if(!sourceUrl)throw new Error("No se pudo abrir un archivo seleccionado.");
-     const response=await fetch(sourceUrl);if(!response.ok)throw new Error("No se pudo descargar un archivo para reenviarlo.");
-     const blob=await response.blob(),mimeType=d.mimeType||blob.type||"application/octet-stream";
-     const token=await auth.currentUser.getIdToken();
-     const uploadResponse=await fetch(window.KLK_SUPABASE_URL+"/functions/v1/media",{method:"POST",headers:{"Content-Type":"application/json","apikey":window.KLK_SUPABASE_PUBLISHABLE_KEY,"Authorization":"Bearer "+token},body:JSON.stringify({action:"create-upload",type:d.type,size:blob.size,mimeType,conversationId:targetId})});
-     const signed=await uploadResponse.json().catch(()=>({}));
-     if(!uploadResponse.ok||!signed.path||!signed.token)throw new Error(signed.error||"No se pudo preparar la copia del archivo.");
-     const upload=await getSupabaseClient().storage.from("Chat-media").uploadToSignedUrl(signed.path,signed.token,blob,{contentType:mimeType});
-     if(upload.error)throw upload.error;
-     Object.assign(payload,{storagePath:signed.path,conversationId:targetId,mimeType,fileName:d.fileName||"archivo compartido",size:blob.size});
-     if(d.duration)payload.duration=d.duration;
-    }else{payload.text=d.text||"";}
-    const sent=await conversationRef.collection("messages").add(payload);
-    void sendKlkPushForMessage(targetId,sent.id);
-   }
-   status.textContent=items.length+" mensaje(s) enviados a "+(target[1].displayName||"tu contacto")+".";
-   cancel();
-  }catch(error){status.textContent="No se pudo completar el envío: "+(error.message||"error");}
- }
+ async function forwardSelected(){await klkForwardEncrypted(ordered(),document.getElementById("chatStatus"),cancel);}
  bar.addEventListener("click",event=>{
   const button=event.target.closest("button[data-action]");if(!button)return;
   const action=button.dataset.action;
