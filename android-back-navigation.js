@@ -59,6 +59,8 @@
   }
 
   app.addListener("backButton",({canGoBack}={})=>{
+    if(visible("klkGroupInviteSheet")){document.getElementById("klkGroupInviteCancel")?.click();return;}
+    if(visible("klkGroupOverlay"))return; // Keep active group call alive; use its hang-up control.
     const call=document.getElementById("callOverlay");
     if(call&&call.classList.contains("visible")&&!call.classList.contains("klkFloating")){
       // Keep calls alive; minimize a full-screen video call when supported.
