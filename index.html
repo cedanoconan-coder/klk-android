@@ -4173,12 +4173,37 @@ let klkViewOnceForConversation=null;
 function klkSetViewOnce(enabled){klkViewOnceForConversation=enabled?activeConversationId:null;const b=$("klkViewOnceToggle");if(b)b.setAttribute("aria-pressed",String(!!klkViewOnceForConversation));}
 $("klkViewOnceToggle")?.addEventListener("click",()=>klkSetViewOnce(klkViewOnceForConversation!==activeConversationId));
 async function klkViewOnceRequest(user,body){const token=await user.getIdToken();return fetch(SUPABASE_URL+"/functions/v1/media",{method:"POST",headers:{"Content-Type":"application/json","apikey":SUPABASE_PUBLISHABLE_KEY,"Authorization":"Bearer "+token},body:JSON.stringify(body),cache:"no-store"});}
+let klkOnceViewerBusy=false;
+function klkOnceScreenPlugin(){
+ const cap=window.Capacitor;
+ if(cap?.getPlatform?.()!=="android"||!cap.isNativePlatform?.())return null;
+ return cap.Plugins?.KlkScreenProtection||(typeof cap.registerPlugin==="function"?cap.registerPlugin("KlkScreenProtection"):null);
+}
+async function klkReleaseOnceScreen(plugin){
+ // Wait until the sensitive element has been removed and a visible frame has
+ // been painted. Keep the flag active while Android is in the background.
+ if(document.hidden)await new Promise(resolve=>{
+  function visible(){if(!document.hidden){document.removeEventListener("visibilitychange",visible);resolve();}}
+  document.addEventListener("visibilitychange",visible);visible();
+ });
+ await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+ try{await plugin.setProtected({enabled:false});}catch(error){console.warn("No se pudo restaurar la captura normal",error);}
+ finally{klkOnceViewerBusy=false;}
+}
 async function klkOpenViewOnce(doc,raw,conversationId,button){
- if(button.disabled||!auth?.currentUser||raw.uid===auth.currentUser.uid||raw.viewOnceOpenedAt)return;
- const user=auth.currentUser;button.disabled=true;let consumed=false;
+ if(klkOnceViewerBusy||button.disabled||!auth?.currentUser||raw.uid===auth.currentUser.uid||raw.viewOnceOpenedAt)return;
+ const user=auth.currentUser;button.disabled=true;klkOnceViewerBusy=true;
+ let consumed=false,protectedWindow=false,viewerOwnsProtection=false;
+ let plugin=null,overlay=null,media=null,url=null;
  try{
+  plugin=klkOnceScreenPlugin();
+  if(!plugin)throw Error("Abre este archivo en la APK actualizada de KLK Familia para protegerlo contra capturas.");
+  // Fail closed before consuming the server-side one-time attachment.
+  protectedWindow=true;
+  const protection=await plugin.setProtected({enabled:true});
+  if(protection?.protected!==true)throw Error("No se pudo activar la protección contra capturas. Actualiza KLK Familia.");
   const {engine}=await klkPrepareDmE2EE(conversationId);
-  if(auth.currentUser?.uid!==user.uid||activeConversationId!==conversationId)throw Error("El chat cambió.");
+  if(auth.currentUser?.uid!==user.uid||activeConversationId!==conversationId||document.hidden)throw Error("El chat cambió.");
   const response=await klkViewOnceRequest(user,{action:"open-view-once",conversationId,messageId:doc.id});
   if(!response.ok){const info=await response.json().catch(()=>({}));throw Error(info.error||"No se pudo abrir el archivo.");}
   consumed=true;button.textContent="① Abierto";
@@ -4187,15 +4212,32 @@ async function klkOpenViewOnce(doc,raw,conversationId,button){
   if(auth.currentUser?.uid!==user.uid||activeConversationId!==conversationId||document.hidden)return;
   const mime=decoded.metadata.mimeType||"",tag=mime.startsWith("image/")?"img":mime.startsWith("video/")?"video":mime.startsWith("audio/")?"audio":null;
   if(!tag)throw Error("Este formato no tiene vista protegida.");
-  const url=URL.createObjectURL(decoded.blob),overlay=document.createElement("div"),media=document.createElement(tag),close=document.createElement("button");
+  url=URL.createObjectURL(decoded.blob);overlay=document.createElement("div");media=document.createElement(tag);
+  const close=document.createElement("button");
   overlay.className="klkOnceViewer";overlay.setAttribute("role","dialog");overlay.setAttribute("aria-modal","true");overlay.setAttribute("aria-label","Archivo de una sola vista");
   close.type="button";close.textContent="×";close.setAttribute("aria-label","Cerrar archivo");media.src=url;media.draggable=false;
-  if(tag!=="img"){media.controls=true;media.playsInline=true;media.controlsList="nodownload noremoteplayback";media.disablePictureInPicture=true;}
-  function finish(){if(tag!=="img")media.pause();media.removeAttribute("src");URL.revokeObjectURL(url);overlay.remove();document.removeEventListener("visibilitychange",hidden);document.removeEventListener("keydown",key);}
-  function hidden(){if(document.hidden)finish()}function key(e){if(e.key==="Escape")finish()}
-  overlay.addEventListener("contextmenu",e=>e.preventDefault());close.onclick=finish;overlay.append(close,media);document.body.append(overlay);document.addEventListener("visibilitychange",hidden);document.addEventListener("keydown",key);
+  if(tag!=="img"){media.controls=true;media.playsInline=true;media.controlsList="nodownload noremoteplayback";media.disablePictureInPicture=true;media.disableRemotePlayback=true;}
+  let finished=false;
+  function finish(){
+   if(finished)return;finished=true;
+   if(tag!=="img"){media.pause();media.removeAttribute("src");media.load();}else media.removeAttribute("src");
+   URL.revokeObjectURL(url);overlay.remove();
+   document.removeEventListener("visibilitychange",hidden);document.removeEventListener("keydown",key);
+   void klkReleaseOnceScreen(plugin);
+  }
+  function hidden(){if(document.hidden)finish()}function key(e){if(e.key==="Escape"){e.preventDefault();finish();}}
+  overlay.addEventListener("contextmenu",e=>e.preventDefault());close.onclick=finish;overlay.append(close,media);
+  document.addEventListener("visibilitychange",hidden);document.addEventListener("keydown",key);
+  document.body.append(overlay);viewerOwnsProtection=true;
  }catch(error){$("chatStatus").textContent=error.message||"No se pudo abrir el archivo.";}
- finally{if(!consumed)button.disabled=false;}
+ finally{
+  if(!consumed)button.disabled=false;
+  if(!viewerOwnsProtection){
+   if(media){media.removeAttribute("src");if(typeof media.load==="function")media.load();}
+   if(url)URL.revokeObjectURL(url);overlay?.remove();
+   if(protectedWindow&&plugin)void klkReleaseOnceScreen(plugin);else klkOnceViewerBusy=false;
+  }
+ }
 }
 async function uploadMedia(file, type, durationSeconds = null, options = {}) {
  const user = auth && auth.currentUser;
