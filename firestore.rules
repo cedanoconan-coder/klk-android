@@ -640,7 +640,7 @@ service cloud.firestore {
             && request.resource.data.keys().hasAll(['storagePath','mimeType','size'])
             && request.resource.data.storagePath is string
             && request.resource.data.storagePath.matches('statuses/' + request.auth.uid + '/[^/]+')
-            && request.resource.data.mimeType in ['video/mp4','video/webm','video/quicktime','video/3gpp']
+            && request.resource.data.mimeType.matches('video/.*')
             && request.resource.data.size is int
             && request.resource.data.size > 0
             && request.resource.data.size <= 52428800));
