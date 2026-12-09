@@ -3453,6 +3453,9 @@ function klkShowPendingMedia(id,conversationId,uid,file,type,duration){
  return entry;
 }
 window.klkDecryptedMessageCache=window.klkDecryptedMessageCache||new Map();
+function klkHistoryWithTimeout(promise,ms){
+ let timer;return Promise.race([promise,new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error("Tiempo de carga agotado")),ms);})]).finally(()=>clearTimeout(timer));
+}
 function loadMessages() {
  const loadEpoch=++klkMessagesLoadEpoch;++messagesRenderGeneration;
  if (messagesLoadingTimeout) clearTimeout(messagesLoadingTimeout);
@@ -3460,7 +3463,7 @@ function loadMessages() {
  if (unsubscribe) unsubscribe();
  if (!activeConversationId) { $("messages").textContent = "Abre una conversación con una persona a la que hayas invitado o que te haya invitado."; return; }
  const conversationId = activeConversationId;
- let lastRenderedFingerprint=null;
+ let lastRenderedFingerprint=null,inFlightFingerprint=null;
  const pane=$("messages");
  const hasRenderedConversation=(renderedMessagesConversationId===conversationId&&pane.childNodes.length>0)||klkRestoreRoomView(conversationId);
  if(!hasRenderedConversation){pane.replaceChildren();renderedMessagesConversationId=null;}
@@ -3469,7 +3472,9 @@ function loadMessages() {
  
  messagesLoadingTimeout = setTimeout(() => {
   if(activeConversationId!==conversationId||loadEpoch!==klkMessagesLoadEpoch||renderedMessagesConversationId===conversationId)return;
-  $("messages").innerHTML = "";
+  const existing=$("messages");
+  if(existing.querySelector(".msg"))return;
+  existing.innerHTML = "";
   const notice = document.createElement("p");
   notice.className = "muted";
   notice.textContent = "La conexión está tardando. Comprueba tu internet y vuelve a intentarlo.";
@@ -3484,6 +3489,7 @@ function loadMessages() {
   // Una respuesta tardía del chat anterior no debe vaciar la pantalla ni
   // interferir con la bandeja local del chat que el usuario acaba de abrir.
   if(activeConversationId!==conversationId||loadEpoch!==klkMessagesLoadEpoch)return;
+  clearTimeout(loadingHint);clearTimeout(messagesLoadingTimeout);messagesLoadingTimeout=null;
   const changes = snapshot.docChanges();
   if (window.klkNotificationsReady) changes.filter(change => change.type === "added").forEach(change => {const raw=change.doc.data();window.klkNotifyIncoming&&window.klkNotifyIncoming(raw.type==="encrypted"?{type:"text",text:"Nuevo mensaje cifrado",uid:raw.uid,createdAt:raw.createdAt}:raw,change.doc.id);});
   else window.klkNotificationsReady = true;
@@ -3506,25 +3512,50 @@ function loadMessages() {
    }
    return;
   }
+  if(inFlightFingerprint===renderFingerprint)return;
+  inFlightFingerprint=renderFingerprint;
   const renderGeneration=++messagesRenderGeneration;
-  const renderedMessages=document.createDocumentFragment();
   const activeEncryptedMediaUrls=new Set();
   if(disappearingExpiryTimer)clearTimeout(disappearingExpiryTimer);
   const nextExpiry=snapshot.docs.map(doc=>doc.data().expiresAt).filter(value=>value&&typeof value.toDate==="function").map(value=>value.toDate().getTime()).filter(time=>time>Date.now()).sort((a,b)=>a-b)[0];
   if(nextExpiry)disappearingExpiryTimer=setTimeout(()=>{if(activeConversationId)loadMessages();},Math.min(nextExpiry-Date.now()+250,2147483000));
   const nextRecords=new Map();
-  if(snapshot.empty){if(snapshot.metadata.fromCache&&hasRenderedConversation)return;clearTimeout(loadingHint);clearTimeout(messagesLoadingTimeout);messagesLoadingTimeout=null;klkClearEncryptedMediaObjectUrls();window.klkMessageRecords=nextRecords;renderedMessagesConversationId=conversationId;lastRenderedFingerprint=renderFingerprint;$("messages").textContent="Todavía no hay mensajes. ¡Envía el primero!";klkRestorePendingMedia(conversationId);return;}
-  const hasEncryptedDocs=snapshot.docs.some(doc=>doc.data().type==="encrypted");
+  if(snapshot.empty){if(snapshot.metadata.fromCache&&hasRenderedConversation)return;clearTimeout(loadingHint);clearTimeout(messagesLoadingTimeout);messagesLoadingTimeout=null;klkClearEncryptedMediaObjectUrls();window.klkMessageRecords=nextRecords;renderedMessagesConversationId=conversationId;lastRenderedFingerprint=renderFingerprint;inFlightFingerprint=null;$("messages").textContent="Todavía no hay mensajes. ¡Envía el primero!";klkRestorePendingMedia(conversationId);return;}
+  const current=()=>activeConversationId===conversationId&&loadEpoch===klkMessagesLoadEpoch&&renderGeneration===messagesRenderGeneration;
+  const visibleDocs=snapshot.docs.slice().reverse().filter(doc=>{
+   const d=doc.data();return !(Array.isArray(d.deletedFor)&&d.deletedFor.includes(auth.currentUser?.uid))&&!(d.expiresAt?.toMillis?.()<=Date.now());
+  });
+  const slots=new Map(),shell=document.createDocumentFragment(),readReceipts=[];
+  const existingNodes=new Map([...pane.querySelectorAll(".msg[data-message-id]")].map(n=>[n.dataset.messageId,n]));
+  for(const doc of visibleDocs){
+   const raw=doc.data(),slot=document.createElement("div");
+   slot.dataset.klkLoadingMessage=doc.id;slot.className="msg"+(raw.uid===auth.currentUser?.uid?" mine":"");
+   slot.textContent=raw.attachmentStoragePath?"Archivo cifrado…":"Mensaje…";
+   slots.set(doc.id,slot);
+   // Keep a previously rendered message only when its encrypted payload is unchanged.
+   const old=existingNodes.get(doc.id),cached=window.klkDecryptedMessageCache.get(conversationId+":"+doc.id);
+   const fp=JSON.stringify({uid:raw.uid,deviceId:raw.deviceId,encryptionVersion:raw.encryptionVersion,encryptedContent:raw.encryptedContent,attachmentStoragePath:raw.attachmentStoragePath});
+   if(raw.type==="encrypted"&&old&&cached?.fingerprint===fp&&(!cached.data.localMediaUrl||klkEncryptedMediaObjectUrls.has(cached.data.localMediaUrl))){
+    slots.set(doc.id,old);shell.append(old);
+   }else shell.append(slot);
+  }
+  pane.replaceChildren(shell);klkRestorePendingMedia(conversationId);pane.scrollTop=pane.scrollHeight;
+  renderedMessagesConversationId=conversationId;
+  window.klkMessageRecords=nextRecords;
+  const hasEncryptedDocs=visibleDocs.some(doc=>doc.data().type==="encrypted");
   let encryptedDeviceSetCurrent=false;
   if(hasEncryptedDocs){
-   try{await klkPrepareDmE2EE(conversationId);encryptedDeviceSetCurrent=true;}
+   try{await klkHistoryWithTimeout(klkPrepareDmE2EE(conversationId),12000);encryptedDeviceSetCurrent=true;}
    catch(error){console.warn("No se pudo preparar automáticamente el chat cifrado:",error);}
   }
   if(activeConversationId!==conversationId||renderGeneration!==messagesRenderGeneration)return;
   let encryptionNoticeShown=false;
   const decryptFailureNotices=new Set();
-  for (const doc of snapshot.docs.slice().reverse()) {
+  const orderedDocs=[...visibleDocs.filter(d=>!d.data().attachmentStoragePath).reverse(),...visibleDocs.filter(d=>d.data().attachmentStoragePath).reverse()];
+  for (const doc of orderedDocs) {
    if (activeConversationId !== conversationId || renderGeneration !== messagesRenderGeneration) return;
+   const renderedMessages=document.createDocumentFragment(),slot=slots.get(doc.id);
+   try {
    const rawMessageData=doc.data({serverTimestamps:"estimate"});
    let data=rawMessageData;
    const isEncryptedMessage=rawMessageData.type==="encrypted";
@@ -3539,7 +3570,7 @@ function loadMessages() {
    }
    if(data.type==="encrypted"&&!reusedDecrypted){
     const engine=window.klkE2EECryptoEngine;
-    if(!encryptedDeviceSetCurrent){if(!encryptionNoticeShown){const locked=document.createElement("div");locked.className="msg";locked.textContent="🔒 Hay mensajes cifrados. Verifica el código actual con el botón 🔐 para mostrarlos y continuar."; renderedMessages.appendChild(locked);encryptionNoticeShown=true;}continue;}
+    if(!encryptedDeviceSetCurrent){const locked=document.createElement("div");locked.className="msg";locked.textContent="🔒 Mensaje cifrado pendiente";const retry=document.createElement("button");retry.type="button";retry.textContent="Reintentar";retry.onclick=loadMessages;locked.append(retry);renderedMessages.appendChild(locked);continue;}
     if(!engine){const locked=document.createElement("div");locked.className="msg";locked.textContent="🔒 Mensaje cifrado. Desbloquea la clave local para leerlo."; renderedMessages.appendChild(locked);continue;}
     try{
      const scope={scopeType:"dm",scopeId:conversationId};
@@ -3571,13 +3602,14 @@ function loadMessages() {
      }else if(decoded.eventType==="com.klk.attachment"){
       const path=data.attachmentStoragePath;
       if(typeof path!=="string"||!path.startsWith("dm/"+conversationId+"/"))throw new Error("Falta la ruta privada del archivo.");
-      const signedUrl=await getMediaUrl(path,conversationId);
-      const response=await fetch(signedUrl,{credentials:"omit"});
+      const signedUrl=await klkHistoryWithTimeout(getMediaUrl(path,conversationId),10000);
+      const response=await fetch(signedUrl,{credentials:"omit",signal:AbortSignal.timeout(15000)});
       if(!response.ok)throw new Error("No se pudo descargar el archivo cifrado.");
-      const ciphertext=await response.blob();
+      const ciphertext=await klkHistoryWithTimeout(response.blob(),15000);
       const decrypted=await engine.decryptAttachment({scope,senderUid:data.uid,encryptedContent:rawEncryptedContent,ciphertext,eventId:doc.id,originServerTs:data.createdAt&&typeof data.createdAt.toMillis==="function"?data.createdAt.toMillis():Date.now()});
       if(decrypted.senderDevice&&String(decrypted.senderDevice)!==data.deviceId)throw new Error("La identidad del dispositivo no coincide.");
       const mimeType=decrypted.metadata.mimeType||"application/octet-stream";
+      if(!current())return;
       const attachmentUrl=URL.createObjectURL(decrypted.blob);
       klkEncryptedMediaObjectUrls.add(attachmentUrl);
       const type=mimeType.startsWith("image/")&&!mimeType.startsWith("image/gif")?"image":mimeType.startsWith("audio/")?"audio":"file";
@@ -3588,10 +3620,10 @@ function loadMessages() {
      const stage=error&&error.klkE2EEStage?String(error.klkE2EEStage):"sin etapa reportada";
      const failureKey=stage+"|"+detail;
      console.warn("Fallo E2EE al abrir mensaje cifrado:",{stage,message:detail,error});
-     if(!decryptFailureNotices.has(failureKey)){
+     {
       decryptFailureNotices.add(failureKey);
       const locked=document.createElement("div");locked.className="msg";
-      locked.textContent="🔒 No se pudo descifrar ("+stage+"): "+detail;
+      locked.textContent="🔒 No se pudo abrir este mensaje. ";const retry=document.createElement("button");retry.type="button";retry.textContent="Reintentar";retry.onclick=loadMessages;locked.append(retry);
       renderedMessages.appendChild(locked);
      }
      continue;
@@ -3638,8 +3670,7 @@ function loadMessages() {
          img.src=localMediaUrl||await klkCachedPhotoUrl(photoPath,mediaConversationId,signed);
         }catch(error){img.alt="No se pudo cargar la foto";}
        });
-       continue;
-      }
+      }else{
       const url = data.localMediaUrl || (data.storagePath ? await getMediaUrl(data.storagePath,mediaConversationId) : data.mediaUrl);
      if(activeConversationId!==conversationId||renderGeneration!==messagesRenderGeneration)return;
      placeholder.remove();
@@ -3652,7 +3683,7 @@ function loadMessages() {
       const layout=document.createElement("div");layout.className="voiceMessageLayout";
       const avatar=document.createElement("img");avatar.className="voiceMessageAvatar";avatar.alt="Foto de perfil del remitente";
       avatar.src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='32' fill='%23e7eeeb'/%3E%3Ctext x='32' y='44' text-anchor='middle' font-size='34'%3E%F0%9F%91%A4%3C/text%3E%3C/svg%3E";
-      if(senderProfile&&senderProfile.photoPath){try{const avatarUrl=await getMediaUrl(senderProfile.photoPath);if(activeConversationId!==conversationId||renderGeneration!==messagesRenderGeneration)return;if(avatarUrl)avatar.src=avatarUrl;}catch(e){if(activeConversationId!==conversationId||renderGeneration!==messagesRenderGeneration)return;console.warn("No se pudo cargar el avatar de la nota de voz:",e);}}
+      if(senderProfile&&senderProfile.photoPath)void getMediaUrl(senderProfile.photoPath).then(url=>{if(current()&&url)avatar.src=url;}).catch(()=>{});
       const player=document.createElement("div");player.className="voicePlayer";
       const audio=document.createElement("audio");audio.preload="none";audio.src=url;
       const play=document.createElement("button");play.type="button";play.className="voicePlayButton";play.textContent="▶";play.setAttribute("aria-label","Reproducir nota de voz");
@@ -3674,6 +3705,7 @@ function loadMessages() {
       waveform.addEventListener("click",seekAt);waveform.addEventListener("keydown",event=>{if(event.key==="ArrowRight"||event.key==="ArrowLeft"){event.preventDefault();const duration=audio.duration||Number(data.duration)||0;if(duration>0){audio.currentTime=Math.max(0,Math.min(duration,audio.currentTime+(event.key==="ArrowRight"?5:-5)));updateProgress();}}});
       const speeds=[0.5,1,1.5,2];let speedIndex=1;speed.addEventListener("click",()=>{speedIndex=(speedIndex+1)%speeds.length;audio.playbackRate=speeds[speedIndex];speed.textContent=speeds[speedIndex]+"×";speed.setAttribute("aria-label","Velocidad de reproducción: "+speeds[speedIndex]+" veces");});
       player.append(play,main,speed);layout.append(avatar,player,audio);item.appendChild(layout);updateProgress();
+     }
      }
     } catch(error) {
      if(activeConversationId!==conversationId||renderGeneration!==messagesRenderGeneration)return;
@@ -3734,17 +3766,21 @@ const meta=document.createElement("div");meta.className="messageMeta";
    if(item.classList.contains("mine")){const tick=document.createElement("span");const peerUid=activeConversationPeerUid||activeConversationId.split("__").find(uid=>uid!==auth.currentUser.uid);const isRead=Array.isArray(data.readBy)&&data.readBy.includes(peerUid);tick.className="messageTick"+(isRead?" read":"");tick.setAttribute("aria-label",doc.metadata.hasPendingWrites?"Pendiente":isRead?"Leído":"Enviado");tick.textContent=doc.metadata.hasPendingWrites?"◷":isRead?"✓✓":"✓";meta.appendChild(tick);}
    item.appendChild(meta);
    renderedMessages.appendChild(item);
-   if(data.uid!==auth.currentUser.uid&&(!Array.isArray(data.readBy)||!data.readBy.includes(auth.currentUser.uid))){doc.ref.update({readBy:firebase.firestore.FieldValue.arrayUnion(auth.currentUser.uid)}).catch(error=>console.warn("No se pudo guardar la confirmación de lectura:",error));}
+   if(data.uid!==auth.currentUser.uid&&(!Array.isArray(data.readBy)||!data.readBy.includes(auth.currentUser.uid)))readReceipts.push(doc.ref);
+   }finally{
+    if(current()&&slot?.parentNode===pane){slot.replaceWith(renderedMessages);klkRestorePendingMedia(conversationId);}
+   }
   }
   
+  if(!current())return;
   for(const url of klkEncryptedMediaObjectUrls){if(!activeEncryptedMediaUrls.has(url))URL.revokeObjectURL(url);}
   klkEncryptedMediaObjectUrls.clear();
   activeEncryptedMediaUrls.forEach(url=>klkEncryptedMediaObjectUrls.add(url));
   if(activeConversationId!==conversationId||loadEpoch!==klkMessagesLoadEpoch||renderGeneration!==messagesRenderGeneration)return;
   clearTimeout(loadingHint);clearTimeout(messagesLoadingTimeout);messagesLoadingTimeout=null;
-  $("messages").replaceChildren(renderedMessages);
   klkRestorePendingMedia(conversationId);
-  window.klkMessageRecords=nextRecords;lastRenderedFingerprint=renderFingerprint;
+  window.klkMessageRecords=nextRecords;lastRenderedFingerprint=renderFingerprint;inFlightFingerprint=null;
+  for(const ref of readReceipts)void ref.update({readBy:firebase.firestore.FieldValue.arrayUnion(auth.currentUser.uid)}).catch(error=>console.warn("No se pudo guardar la confirmación de lectura:",error));
   renderedMessagesConversationId = conversationId;
   // Mantener visible el mensaje más reciente al entrar y al actualizar el chat.
   const messagePane=$("messages");
