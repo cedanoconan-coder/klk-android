@@ -3308,25 +3308,7 @@ const chatTitleElement=$("chatTitle");if(chatTitleElement)chatTitleElement.addEv
 function closeRoomCallOptions(){const panel=$("roomCallOptions"),menu=$("roomCallMenu");if(panel)panel.hidden=true;if(menu)menu.setAttribute("aria-expanded","false");}
 const roomVoiceCallButton=$("roomVoiceCall");if(roomVoiceCallButton)roomVoiceCallButton.addEventListener("click",()=>{closeRoomCallOptions();if(!activeConversationPeerUid){const status=$("chatStatus");if(status)status.textContent="Abre primero una conversación privada.";return;}if(window.klkStartCall)window.klkStartCall(activeConversationPeerUid,activeConversationName||"Contacto","audio");else{const status=$("chatStatus");if(status)status.textContent="El servicio de llamadas todavía se está iniciando.";}});
 const roomVideoCallButton=$("roomVideoCall");if(roomVideoCallButton)roomVideoCallButton.addEventListener("click",()=>{closeRoomCallOptions();if(!activeConversationPeerUid){const status=$("chatStatus");if(status)status.textContent="Abre primero una conversación privada.";return;}if(window.klkStartCall)window.klkStartCall(activeConversationPeerUid,activeConversationName||"Contacto","video");else{const status=$("chatStatus");if(status)status.textContent="El servicio de llamadas todavía se está iniciando.";}});
-const groupButton=$("roomGroupVideoCall");if(groupButton)groupButton.addEventListener("click",async()=>{
- closeRoomCallOptions();
- if(!activeConversationPeerUid){$("chatStatus").textContent="Abre un contacto primero.";return;}
- try{
-  const current=window.auth?.currentUser?.uid;
-  const options=[...peopleCache.entries()].filter(([id])=>id!==current&&id!==activeConversationPeerUid);
-  const selected=[activeConversationPeerUid];
-  if(options.length){
-   const text=options.slice(0,30).map(([id,p],i)=>(i+1)+". "+(p.displayName||"Contacto")).join("\\n");
-   const answer=prompt("Videollamada KLK: ya está seleccionado "+activeConversationName+". Agrega hasta dos contactos por número, separados por coma (opcional):\\n"+text,"");
-   if(answer===null)return;
-   for(const part of answer.split(",").map(x=>x.trim()).filter(Boolean)){
-    const n=Number(part);if(!Number.isInteger(n)||n<1||n>Math.min(options.length,30))throw Error("Selecciona números válidos de la lista.");
-    const id=options[n-1][0];if(!selected.includes(id))selected.push(id);
-   }
-  }
-  await window.klkStartGroupVideo(selected);
- }catch(error){$("chatStatus").textContent="Video grupal: "+(error.message||error);}
-});
+const groupButton=$("roomGroupVideoCall");if(groupButton)groupButton.addEventListener("click",()=>{closeRoomCallOptions();if(!activeConversationPeerUid){$("chatStatus").textContent="Abre un contacto primero.";return;}if(typeof window.klkOpenNewGroupCall==="function")window.klkOpenNewGroupCall("video",[activeConversationPeerUid]);else $("chatStatus").textContent="El servicio de llamadas se está iniciando.";});
 $("showPeople").onclick = () => { $("chat").classList.remove("room-open"); $("chatSearch").focus(); $("chatStatus").textContent = "Selecciona un miembro para conversar en privado."; };
 // Keep downloaded chat photos in a bounded, per-account memory cache only.
 const klkPhotoCache = new Map();
@@ -4686,7 +4668,7 @@ function klkConfirmDeleteStatus(){
 
 <script src="./chat-camera.js?v=235"></script>
 <script src="./calls.js?v=241"></script>
-<script src="./group-calls.js?v=196" defer></script>
+<script src="./group-calls.js?v=197" defer></script>
 <script>
 // Configuración compartida explícitamente entre scripts independientes.
 window.KLK_SUPABASE_URL = "https://nrnqzzhhvjramxkahkqs.supabase.co";
