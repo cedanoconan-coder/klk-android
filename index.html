@@ -3557,6 +3557,13 @@ function loadMessages() {
    item.className = "msg" + (auth.currentUser && data.uid === auth.currentUser.uid ? " mine" : "");
    const isStickerMedia=data.type==="image"&&(data.isSticker===true||/^sticker-klk(?:\.|-)/i.test(data.fileName||""));
    if(isStickerMedia)item.classList.add("stickerMedia");
+   else if(data.type==="image"){
+    item.classList.add("photoMessage");
+    item.style.setProperty("background","transparent","important");
+    item.style.setProperty("box-shadow","none","important");
+    item.style.setProperty("padding","0","important");
+    item.style.setProperty("border-radius","0","important");
+   }
    item.dataset.messageId=doc.id;
    window.klkMessageRecords.set(doc.id,{ref:doc.ref,data,conversationId});
    const senderProfile = data.uid ? peopleCache.get(data.uid) : null;
@@ -3569,7 +3576,7 @@ function loadMessages() {
       const isPhoto = data.type === "image" && !(data.mimeType||"").startsWith("video/");
       if(isPhoto){
        placeholder.remove();
-       const img=document.createElement("img");img.alt=isStickerMedia?"Sticker compartido":"Foto compartida";img.loading="lazy";img.decoding="async";if(isStickerMedia)img.className="messageStickerImage";else img.style.minHeight="80px";item.appendChild(img);
+       const img=document.createElement("img");img.alt=isStickerMedia?"Sticker compartido":"Foto compartida";img.loading="lazy";img.decoding="async";if(isStickerMedia)img.className="messageStickerImage";else{img.style.minHeight="80px";img.style.setProperty("margin-top","0","important");}item.appendChild(img);
        const photoPath=data.storagePath,legacyUrl=data.mediaUrl,localMediaUrl=data.localMediaUrl,conversationAtRender=activeConversationId;
        klkLoadPhotoWhenVisible(img,async()=>{
         if(!img.isConnected || activeConversationId!==conversationAtRender)return;
