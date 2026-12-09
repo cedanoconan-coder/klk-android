@@ -590,7 +590,7 @@ service cloud.firestore {
       }
       allow get, list: if canViewStatus(resource.data.uid);
       allow create: if signedIn()
-        && request.resource.data.keys().hasOnly(['uid','displayName','type','text','storagePath','mimeType','size','musicStoragePath','musicMimeType','musicSize','musicStart','musicDuration','musicName','createdAt','expiresAt'])
+        && request.resource.data.keys().hasOnly(['uid','displayName','type','text','storagePath','mimeType','size','musicStoragePath','musicMimeType','musicSize','musicStart','musicDuration','musicName','musicCredit','musicSourceUrl','musicLicenseUrl','musicChanges','createdAt','expiresAt'])
         && request.resource.data.keys().hasAll(['uid','displayName','type','text','createdAt','expiresAt'])
         && request.resource.data.uid == request.auth.uid
         && request.resource.data.displayName is string
@@ -616,7 +616,17 @@ service cloud.firestore {
             && request.resource.data.musicDuration > 0
             && request.resource.data.musicDuration <= 40
             && request.resource.data.musicName is string
-            && request.resource.data.musicName.size() <= 160))
+            && request.resource.data.musicName.size() <= 160
+            && (!request.resource.data.keys().hasAny(['musicCredit','musicSourceUrl','musicLicenseUrl','musicChanges'])
+              || (request.resource.data.keys().hasAll(['musicCredit','musicSourceUrl','musicLicenseUrl','musicChanges'])
+                && request.resource.data.musicCredit is string
+                && request.resource.data.musicCredit.size() <= 200
+                && request.resource.data.musicSourceUrl is string
+                && request.resource.data.musicSourceUrl.size() <= 500
+                && request.resource.data.musicSourceUrl.matches('https://freemusicarchive.org/.*')
+                && request.resource.data.musicLicenseUrl == 'https://creativecommons.org/licenses/by/4.0/'
+                && request.resource.data.musicChanges is string
+                && request.resource.data.musicChanges.size() <= 200))))
         && ((request.resource.data.type == 'text' && !request.resource.data.keys().hasAny(['storagePath','mimeType','size']))
           || (request.resource.data.type == 'image'
             && request.resource.data.keys().hasAll(['storagePath','mimeType','size'])
