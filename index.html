@@ -1614,33 +1614,7 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
  </div></div>
 </details></div>
 </section>
- <section id="klkDataPanel" class="card" hidden style="margin:12px 16px;padding:16px;border-radius:18px" aria-label="Panel privado de consumo de datos"><h3>📊 Control de datos · Desarrollador</h3><p class="hint">Estadísticas locales de este dispositivo, no el consumo total ni la cuota oficial de Supabase.</p><div style="display:grid;grid-template-columns:1fr 1fr;gap:12px"><p>Subidas confirmadas<br><strong id="klkDataUploads">0 MB</strong></p><p>Fotos descargadas<br><strong id="klkDataDownloads">0 MB</strong></p><p>Fotos desde caché<br><strong id="klkDataCacheHits">0</strong></p><p>Archivos subidos<br><strong id="klkDataFiles">0</strong></p></div><p id="klkDataPeriod" class="hint"></p>
-<div style="margin:14px 0;padding:14px;border:1px solid #b9ccc5;border-radius:14px">
-<strong>🔎 ¿De dónde viene el consumo?</strong>
-<p class="hint">Desglose de transferencias medidas en este teléfono. No representa el tráfico global de Supabase ni permite identificar usuarios externos.</p>
-<div id="klkDataBreakdown" aria-live="polite"><p>Sin transferencias registradas todavía.</p></div>
-<p class="hint" id="klkDataLastCheck">Actualización local cada 15 minutos mientras el panel esté abierto.</p>
-<div style="margin:14px 0;padding:14px;border:1px solid #b9ccc5;border-radius:14px">
-<h4>💵 Simulador de factura · Supabase</h4>
-<p class="hint">Estimación orientativa del plan Pro en USD y pesos dominicanos. No consulta facturación ni modifica tu plan.</p>
-<label for="klkBillGb">Transferencia normal estimada (GB/mes)</label>
-<input id="klkBillGb" type="number" min="0" max="1000000" step="1" value="50" inputmode="decimal" style="width:100%">
-<label for="klkBillRate">Cambio ilustrativo (RD$ por US$1)</label>
-<input id="klkBillRate" type="number" min="0" max="1000" step=".01" value="63" inputmode="decimal" style="width:100%">
-<p><strong id="klkBillUsd">US$25.00</strong> · <strong id="klkBillDop">RD$1,575.00</strong></p>
-<p id="klkBillDetails" class="hint">Plan Pro base: US$25.00. Hasta 250 GB de transferencia normal incluidos; exceso ilustrativo a US$0.09/GB.</p>
-<p class="hint">No incluye impuestos, cómputo adicional, almacenamiento, transferencia de caché, otros proyectos ni Firebase. Consulta siempre la factura oficial antes de pagar.</p>
-</div>
-<strong>🛡️ Prevención de bloqueos</strong>
-<p class="hint">Alertas recomendadas: 60 %, 80 %, 90 % y 95 % de la cuota oficial. Para activarlas con datos reales se necesita una integración segura con métricas de Supabase. No se bloquean chats ni llamadas por datos históricos.</p>
-</div><div style="margin:12px 0;padding:12px;border-radius:12px;background:var(--klk-message-bg,#eef5f2)">
-<strong>Consumo global de Supabase · última revisión</strong>
-<p class="hint">Datos históricos del período 7 nov. – 7 dic. 2026; NO se actualizan automáticamente.</p>
-<div role="progressbar" aria-label="Transferencia consumida" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100" style="height:12px;background:#e3c4c4;border-radius:8px;overflow:hidden"><div style="width:100%;height:100%;background:#c93838"></div></div>
-<p><strong>13.62 GB</strong> de 5 GB (272 %) · <strong>8.62 GB</strong> por encima del límite</p>
-<p><strong>Origen principal:</strong> Supabase Storage ≈ 99.1 % del tráfico según la última revisión. Este porcentaje agrupa archivos; no identifica por sí solo si fueron fotos, videos o audios.</p>
-<p class="hint">Umbrales recomendados para la próxima cuota: 3 GB (60 %), 4 GB (80 %), 4.5 GB (90 %). Son referencias, no alertas automáticas.</p>
-</div><p class="hint">Los contadores de arriba son solo de este dispositivo y no incluyen el tráfico de otros usuarios, videos, llamadas ni todo el tráfico facturable. Para cifras oficiales y actuales, consulta Supabase.</p><button id="klkDataRefresh" type="button" class="secondary">Actualizar</button><button id="klkDataReset" type="button" class="secondary">Reiniciar contador local</button><a href="https://supabase.com/dashboard/org/nnaozqsizqyggbndfciq/usage" target="_blank" rel="noopener noreferrer">Consumo oficial de Supabase ↗</a></section>
+
  <section id="assistantPanel" class="homeUtilityPanel" aria-label="Asistente inteligente" hidden>
   <button type="button" class="secondary" data-tool-action="back-tools" aria-label="Volver a herramientas">‹ Volver a herramientas</button>
   <h2>🦁 León · Asistente de KLK</h2>
@@ -1766,6 +1740,34 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
 <p id="recordStatus" class="hint" role="status" aria-live="polite"></p>
 <section id="settingsPanel" aria-label="Configuración de klk"><details id="klkPhoneSecurity" style="margin:14px 0;padding:14px;border:1px solid #b9c9c5;border-radius:16px"><summary style="font-weight:700;cursor:pointer">🪪 Mi identidad KLK · invitación QR</summary><p class="hint">Tu identidad y tus conversaciones se conservan en la cuenta con la que ya iniciaste sesión. Para invitar a alguien, utiliza un código o QR de KLK. No necesitas SMS.</p><button id="klkIdentityInvite" type="button">Crear mi invitación QR</button><p class="hint">Para recuperar el acceso, usa el correo y contraseña de tu cuenta actual. No cierres sesión hasta comprobar tu método de acceso.</p><div hidden aria-hidden="true"><p class="hint">Primero inicia sesión con tu cuenta actual. Verificaremos tu número sin crear otra cuenta ni cambiar tus conversaciones.</p><label for="klkPhoneNumber">Número internacional</label><input id="klkPhoneNumber" type="tel" inputmode="tel" autocomplete="tel" placeholder="+18091234567"><div id="klkPhoneRecaptcha" style="margin:10px 0"></div><button id="klkPhoneSend" type="button">Enviar código SMS</button><label for="klkPhoneCode">Código recibido</label><input id="klkPhoneCode" inputmode="numeric" autocomplete="one-time-code" placeholder="6 dígitos"><button id="klkPhoneVerify" type="button" disabled>Verificar y vincular</button><p id="klkPhoneStatus" role="status" aria-live="polite"></p></div></details>
  <div class="settingsHeader"><div><h2>Configuración</h2><p>Todo organizado para que encuentres rápido lo que necesitas.</p></div><button id="closeSettings" class="settingsClose" type="button" aria-label="Cerrar ajustes">×</button></div>
+ <section id="klkDataPanel" class="card" hidden style="margin:12px 16px;padding:16px;border-radius:18px" aria-label="Panel privado de consumo de datos"><h3>📊 Control de datos · Desarrollador</h3><p class="hint">Estadísticas locales de este dispositivo, no el consumo total ni la cuota oficial de Supabase.</p><div style="display:grid;grid-template-columns:1fr 1fr;gap:12px"><p>Subidas confirmadas<br><strong id="klkDataUploads">0 MB</strong></p><p>Fotos descargadas<br><strong id="klkDataDownloads">0 MB</strong></p><p>Fotos desde caché<br><strong id="klkDataCacheHits">0</strong></p><p>Archivos subidos<br><strong id="klkDataFiles">0</strong></p></div><p id="klkDataPeriod" class="hint"></p>
+<div style="margin:14px 0;padding:14px;border:1px solid #b9ccc5;border-radius:14px">
+<strong>🔎 ¿De dónde viene el consumo?</strong>
+<p class="hint">Desglose de transferencias medidas en este teléfono. No representa el tráfico global de Supabase ni permite identificar usuarios externos.</p>
+<div id="klkDataBreakdown" aria-live="polite"><p>Sin transferencias registradas todavía.</p></div>
+<p class="hint" id="klkDataLastCheck">Actualización local cada 15 minutos mientras el panel esté abierto.</p>
+<div style="margin:14px 0;padding:14px;border:1px solid #b9ccc5;border-radius:14px">
+<h4>💵 Simulador de factura · Supabase</h4>
+<p class="hint">Estimación orientativa del plan Pro en USD y pesos dominicanos. No consulta facturación ni modifica tu plan.</p>
+<label for="klkBillGb">Transferencia normal estimada (GB/mes)</label>
+<input id="klkBillGb" type="number" min="0" max="1000000" step="1" value="50" inputmode="decimal" style="width:100%">
+<label for="klkBillRate">Cambio ilustrativo (RD$ por US$1)</label>
+<input id="klkBillRate" type="number" min="0" max="1000" step=".01" value="63" inputmode="decimal" style="width:100%">
+<p><strong id="klkBillUsd">US$25.00</strong> · <strong id="klkBillDop">RD$1,575.00</strong></p>
+<p id="klkBillDetails" class="hint">Plan Pro base: US$25.00. Hasta 250 GB de transferencia normal incluidos; exceso ilustrativo a US$0.09/GB.</p>
+<p class="hint">No incluye impuestos, cómputo adicional, almacenamiento, transferencia de caché, otros proyectos ni Firebase. Consulta siempre la factura oficial antes de pagar.</p>
+</div>
+<strong>🛡️ Prevención de bloqueos</strong>
+<p class="hint">Alertas recomendadas: 60 %, 80 %, 90 % y 95 % de la cuota oficial. Para activarlas con datos reales se necesita una integración segura con métricas de Supabase. No se bloquean chats ni llamadas por datos históricos.</p>
+</div><div style="margin:12px 0;padding:12px;border-radius:12px;background:var(--klk-message-bg,#eef5f2)">
+<strong>Consumo global de Supabase · última revisión</strong>
+<p class="hint">Datos históricos del período 7 nov. – 7 dic. 2026; NO se actualizan automáticamente.</p>
+<div role="progressbar" aria-label="Transferencia consumida" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100" style="height:12px;background:#e3c4c4;border-radius:8px;overflow:hidden"><div style="width:100%;height:100%;background:#c93838"></div></div>
+<p><strong>13.62 GB</strong> de 5 GB (272 %) · <strong>8.62 GB</strong> por encima del límite</p>
+<p><strong>Origen principal:</strong> Supabase Storage ≈ 99.1 % del tráfico según la última revisión. Este porcentaje agrupa archivos; no identifica por sí solo si fueron fotos, videos o audios.</p>
+<p class="hint">Umbrales recomendados para la próxima cuota: 3 GB (60 %), 4 GB (80 %), 4.5 GB (90 %). Son referencias, no alertas automáticas.</p>
+</div><p class="hint">Los contadores de arriba son solo de este dispositivo y no incluyen el tráfico de otros usuarios, videos, llamadas ni todo el tráfico facturable. Para cifras oficiales y actuales, consulta Supabase.</p><button id="klkDataRefresh" type="button" class="secondary">Actualizar</button><button id="klkDataReset" type="button" class="secondary">Reiniciar contador local</button><a href="https://supabase.com/dashboard/org/nnaozqsizqyggbndfciq/usage" target="_blank" rel="noopener noreferrer">Consumo oficial de Supabase ↗</a></section>
+
  <button id="settingsDisappearingToggle" type="button" class="secondary" style="width:100%;margin:8px 0 14px">◷ Configurar mensajes temporales de este chat</button>
  <details class="settingsGroup"><summary><span class="settingsGroupIcon">🎨</span><span><strong>Apariencia</strong><small>Tema, colores, texto y fondos</small></span><b>⌄</b></summary><div class="settingsGroupBody"><div class="settingRow"><span>Tamaño del texto</span><select id="settingTextSize"><option value="14">Pequeño</option><option value="15">Normal</option><option value="17">Grande</option><option value="19">Muy grande</option><option value="21">Extra grande</option><option value="24">Gigante</option><option value="26">Máximo</option></select></div>
  <div class="settingRow"><span>Idioma de la aplicación</span><select id="settingLanguage"><option value="es">Español</option><option value="en">English</option><option value="fr">Français</option></select></div>
@@ -4366,12 +4368,14 @@ $("sendAudio").onclick = async () => {
  const age=v=>{const d=v&&v.toDate?v.toDate():new Date(v||Date.now()),m=Math.max(0,Math.floor((Date.now()-d.getTime())/60000));return m<1?"Ahora":m<60?m+" min":Math.floor(m/60)+" h";};
  let currentStatuses=[];
  window.__klkStatusAdvanceTimer=null;
- let klkViewerIndex=0,klkViewerStarted=0,klkViewerRemaining=5000,klkViewerPaused=false,klkVideoWaiting=false,klkViewerEpoch=0;
- function klkScheduleAdvance(){if(window.__klkStatusAdvanceTimer)clearTimeout(window.__klkStatusAdvanceTimer);klkViewerStarted=Date.now();if(klkViewerPaused||klkVideoWaiting)return;window.__klkStatusAdvanceTimer=setTimeout(()=>{if(klkViewerIndex<currentStatuses.length-1)renderViewerAt(klkViewerIndex+1);else $("closeStatusViewer").click();},klkViewerRemaining);}
- function klkPauseViewer(){if(!$("statusViewer").classList.contains("visible")||klkViewerPaused)return;klkViewerRemaining=Math.max(100,klkViewerRemaining-(Date.now()-klkViewerStarted));klkViewerPaused=true;if(window.__klkStatusAdvanceTimer)clearTimeout(window.__klkStatusAdvanceTimer);}
+ let klkViewerIndex=0,klkViewerStarted=0,klkViewerRemaining=5000,klkViewerTotal=5000,klkViewerPaused=false,klkVideoWaiting=false,klkViewerEpoch=0,klkViewerFrame=0;
+ function klkDrawProgress(){const segment=$("statusViewerMeta").querySelector(".klkStatusProgress .active");if(segment){const elapsed=klkViewerStarted?performance.now()-klkViewerStarted:0;const ratio=Math.max(0,Math.min(1,1-(klkViewerRemaining-elapsed)/Math.max(1,klkViewerTotal)));segment.style.setProperty("--klk-status-progress",String(ratio));}}
+ function klkStopAdvance(){if(window.__klkStatusAdvanceTimer)clearTimeout(window.__klkStatusAdvanceTimer);window.__klkStatusAdvanceTimer=null;cancelAnimationFrame(klkViewerFrame);klkViewerFrame=0;if(klkViewerStarted){klkViewerRemaining=Math.max(0,klkViewerRemaining-(performance.now()-klkViewerStarted));klkViewerStarted=0;}klkDrawProgress();}
+ function klkScheduleAdvance(){if(klkViewerStarted)return;klkDrawProgress();if(klkViewerPaused||klkVideoWaiting||!$("statusViewer").classList.contains("visible"))return;klkViewerStarted=performance.now();const epoch=klkViewerEpoch;const frame=()=>{if(epoch!==klkViewerEpoch||!klkViewerStarted)return;klkDrawProgress();klkViewerFrame=requestAnimationFrame(frame)};klkViewerFrame=requestAnimationFrame(frame);window.__klkStatusAdvanceTimer=setTimeout(()=>{if(epoch!==klkViewerEpoch)return;klkStopAdvance();if(klkViewerIndex<currentStatuses.length-1)renderViewerAt(klkViewerIndex+1);else $("closeStatusViewer").click();},klkViewerRemaining);}
+ function klkPauseViewer(){if(!$("statusViewer").classList.contains("visible")||klkViewerPaused)return;klkStopAdvance();klkViewerPaused=true;}
  function klkResumeViewer(){if(!klkViewerPaused)return;klkViewerPaused=false;klkScheduleAdvance();}
  async function renderViewerAt(index){
-  const item=currentStatuses[index];if(!item)return;const viewerEpoch=++klkViewerEpoch;klkViewerIndex=index;klkViewerRemaining=5000;klkViewerPaused=false;klkVideoWaiting=item.type==="video";if(window.__klkStatusAdvanceTimer)clearTimeout(window.__klkStatusAdvanceTimer);
+  const item=currentStatuses[index];if(!item)return;klkStopAdvance();const viewerEpoch=++klkViewerEpoch;klkViewerIndex=index;klkViewerTotal=klkViewerRemaining=5000;klkViewerPaused=false;klkVideoWaiting=item.type==="video";$("statusViewer").classList.remove("klkViewsDesign");
   $("statusViewerMeta").replaceChildren();
   const heading=document.createElement("strong");heading.textContent=(item.uid===(window.auth&&window.auth.currentUser&&window.auth.currentUser.uid)?"Mi estado":item.displayName||"Contacto")+" · "+age(item.createdAt);$("statusViewerMeta").appendChild(heading);
   const strip=document.createElement("div");strip.className="statusViewerPeople";
@@ -4380,7 +4384,7 @@ $("sendAudio").onclick = async () => {
   const box=$("statusViewerContent");box.querySelectorAll("audio,video").forEach(media=>{media.pause();media.removeAttribute("src");media.load()});box.replaceChildren();
   const musicSeconds=Number(item.musicDuration),hasMusic=!!item.musicUrl&&Number.isFinite(musicSeconds)&&musicSeconds>0;
   if(hasMusic){
-   klkViewerRemaining=Math.max(5000,Math.min(40000,musicSeconds*1000));
+   klkViewerTotal=klkViewerRemaining=Math.max(5000,Math.min(40000,musicSeconds*1000));
    const musicRow=document.createElement("div");musicRow.className="klkStatusMusicRow";
    const musicButton=document.createElement("button");musicButton.type="button";musicButton.dataset.statusTrack="";musicButton.className="klkStatusMusicTrack";
    const trackName=String(item.musicCredit||item.musicName||"Música del estado").replace(/\.(mp3|m4a|aac|wav|ogg|opus|flac)$/i,"");
@@ -4417,12 +4421,12 @@ $("sendAudio").onclick = async () => {
    let attempts=0,loading=false,timeout;
    const active=()=>viewerEpoch===klkViewerEpoch&&video.isConnected;
    function failed(){
-    if(!active())return;clearTimeout(timeout);klkVideoWaiting=true;clearTimeout(window.__klkStatusAdvanceTimer);
+    if(!active())return;clearTimeout(timeout);klkVideoWaiting=true;klkStopAdvance();
     feedback.textContent="No se pudo reproducir el video.";feedback.hidden=false;retry.hidden=false;
    }
    async function load(force=false){
     if(!active()||loading)return;loading=true;attempts++;retry.hidden=true;feedback.hidden=false;feedback.textContent="Cargando video…";
-    klkVideoWaiting=true;clearTimeout(window.__klkStatusAdvanceTimer);
+    klkVideoWaiting=true;klkStopAdvance();
     try{
      const url=item.storagePath?await getMediaUrl(item.storagePath,null,item.id,force):item.url;
      if(!active())return;if(!url)throw new Error("Video no disponible");
@@ -4431,10 +4435,13 @@ $("sendAudio").onclick = async () => {
    }
    video.addEventListener("error",()=>{if(!active())return;clearTimeout(timeout);if(attempts<2&&item.storagePath){void load(true);}else failed();});
    video.addEventListener("loadedmetadata",()=>{if(!active())return;clearTimeout(timeout);feedback.hidden=true;retry.hidden=true;
-    if(Number.isFinite(video.duration)&&video.duration>0){const clipLimit=hasMusic?Math.min(40,musicSeconds)*1000:60000;klkViewerRemaining=Math.min(Math.max(video.duration*1000,5000),clipLimit);}
+    if(Number.isFinite(video.duration)&&video.duration>0){const clipLimit=hasMusic?Math.min(40,musicSeconds)*1000:60000;klkViewerTotal=Math.min(video.duration*1000,clipLimit);klkViewerRemaining=Math.max(0,klkViewerTotal-video.currentTime*1000);}
     video.play().catch(()=>{if(active()){feedback.hidden=false;feedback.textContent="Pulsa reproducir para ver el video.";}});});
    video.addEventListener("playing",()=>{if(!active())return;clearTimeout(timeout);feedback.hidden=true;retry.hidden=true;klkVideoWaiting=false;klkScheduleAdvance();});
-   video.addEventListener("waiting",()=>{if(!active())return;klkVideoWaiting=true;clearTimeout(window.__klkStatusAdvanceTimer);});
+   video.addEventListener("waiting",()=>{if(!active())return;klkVideoWaiting=true;klkStopAdvance();});
+   video.addEventListener("pause",()=>{if(!active()||video.ended)return;klkVideoWaiting=true;klkStopAdvance();});
+   video.addEventListener("seeking",()=>{if(!active())return;klkVideoWaiting=true;klkStopAdvance();});
+   video.addEventListener("seeked",()=>{if(!active())return;klkViewerRemaining=Math.max(0,klkViewerTotal-video.currentTime*1000);klkDrawProgress();if(!video.paused&&video.readyState>=3){klkVideoWaiting=false;klkScheduleAdvance();}});
    video.addEventListener("ended",()=>{if(!active())return;if(klkViewerIndex<currentStatuses.length-1)renderViewerAt(klkViewerIndex+1);else $("closeStatusViewer").click();});
    retry.onclick=()=>{attempts=0;void load(true);};
    void load();
@@ -4490,9 +4497,9 @@ function klkConfirmDeleteStatus(){
   const viewer=window.auth&&window.auth.currentUser;if(viewer&&viewer.uid!==item.uid){try{const profile=peopleCache.get(viewer.uid)||{};await window.db.collection("statuses").doc(item.id).collection("views").doc(viewer.uid).set({uid:viewer.uid,displayName:profile.displayName||viewer.displayName||(viewer.email||"Contacto").split("@")[0],viewedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true});}catch(error){console.warn("No se pudo registrar la vista del estado:",error);}}
  }
  async function view(item){const sameOwner=currentStatuses.filter(status=>status.uid===item.uid);currentStatuses=sameOwner.length?sameOwner:[item];const index=currentStatuses.findIndex(x=>x.id===item.id);await renderViewerAt(index<0?0:index);}
- async function showStatusViews(item){$("statusViewer").classList.add("klkViewsDesign");const box=$("statusViewerContent");$("statusViewerMeta").textContent="Personas que vieron tu estado";box.replaceChildren();$("statusViewer").classList.add("visible");const loading=document.createElement("p");loading.className="statusViewerText";loading.textContent="Cargando visualizaciones...";box.appendChild(loading);try{const snap=await window.db.collection("statuses").doc(item.id).collection("views").orderBy("viewedAt","desc").get();box.replaceChildren();if(!snap.size){const empty=document.createElement("p");empty.className="statusViewerText";empty.textContent="Todavía nadie ha visto este estado.";box.appendChild(empty);return;}const heading=document.createElement("p");heading.textContent=snap.size+" visualización"+(snap.size===1?"":"es");heading.style.fontWeight="700";box.appendChild(heading);snap.forEach(doc=>{const data=doc.data(),row=document.createElement("div");row.style.cssText="display:flex;justify-content:space-between;gap:12px;padding:12px 4px;border-bottom:1px solid #ffffff33;text-align:left";const name=document.createElement("strong");name.textContent=data.displayName||"Contacto";const time=document.createElement("span");time.textContent=data.viewedAt&&data.viewedAt.toDate?data.viewedAt.toDate().toLocaleString():"Hora no disponible";time.style.cssText="font-size:12px;opacity:.8;text-align:right";row.append(name,time);box.appendChild(row);});}catch(error){box.replaceChildren();const p=document.createElement("p");p.className="statusViewerText";p.textContent="No se pudieron cargar las visualizaciones: "+(error.message||"error");box.appendChild(p);}}
+ async function showStatusViews(item){klkStopAdvance();++klkViewerEpoch;$("statusViewerContent").querySelectorAll("audio,video").forEach(media=>{media.pause();media.removeAttribute("src");media.load()});$("statusViewer").classList.add("klkViewsDesign");const box=$("statusViewerContent");$("statusViewerMeta").textContent="Personas que vieron tu estado";box.replaceChildren();$("statusViewer").classList.add("visible");const loading=document.createElement("p");loading.className="statusViewerText";loading.textContent="Cargando visualizaciones...";box.appendChild(loading);try{const snap=await window.db.collection("statuses").doc(item.id).collection("views").orderBy("viewedAt","desc").get();box.replaceChildren();if(!snap.size){const empty=document.createElement("p");empty.className="statusViewerText";empty.textContent="Todavía nadie ha visto este estado.";box.appendChild(empty);return;}const heading=document.createElement("p");heading.textContent=snap.size+" visualización"+(snap.size===1?"":"es");heading.style.fontWeight="700";box.appendChild(heading);snap.forEach(doc=>{const data=doc.data(),row=document.createElement("div");row.style.cssText="display:flex;justify-content:space-between;gap:12px;padding:12px 4px;border-bottom:1px solid #ffffff33;text-align:left";const name=document.createElement("strong");name.textContent=data.displayName||"Contacto";const time=document.createElement("span");time.textContent=data.viewedAt&&data.viewedAt.toDate?data.viewedAt.toDate().toLocaleString():"Hora no disponible";time.style.cssText="font-size:12px;opacity:.8;text-align:right";row.append(name,time);box.appendChild(row);});}catch(error){box.replaceChildren();const p=document.createElement("p");p.className="statusViewerText";p.textContent="No se pudieron cargar las visualizaciones: "+(error.message||"error");box.appendChild(p);}}
  const klkStatusContent=$("statusViewerContent");let klkPressStarted=0;klkStatusContent.addEventListener("pointerdown",e=>{if(e.target.closest("button,input,textarea,a,video,audio"))return;klkPressStarted=Date.now();klkPauseViewer();});klkStatusContent.addEventListener("pointerup",e=>{if(!klkPressStarted)return;const elapsed=Date.now()-klkPressStarted;klkPressStarted=0;if(elapsed<250&&!e.target.closest("button,input,textarea,a")){const rect=klkStatusContent.getBoundingClientRect();const backward=e.clientX<rect.left+rect.width*.32;const forward=e.clientX>rect.left+rect.width*.68;if(backward&&klkViewerIndex>0){renderViewerAt(klkViewerIndex-1);return}if(forward){if(klkViewerIndex<currentStatuses.length-1)renderViewerAt(klkViewerIndex+1);else $("closeStatusViewer").click();return}}klkResumeViewer();});klkStatusContent.addEventListener("pointercancel",()=>{klkPressStarted=0;klkResumeViewer()});
- $("closeStatusViewer").addEventListener("click",()=>{++klkViewerEpoch;klkVideoWaiting=false;if(window.__klkStatusAdvanceTimer)clearTimeout(window.__klkStatusAdvanceTimer);window.__klkStatusAdvanceTimer=null;$("statusViewerContent").querySelectorAll("audio,video").forEach(media=>{media.pause();media.removeAttribute("src");media.load()});$("statusViewer").classList.remove("visible");});
+ $("closeStatusViewer").addEventListener("click",()=>{++klkViewerEpoch;klkStopAdvance();klkVideoWaiting=false;$("statusViewerContent").querySelectorAll("audio,video").forEach(media=>{media.pause();media.removeAttribute("src");media.load()});$("statusViewer").classList.remove("visible","klkViewsDesign");});
  $("statusViewer").addEventListener("click",e=>{if(e.target===$("statusViewer"))$("closeStatusViewer").click();});
  async function refresh(){const user=window.auth&&window.auth.currentUser,feed=$("statusesFeed");if(!user||!feed)return;feed.innerHTML='<p class="hint">Cargando estados...</p>';try{
   const now=Date.now();
@@ -5858,7 +5865,7 @@ function init(){
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
 })();
 </script>
-<style id="klk-status-autoplay-css">.statusViewerNav{display:none!important}.klkStatusProgress{display:flex;gap:4px;width:100%;padding:4px 0 10px}.klkStatusProgress span{height:3px;flex:1;border-radius:4px;background:#ffffff55}.klkStatusProgress span.done{background:#fff}.klkStatusProgress span.active{background:#fff;animation:klkStatusFill 5s linear}@keyframes klkStatusFill{from{opacity:.4}to{opacity:1}}#statusViewerContent{touch-action:pan-y;user-select:none}</style>
+<style id="klk-status-autoplay-css">.statusViewerNav{display:none!important}.klkStatusProgress{display:flex;gap:4px;width:100%;padding:4px 0 10px}.klkStatusProgress span{height:3px;flex:1;border-radius:4px;background:#ffffff55}.klkStatusProgress span.done{background:#fff}.klkStatusProgress span.active{position:relative;overflow:hidden;background:#ffffff55}.klkStatusProgress span.active::after{content:"";position:absolute;inset:0;background:#fff;transform-origin:left;transform:scaleX(var(--klk-status-progress,0))}#statusViewerContent{touch-action:pan-y;user-select:none}</style>
 <style id="klk-status-camera-style">#klkStatusCamera{display:none;position:fixed;inset:0;z-index:999999;background:#08090d;color:white;flex-direction:column;padding:env(safe-area-inset-top) 12px env(safe-area-inset-bottom);box-sizing:border-box}#klkStatusCamera.open{display:flex}#klkStatusCamera .klkCameraBar{display:flex;justify-content:space-around;align-items:center;gap:10px;padding:14px 0}#klkStatusCamera .klkCameraPreview{position:relative;flex:1;min-height:0;display:grid;place-items:center;background:#111;border-radius:14px;overflow:hidden}#klkStatusCamera .klkCameraPreview>video{display:none}#klkStatusCamera canvas{width:100%;height:100%;object-fit:cover}#klkStatusCamera button{width:auto;border:0;border-radius:30px;padding:12px 18px;background:#fff;color:#171717;font-weight:700}#klkStatusCamera button.recording{background:#e32944;color:white}#klkStatusCamera .klkCameraMessage{text-align:center;font-size:13px;padding:8px;min-height:34px}#klkStatusCamera .klkCameraEffects{display:flex;flex-direction:column;align-items:center;gap:8px;padding:6px 0}#klkStatusCamera .klkCameraEffectsPanel{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:8px;width:100%;padding:10px;border-radius:16px;background:#202127}#klkStatusCamera .klkCameraEffectsPanel[hidden]{display:none}#klkStatusCamera .klkCameraEffectsPanel button{padding:9px 13px;background:#383a43;color:#fff}#klkStatusCamera .klkCameraEffectsPanel button.active{background:#2278e8}#klkStatusCamera .klkCameraEffectsPanel label{display:flex;align-items:center;gap:8px;font-size:13px}#klkStatusCamera .klkCameraEffectsPanel input{width:105px}#klkStatusCamera .klkShutter{width:76px;height:76px;padding:0;border:5px solid #bbb;border-radius:50%;background:#fff;color:#222}#klkStatusCamera .klkShutter.recording{background:#e32944;color:#fff;border-radius:20px}#klkStatusCamera .klkShutterLogo{font-size:19px;font-weight:900}#klkStatusCamera .klkRecordTimer,#klkStatusCamera .klkRecordProgress{position:absolute;z-index:3;left:0;right:0;display:none}#klkStatusCamera .klkRecordTimer{top:12px;align-items:center;justify-content:center;gap:6px}#klkStatusCamera .klkRecordTimer.visible{display:flex}#klkStatusCamera .klkRecordDot{width:9px;height:9px;border-radius:50%;background:#f33}#klkStatusCamera .klkRecordProgress{bottom:0;height:4px;background:#ffffff55}#klkStatusCamera .klkRecordProgress span{display:block;height:100%;width:0;background:#ec2a52}</style>
 <style id="klk-classic-status-no-effects">#klkStatusCamera .klkCameraEffects,#klkStatusCamera .klkEffectCarousel,#klkStatusCamera .klkSmartTools{display:none!important}</style>
 <script id="klk-status-camera-script" src="./status-camera-effects.js?v=433"></script>
@@ -6406,4 +6413,38 @@ html[data-theme="dark"] #toolsPanel .klkRoadmapAvailable .klkRoadmapBadge{backgr
 #chat.room-open #messages .msg:has(.klkAnimatedSticker) .messageMeta{margin:0!important;padding:0 3px!important;background:transparent!important}
 </style>
   <script src="./bible.js?v=20261207-3"></script>
+<style id="klk-interface-polish-v1">
+/* Scoped final layout rules; keep existing themes, media and encryption untouched. */
+#chat:not(.room-open):not(.profile-open) #homeView{overflow-y:auto!important;max-height:calc(100dvh - 72px)!important;padding-bottom:calc(100px + env(safe-area-inset-bottom))!important;overscroll-behavior-y:contain}
+#chat:not(.room-open):not(.profile-open) #homeView:has(#updatesPanel:not([hidden])){overflow-y:auto!important;padding-bottom:calc(100px + env(safe-area-inset-bottom))!important}
+#chat:not(.room-open):not(.profile-open) #homeView #updatesPanel:not([hidden]){height:auto!important;max-height:none!important;min-height:0!important;overflow:visible!important;padding-bottom:16px!important}
+#chat:not(.room-open) #homeView .homeBottom{bottom:0!important;padding-bottom:calc(8px + env(safe-area-inset-bottom))!important}
+#homeView .homeBottom button{min-width:0;min-height:52px;touch-action:manipulation}
+#homeView .homeBottom .navLabel{white-space:nowrap;font-size:clamp(9px,2.7vw,12px)}
+#homeView .chatRowInfo,#homeView .conversationRow,#homeView .statusCardBody{min-width:0}
+#homeView .chatRowInfo strong,#homeView .statusCardBody strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#updatesPanel #statusComposer{margin:8px 10px 12px!important}
+#updatesPanel #statusComposer button{min-height:44px;touch-action:manipulation}
+#statusViewer:not(.klkViewsDesign){justify-content:flex-start;gap:8px;overflow:hidden}
+#statusViewer:not(.klkViewsDesign) #statusViewerMeta{flex:none;min-width:0}
+#statusViewer:not(.klkViewsDesign) .statusViewerPeople{padding:4px 0!important}
+#statusViewer:not(.klkViewsDesign) #statusViewerContent{flex:1;min-height:0;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;overflow-y:auto;gap:7px}
+#statusViewer:not(.klkViewsDesign) #statusViewerContent>img,#statusViewer:not(.klkViewsDesign) #statusViewerContent>video{flex:1 1 auto;min-height:0;max-height:100%!important;max-width:100%!important;object-fit:contain}
+#statusViewer:not(.klkViewsDesign) #statusViewerContent>.statusViewerText{margin:auto 0;font-size:clamp(17px,5vw,25px)}
+#statusViewer:not(.klkViewsDesign) #statusViewerContent .klkStatusDeleteBar,#statusViewer:not(.klkViewsDesign) #statusViewerContent .statusLikeBar{flex:none}
+#statusViewer:not(.klkViewsDesign) .statusLikeBar{padding:3px 0!important;font-size:12px}
+#statusViewer #closeStatusViewer{flex:none;min-height:40px}
+#settingsPanel #klkDataPanel{margin:12px 0!important;overflow-wrap:anywhere}
+#settingsPanel #klkDataPanel[hidden]{display:none!important}
+#settingsPanel button,#toolsPanel .klkSettingsItem button{touch-action:manipulation}
+#toolsPanel .klkSettingsItem{overflow-wrap:anywhere}
+#chat.room-open #messages .msg:has(.voiceMessageLayout) .voicePlayButton,#chat.room-open #messages .msg:has(.voiceMessageLayout) .voiceSpeedButton{position:relative;touch-action:manipulation}
+#chat.room-open #messages .msg:has(.voiceMessageLayout) .voiceSpeedButton::after,#chat.room-open #messages .msg:has(.voiceMessageLayout) .voicePlayButton::after{content:"";position:absolute;inset:-5px -3px}
+#chat.room-open #messages .msg:has(.voiceMessageLayout) .voicePlayerMeta{font-size:11px!important}
+#callOverlay.visible:not(.klkIncoming):not(.klkFloating) #callControls{max-width:100%;flex-wrap:wrap;gap:8px}
+#callOverlay.visible:not(.klkIncoming) #callControls button{touch-action:manipulation}
+button:focus-visible,a:focus-visible,[role="slider"]:focus-visible,summary:focus-visible{outline:2px solid #9c56d6!important;outline-offset:2px}
+@media(max-width:360px){#chat.room-open .roomActions{gap:2px!important}#chat.room-open .roomActions button{margin:0!important}#homeView .homeBottom{gap:0!important;padding-left:3px!important;padding-right:3px!important}}
+@media(max-height:500px) and (orientation:landscape){#callOverlay.visible.klkIncoming #callAvatar{top:30%!important;width:90px!important;height:90px!important}#callOverlay.visible.klkIncoming #callControls{bottom:calc(90px + env(safe-area-inset-bottom))!important}#callOverlay.visible.klkIncoming #callControls #answerCall:not([hidden]),#callOverlay.visible.klkIncoming #callControls #rejectCall:not([hidden]){width:54px!important;height:54px!important;min-width:54px!important;min-height:54px!important}}
+</style>
 </body></html>
