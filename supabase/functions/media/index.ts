@@ -141,6 +141,9 @@ Deno.serve(async (request) => {
     return reply(400, { error: "Solicitud inválida." });
   }
 
+  // Authenticated, read-only readiness check for private status attachments.
+  if (body.action === "status-privacy-capability") return reply(200, { restrictedStatuses: true, version: 1 });
+
   const admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
