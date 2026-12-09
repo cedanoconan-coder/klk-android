@@ -22,7 +22,21 @@
   }
 
   function closeTransientLayer(){
+    // Close the highest interactive layer first; use its own handler for cleanup.
+    const clickVisible=(selector)=>{const el=document.querySelector(selector);if(!el||el.disabled||!el.getClientRects().length)return false;el.click();return true;};
+    if(clickVisible("#klkContactZoom.open button"))return true;
+    if(clickVisible("#klkGallery.open #klkGalleryClose"))return true;
+    if(clickVisible("#profilePhotoViewer #profilePhotoViewerClose"))return true;
+    if(clickVisible("#klkStatusCamera.open .klkVideoReview:not([hidden]) [data-review='cancel']"))return true;
+    if(clickVisible("#klkStatusCamera.open [data-cam='close']"))return true;
+    if(clickVisible("#klkChatCamera #klkCameraClose"))return true;
+    if(clickVisible("#klkStatusEditor.open #klkEditClose"))return true;
+    if(clickVisible("#roomMediaGallery:not([hidden]) #closeRoomMedia"))return true;
     if(visible("statusViewer")){document.getElementById("closeStatusViewer")?.click();return true;}
+    if(clickVisible("#klkGroupModal:not([hidden]) #klkGroupBack"))return true;
+    if(document.getElementById("stickersPanel")?.classList.contains("open")&&clickVisible("#stickersToggle"))return true;
+    if(document.getElementById("attachmentPanel")?.classList.contains("open")&&clickVisible("#pickPhoto"))return true;
+    if(clickVisible("#statusComposer:not([hidden]) #closeStatusComposer"))return true;
     if(visible("roomWallpaperPanel")){document.getElementById("closeRoomWallpapers")?.click();return true;}
     if(visible("disappearingPanel")){document.getElementById("closeDisappearing")?.click();return true;}
     return false;
