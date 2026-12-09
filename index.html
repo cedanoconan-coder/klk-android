@@ -2567,6 +2567,7 @@ auth && auth.onAuthStateChanged(async user => {
   for (const entry of conversationSubscriptions.values()) { if (entry.messages) entry.messages(); if (entry.conversation) entry.conversation(); }
   conversationSubscriptions.clear(); conversationCache.clear();
   incomingRequests.clear(); outgoingRequests.clear(); peopleCache.clear();
+  for(const id of klkPendingMedia.keys())klkDropPendingMedia(id);
   klkRoomViews.clear();++klkMessagesLoadEpoch;++messagesRenderGeneration;renderedMessagesConversationId=null;
   activeConversationId = null; $("messages").innerHTML = "";
  }
@@ -3421,6 +3422,36 @@ function klkShowOptimisticText(conversationId,text) {
  const pane=$("messages");pane.appendChild(item);pane.scrollTop=pane.scrollHeight;
  return item;
 }
+const klkPendingMedia=new Map();
+function klkDropPendingMedia(id){
+ const entry=klkPendingMedia.get(id);if(!entry)return;
+ klkPendingMedia.delete(id);entry.node.remove();URL.revokeObjectURL(entry.url);
+}
+function klkRestorePendingMedia(conversationId){
+ if(activeConversationId!==conversationId)return;
+ const pane=$("messages"),uid=auth?.currentUser?.uid;
+ const rendered=new Set([...pane.querySelectorAll(".msg[data-message-id]")].map(node=>node.dataset.messageId));
+ for(const [id,entry] of klkPendingMedia){
+  if(entry.uid!==uid||entry.conversationId!==conversationId)continue;
+  if(rendered.has(id)){klkDropPendingMedia(id);continue;}
+  if(entry.node.parentNode!==pane)pane.appendChild(entry.node);
+ }
+}
+function klkShowPendingMedia(id,conversationId,uid,file,type,duration){
+ if(type!=="audio"&&type!=="image")return null;
+ const url=URL.createObjectURL(file),node=document.createElement("div");node.className="msg mine";node.dataset.localPendingMessage="true";
+ const media=document.createElement(type==="image"?"img":"audio");
+ media.src=url;if(type==="image"){media.alt="Foto compartida";media.style.maxWidth="100%";}else{media.controls=true;media.preload="none";media.style.maxWidth="100%";}
+ node.appendChild(media);
+ const meta=document.createElement("div");meta.className="messageMeta";
+ if(type==="audio"&&duration!=null){const length=document.createElement("span");length.textContent=formatVoiceTime(duration);meta.appendChild(length);}
+ const time=document.createElement("time");time.textContent=formatMessageTime(new Date());
+ const tick=document.createElement("span");tick.className="messageTick";tick.textContent="◷";tick.setAttribute("aria-label","Pendiente");
+ meta.append(time,tick);node.appendChild(meta);
+ const entry={uid,conversationId,url,node,tick};klkPendingMedia.set(id,entry);
+ klkRestorePendingMedia(conversationId);const pane=$("messages");pane.scrollTop=pane.scrollHeight;
+ return entry;
+}
 window.klkDecryptedMessageCache=window.klkDecryptedMessageCache||new Map();
 function loadMessages() {
  const loadEpoch=++klkMessagesLoadEpoch;++messagesRenderGeneration;
@@ -3433,6 +3464,7 @@ function loadMessages() {
  const pane=$("messages");
  const hasRenderedConversation=(renderedMessagesConversationId===conversationId&&pane.childNodes.length>0)||klkRestoreRoomView(conversationId);
  if(!hasRenderedConversation){pane.replaceChildren();renderedMessagesConversationId=null;}
+ klkRestorePendingMedia(conversationId);
  const loadingHint=setTimeout(()=>{if(loadEpoch===klkMessagesLoadEpoch&&activeConversationId===conversationId&&renderedMessagesConversationId!==conversationId&&!pane.childNodes.length)pane.textContent="Cargando mensajes…";},1200);
  
  messagesLoadingTimeout = setTimeout(() => {
@@ -3481,7 +3513,7 @@ function loadMessages() {
   const nextExpiry=snapshot.docs.map(doc=>doc.data().expiresAt).filter(value=>value&&typeof value.toDate==="function").map(value=>value.toDate().getTime()).filter(time=>time>Date.now()).sort((a,b)=>a-b)[0];
   if(nextExpiry)disappearingExpiryTimer=setTimeout(()=>{if(activeConversationId)loadMessages();},Math.min(nextExpiry-Date.now()+250,2147483000));
   const nextRecords=new Map();
-  if(snapshot.empty){if(snapshot.metadata.fromCache&&hasRenderedConversation)return;clearTimeout(loadingHint);clearTimeout(messagesLoadingTimeout);messagesLoadingTimeout=null;klkClearEncryptedMediaObjectUrls();window.klkMessageRecords=nextRecords;renderedMessagesConversationId=conversationId;lastRenderedFingerprint=renderFingerprint;$("messages").textContent="Todavía no hay mensajes. ¡Envía el primero!";return;}
+  if(snapshot.empty){if(snapshot.metadata.fromCache&&hasRenderedConversation)return;clearTimeout(loadingHint);clearTimeout(messagesLoadingTimeout);messagesLoadingTimeout=null;klkClearEncryptedMediaObjectUrls();window.klkMessageRecords=nextRecords;renderedMessagesConversationId=conversationId;lastRenderedFingerprint=renderFingerprint;$("messages").textContent="Todavía no hay mensajes. ¡Envía el primero!";klkRestorePendingMedia(conversationId);return;}
   const hasEncryptedDocs=snapshot.docs.some(doc=>doc.data().type==="encrypted");
   let encryptedDeviceSetCurrent=false;
   if(hasEncryptedDocs){
@@ -3711,6 +3743,7 @@ const meta=document.createElement("div");meta.className="messageMeta";
   if(activeConversationId!==conversationId||loadEpoch!==klkMessagesLoadEpoch||renderGeneration!==messagesRenderGeneration)return;
   clearTimeout(loadingHint);clearTimeout(messagesLoadingTimeout);messagesLoadingTimeout=null;
   $("messages").replaceChildren(renderedMessages);
+  klkRestorePendingMedia(conversationId);
   window.klkMessageRecords=nextRecords;lastRenderedFingerprint=renderFingerprint;
   renderedMessagesConversationId = conversationId;
   // Mantener visible el mensaje más reciente al entrar y al actualizar el chat.
@@ -3997,6 +4030,7 @@ async function uploadMedia(file, type, durationSeconds = null, options = {}) {
  if (!user || !activeConversationId) { throw new Error("Abre una conversación privada antes de compartir archivos."); }
  if (!file) throw new Error("Selecciona un archivo para enviar.");
  if (sending) throw new Error("Espera a que termine el envío anterior.");
+ const conversationId=activeConversationId;
  const isSticker=options&&options.isSticker===true;
  const detectedMime=getMediaMimeType(file);
  const normalizedFile=file.type===detectedMime?file:new File([file],file.name||"archivo",{type:detectedMime,lastModified:file.lastModified||Date.now()});
@@ -4004,15 +4038,18 @@ async function uploadMedia(file, type, durationSeconds = null, options = {}) {
  if (type === "image" && !detectedMime.startsWith("image/")) { $("chatStatus").textContent = "Selecciona un archivo de imagen."; return; }
  if (type === "audio" && !detectedMime.startsWith("audio/")) { $("chatStatus").textContent = "No se pudo reconocer el formato del audio."; return; }
  if(type==="file" && file.size>20*1024*1024){$("chatStatus").textContent="El documento no puede superar 20 MB.";return;}
+ const messageRef=db.collection("conversations").doc(conversationId).collection("messages").doc();
+ const pending=klkShowPendingMedia(messageRef.id,conversationId,user.uid,normalizedFile,type,durationSeconds);
  sending = true;
  $("chatStatus").textContent = "";
  syncComposerMode(); $("pickPhoto").disabled = true; $("takePhoto").disabled = true; $("recordAudio").disabled = true; $("sendAudio").disabled = true;
  try {
-  let uploadFile = type === "image" && !isSticker ? await compressImage(normalizedFile) : normalizedFile;
+  if(pending)await new Promise(resolve=>{const timer=setTimeout(resolve,50);requestAnimationFrame(()=>{clearTimeout(timer);setTimeout(resolve,0);});});
+  let [uploadFile,{security,engine},idToken] = await Promise.all([type === "image" && !isSticker ? compressImage(normalizedFile) : normalizedFile,klkPrepareDmE2EE(conversationId),user.getIdToken()]);
   const maxBytes = type === "image" ? 10 * 1024 * 1024 : 20 * 1024 * 1024;
   if (uploadFile.size > maxBytes) throw new Error(type === "image" ? "La foto pesa más de 10 MB incluso después de optimizarla." : type === "file" ? (isVideo?"El video no puede superar 20 MB.":"El archivo no puede superar 20 MB.") : "El audio no puede superar 20 MB.");
-  const {security,engine}=await klkPrepareDmE2EE(activeConversationId);
-  const attachmentScope={scopeType:"dm",scopeId:activeConversationId};
+  if(auth.currentUser?.uid!==user.uid)throw new Error("La sesión cambió durante el envío.");
+  const attachmentScope={scopeType:"dm",scopeId:conversationId};
   let mimeType = uploadFile.type || (type === "image" ? "image/jpeg" : type === "file" ? "application/octet-stream" : "audio/webm");
   const encryptedAttachment=await engine.encryptAttachment({
    scope:attachmentScope,memberUids:security.members,file:uploadFile,
@@ -4021,11 +4058,11 @@ async function uploadMedia(file, type, durationSeconds = null, options = {}) {
   uploadFile=encryptedAttachment.blob;
   if(uploadFile.size>20*1024*1024)throw new Error("El archivo cifrado supera el límite de 20 MB.");
   mimeType="application/octet-stream";
-  const idToken = await user.getIdToken();
+  if(auth.currentUser?.uid!==user.uid)throw new Error("La sesión cambió durante el envío.");
   const response = await fetch(SUPABASE_URL + "/functions/v1/media", {
    method: "POST",
    headers: { "Content-Type": "application/json", "apikey": SUPABASE_PUBLISHABLE_KEY, "Authorization": "Bearer " + idToken },
-   body: JSON.stringify({ action: "create-upload", type: encryptedAttachment ? "file" : type, size: uploadFile.size, mimeType, ...(activeConversationId ? {conversationId:activeConversationId} : {}), ...(encryptedAttachment ? {encrypted:true} : {}) })
+   body: JSON.stringify({ action: "create-upload", type: encryptedAttachment ? "file" : type, size: uploadFile.size, mimeType, conversationId, encrypted:true })
   });
   const signed = await response.json().catch(() => ({}));
   if (!response.ok || !signed.path || !signed.token) throw new Error(signed.error || "No se pudo preparar la carga en Supabase.");
@@ -4033,20 +4070,17 @@ async function uploadMedia(file, type, durationSeconds = null, options = {}) {
   const { error: uploadError } = await getSupabaseClient().storage.from("Chat-media").uploadToSignedUrl(signed.path, signed.token, uploadFile, { contentType: mimeType });
   if (uploadError) throw uploadError;
   klkRecordDataUsage("uploads",uploadFile.size);klkRecordDataUsage("files",1);
-  const sentMessage = encryptedAttachment
-   ?await messagesCollection().add({type:"encrypted",uid:user.uid,encryptionVersion:1,encryptedContent:encryptedAttachment.encryptedContent,deviceId:window.klkE2EECryptoEngine.deviceId,attachmentStoragePath:signed.path,createdAt:firebase.firestore.FieldValue.serverTimestamp()})
-   :await messagesCollection().add({
-    type, storagePath: signed.path, ...(activeConversationId ? {conversationId:activeConversationId} : {}), mimeType, fileName: uploadFile.name || (type === "image" ? "foto" : "nota-de-voz"),
-    size: uploadFile.size, ...(durationSeconds === null ? {} : {duration:durationSeconds}), ...(isSticker ? {isSticker:true} : {}),
-    email:user.email || "", displayName:(peopleCache.get(user.uid) || {}).displayName || (user.email || "Miembro").split("@")[0], uid:user.uid, createdAt:firebase.firestore.FieldValue.serverTimestamp()
-   });
+  if(auth.currentUser?.uid!==user.uid)throw new Error("La sesión cambió durante el envío.");
+  await messageRef.set({type:"encrypted",uid:user.uid,encryptionVersion:1,encryptedContent:encryptedAttachment.encryptedContent,deviceId:engine.deviceId,attachmentStoragePath:signed.path,createdAt:firebase.firestore.FieldValue.serverTimestamp()});
+  if(pending){pending.tick.textContent="✓";pending.tick.setAttribute("aria-label","Enviado");}
   if(type==="audio")void playVoiceFeedbackSound("sent");
-  await sendKlkPushForMessage(activeConversationId,sentMessage.id);
-  $("chatStatus").textContent = "";
-  return sentMessage.id;
+  void sendKlkPushForMessage(conversationId,messageRef.id);
+  if(activeConversationId===conversationId)$("chatStatus").textContent="";
+  return messageRef.id;
  } catch(error) {
+  klkDropPendingMedia(messageRef.id);
   console.error("Error al enviar archivo:", error);
-  $("chatStatus").textContent = "No se pudo enviar el archivo: " + (error.message || "Error desconocido");
+  if(activeConversationId===conversationId)$("chatStatus").textContent = "No se pudo enviar el archivo: " + (error.message || "Error desconocido");
   throw error;
  } finally {
   sending = false; syncComposerMode(); $("pickPhoto").disabled = false; $("takePhoto").disabled = false; $("recordAudio").disabled = false; $("sendAudio").disabled = !audioBlob;
@@ -4127,7 +4161,7 @@ async function startVoiceHold() {
   if(!voiceHoldActive){stream.getTracks().forEach(track=>track.stop());stopVoiceTimer();return;}
   audioStream=stream;
   const mimeType=["audio/webm;codecs=opus","audio/webm","audio/mp4"].find(type=>MediaRecorder.isTypeSupported(type))||"";
-  mediaRecorder=new MediaRecorder(stream,mimeType?{mimeType}:undefined);
+  try{mediaRecorder=new MediaRecorder(stream,{...(mimeType?{mimeType}:{}),audioBitsPerSecond:32000});}catch(error){mediaRecorder=new MediaRecorder(stream,mimeType?{mimeType}:undefined);}
   const recorder=mediaRecorder,chunks=[];
   recorder.ondataavailable=event=>{if(event.data&&event.data.size)chunks.push(event.data);};
   recorder.onerror=event=>{$("recordStatus").textContent="Error al grabar: "+(event.error?.message||"grabación interrumpida");};
