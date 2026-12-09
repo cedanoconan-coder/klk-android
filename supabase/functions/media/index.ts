@@ -94,8 +94,8 @@ async function verifyStatusVisible(statusId: string, token: string, expectedOwne
     const fields = document?.fields ?? {};
     const expiresAt = fields.expiresAt?.timestampValue;
     return fields.uid?.stringValue === expectedOwnerUid
-      && fields.storagePath?.stringValue === expectedPath
-      && ["image", "video"].includes(fields.type?.stringValue)
+      && (fields.storagePath?.stringValue === expectedPath || fields.musicStoragePath?.stringValue === expectedPath)
+      && ["image", "video", "text"].includes(fields.type?.stringValue)
       && typeof expiresAt === "string"
       && Date.parse(expiresAt) > Date.now();
   } catch (error) {
@@ -153,10 +153,11 @@ Deno.serve(async (request) => {
     const isAvatar = type === "avatar" && mimeType.startsWith("image/");
     const isCover = type === "cover" && mimeType.startsWith("image/");
     const isStatus = type === "status" && mimeType.startsWith("image/");
-    if ((!isImage && !isAudio && !isAvatar && !isCover && !isStatus && !isFile) || !Number.isSafeInteger(size) || size <= 0) {
+    const isStatusAudio = type === "status-audio" && mimeType.startsWith("audio/");
+    if ((!isImage && !isAudio && !isAvatar && !isCover && !isStatus && !isStatusAudio && !isFile) || !Number.isSafeInteger(size) || size <= 0) {
       return reply(400, { error: "Tipo o tamaño de archivo no válido." });
     }
-    if ((isImage && size > MAX_IMAGE_BYTES) || (isAudio && size > MAX_AUDIO_BYTES) || (isAvatar && size > MAX_AVATAR_BYTES) || (isCover && size > MAX_COVER_BYTES) || (isStatus && size > MAX_IMAGE_BYTES) || (isFile && size > MAX_FILE_BYTES)) {
+    if ((isImage && size > MAX_IMAGE_BYTES) || (isAudio && size > MAX_AUDIO_BYTES) || (isAvatar && size > MAX_AVATAR_BYTES) || (isCover && size > MAX_COVER_BYTES) || (isStatus && size > MAX_IMAGE_BYTES) || (isStatusAudio && size > MAX_AUDIO_BYTES) || (isFile && size > MAX_FILE_BYTES)) {
       return reply(413, { error: "El archivo supera el límite permitido." });
     }
 
@@ -169,7 +170,7 @@ Deno.serve(async (request) => {
       path = `avatars/${uid}/${crypto.randomUUID()}.${extension}`;
     } else if (isCover) {
       path = `covers/${uid}/${crypto.randomUUID()}.${extension}`;
-    } else if (isStatus) {
+    } else if (isStatus || isStatusAudio) {
       path = `statuses/${uid}/${crypto.randomUUID()}.${extension}`;
     } else if (body.conversationId) {
       const members = await verifyConversationMember(body.conversationId, firebaseToken, uid);
