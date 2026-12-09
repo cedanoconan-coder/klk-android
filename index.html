@@ -3036,6 +3036,25 @@ function renderConversations() {
  }
  list.append(fragment);
 }
+function refreshConversationProfilesFromPeople(){
+ for(const [conversationId,cached] of conversationCache){
+  const profile=peopleCache.get(cached.uid);
+  if(!profile)continue;
+  cached.name=profile.displayName||profile.email||"Contacto";
+  const directPhoto=profile.photoURL||profile.photoUrl||profile.avatarUrl||profile.profilePhotoURL||profile.profilePhoto||"";
+  const directUrl=typeof directPhoto==="string"&&/^https?:\/\//i.test(directPhoto)?directPhoto:null;
+  cached.photoUrl=directUrl;
+  if(profile.photoPath){
+   const cacheEntry=cached;
+   resolveContactPhoto(profile).then(url=>{
+    if(conversationCache.get(conversationId)===cacheEntry&&url&&cacheEntry.photoUrl!==url){
+     cacheEntry.photoUrl=url;
+     scheduleConversationRender();
+    }
+   }).catch(()=>{});
+  }
+ }
+}
 let conversationListenersOwnerUid = null;
 function syncConversationListeners(){
  const user=auth&&auth.currentUser;
@@ -3115,6 +3134,9 @@ function loadPeople() {
   if(auth?.currentUser?.uid!==ownerUid||currentGeneration!==generation)return;
   peopleCache.clear();
   entries.forEach(([uid,profile])=>peopleCache.set(uid,profile));
+  // Conversation listeners can fire before public profiles finish loading.
+  // Hydrate cached chat rows now so names and profile photos appear without a new message.
+  refreshConversationProfilesFromPeople();
   $("homeStatus").textContent="";
   renderPeople();renderConversations();
  },error=>showError("peopleList",error));
