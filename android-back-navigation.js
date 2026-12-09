@@ -59,6 +59,7 @@
   }
 
   app.addListener("backButton",({canGoBack}={})=>{
+    if(visible("klkStatusPrivacy")){document.querySelector("#klkStatusPrivacy [data-privacy-close]")?.click();return;}
     if(visible("klkGroupInviteSheet")){document.getElementById("klkGroupInviteCancel")?.click();return;}
     if(visible("klkGroupOverlay"))return; // Keep active group call alive; use its hang-up control.
     const call=document.getElementById("callOverlay");
