@@ -37,6 +37,9 @@ jobs:
       - name: Probar cola de operaciones E2EE
         run: npm run test:e2ee
 
+      - name: Probar exportación de documentos escaneados
+        run: node --test tests/document-scan.test.mjs
+
       - name: Probar reglas de seguridad de Firestore
         run: npm run test:rules
 
@@ -55,6 +58,7 @@ jobs:
           # Evitar generar una APK incompleta si falta un recurso esencial.
           test -s www/group-calls.js
           test -s www/chat-camera.js
+          test -s www/document-scan.mjs
           test -s www/qr-contacts.js
           test -s www/index.html
           test -s www/navigation.js
