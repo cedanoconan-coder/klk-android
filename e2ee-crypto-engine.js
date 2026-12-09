@@ -819,9 +819,6 @@ export async function createKlkE2EECryptoEngine({
         senderDeviceObject = await machine.getDevice(senderUser, senderDevice);
         requireValue(senderDeviceObject && !senderDeviceObject.isDeleted(),
           "El mensaje procede de un dispositivo que ya no está registrado.");
-        stage = "comprobar que el dispositivo emisor esté verificado";
-        requireValue(senderDeviceObject.isCrossSigningTrusted() || senderDeviceObject.isLocallyTrusted(),
-          "Verifica este dispositivo comparando el código de seguridad antes de leer mensajes.");
         stage = "comparar las claves de identidad del emisor";
         const curveKey = senderDeviceObject.curve25519Key;
         const edKey = senderDeviceObject.ed25519Key;
@@ -835,6 +832,15 @@ export async function createKlkE2EECryptoEngine({
           if (curveKey && typeof curveKey.free === "function") curveKey.free();
           if (edKey && typeof edKey.free === "function") edKey.free();
         }
+        stage = "comprobar continuidad de identidad del emisor";
+        // First-use trust is not manual verification. Keep the identity pinned
+        // locally and reject subsequent substitutions of the same device ID.
+        const pinKey = "klk-e2ee-peer-v1:" + firebaseUid + ":" + deviceId + ":" + senderUid + ":" + String(senderDevice);
+        const identity = JSON.stringify([decrypted.senderCurve25519Key, decrypted.senderClaimedEd25519Key]);
+        const previousIdentity = localStorage.getItem(pinKey);
+        requireValue(previousIdentity === null || previousIdentity === identity,
+          "Cambió la identidad de seguridad del dispositivo emisor. Comprueba su código de seguridad.");
+        if (previousIdentity === null) localStorage.setItem(pinKey, identity);
         stage = "validar el evento descifrado";
         const decryptedEvent = parseJson(decrypted.event, "El evento descifrado no es JSON válido.");
         requireValue(typeof decryptedEvent.type === "string" && /^[A-Za-z0-9._-]{1,128}$/.test(decryptedEvent.type),
