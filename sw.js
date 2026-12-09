@@ -54,8 +54,8 @@ messaging.onBackgroundMessage(payload => {
     vibrate: [180, 80, 180]
   });
 });
-const CACHE_NAME = "klk-shell-chat-mirror-v472";
-const APP_SHELL = ["./klk-nearby-chat.js", "./", "./index.html", "./manifest.webmanifest", "./icon.svg", "./icon-192.png", "./icon-512.png", "./icon-maskable-512.png", "./calls.js?v=237", "./klk-call-theme.css?v=3", "./navigation.js", "./chat-camera.js?v=233", "./sticker-studio.js?v=2", "./status-camera-effects.js?v=431", "./version.json", "./klk-language.js?v=4", "./klk-live-wallpapers.css?v=2", "./klk-drive-backup.js?v=2", "./e2ee-background-vault.js?v=1", "./e2ee-crypto-engine.js?v=196", "./e2ee-operation-queue.mjs", "./e2ee-crypto-wasm-index.js", "./e2ee-crypto-wasm-bindings.js", "./e2ee-crypto-wasm-bg.wasm", ...Array.from({length:6}, (_,i) => `./assets/klk-familia-original-${String(i+1).padStart(2,"0")}.webp`), ...Array.from({length:6}, (_,i) => `./assets/klk-familia-original-${String(i+1).padStart(2,"0")}.png`)];
+const CACHE_NAME = "klk-shell-chat-mirror-v473";
+const APP_SHELL = ["./klk-nearby-chat.js", "./", "./index.html", "./manifest.webmanifest", "./icon.svg", "./icon-192.png", "./icon-512.png", "./icon-maskable-512.png", "./calls.js?v=237", "./klk-call-theme.css?v=3", "./navigation.js", "./chat-camera.js?v=233", "./sticker-studio.js?v=2", "./status-camera-effects.js?v=431", "./version.json", "./klk-language.js?v=4", "./klk-live-wallpapers.css?v=2", "./klk-drive-backup.js?v=2", "./e2ee-background-vault.js?v=1", "./e2ee-crypto-engine.js?v=197", "./e2ee-operation-queue.mjs", "./e2ee-crypto-wasm-index.js", "./e2ee-crypto-wasm-bindings.js", "./e2ee-crypto-wasm-bg.wasm", ...Array.from({length:6}, (_,i) => `./assets/klk-familia-original-${String(i+1).padStart(2,"0")}.webp`), ...Array.from({length:6}, (_,i) => `./assets/klk-familia-original-${String(i+1).padStart(2,"0")}.png`)];
 self.addEventListener("install", event => {
   event.waitUntil(caches.open(CACHE_NAME).then(cache => Promise.allSettled(APP_SHELL.map(path => cache.add(path)))));
   self.skipWaiting();
@@ -79,7 +79,7 @@ self.addEventListener("fetch", event => {
       try{const fresh=await fetch(request,{cache:"no-store"});if(fresh.ok)await cache.put(request,fresh.clone());return fresh;}catch(error){return (await cache.match(request))||(await cache.match("./index.html"))||Response.error();}
     }
     const cached=await cache.match(request);
-    if(url.pathname.endsWith("/status-camera-effects.js") || url.pathname.endsWith("/chat-camera.js") || url.pathname.endsWith("/calls.js") || url.pathname.endsWith("/sticker-studio.js")){
+    if(/\/e2ee-(?:crypto-engine|crypto-wasm-index|crypto-wasm-bindings|crypto-wasm-bg|operation-queue)\.(?:js|mjs|wasm)$/.test(url.pathname) || url.pathname.endsWith("/status-camera-effects.js") || url.pathname.endsWith("/chat-camera.js") || url.pathname.endsWith("/calls.js") || url.pathname.endsWith("/sticker-studio.js")){
       try{const fresh=await fetch(request,{cache:"no-store"});if(fresh.ok){await cache.put(request,fresh.clone());return fresh;}}catch(error){}
       return cached||Response.error();
     }
