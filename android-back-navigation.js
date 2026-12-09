@@ -59,6 +59,8 @@
   }
 
   app.addListener("backButton",({canGoBack}={})=>{
+    const onceClose=document.querySelector(".klkOnceViewer > button");
+    if(onceClose){onceClose.click();return;}
     if(visible("klkStatusPrivacy")){document.querySelector("#klkStatusPrivacy [data-privacy-close]")?.click();return;}
     if(visible("klkGroupInviteSheet")){document.getElementById("klkGroupInviteCancel")?.click();return;}
     if(visible("klkGroupOverlay")){window.klkMinimizeGroupCall?.();return;}
