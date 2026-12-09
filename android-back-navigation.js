@@ -24,6 +24,7 @@
   function closeTransientLayer(){
     // Close the highest interactive layer first; use its own handler for cleanup.
     const clickVisible=(selector)=>{const el=document.querySelector(selector);if(!el||el.disabled||!el.getClientRects().length)return false;el.click();return true;};
+    if(visible("klkProfileCrop")){clickVisible("#klkProfileCropCancel");return true;}
     if(clickVisible("#klkContactZoom.open button"))return true;
     if(clickVisible("#klkGallery.open #klkGalleryClose"))return true;
     if(clickVisible("#profilePhotoViewer #profilePhotoViewerClose"))return true;
