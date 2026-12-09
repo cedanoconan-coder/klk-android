@@ -1552,72 +1552,53 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
 <span class="klkSettingsGlyph" aria-hidden="true">🧪</span>
 <span class="klkSettingsLabels">
 <strong>Funciones en desarrollo</strong>
-<small>Pendientes de seguridad, cuentas, medios y calidad</small>
+<small>Avances, pruebas pendientes y próximos pasos</small>
 </span>
 <span class="klkSettingsChevron" aria-hidden="true">⌄</span>
 </summary>
 <div class="klkSettingsDetail"><div class="klkRoadmap">
-  <p class="klkRoadmapIntro">Aquí se muestran mejoras pendientes detectadas en la revisión del código. Las funciones marcadas como “En desarrollo” todavía no están disponibles; su publicación dependerá de integración y pruebas.</p>
-  <section class="klkRoadmapCard klkRoadmapAvailable" aria-label="Función disponible en la versión probada">
-   <div class="klkRoadmapTop"><h4>🌐 Subtítulos traducidos en llamadas</h4><span class="klkRoadmapBadge">DISPONIBLE EN LA VERSIÓN PROBADA</span></div>
-   <p>Subtítulos procesados en el teléfono, con español, inglés, francés, polaco, alemán e italiano. La primera descarga del modelo requiere Internet y espacio en el dispositivo.</p>
+  <p class="klkRoadmapIntro">Actualizado el 9 de diciembre de 2026. Esta sección distingue funciones probadas, cambios integrados que necesitan pruebas adicionales y tareas pendientes. Una compilación exitosa no garantiza que todas las funciones hayan sido verificadas en teléfonos reales.</p>
+  <section class="klkRoadmapCard klkRoadmapAvailable">
+   <div class="klkRoadmapTop"><h4>🌐 Subtítulos traducidos</h4><span class="klkRoadmapBadge">PROBADO</span></div>
+   <ul><li>Subtítulos en llamadas individuales con selección manual de español, inglés, francés, polaco, alemán e italiano. El reconocimiento se procesa en Android; la primera descarga del modelo necesita Internet y espacio.</li></ul>
   </section>
-  <section class="klkRoadmapCard" aria-label="Seguridad y privacidad en desarrollo">
-   <div class="klkRoadmapTop"><h4>🔐 Seguridad y privacidad</h4><span class="klkRoadmapBadge">EN DESARROLLO</span></div>
-   <ul>
-    <li>El cifrado de extremo a extremo aún no está activo: los mensajes y archivos actuales no tienen E2EE. La prueba aislada web/APK ya permite un intercambio HPKE temporal entre dos dispositivos con textos de demostración, mediante copiar/pegar; no usa Firebase/Supabase ni cifra chats. No es el protocolo E2EE de KLK. El transporte ya tiene relay y el motor prepara sesiones Megolm. Texto, stickers, ubicaciones y adjuntos directos pasan por el cifrado cuando ambos participantes consienten; con un solo consentimiento se bloquean las cargas y los mensajes en claro. Los archivos se cifran con AES-256-GCM antes de subirlos. La verificación interactiva y la interfaz de consentimiento siguen pendientes. E2EE seguirá apagado hasta completar la verificación interactiva, la gestión segura de claves locales, la migración de todas las rutas y la revisión independiente. <a href="docs/e2ee-prototype.md" target="_blank" rel="noopener">Ver alcance y criterios</a>. <a href="docs/e2ee-chat-integration-map.md" target="_blank" rel="noopener">Ver mapa de integración de chats y archivos</a>. <a href="docs/e2ee-key-transport.md" target="_blank" rel="noopener">Ver transporte de claves preparado</a>. <a href="e2ee-prototype/" target="_blank" rel="noopener">Abrir prueba local aislada (no cifra chats)</a>.</li>
-    <li>Política de privacidad, términos, soporte y explicación clara de los datos que procesa KLK y sus proveedores.</li>
-    <li>Revisión de privacidad de las llamadas, notificaciones y funciones de León AI, incluidos datos enviados a proveedores y posibles costos.</li>
-   </ul>
+  <section class="klkRoadmapCard klkRoadmapAvailable">
+   <div class="klkRoadmapTop"><h4>🔏 Privacidad de estados</h4><span class="klkRoadmapBadge">REGLAS PUBLICADAS</span></div>
+   <ul><li>Cuatro opciones de audiencia: Mis contactos, Mis contactos excepto, Solo compartir con y Una persona. Las reglas de Firestore superaron 50 pruebas automatizadas y se publicaron en producción; el servicio de medios fue actualizado.</li><li>Pendiente: comprobar en teléfonos reales que los contactos excluidos no puedan ver los estados ni sus archivos, y validar el vencimiento y la revocación de enlaces.</li></ul>
   </section>
-  <section class="klkRoadmapCard" aria-label="Cuentas y control de datos en desarrollo">
-   <div class="klkRoadmapTop"><h4>👤 Cuentas y control de datos</h4><span class="klkRoadmapBadge">EN DESARROLLO</span></div>
-   <ul>
-    <li>Eliminar una cuenta y sus datos de Firebase, almacenamiento, Supabase y tokens de notificación, con confirmación y resultado verificable.</li>
-    <li>Completar recuperación de cuenta y preparar el registro público después de cerrar los pendientes de seguridad y abuso.</li>
-    <li>Completar la traducción de toda la interfaz y los textos dinámicos; ahora el glosario principal cubre español, inglés y francés.</li>
-   </ul>
+  <section class="klkRoadmapCard klkRoadmapIntegrated">
+   <div class="klkRoadmapTop"><h4>🔐 Cifrado de chats privados</h4><span class="klkRoadmapBadge">INTEGRADO · POR VALIDAR</span></div>
+   <ul><li>El motor cifra automáticamente los nuevos mensajes en las rutas compatibles de chats individuales; la comparación del código de identidad es opcional. Los adjuntos compatibles se cifran antes de subirlos. Ya no se requiere iniciar manualmente el cifrado en cada chat.</li><li>Pendiente: revisión independiente del protocolo, recuperación y rotación de claves, cambios de dispositivo, cobertura de todas las rutas de archivos y pruebas de interoperabilidad web/Android. No implica cifrado de extremo a extremo de estados, llamadas o todos los grupos.</li><li><a href="docs/e2ee-chat-integration-map.md" target="_blank" rel="noopener">Documentación técnica de integración</a>.</li></ul>
   </section>
-  <section class="klkRoadmapCard" aria-label="Denuncias y protección contra abuso en desarrollo">
-   <div class="klkRoadmapTop"><h4>🛡️ Denuncias y protección contra abuso</h4><span class="klkRoadmapBadge">EN DESARROLLO</span></div>
-   <ul>
-    <li>Crear una cola privada y un proceso de moderación para revisar denuncias, atender amenazas y registrar resoluciones.</li>
-    <li>Aplicar límites de frecuencia para mensajes, llamadas, invitaciones, cargas de archivos y consultas de León, con controles compartidos y alertas de consumo.</li>
-    <li>Revisar el ciclo de aceptación, bloqueo y exposición de identidad de los contactos QR.</li>
-   </ul>
+  <section class="klkRoadmapCard klkRoadmapIntegrated">
+   <div class="klkRoadmapTop"><h4>💬 Chats y estabilidad</h4><span class="klkRoadmapBadge">INTEGRADO · POR VALIDAR</span></div>
+   <ul><li>Apertura en los últimos mensajes, caché de conversaciones, vista inmediata de envíos compatibles y reproductor de notas de voz con foto y velocidad.</li><li>Pendiente: comprobar tiempos de envío, recepción, descifrado, reconexión y desplazamiento con imágenes y audios en distintos teléfonos; evitar pérdida de pendientes y duplicados.</li></ul>
   </section>
-  <section class="klkRoadmapCard" aria-label="Estados, archivos y expiración en desarrollo">
-   <div class="klkRoadmapTop"><h4>🖼️ Estados, archivos y expiración</h4><span class="klkRoadmapBadge">EN DESARROLLO</span></div>
-   <ul>
-    <li>Verificar que cada descarga corresponda al estado exacto, que el estado no haya vencido ni sido eliminado y que solo lo vea quien tiene permiso.</li>
-    <li>Eliminar del almacenamiento los archivos de estados vencidos o borrados.</li>
-    <li>Corregir la carga de estados de video y definir formatos permitidos, límites y limpieza si se cancela la publicación.</li>
-   </ul>
+  <section class="klkRoadmapCard klkRoadmapIntegrated">
+   <div class="klkRoadmapTop"><h4>📞 Llamadas y continuidad</h4><span class="klkRoadmapBadge">INTEGRADO · POR VALIDAR</span></div>
+   <ul><li>Videollamadas grupales de hasta cuatro personas, selector de contactos, incorporación durante llamadas compatibles y nuevo diseño sin avisos permanentes.</li><li>Pendiente: probar con tres y cuatro teléfonos, invitaciones con la app cerrada, reconexión, calidad de audio y video, y regreso desde segundo plano. La traducción de voz hablada y de notas de voz aún está pendiente; los subtítulos individuales ya están disponibles.</li></ul>
   </section>
-  <section class="klkRoadmapCard" aria-label="Copias de seguridad en desarrollo">
-   <div class="klkRoadmapTop"><h4>☁️ Copias de seguridad y recuperación</h4><span class="klkRoadmapBadge">EN DESARROLLO</span></div>
-   <ul>
-    <li>Ampliar la copia de Google Drive para incluir conversaciones y archivos, con protección y recuperación segura.</li>
-    <li>La copia actual guarda ajustes; no incluye chats, fotos, otros archivos ni claves de cifrado.</li>
-   </ul>
+  <section class="klkRoadmapCard klkRoadmapIntegrated">
+   <div class="klkRoadmapTop"><h4>🖼️ Estados y almacenamiento</h4><span class="klkRoadmapBadge">INTEGRADO · POR VALIDAR</span></div>
+   <ul><li>Estados de texto, foto y video, editor, música y visor actualizado.</li><li>Pendiente: revisar formatos, compresión, límites de carga y cancelación; comprobar eliminación de medios al vencer o borrar un estado y controlar el consumo de almacenamiento y transferencia.</li></ul>
   </section>
-  <section class="klkRoadmapCard" aria-label="Llamadas y continuidad en desarrollo">
-   <div class="klkRoadmapTop"><h4>📞 Llamadas y continuidad</h4><span class="klkRoadmapBadge">EN DESARROLLO</span></div>
-   <ul>
-    <li>Completar la traducción de voz, mensajes de voz y llamadas grupales; la versión probada ofrece subtítulos traducidos en llamadas individuales.</li>
-    <li>Mejorar y verificar la reconexión y la calidad de llamadas con pruebas en varios dispositivos.</li>
-    <li>Revisar la autorización y la privacidad de las notificaciones push en producción.</li>
-   </ul>
+  <section class="klkRoadmapCard">
+   <div class="klkRoadmapTop"><h4>👤 Cuenta, identidad y datos</h4><span class="klkRoadmapBadge">PENDIENTES</span></div>
+   <ul><li>Completar y verificar eliminación integral de cuenta y datos en Firebase, almacenamiento, Supabase y tokens de notificación.</li><li>Probar registro, recuperación de cuenta, cambios de dispositivo y QR de contactos; completar traducción de textos dinámicos en español, inglés y francés.</li></ul>
   </section>
-  <section class="klkRoadmapCard" aria-label="Pruebas y preparación para lanzamiento en desarrollo">
-   <div class="klkRoadmapTop"><h4>✅ Pruebas y preparación para lanzamiento</h4><span class="klkRoadmapBadge">EN DESARROLLO</span></div>
-   <ul>
-    <li>Probar los recorridos completos con dos cuentas y dos teléfonos: acceso, chats, adjuntos, llamadas, subtítulos, pérdida de conexión y actualización firmada sin borrar datos.</li>
-    <li>Limpiar referencias antiguas de caché de la PWA y comprobar actualización y apertura sin conexión.</li>
-    <li>Hacer compilaciones reproducibles, fijar dependencias y acciones de publicación, y proteger la rama principal con revisiones y comprobaciones.</li>
-   </ul>
+  <section class="klkRoadmapCard">
+   <div class="klkRoadmapTop"><h4>🛡️ Moderación y protección contra abuso</h4><span class="klkRoadmapBadge">PENDIENTES</span></div>
+   <ul><li>Bloqueo y envío de denuncias están integrados; falta verificar su funcionamiento completo y establecer la revisión privada de reportes, seguimiento y resolución.</li><li>Completar límites de frecuencia y protección contra spam en mensajes, llamadas, invitaciones, archivos y consultas de León. Revisar la privacidad de notificaciones y proveedores externos.</li></ul>
   </section>
-  <p class="klkRoadmapNote">La auditoría fue una revisión estática del código y de los resultados de compilación. Cada pendiente debe confirmarse en pruebas antes de anunciarlo como disponible.</p>
+  <section class="klkRoadmapCard">
+   <div class="klkRoadmapTop"><h4>☁️ Copias de seguridad</h4><span class="klkRoadmapBadge">PENDIENTES</span></div>
+   <ul><li>La copia actual de Google Drive guarda ajustes. Falta implementar y probar copias protegidas de conversaciones, archivos y recuperación segura de claves. No se debe presentar la copia de ajustes como copia completa.</li></ul>
+  </section>
+  <section class="klkRoadmapCard">
+   <div class="klkRoadmapTop"><h4>🚀 Preparación para lanzamiento</h4><span class="klkRoadmapBadge">PENDIENTES</span></div>
+   <ul><li>Completar política de privacidad, términos, soporte y explicación del tratamiento de datos.</li><li>Validar actualización de APK firmada sin borrar datos, compatibilidad de Android, actualización de la PWA, pérdida de conexión y permisos.</li><li>Automatizar pruebas de regresión, revisar dependencias, reproducibilidad de compilaciones y protección de la rama principal.</li></ul>
+  </section>
+  <p class="klkRoadmapNote">Estado basado en la revisión del código, pruebas automatizadas, despliegues y pruebas comunicadas hasta esta fecha. Las verificaciones pendientes no se consideran completadas.</p>
  </div></div>
 </details></div>
 </section>
@@ -6455,6 +6436,8 @@ html body #chat.room-open .chatTop .muted,html body #chat.room-open .chatTop .kl
 #toolsPanel .klkRoadmapTop h4{margin:0;font-size:15px;line-height:1.35;color:var(--klk-text,#17211e)}
 #toolsPanel .klkRoadmapBadge{display:inline-flex;align-items:center;padding:4px 8px;border-radius:999px;background:#fff0c2;color:#765300;font-size:10px;line-height:1.35;font-weight:800}
 #toolsPanel .klkRoadmapAvailable .klkRoadmapBadge{background:#d8f3e1;color:#176638}
+#toolsPanel .klkRoadmapIntegrated .klkRoadmapBadge{background:#ece4fa;color:#58328a}
+html[data-theme="dark"] #toolsPanel .klkRoadmapIntegrated .klkRoadmapBadge{background:#40305d;color:#e4caff}
 #toolsPanel .klkRoadmapCard p{margin:8px 0 0;font-size:13px;line-height:1.45;color:var(--klk-muted,#68736f)}
 #toolsPanel .klkRoadmapCard ul{margin:9px 0 0;padding-left:19px}
 #toolsPanel .klkRoadmapCard li{margin:0 0 7px;font-size:13px;line-height:1.45;color:var(--klk-text,#17211e)}
