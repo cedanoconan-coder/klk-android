@@ -443,3 +443,35 @@ test("permite mensajes cifrados antes del consentimiento del segundo teléfono y
     type: "text", text: "no debe guardarse", uid: "member-1", createdAt: serverTimestamp()
   }));
 });
+
+test("estado dedicado: solo autor y contacto seleccionado; consultas y reacciones privadas", async () => {
+  const id="restricted_ABCDEFGHIJKLMNOPQRST";
+  await testEnv.withSecurityRulesDisabled(async context => {
+    const admin=context.firestore();
+    for(const uid of ["elegido","excluido"])await setDoc(doc(admin,"qrContacts/owner/members/"+uid),{uid});
+  });
+  const owner=testEnv.authenticatedContext("owner").firestore();
+  const elegido=testEnv.authenticatedContext("elegido").firestore();
+  const excluido=testEnv.authenticatedContext("excluido").firestore();
+  const outsider=testEnv.authenticatedContext("outsider").firestore();
+  const payload={uid:"owner",displayName:"Autor",type:"text",text:"Dedicado",audienceMode:"person",audienceUids:["elegido"],createdAt:serverTimestamp(),expiresAt:Timestamp.fromMillis(Date.now()+86400000)};
+  const path="restrictedStatuses/"+id;
+  await assertSucceeds(setDoc(doc(owner,path),payload));
+  await assertSucceeds(getDoc(doc(owner,path)));
+  await assertSucceeds(getDoc(doc(elegido,path)));
+  await assertFails(getDoc(doc(excluido,path)));
+  await assertFails(getDoc(doc(outsider,path)));
+  await assertSucceeds(getDocs(query(collection(elegido,"restrictedStatuses"),where("uid","==","owner"),where("audienceUids","array-contains","elegido"))));
+  await assertFails(getDocs(query(collection(excluido,"restrictedStatuses"),where("uid","==","owner"))));
+  await assertSucceeds(getDocs(query(collection(owner,"restrictedStatuses"),where("uid","==","owner"))));
+  await assertFails(setDoc(doc(owner,path),{audienceUids:["excluido"]},{merge:true}));
+  await assertFails(setDoc(doc(owner,"restrictedStatuses/restricted_ZYXWVUTSRQPONMLKJIHG"),{...payload,audienceUids:["elegido","excluido"]}));
+  await assertSucceeds(setDoc(doc(elegido,path+"/likes/elegido"),{uid:"elegido",displayName:"Elegido",likedAt:serverTimestamp()}));
+  await assertFails(setDoc(doc(excluido,path+"/likes/excluido"),{uid:"excluido",displayName:"Excluido",likedAt:serverTimestamp()}));
+  await assertFails(getDoc(doc(excluido,path+"/likes/elegido")));
+  await assertSucceeds(setDoc(doc(elegido,path+"/views/elegido"),{uid:"elegido",displayName:"Elegido",viewedAt:serverTimestamp()}));
+  await assertFails(setDoc(doc(excluido,path+"/views/excluido"),{uid:"excluido",displayName:"Excluido",viewedAt:serverTimestamp()}));
+  await testEnv.withSecurityRulesDisabled(async context=>{await setDoc(doc(context.firestore(),"userBlocks/owner/blocked/elegido"),{uid:"elegido"});});
+  await assertFails(getDoc(doc(elegido,path)));
+  await assertSucceeds(deleteDoc(doc(owner,path)));
+});
