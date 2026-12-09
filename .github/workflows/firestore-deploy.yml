@@ -3,6 +3,10 @@ name: Publicar reglas de Firestore
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/firestore-deploy.yml'
 
 permissions:
   contents: read
@@ -14,6 +18,7 @@ concurrency:
 
 jobs:
   deploy:
+    if: github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'Deploy validated status privacy rules 2026-12-09'
     name: Desplegar reglas
     runs-on: ubuntu-latest
 
@@ -39,6 +44,9 @@ jobs:
         run: |
           test -s firebase.json
           test -s firestore.rules
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            test "$(git hash-object firestore.rules)" = b73d2918db477da0780d0df13aeac703682807da
+          fi
 
       - name: Publicar reglas
         run: |
