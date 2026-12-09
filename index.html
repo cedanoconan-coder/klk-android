@@ -3551,7 +3551,7 @@ function loadMessages() {
   const nextExpiry=snapshot.docs.map(doc=>doc.data().expiresAt).filter(value=>value&&typeof value.toDate==="function").map(value=>value.toDate().getTime()).filter(time=>time>Date.now()).sort((a,b)=>a-b)[0];
   if(nextExpiry)disappearingExpiryTimer=setTimeout(()=>{if(activeConversationId)loadMessages();},Math.min(nextExpiry-Date.now()+250,2147483000));
   const nextRecords=new Map();
-  if(snapshot.empty){if(snapshot.metadata.fromCache&&hasRenderedConversation)return;clearTimeout(loadingHint);clearTimeout(messagesLoadingTimeout);messagesLoadingTimeout=null;klkClearEncryptedMediaObjectUrls();window.klkMessageRecords=nextRecords;renderedMessagesConversationId=conversationId;lastRenderedFingerprint=renderFingerprint;inFlightFingerprint=null;$("messages").textContent="Todavía no hay mensajes. ¡Envía el primero!";klkRestorePendingMedia(conversationId);return;}
+  if(snapshot.empty){if(snapshot.metadata.fromCache&&hasRenderedConversation){inFlightFingerprint=null;return;}clearTimeout(loadingHint);clearTimeout(messagesLoadingTimeout);messagesLoadingTimeout=null;klkClearEncryptedMediaObjectUrls();window.klkMessageRecords=nextRecords;renderedMessagesConversationId=conversationId;lastRenderedFingerprint=renderFingerprint;inFlightFingerprint=null;$("messages").textContent="Todavía no hay mensajes. ¡Envía el primero!";klkRestorePendingMedia(conversationId);return;}
   const current=()=>activeConversationId===conversationId&&loadEpoch===klkMessagesLoadEpoch&&renderGeneration===messagesRenderGeneration;
   const visibleDocs=snapshot.docs.slice().reverse().filter(doc=>{
    const d=doc.data();return !(Array.isArray(d.deletedFor)&&d.deletedFor.includes(auth.currentUser?.uid))&&!(d.expiresAt?.toMillis?.()<=Date.now());
@@ -3561,7 +3561,8 @@ function loadMessages() {
   for(const doc of visibleDocs){
    const raw=doc.data(),slot=document.createElement("div");
    slot.dataset.klkLoadingMessage=doc.id;slot.className="msg"+(raw.uid===auth.currentUser?.uid?" mine":"");
-   slot.textContent=raw.attachmentStoragePath?"Archivo cifrado…":"Mensaje…";
+   // An invisible anchor preserves chronological order until real content is ready.
+   slot.hidden=true;slot.style.setProperty("display","none","important");slot.setAttribute("aria-hidden","true");
    slots.set(doc.id,slot);
    // Keep a previously rendered message only when its encrypted payload is unchanged.
    const old=existingNodes.get(doc.id),cached=window.klkDecryptedMessageCache.get(conversationId+":"+doc.id);
@@ -3798,6 +3799,13 @@ const meta=document.createElement("div");meta.className="messageMeta";
    item.appendChild(meta);
    renderedMessages.appendChild(item);
    if(data.uid!==auth.currentUser.uid&&(!Array.isArray(data.readBy)||!data.readBy.includes(auth.currentUser.uid)))readReceipts.push(doc.ref);
+   }catch(error){
+    if(!current())return;
+    console.warn("KLK: no se pudo representar un mensaje",error);
+    if(!slot?.dataset.messageId){
+     const notice=document.createElement("div");notice.className="msg"+(doc.data().uid===auth.currentUser?.uid?" mine":"");
+     notice.textContent="No se pudo mostrar este mensaje. ";const retry=document.createElement("button");retry.type="button";retry.textContent="Reintentar";retry.onclick=loadMessages;notice.append(retry);renderedMessages.replaceChildren(notice);
+    }else{renderedMessages.replaceChildren(slot);}
    }finally{
     if(current()&&slot?.parentNode===pane){slot.replaceWith(renderedMessages);klkRestorePendingMedia(conversationId);}
    }
