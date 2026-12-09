@@ -206,10 +206,10 @@ export async function createKlkE2EECryptoEngine({
   async function processToDevice(request, scope) {
     requireValue(scope && (scope.scopeType === "dm" || scope.scopeType === "group") && scope.scopeId,
       "El envío entre dispositivos necesita el chat o grupo activo.");
-    // KLK intentionally does not recover old room history. Discard queued Matrix
-    // room-key requests so they cannot block encrypted messages or key sharing.
-    if (request.event_type === "m.room_key_request") return {};
-    requireValue(request.event_type === "m.room.encrypted", "El motor intentó enviar un evento entre dispositivos que KLK todavía no admite.");
+    // KLK intentionally keeps new messages encrypted but does not recover old room
+    // history. Relay only Olm-encrypted key shares; discard unsupported control
+    // events left in the local queue so they cannot block verification or new chats.
+    if (request.event_type !== "m.room.encrypted") return {};
     const payload = parseJson(request.body, "El sobre entre dispositivos no es válido.");
     const recipients = payload.messages || {};
     for (const [matrixId, devices] of Object.entries(recipients)) {
