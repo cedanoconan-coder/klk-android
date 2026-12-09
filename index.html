@@ -4391,7 +4391,7 @@ $("sendAudio").onclick = async () => {
  $("statusPhoto")?.addEventListener("change",()=>{if($("statusPhoto").files?.[0])openStatusComposer(false);});
 
  const age=v=>{const d=v&&v.toDate?v.toDate():new Date(v||Date.now()),m=Math.max(0,Math.floor((Date.now()-d.getTime())/60000));return m<1?"Ahora":m<60?m+" min":Math.floor(m/60)+" h";};
- let currentStatuses=[];
+ let currentStatuses=[],klkStatusFeedItems=[];
  window.__klkStatusAdvanceTimer=null;
  let klkViewerIndex=0,klkViewerStarted=0,klkViewerRemaining=5000,klkViewerTotal=5000,klkViewerPaused=false,klkVideoWaiting=false,klkViewerEpoch=0,klkViewerFrame=0;
  function klkDrawProgress(){const segment=$("statusViewerMeta").querySelector(".klkStatusProgress .active");if(segment){const elapsed=klkViewerStarted?performance.now()-klkViewerStarted:0;const ratio=Math.max(0,Math.min(1,1-(klkViewerRemaining-elapsed)/Math.max(1,klkViewerTotal)));segment.style.setProperty("--klk-status-progress",String(ratio));}}
@@ -4402,11 +4402,20 @@ $("sendAudio").onclick = async () => {
  async function renderViewerAt(index){
   const item=currentStatuses[index];if(!item)return;klkStopAdvance();const viewerEpoch=++klkViewerEpoch;klkViewerIndex=index;klkViewerTotal=klkViewerRemaining=5000;klkViewerPaused=false;klkVideoWaiting=item.type==="video";$("statusViewer").classList.remove("klkViewsDesign");
   $("statusViewerMeta").replaceChildren();
-  const heading=document.createElement("strong");heading.textContent=(item.uid===(window.auth&&window.auth.currentUser&&window.auth.currentUser.uid)?"Mi estado":item.displayName||"Contacto")+" · "+age(item.createdAt);$("statusViewerMeta").appendChild(heading);
-  const strip=document.createElement("div");strip.className="statusViewerPeople";
-  const ownerStatuses=currentStatuses.filter(status=>status.uid===item.uid);const avatarButton=document.createElement("button");avatarButton.type="button";avatarButton.className="statusViewerPerson active";avatarButton.title=ownerStatuses.length+" estados";const avatar=document.createElement("span");avatar.className="statusViewerMiniAvatar";avatar.style.border="4px solid #25d366";const profile=typeof peopleCache!=="undefined"?peopleCache.get(item.uid):null;const profileUrl=profile&&(profile.photoURL||profile.photoUrl||profile.avatarUrl);if(profileUrl||(item.type==="image"&&item.url)){const img=document.createElement("img");img.src=profileUrl||item.url;img.alt="Foto de perfil";avatar.appendChild(img);}else avatar.textContent="◉";const label=document.createElement("small");label.textContent=(item.uid===(window.auth&&window.auth.currentUser&&window.auth.currentUser.uid)?"Tú":item.displayName||"Contacto")+" · "+ownerStatuses.length+" estados";avatarButton.append(avatar,label);strip.appendChild(avatarButton);
-  $("statusViewerMeta").appendChild(strip);
+  const ownerStatuses=currentStatuses.filter(status=>status.uid===item.uid);
+  const header=document.createElement("div");header.className="klkStoryHeader";
+  const avatar=document.createElement("span");avatar.className="klkStoryAvatar";
+  const own=item.uid===window.auth?.currentUser?.uid,displayName=own?"Mi estado":item.displayName||"Contacto";
+  avatar.textContent=own?"YO":displayName.slice(0,1).toUpperCase();
+  const profile=typeof peopleCache!=="undefined"?peopleCache.get(item.uid):null;
+  const setAvatar=url=>{if(!url||viewerEpoch!==klkViewerEpoch)return;const im=document.createElement("img");im.src=url;im.alt="";im.onerror=()=>{avatar.textContent=own?"YO":displayName.slice(0,1).toUpperCase()};avatar.replaceChildren(im);};
+  const avatarUrl=item.klkAvatarUrl||profile?.photoURL||profile?.photoUrl||profile?.avatarUrl;
+  if(avatarUrl)setAvatar(avatarUrl);else if(profile?.photoPath)getMediaUrl(profile.photoPath).then(setAvatar).catch(()=>{});
+  const identity=document.createElement("div");identity.className="klkStoryIdentity";const heading=document.createElement("strong");heading.textContent=displayName;const stamp=document.createElement("small");stamp.textContent=age(item.createdAt);identity.append(heading,stamp);header.append(avatar,identity);$("statusViewerMeta").appendChild(header);
+  const strip=document.createElement("div");strip.className="klkStoryMusicAnchor";$("statusViewerMeta").appendChild(strip);
   const box=$("statusViewerContent");box.querySelectorAll("audio,video").forEach(media=>{media.pause();media.removeAttribute("src");media.load()});box.replaceChildren();
+  const stage=document.createElement("div");stage.className="klkStoryStage";stage.tabIndex=0;stage.setAttribute("aria-label","Toca para ver el siguiente estado");box.appendChild(stage);
+  const actions=document.createElement("div");actions.className="klkStoryActions";
   const musicSeconds=Number(item.musicDuration),hasMusic=!!item.musicUrl&&Number.isFinite(musicSeconds)&&musicSeconds>0;let syncVideoMusic=null,stopVideoMusic=null,statusVideo=null;
   if(hasMusic){
    klkViewerTotal=klkViewerRemaining=Math.max(5000,Math.min(40000,musicSeconds*1000));
@@ -4444,7 +4453,7 @@ $("sendAudio").onclick = async () => {
    const video=document.createElement("video");video.controls=true;video.autoplay=true;video.volume=1;video.muted=false;statusVideo=video;video.playsInline=true;video.preload="metadata";video.style.cssText="max-width:100%;max-height:58vh;object-fit:contain";
    const feedback=document.createElement("p");feedback.className="statusViewerText";feedback.textContent="Cargando video…";
    const retry=document.createElement("button");retry.type="button";retry.textContent="Reintentar video";retry.hidden=true;
-   box.append(video,feedback,retry);
+   stage.classList.add("klkStoryVideo");stage.append(video,feedback,retry);const videoTap=document.createElement("div");videoTap.className="klkStoryVideoTap";videoTap.setAttribute("aria-hidden","true");stage.appendChild(videoTap);
    let attempts=0,loading=false,timeout;
    const active=()=>viewerEpoch===klkViewerEpoch&&video.isConnected;
    function failed(){
@@ -4473,8 +4482,8 @@ $("sendAudio").onclick = async () => {
    video.addEventListener("ended",()=>{if(!active())return;stopVideoMusic?.();if(klkViewerIndex<currentStatuses.length-1)renderViewerAt(klkViewerIndex+1);else $("closeStatusViewer").click();});
    retry.onclick=()=>{attempts=0;void load(true);};
    void load();
-  }else if(item.type==="image"&&item.url){const img=document.createElement("img");img.src=item.url;img.alt="Foto del estado";box.appendChild(img);}else{klkVideoWaiting=false;const p=document.createElement("p");p.className="statusViewerText";p.textContent=item.text||"Estado";box.appendChild(p);}
-  const progress=document.createElement("div");progress.className="klkStatusProgress";progress.setAttribute("aria-label","Progreso de los estados");currentStatuses.forEach((_,i)=>{const segment=document.createElement("span");segment.className=i<index?"done":i===index?"active":"";progress.appendChild(segment)});$("statusViewerMeta").prepend(progress);
+  }else if(item.type==="image"&&item.url){const img=document.createElement("img");img.src=item.url;img.alt="Foto del estado";stage.appendChild(img);}else{klkVideoWaiting=false;const p=document.createElement("p");p.className="statusViewerText";p.textContent=item.text||"Estado";stage.appendChild(p);}
+  const progress=document.createElement("div");progress.className="klkStatusProgress";progress.setAttribute("aria-label","Progreso de los estados");const ownerIndex=ownerStatuses.findIndex(s=>s.id===item.id);ownerStatuses.forEach((_,i)=>{const segment=document.createElement("span");segment.className=i<ownerIndex?"done":i===ownerIndex?"active":"";progress.appendChild(segment)});$("statusViewerMeta").prepend(progress);
   if(window.auth?.currentUser?.uid===item.uid){
    const deleteBar=document.createElement("div");deleteBar.className="klkStatusDeleteBar";
    const deleteButton=document.createElement("button");deleteButton.type="button";deleteButton.className="klkDeleteSingleStatus";deleteButton.textContent="🗑 Eliminar este estado";
@@ -4503,18 +4512,18 @@ function klkConfirmDeleteStatus(){
      await window.db.collection("statuses").doc(item.id).delete();
      currentStatuses=currentStatuses.filter(status=>status.id!==item.id);
      const remaining=currentStatuses.filter(status=>status.uid===item.uid);
-     if(remaining.length){const next=currentStatuses.findIndex(status=>status.id===remaining[Math.min(ownerStatuses.indexOf(item),remaining.length-1)].id);await renderViewerAt(next)}
+     if(currentStatuses.length){await renderViewerAt(Math.min(index,currentStatuses.length-1))}
      else $("closeStatusViewer").click();
      await refresh();
      const feedback=document.getElementById("statusFeedback");if(feedback)feedback.textContent="Estado eliminado correctamente.";
     }catch(error){deleteButton.disabled=false;alert("No se pudo eliminar el estado: "+(error.message||"Inténtalo de nuevo."))}
    };
-   deleteBar.appendChild(deleteButton);box.appendChild(deleteBar);
+   deleteBar.appendChild(deleteButton);actions.appendChild(deleteBar);
   }
   const likeBar=document.createElement("div");likeBar.className="statusLikeBar";likeBar.style.cssText="display:flex;align-items:center;justify-content:center;gap:12px;padding:10px 0;color:#fff";
   const likeButton=document.createElement("button");likeButton.type="button";likeButton.className="statusLikeButton";likeButton.textContent="❤️ Me gusta";likeButton.style.cssText="border:1px solid #ffffff66;border-radius:24px;padding:10px 18px;background:#ffffff18;color:#fff;font-size:15px;width:auto";
   const likeCount=document.createElement("span");likeCount.textContent="Cargando...";
-  likeBar.append(likeButton,likeCount);box.appendChild(likeBar);
+  likeBar.append(likeButton,likeCount);actions.appendChild(likeBar);if(item.type!=="text"&&item.text){const caption=document.createElement("p");caption.className="klkStoryCaption";caption.textContent=item.text;box.appendChild(caption);}box.appendChild(actions);
   function viewerUid(){return window.auth&&window.auth.currentUser?window.auth.currentUser.uid:"";}
   async function loadLikes(){try{const likesSnap=await window.db.collection("statuses").doc(item.id).collection("likes").get();const liked=likesSnap.docs.some(d=>d.id===viewerUid());likeCount.textContent="❤️ "+likesSnap.size+" me gusta";likeButton.textContent=liked?"❤️ Te gusta":"🤍 Me gusta";likeButton.setAttribute("aria-pressed",liked?"true":"false");likeButton.disabled=false;}catch(error){likeCount.textContent="No se pudieron cargar los me gusta";likeButton.disabled=true;console.warn("No se pudieron cargar los me gusta:",error);}}
   likeButton.disabled=true;likeButton.onclick=async()=>{const viewer=window.auth&&window.auth.currentUser;if(!viewer)return;likeButton.disabled=true;const likeRef=window.db.collection("statuses").doc(item.id).collection("likes").doc(viewer.uid);try{const existing=await likeRef.get();if(existing.exists){await likeRef.delete();}else{const profile=peopleCache.get(viewer.uid)||{};await likeRef.set({uid:viewer.uid,displayName:profile.displayName||viewer.displayName||(viewer.email||"Contacto").split("@")[0],likedAt:firebase.firestore.FieldValue.serverTimestamp()});}await loadLikes();}catch(error){likeCount.textContent="No se pudo guardar el me gusta";likeButton.disabled=false;console.warn("No se pudo guardar el me gusta:",error);}};
@@ -4524,10 +4533,21 @@ function klkConfirmDeleteStatus(){
   klkScheduleAdvance();
   const viewer=window.auth&&window.auth.currentUser;if(viewer&&viewer.uid!==item.uid){try{const profile=peopleCache.get(viewer.uid)||{};await window.db.collection("statuses").doc(item.id).collection("views").doc(viewer.uid).set({uid:viewer.uid,displayName:profile.displayName||viewer.displayName||(viewer.email||"Contacto").split("@")[0],viewedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true});}catch(error){console.warn("No se pudo registrar la vista del estado:",error);}}
  }
- async function view(item){const sameOwner=currentStatuses.filter(status=>status.uid===item.uid);currentStatuses=sameOwner.length?sameOwner:[item];const index=currentStatuses.findIndex(x=>x.id===item.id);await renderViewerAt(index<0?0:index);}
+ async function view(item){currentStatuses=klkStatusFeedItems.filter(s=>s.expiresAt?.toMillis?.()>Date.now());if(!currentStatuses.some(s=>s.id===item.id))currentStatuses=[item,...currentStatuses];const index=currentStatuses.findIndex(x=>x.id===item.id);await renderViewerAt(Math.max(0,index));}
  async function showStatusViews(item){klkStopAdvance();++klkViewerEpoch;$("statusViewerContent").querySelectorAll("audio,video").forEach(media=>{media.pause();media.removeAttribute("src");media.load()});$("statusViewer").classList.add("klkViewsDesign");const box=$("statusViewerContent");$("statusViewerMeta").textContent="Personas que vieron tu estado";box.replaceChildren();$("statusViewer").classList.add("visible");const loading=document.createElement("p");loading.className="statusViewerText";loading.textContent="Cargando visualizaciones...";box.appendChild(loading);try{const snap=await window.db.collection("statuses").doc(item.id).collection("views").orderBy("viewedAt","desc").get();box.replaceChildren();if(!snap.size){const empty=document.createElement("p");empty.className="statusViewerText";empty.textContent="Todavía nadie ha visto este estado.";box.appendChild(empty);return;}const heading=document.createElement("p");heading.textContent=snap.size+" visualización"+(snap.size===1?"":"es");heading.style.fontWeight="700";box.appendChild(heading);snap.forEach(doc=>{const data=doc.data(),row=document.createElement("div");row.style.cssText="display:flex;justify-content:space-between;gap:12px;padding:12px 4px;border-bottom:1px solid #ffffff33;text-align:left";const name=document.createElement("strong");name.textContent=data.displayName||"Contacto";const time=document.createElement("span");time.textContent=data.viewedAt&&data.viewedAt.toDate?data.viewedAt.toDate().toLocaleString():"Hora no disponible";time.style.cssText="font-size:12px;opacity:.8;text-align:right";row.append(name,time);box.appendChild(row);});}catch(error){box.replaceChildren();const p=document.createElement("p");p.className="statusViewerText";p.textContent="No se pudieron cargar las visualizaciones: "+(error.message||"error");box.appendChild(p);}}
- const klkStatusContent=$("statusViewerContent");let klkPressStarted=0;klkStatusContent.addEventListener("pointerdown",e=>{if(e.target.closest("button,input,textarea,a,video,audio"))return;klkPressStarted=Date.now();klkPauseViewer();});klkStatusContent.addEventListener("pointerup",e=>{if(!klkPressStarted)return;const elapsed=Date.now()-klkPressStarted;klkPressStarted=0;if(elapsed<250&&!e.target.closest("button,input,textarea,a")){const rect=klkStatusContent.getBoundingClientRect();const backward=e.clientX<rect.left+rect.width*.32;const forward=e.clientX>rect.left+rect.width*.68;if(backward&&klkViewerIndex>0){renderViewerAt(klkViewerIndex-1);return}if(forward){if(klkViewerIndex<currentStatuses.length-1)renderViewerAt(klkViewerIndex+1);else $("closeStatusViewer").click();return}}klkResumeViewer();});klkStatusContent.addEventListener("pointercancel",()=>{klkPressStarted=0;klkResumeViewer()});
- $("closeStatusViewer").addEventListener("click",()=>{++klkViewerEpoch;klkStopAdvance();klkVideoWaiting=false;$("statusViewerContent").querySelectorAll("audio,video").forEach(media=>{media.pause();media.removeAttribute("src");media.load()});$("statusViewer").classList.remove("visible","klkViewsDesign");});
+ const klkStatusContent=$("statusViewerContent");let klkStoryGesture=null;
+ function klkNextStory(){if(!$("statusViewer").classList.contains("visible")||$("statusViewer").classList.contains("klkViewsDesign"))return;if(klkViewerIndex<currentStatuses.length-1)void renderViewerAt(klkViewerIndex+1);else $("closeStatusViewer").click();}
+ function klkPrevStory(){if(klkViewerIndex>0)void renderViewerAt(klkViewerIndex-1);else klkResumeViewer();}
+ function klkFinishStoryGesture(e,cancel=false){const g=klkStoryGesture;if(!g||g.id!==e.pointerId)return;klkStoryGesture=null;if(g.epoch!==klkViewerEpoch)return;const dx=e.clientX-g.x,dy=e.clientY-g.y,elapsed=performance.now()-g.started;
+  if(!cancel&&Math.abs(dx)>55&&Math.abs(dx)>Math.abs(dy)*1.4){if(dx>0)klkPrevStory();else klkNextStory();return;}
+  if(!cancel&&elapsed<350&&Math.hypot(dx,dy)<20){if(g.left)klkPrevStory();else klkNextStory();return;}
+  if(g.playingVideo&&g.video?.isConnected)g.video.play().catch(()=>{});if(g.playingAudio&&g.audio?.isConnected)g.audio.play().catch(()=>{});klkResumeViewer();
+ }
+ klkStatusContent.addEventListener("pointerdown",e=>{const stage=e.target.closest(".klkStoryStage");if(!stage||e.target.closest("button,input,textarea,a,video,audio")||$("statusViewer").classList.contains("klkViewsDesign")||!e.isPrimary)return;const rect=stage.getBoundingClientRect(),video=stage.querySelector("video"),audio=klkStatusContent.querySelector("audio");klkStoryGesture={id:e.pointerId,epoch:klkViewerEpoch,x:e.clientX,y:e.clientY,started:performance.now(),left:e.clientX<rect.left+rect.width*.22&&klkViewerIndex>0,video,audio,playingVideo:!!video&&!video.paused,playingAudio:!!audio&&!audio.paused};try{stage.setPointerCapture(e.pointerId)}catch(_){}klkPauseViewer();video?.pause();audio?.pause();});
+ klkStatusContent.addEventListener("pointerup",e=>klkFinishStoryGesture(e));klkStatusContent.addEventListener("pointercancel",e=>klkFinishStoryGesture(e,true));klkStatusContent.addEventListener("lostpointercapture",e=>klkFinishStoryGesture(e,true));
+ klkStatusContent.addEventListener("keydown",e=>{if(!e.target.matches(".klkStoryStage"))return;if(["Enter"," ","ArrowRight","ArrowLeft"].includes(e.key)){e.preventDefault();if(e.key==="ArrowLeft")klkPrevStory();else klkNextStory();}});
+
+ $("closeStatusViewer").addEventListener("click",()=>{++klkViewerEpoch;klkStoryGesture=null;klkStopAdvance();klkVideoWaiting=false;$("statusViewerContent").querySelectorAll("audio,video").forEach(media=>{media.pause();media.removeAttribute("src");media.load()});$("statusViewer").classList.remove("visible","klkViewsDesign");});
  $("statusViewer").addEventListener("click",e=>{if(e.target===$("statusViewer"))$("closeStatusViewer").click();});
  async function refresh(){const user=window.auth&&window.auth.currentUser,feed=$("statusesFeed");if(!user||!feed)return;feed.innerHTML='<p class="hint">Cargando estados...</p>';try{
   const now=Date.now();
@@ -4547,10 +4567,11 @@ function klkConfirmDeleteStatus(){
   }));
   const items=allDocs.map(d=>({id:d.id,...d.data()})).filter(x=>x.expiresAt&&x.expiresAt.toMillis()>now).sort((a,b)=>(b.createdAt?.toMillis?.()||0)-(a.createdAt?.toMillis?.()||0));
   const statusGroups=new Map();items.forEach(status=>{if(!statusGroups.has(status.uid))statusGroups.set(status.uid,[]);statusGroups.get(status.uid).push(status);});
-  currentStatuses=[...statusGroups.values()].sort((a,b)=>(b[b.length-1].createdAt?.toMillis?.()||0)-(a[a.length-1].createdAt?.toMillis?.()||0)).flatMap(group=>group.sort((a,b)=>(a.createdAt?.toMillis?.()||0)-(b.createdAt?.toMillis?.()||0)));
-  feed.replaceChildren();if(!items.length){const p=document.createElement("p");p.className="hint";p.textContent="Todavía no hay estados. ¡Sé el primero en compartir uno!";feed.appendChild(p);return;}
+  for(const group of statusGroups.values())group.sort((a,b)=>(a.createdAt?.toMillis?.()||0)-(b.createdAt?.toMillis?.()||0));
+  feed.replaceChildren();if(!items.length){klkStatusFeedItems=[];const p=document.createElement("p");p.className="hint";p.textContent="Todavía no hay estados. ¡Sé el primero en compartir uno!";feed.appendChild(p);return;}
   for(const item of items){if(item.storagePath)try{item.url=await getMediaUrl(item.storagePath,null,item.id);}catch(e){console.warn(e);item.url="";}if(item.musicStoragePath)try{item.musicUrl=await getMediaUrl(item.musicStoragePath,null,item.id);}catch(e){console.warn("No se pudo cargar la música del estado",e);item.musicUrl="";}}
   const orderedGroups=[...statusGroups.values()].sort((a,b)=>{const aMine=a[0].uid===user.uid,bMine=b[0].uid===user.uid;if(aMine!==bMine)return aMine?-1:1;return (b[b.length-1].createdAt?.toMillis?.()||0)-(a[a.length-1].createdAt?.toMillis?.()||0)});
+  klkStatusFeedItems=orderedGroups.flat();
   let contactSectionAdded=false;
   for(const group of orderedGroups){
    const item=group[0],preview=group[group.length-1];
@@ -4561,7 +4582,7 @@ function klkConfirmDeleteStatus(){
    let avatarUrl=cachedProfile&&(cachedProfile.photoURL||cachedProfile.photoUrl||cachedProfile.avatarUrl);
    const photoPath=cachedProfile?.photoPath;
    if(!avatarUrl&&photoPath){try{avatarUrl=await getMediaUrl(photoPath)}catch(e){console.warn("No se pudo cargar la foto de perfil del estado",e)}}
-   if(!avatarUrl&&item.uid===user.uid)avatarUrl=user.photoURL||"";
+   if(!avatarUrl&&item.uid===user.uid)avatarUrl=user.photoURL||"";if(avatarUrl)group.forEach(s=>s.klkAvatarUrl=avatarUrl);
    if(avatarUrl){const im=document.createElement("img");im.src=avatarUrl;im.decoding="async";im.alt="Foto de perfil de "+(item.uid===user.uid?"mi cuenta":item.displayName||"contacto");im.onerror=()=>{avatar.replaceChildren();avatar.textContent=(item.uid===user.uid?"YO":(item.displayName||"?").slice(0,1).toUpperCase())};avatar.replaceChildren(im)}
    else avatar.textContent=item.uid===user.uid?"YO":(item.displayName||"?").slice(0,1).toUpperCase();
    const body=document.createElement("div");body.className="statusCardBody";const title=document.createElement("strong");title.textContent=(item.uid===user.uid?"Mi estado":item.displayName||"Contacto");
@@ -6481,5 +6502,34 @@ button:focus-visible,a:focus-visible,[role="slider"]:focus-visible,summary:focus
 #klkProfileCrop .klkCropBody{flex:1;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:8px 16px;overflow:auto}#klkProfileCrop .klkCropBody>p{margin:0;text-align:center;color:#e1d9e8;font-size:13px}
 #klkProfileCrop .klkCropFrame{position:relative;width:min(90vw,420px,49dvh);aspect-ratio:1;flex:none;overflow:hidden;background:#25212c;border-radius:12px}#klkProfileCrop canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab}#klkProfileCrop .klkCropCircle{position:absolute;inset:0;border:1px solid #fff;border-radius:50%;box-shadow:0 0 0 1000px #0009;pointer-events:none}
 #klkProfileCrop .klkCropZoom{display:flex;align-items:center;gap:12px;width:min(100%,420px);color:white}#klkProfileCrop .klkCropZoom input{flex:1;min-width:0;accent-color:#b770f1}#klkProfileCrop .klkCropActions{display:flex;gap:10px;justify-content:center}#klkProfileCrop .klkCropFooter{padding:12px 16px;flex:none}#klkProfileCrop .klkCropFooter button{display:block;width:min(100%,420px);margin:auto;background:#8734c6;border-radius:24px}#klkProfileCrop button:disabled{opacity:.5}
+</style>
+<style id="klk-status-viewer-immersive-v2">
+#statusViewer.visible:not(.klkViewsDesign){background:#08090d!important;padding:calc(8px + env(safe-area-inset-top,0px)) 0 calc(8px + env(safe-area-inset-bottom,0px))!important;gap:0!important;justify-content:flex-start!important;overflow:hidden!important}
+#statusViewer:not(.klkViewsDesign) #statusViewerMeta{padding:0 12px 8px!important;flex:none;min-width:0}
+#statusViewer:not(.klkViewsDesign) .klkStatusProgress{padding:0 0 10px;gap:4px}
+#statusViewer:not(.klkViewsDesign) .klkStatusProgress span{height:3px}
+#statusViewer .klkStoryHeader{display:flex;align-items:center;gap:9px;min-height:40px;padding-right:48px}
+#statusViewer .klkStoryAvatar{flex:none;display:grid;place-items:center;width:38px;height:38px;border-radius:50%;background:#292335;border:2px solid #9b56cf;color:white;overflow:hidden;font-size:14px;font-weight:700}
+#statusViewer .klkStoryAvatar img{width:100%;height:100%;object-fit:cover}
+#statusViewer .klkStoryIdentity{display:flex;flex-direction:column;min-width:0;gap:2px}#statusViewer .klkStoryIdentity strong{font-size:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#statusViewer .klkStoryIdentity small{font-size:12px;color:#bdc0c8}
+#statusViewer .klkStoryMusicAnchor{display:none}
+#statusViewer:not(.klkViewsDesign) #statusViewerMeta .klkStatusMusicRow{margin:4px 0 0 47px;gap:6px;min-height:27px}
+#statusViewer:not(.klkViewsDesign) #statusViewerMeta .klkStatusMusicName{font-size:12px}
+#statusViewer:not(.klkViewsDesign) #statusViewerContent{flex:1;min-height:0;width:100%;display:flex!important;flex-direction:column;justify-content:flex-start!important;align-items:stretch!important;overflow:hidden!important;gap:0!important}
+#statusViewer .klkStoryStage{position:relative;flex:1;min-height:0;width:100%;display:flex;align-items:center;justify-content:center;overflow:hidden;touch-action:none;user-select:none;background:#08090d}
+#statusViewer .klkStoryStage>img,#statusViewer .klkStoryStage>video{display:block;width:100%;height:100%;max-width:100%!important;max-height:100%!important;object-fit:contain;flex:none;margin:0}
+#statusViewer .klkStoryStage>p.statusViewerText{padding:20px;max-width:100%;font-size:clamp(22px,6vw,32px);overflow-wrap:anywhere}
+#statusViewer .klkStoryVideoTap{position:absolute;inset:0 0 64px;z-index:2;touch-action:none}
+#statusViewer .klkStoryVideo>p:not([hidden]){position:absolute;bottom:68px;left:12px;right:12px;font-size:13px;background:#000a;border-radius:12px;padding:8px;margin:0;z-index:3;pointer-events:none}
+#statusViewer .klkStoryVideo>button:not([hidden]){position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);z-index:4}
+#statusViewer .klkStoryCaption{color:#fff;text-align:center;max-height:72px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;padding:7px 14px;margin:0;font-size:14px;flex:none}
+#statusViewer .klkStoryActions{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:6px;padding:8px 12px;flex:none;min-height:48px;background:#101017}
+#statusViewer .klkStoryActions .statusLikeBar{margin:0;padding:0!important;gap:7px!important;font-size:12px;flex:none}
+#statusViewer .klkStoryActions .statusLikeButton{min-height:38px;margin:0;padding:7px 11px!important;font-size:13px!important;background:#fff1!important;border-color:#ffffff26!important}
+#statusViewer .klkStoryActions .klkStatusDeleteBar{width:auto!important;flex:1;min-width:0;margin:0!important;padding:0!important}
+#statusViewer .klkStoryActions .klkDeleteSingleStatus{font-size:11px!important;min-height:36px;padding:6px 9px!important;margin:0!important}
+#statusViewer:not(.klkViewsDesign) #closeStatusViewer{position:absolute!important;top:calc(18px + env(safe-area-inset-top,0px));right:12px;z-index:6;width:40px!important;height:40px!important;min-height:40px!important;padding:0!important;margin:0!important;border-radius:50%!important;background:#ffffff15!important;color:#fff!important;font-size:0!important;display:grid;place-items:center}
+#statusViewer:not(.klkViewsDesign) #closeStatusViewer::after{content:"×";font-size:26px;line-height:1}
+#statusViewer [hidden]{display:none!important}
 </style>
 </body></html>
