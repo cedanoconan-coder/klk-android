@@ -3587,6 +3587,7 @@ function loadMessages() {
   for (const doc of orderedDocs) {
    if (activeConversationId !== conversationId || renderGeneration !== messagesRenderGeneration) return;
    const renderedMessages=document.createDocumentFragment(),slot=slots.get(doc.id);
+   let preserveSlot=false;
    try {
    const rawMessageData=doc.data({serverTimestamps:"estimate"});
    let data=rawMessageData;
@@ -3805,9 +3806,9 @@ const meta=document.createElement("div");meta.className="messageMeta";
     if(!slot?.dataset.messageId){
      const notice=document.createElement("div");notice.className="msg"+(doc.data().uid===auth.currentUser?.uid?" mine":"");
      notice.textContent="No se pudo mostrar este mensaje. ";const retry=document.createElement("button");retry.type="button";retry.textContent="Reintentar";retry.onclick=loadMessages;notice.append(retry);renderedMessages.replaceChildren(notice);
-    }else{renderedMessages.replaceChildren(slot);}
+    }else{preserveSlot=true;}
    }finally{
-    if(current()&&slot?.parentNode===pane){slot.replaceWith(renderedMessages);klkRestorePendingMedia(conversationId);}
+    if(!preserveSlot&&current()&&slot?.parentNode===pane){slot.replaceWith(renderedMessages);klkRestorePendingMedia(conversationId);}
    }
   }
   
