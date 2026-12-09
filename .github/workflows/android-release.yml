@@ -113,6 +113,8 @@ jobs:
           PY
           python3 scripts/enable-android-video-pip.py
       - run: npx cap sync android
+      - name: Registrar protección nativa contra capturas
+        run: python3 scripts/inject-screen-protection.py
       - name: Firmar con clave de publicación persistente
         env:
           KEYSTORE_B64: ${{ secrets.KLK_RELEASE_KEYSTORE_BASE64 }}
