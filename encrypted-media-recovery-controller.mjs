@@ -3,7 +3,8 @@ import {recoverEncryptedMedia} from "./encrypted-media-recovery.mjs";
 export function createMediaRecoveryController({store=createEncryptedMediaOutbox(),locks=globalThis.navigator?.locks,session,readMessage,upload,publish,onConfirmed=()=>{}}){
  if(typeof session!=="function")throw TypeError("Falta la sesión de recuperación.");
  const supported=()=>typeof locks?.request==="function";
- const valid=(r,s)=>!!s&&s.unlocked===true&&s.visible===true&&s.online===true&&s.uid===r.uid&&s.conversationId===r.conversationId&&s.deviceId===r.deviceId;
+ const scoped=(r,s)=>!!s&&!!r.uid&&!!r.conversationId&&!!r.deviceId&&s.unlocked===true&&s.visible===true&&s.uid===r.uid&&s.conversationId===r.conversationId&&s.deviceId===r.deviceId;
+ const valid=(r,s)=>scoped(r,s)&&s.online===true;
  const identical=(a,b)=>!!a&&!!b&&a.uid===b.uid&&a.conversationId===b.conversationId&&a.deviceId===b.deviceId&&a.epoch===b.epoch;
  const exclusive=(key,fn)=>{if(!supported())throw Error("Este dispositivo no admite recuperación exclusiva.");return locks.request("klk-media-outbox:"+key,{mode:"exclusive"},fn);};
  async function recover(r){
@@ -28,10 +29,10 @@ export function createMediaRecoveryController({store=createEncryptedMediaOutbox(
   supported,
   async enqueue(input){
    const r=encryptedOutboxRecord(input),initial=session();
-   if(!supported()||!valid(r,initial))throw Error("No se puede guardar un envío en esta sesión.");
+   if(!supported()||!scoped(r,initial))throw Error("No se puede guardar un envío en esta sesión.");
    await exclusive(r.key,async()=>{
     const now=session();
-    if(!identical(initial,now)||!valid(r,now))throw Error("La sesión o el chat cambió.");
+    if(!identical(initial,now)||!scoped(r,now))throw Error("La sesión o el chat cambió.");
     await store.put(input);
    });
    return r.key;
@@ -57,9 +58,9 @@ export function createMediaRecoveryController({store=createEncryptedMediaOutbox(
   },
   async discard(uid,conversationId,messageId,deviceId){
    const initial=session(),scope={uid,conversationId,deviceId};
-   if(!supported()||!valid(scope,initial))return false;
+   if(!supported()||!scoped(scope,initial))return false;
    return exclusive(outboxRecordKey(uid,conversationId,messageId),async()=>{
-    const now=session();if(!identical(initial,now)||!valid(scope,now))return false;
+    const now=session();if(!identical(initial,now)||!scoped(scope,now))return false;
     // Remove only the local pending record; never delete a remote message.
     return store.remove(uid,conversationId,messageId,deviceId);
    });
