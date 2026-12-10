@@ -1535,15 +1535,19 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
  <section id="toolsPanel" class="homeUtilityPanel klkSettingsHome" aria-label="Herramientas y configuración" hidden>
 <div class="klkSettingsIntro"><h2>Configuración</h2><p>Administra tu cuenta y personaliza KLK Familia.</p></div>
 
- <section id="invitePanel" class="card" style="display:none;margin:0 16px 14px;padding:14px">
-  <div class="klkInviteHeader"><strong>Invitar a klk</strong><button id="closeInvitePanel" type="button" class="secondary" aria-label="Cerrar invitación" style="width:42px;min-width:42px;margin:0;padding:8px">×</button></div>
-  <p class="hint">Crea un código de un solo uso, válido durante 7 días. Compártelo solo con la persona que deseas agregar.</p>
-  <p id="inviteCodeDisplay" style="font-size:22px;font-weight:700;letter-spacing:2px;text-align:center"></p>
-  <div id="inviteQr" aria-label="Código QR de invitación" style="display:none;margin:12px auto;width:200px;min-height:200px;padding:10px;background:#fff;border-radius:12px"></div>
-  <p id="inviteQrHint" class="hint" style="text-align:center">Escanea este QR para abrir la invitación.</p>
-  <button id="createInvite" type="button">Crear invitación</button>
-  <button id="shareInvite" class="secondary" type="button" hidden>Compartir invitación</button>
-  <p id="inviteStatus" class="hint" role="status" aria-live="polite"></p>
+ <section id="invitePanel" class="card klkInviteRedesign" style="display:none">
+  <div class="klkInviteBrand"><button id="closeInvitePanel" type="button" class="secondary" aria-label="Cerrar invitación"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button><span><b>KLK</b> Familia</span><img src="./assets/file_0000000058e88212afea8bb7c50b88ef.png?v=148" alt="" onerror="this.onerror=null;this.src='./icon.svg'"></div>
+  <div class="klkInviteIntro"><span class="klkInviteGlyph"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="7" r="4"/><path d="M3 21v-2a7 7 0 0 1 14 0v2zM19 7v6m-3-3h6"/></svg></span><div><h2>Invitaciones</h2><p>Invita a más personas a KLK Familia</p></div></div>
+  <div class="klkInviteInner">
+   <div class="klkInviteHeader"><strong>Invitar a KLK</strong><span class="klkInviteTicket"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="7" r="4"/><path d="M3 21v-2a7 7 0 0 1 14 0v2zM19 7v6m-3-3h6"/></svg></span></div>
+   <p class="hint klkInviteDescription">Crea un código de un solo uso, válido durante 7 días. Compártelo solo con la persona que deseas agregar.</p>
+   <div class="klkInviteCodeRow" hidden><p id="inviteCodeDisplay"></p><button id="copyInviteCode" type="button" aria-label="Copiar código" title="Copiar código"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></svg></button></div>
+   <div id="inviteQr" aria-label="Código QR de invitación" style="display:none"></div>
+   <div class="klkInviteScanHint"><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="4"/></svg></span><p id="inviteQrHint" class="hint">Crea una invitación para obtener el código QR.</p></div>
+   <button id="createInvite" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v8m-4-4h8"/></svg><span>Crear invitación</span></button>
+   <button id="shareInvite" class="secondary" type="button" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m9 10 6-3m-6 7 6 3"/></svg><span>Compartir invitación</span></button>
+   <p id="inviteStatus" class="hint" role="status" aria-live="polite"></p>
+  </div>
  </section>
 <div class="klkSettingsList">
 <details class="klkSettingsItem klkFeatureGuide">
@@ -5069,6 +5073,15 @@ window.$ = id => document.getElementById(id);
 window.$("inviteMember").addEventListener("click",()=>{ setHomeTab("tools"); const panel=window.$("invitePanel"); panel.style.display="block"; window.$("inviteStatus").textContent=""; panel.scrollIntoView({behavior:"smooth",block:"nearest"}); });
 window.$("closeInvitePanel").addEventListener("click",()=>{window.$("invitePanel").style.display="none";});
 let latestInviteCode = "";
+window.$("copyInviteCode").addEventListener("click",async()=>{
+ const code=window.$("inviteCodeDisplay").textContent.trim();
+ if(!code)return;
+ try{
+  if(navigator.clipboard?.writeText){await navigator.clipboard.writeText(code);}
+  else{const input=document.createElement("textarea");input.value=code;input.style.position="fixed";input.style.opacity="0";document.body.append(input);try{input.select();if(!document.execCommand("copy"))throw Error("copy failed");}finally{input.remove();}}
+  window.$("inviteStatus").textContent="Código copiado. Compártelo solo con la persona que deseas invitar.";
+ }catch(error){window.$("inviteStatus").textContent="No se pudo copiar automáticamente. Código: "+code;}
+});
 window.$("createInvite").addEventListener("click",async()=>{
  const user=auth&&auth.currentUser;
  if(!user){window.$("inviteStatus").textContent="Inicia sesión para crear invitaciones.";return;}
@@ -5078,10 +5091,12 @@ window.$("createInvite").addEventListener("click",async()=>{
   if(!window.crypto || typeof window.crypto.getRandomValues!=="function") throw new Error("Este dispositivo no permite generar códigos seguros. Abre klk desde Chrome actualizado e inténtalo de nuevo.");
   const bytes=new Uint8Array(10);
   window.crypto.getRandomValues(bytes);
-  latestInviteCode=Array.from(bytes,b=>alphabet[b%alphabet.length]).join("");
+  const newInviteCode=Array.from(bytes,b=>alphabet[b%alphabet.length]).join("");
   const expiresAt=firebase.firestore.Timestamp.fromDate(new Date(Date.now()+7*24*60*60*1000));
-  await db.collection("invitations").doc(latestInviteCode).set({createdBy:user.uid,createdAt:firebase.firestore.FieldValue.serverTimestamp(),expiresAt,redeemedBy:null,redeemedAt:null});
+  await db.collection("invitations").doc(newInviteCode).set({createdBy:user.uid,createdAt:firebase.firestore.FieldValue.serverTimestamp(),expiresAt,redeemedBy:null,redeemedAt:null});
+  latestInviteCode=newInviteCode;
   window.$("inviteCodeDisplay").textContent=latestInviteCode;
+  window.$("inviteCodeDisplay").parentElement.hidden=false;
   const inviteUrl="https://cedanoconan-coder.github.io/klk-android/?invite="+encodeURIComponent(latestInviteCode);
   const qrBox=window.$("inviteQr");qrBox.replaceChildren();qrBox.style.display="block";
   if(window.QRCode){new QRCode(qrBox,{text:inviteUrl,width:180,height:180,colorDark:"#10201c",colorLight:"#ffffff",correctLevel:QRCode.CorrectLevel.M});window.$("inviteQrHint").textContent="Escanea el QR con la cámara del teléfono para abrir Klk y usar este código.";}else{window.$("inviteQrHint").textContent="No se pudo cargar el generador QR. Comparte el código manualmente."}
@@ -6779,4 +6794,40 @@ button:focus-visible,a:focus-visible,[role="slider"]:focus-visible,summary:focus
 #chat.room-open #messages .klkFileMessage .messageMeta{position:static!important;min-height:12px;display:flex!important;justify-content:flex-end;padding:2px 2px 0!important}
 @media(max-width:380px){#chat.room-open #messages .klkFileCard{grid-template-columns:35px minmax(0,1fr) auto;gap:5px;padding:7px 5px}#chat.room-open #messages .klkFileIcon{width:30px;height:40px}#chat.room-open #messages .klkFileActions{gap:3px}#chat.room-open #messages .klkFileOpen{padding:8px 5px!important}#chat.room-open #messages .klkFileSave{width:25px}}
 </style>
-</body></html>
+<style id="klk-invitation-redesign">
+#toolsPanel #invitePanel.klkInviteRedesign{border:0!important;box-shadow:none!important;background:transparent!important;margin:0 0 14px!important;padding:0!important;width:100%;max-width:100%;box-sizing:border-box;color:var(--klk-text)}
+#invitePanel svg{width:23px;height:23px;flex:none}
+#invitePanel .klkInviteBrand{display:flex;align-items:center;gap:10px;padding:12px 8px 15px;border-radius:20px;background:linear-gradient(150deg,#fff 40%,#eaf9ed 72%,#f1e5ff);overflow:hidden}
+#invitePanel .klkInviteBrand>span{font-size:22px;font-weight:800;letter-spacing:-.6px;color:#272134;white-space:nowrap}
+#invitePanel .klkInviteBrand b{color:#087c50;font-weight:900;font-style:italic}
+#invitePanel .klkInviteBrand img{width:57px;height:57px;object-fit:contain;margin-left:auto;border-radius:16px}
+#invitePanel #closeInvitePanel{display:grid!important;place-items:center;width:39px!important;min-width:39px!important;height:39px!important;flex:none;margin:0!important;padding:0!important;border:0!important;border-radius:50%!important;background:#f0e7fb!important;color:#7738a4!important}
+#invitePanel .klkInviteIntro{display:flex;gap:11px;align-items:center;padding:14px 8px 16px}
+#invitePanel .klkInviteGlyph{display:grid;place-items:center;width:46px;height:46px;border-radius:14px;background:#dbf3e8;color:#08795c;flex:none}
+#invitePanel .klkInviteIntro h2{font-size:24px;font-weight:800;letter-spacing:-.5px;margin:0 0 3px}
+#invitePanel .klkInviteIntro p{margin:0;font-size:13px;color:var(--klk-muted)}
+#invitePanel .klkInviteInner{position:relative;padding:19px 16px 14px;border:1px solid #e7e2ec;border-radius:24px;background:var(--klk-surface,#fff);box-shadow:0 5px 20px #54426914;overflow:hidden}
+#invitePanel .klkInviteHeader{display:flex;align-items:center;justify-content:space-between;gap:10px}
+#invitePanel .klkInviteHeader strong{font-size:25px;font-weight:800;letter-spacing:-.6px}
+#invitePanel .klkInviteTicket{display:grid;place-items:center;width:46px;height:38px;border:1.5px solid #a26ad4;border-radius:9px;color:#8642b5;background:#f3e9ff;transform:rotate(-9deg);flex:none}
+#invitePanel .klkInviteDescription{font-size:14px;line-height:1.5;margin:8px 0 16px;color:var(--klk-muted)}
+#invitePanel .klkInviteCodeRow{display:flex;align-items:center;justify-content:center;gap:6px;width:fit-content;max-width:100%;margin:12px auto 16px;padding:7px 10px 7px 15px;border-radius:24px;background:#f0e7fb;box-sizing:border-box}
+#invitePanel .klkInviteCodeRow[hidden],#invitePanel #shareInvite[hidden]{display:none!important}
+#invitePanel #inviteCodeDisplay{margin:0;color:#105849;font-size:clamp(19px,5.6vw,27px);font-weight:850;letter-spacing:1px;overflow-wrap:anywhere}
+#invitePanel #copyInviteCode{display:grid!important;place-items:center;width:36px!important;height:36px!important;min-width:36px!important;border:0!important;padding:0!important;margin:0!important;color:#7840a5!important;background:transparent!important}
+#invitePanel #inviteQr{position:relative;margin:12px auto 17px;width:212px;max-width:100%;min-height:0;padding:16px;background:white;border-radius:20px;box-sizing:border-box;box-shadow:0 3px 14px #1366400d;border:1px solid #dcefe3}
+#invitePanel #inviteQr:before,#invitePanel #inviteQr:after{content:"";position:absolute;width:27px;height:27px;pointer-events:none;border-color:#5bcf83;border-style:solid}
+#invitePanel #inviteQr:before{left:-1px;top:-1px;border-width:3px 0 0 3px;border-radius:16px 0 0 0}
+#invitePanel #inviteQr:after{right:-1px;bottom:-1px;border-width:0 3px 3px 0;border-radius:0 0 16px 0}
+#invitePanel #inviteQr img,#invitePanel #inviteQr canvas{max-width:100%;height:auto;vertical-align:middle}
+#invitePanel .klkInviteScanHint{display:flex;gap:10px;align-items:center;background:#eaf7ef;color:#245943;border-radius:17px;padding:11px;margin:14px 0}
+#invitePanel .klkInviteScanHint span{display:grid;place-items:center;flex:none;color:#13805c}
+#invitePanel #inviteQrHint{font-size:13px;line-height:1.4;color:#245943;margin:0}
+#invitePanel #createInvite,#invitePanel #shareInvite{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;min-height:48px;margin:9px 0!important;padding:10px 9px!important;border:0!important;border-radius:28px!important;font-size:15px;font-weight:750;box-sizing:border-box}
+#invitePanel #createInvite{background:linear-gradient(120deg,#08685b,#087e64)!important;color:#fff!important}
+#invitePanel #shareInvite{background:#d9f2e8!important;color:#07634f!important}
+#invitePanel #inviteStatus{font-size:12px;line-height:1.5;margin:14px 0 0;padding:12px 0 0 24px;border-top:1px solid #e8e4eb;position:relative;color:var(--klk-muted)}
+#invitePanel #inviteStatus:before{content:"ⓘ";position:absolute;left:1px;top:10px;color:#8f53be;font-size:18px}
+#invitePanel #inviteStatus:empty{display:none}
+#toolsPanel:has(#invitePanel[style*="display: block"])>.klkSettingsIntro{display:none!important}
+</style></body></html>
