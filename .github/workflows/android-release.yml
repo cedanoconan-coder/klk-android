@@ -116,6 +116,9 @@ jobs:
       - run: npx cap sync android
       - name: Registrar protección nativa contra capturas
         run: python3 scripts/inject-screen-protection.py
+
+      - name: Registrar notificación compacta de audio
+        run: python3 scripts/inject-chat-audio-notification.py
       - name: Firmar con clave de publicación persistente
         env:
           KEYSTORE_B64: ${{ secrets.KLK_RELEASE_KEYSTORE_BASE64 }}
