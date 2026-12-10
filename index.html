@@ -7191,7 +7191,15 @@ html[data-theme="dark"] #chat.room-open #attachmentPanel{--attach-surface:#241d3
 (function(){
  const toggle=document.getElementById("klkSocialToggle"),panel=document.getElementById("klkSocialPanel"),close=document.getElementById("klkSocialClose");
  if(!toggle||!panel||!close)return;
- function setOpen(open,restoreFocus=false){panel.hidden=!open;toggle.setAttribute("aria-expanded",String(open));if(!open&&restoreFocus)toggle.focus();}
+ let autoCloseTimer=null;
+ function setOpen(open,restoreFocus=false){
+  if(autoCloseTimer!==null){clearTimeout(autoCloseTimer);autoCloseTimer=null;}
+  const focusInside=panel.contains(document.activeElement);
+  panel.hidden=!open;
+  toggle.setAttribute("aria-expanded",String(open));
+  if(open){autoCloseTimer=setTimeout(()=>setOpen(false),2000);}
+  else if(restoreFocus||focusInside){toggle.focus({preventScroll:true});}
+ }
  toggle.addEventListener("click",()=>setOpen(panel.hidden));
  close.addEventListener("click",()=>setOpen(false,true));
  document.addEventListener("click",event=>{if(!panel.hidden&&!panel.contains(event.target)&&!toggle.contains(event.target))setOpen(false);});
