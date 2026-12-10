@@ -7808,4 +7808,63 @@ html[data-theme="dark"] #chat.room-open #messages>.klkMessageDateDivider{backgro
 #chat.room-open #messages .msg .klkMessageSticker:not(.klkOriginalMessage) .klkStickerLetters{font-size:37px!important}
 #chat.room-open #messages .msg .klkOriginalMessage{width:clamp(110px,37vw,150px)!important;max-width:clamp(110px,37vw,150px)!important}
 </style>
+<style id="klk-chat-keyboard-viewport">
+/* Use the visible mobile viewport, not a fixed full-screen height, while typing. */
+@media(max-width:760px){
+ #chat.room-open{
+  top:var(--klk-room-visible-top,0px)!important;bottom:auto!important;
+  height:var(--klk-room-visible-height,100dvh)!important;
+  max-height:var(--klk-room-visible-height,100dvh)!important;min-height:0!important;
+ }
+ #chat.room-open #messages{min-height:0!important;flex:1 1 0!important;overflow-y:auto!important}
+ html.klk-chat-keyboard-open #chat.room-open .composer{padding-bottom:6px!important;flex:0 0 auto!important}
+}
+</style>
+<script id="klk-chat-keyboard-controller">
+(function(){
+ const root=document.documentElement;
+ const viewport=window.visualViewport;
+ const mobile=window.matchMedia("(max-width:760px)");
+ let frame=0,baseline=0,lastWidth=0,keyboardOpen=false;
+ function reset(){
+  root.style.removeProperty("--klk-room-visible-height");
+  root.style.removeProperty("--klk-room-visible-top");
+  root.classList.remove("klk-chat-keyboard-open");
+  keyboardOpen=false;
+ }
+ function update(){
+  frame=0;
+  const width=window.innerWidth;
+  if(!mobile.matches || (viewport && Math.abs(viewport.scale-1)>.02)){
+   reset();baseline=0;lastWidth=0;return;
+  }
+  const height=Math.round(viewport ? viewport.height : window.innerHeight);
+  const top=Math.max(0,Math.round(viewport ? viewport.offsetTop : 0));
+  if(!Number.isFinite(height)||height<=0)return;
+  if(lastWidth && Math.abs(lastWidth-width)>40){baseline=0;keyboardOpen=false;}
+  lastWidth=width;
+  const room=document.getElementById("chat");
+  const focused=!!(room && room.classList.contains("room-open") &&
+   document.activeElement && document.activeElement.id==="message");
+  const layoutHeight=window.innerHeight;
+  if(!baseline)baseline=Math.max(height,layoutHeight);
+  if(!focused&&!keyboardOpen)baseline=Math.max(height,layoutHeight);
+  if(height>baseline)baseline=height;
+  const loss=Math.max(baseline-height,layoutHeight-height);
+  keyboardOpen=(focused||keyboardOpen)&&loss>=120;
+  if(!keyboardOpen&&!focused)baseline=Math.max(height,layoutHeight);
+  root.style.setProperty("--klk-room-visible-height",height+"px");
+  root.style.setProperty("--klk-room-visible-top",top+"px");
+  root.classList.toggle("klk-chat-keyboard-open",keyboardOpen);
+ }
+ function schedule(){if(!frame)frame=requestAnimationFrame(update);}
+ window.addEventListener("resize",schedule,{passive:true});
+ viewport?.addEventListener("resize",schedule,{passive:true});
+ viewport?.addEventListener("scroll",schedule,{passive:true});
+ document.addEventListener("focusin",schedule);
+ document.addEventListener("focusout",schedule);
+ document.addEventListener("visibilitychange",schedule);
+ schedule();
+})();
+</script>
 </body></html>
