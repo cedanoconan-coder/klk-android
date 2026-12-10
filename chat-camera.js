@@ -34,7 +34,7 @@
   }
   return image;
  }
- let liveScanTimer=null,liveScanGeneration=0,liveQuad=null,liveMisses=0,liveFilter=2;
+ let liveScanTimer=null,liveScanGeneration=0,liveQuad=null,liveMisses=0,liveFilter=2,liveQuadAt=0;
  function stopLiveDocumentScan(){
   liveScanGeneration++;if(liveScanTimer!==null)clearTimeout(liveScanTimer);liveScanTimer=null;liveQuad=null;liveMisses=0;
   const line=$("klkLiveDocumentOutline");if(line)line.removeAttribute("points");const guide=$("klkDocumentGuide");if(guide)guide.style.visibility="";
@@ -64,7 +64,7 @@
      const q=api.detectDocumentQuad(ctx.getImageData(0,0,w,h).data,w,h);
      if(q){
       const stable=liveQuad&&q.every((p,i)=>Math.hypot(p.x-liveQuad[i].x,p.y-liveQuad[i].y)<.065);
-      liveQuad=stable?q.map((p,i)=>({x:liveQuad[i].x*.28+p.x*.72,y:liveQuad[i].y*.28+p.y*.72})):q;liveMisses=0;
+      liveQuad=stable?q.map((p,i)=>({x:liveQuad[i].x*.28+p.x*.72,y:liveQuad[i].y*.28+p.y*.72})):q;liveMisses=0;liveQuadAt=Date.now();
       drawLiveDocumentQuad(liveQuad);
      }else if(++liveMisses>=2){liveQuad=null;drawLiveDocumentQuad(null);}
     }catch(e){liveQuad=null;drawLiveDocumentQuad(null);}
@@ -77,8 +77,28 @@
   liveFilter=value;const group=$("klkDocumentLiveFilters");if(group)group.querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed",String(Number(b.dataset.filter)===value)));
   if(video)video.style.filter=documentMode()?documentFilters[value]:"none";
  }
+ // Keep a safety margin in source coordinates, not a digital zoom.
+ function expandScanQuad(q,factor=1.08){
+  const center=q.reduce((a,p)=>({x:a.x+p.x/4,y:a.y+p.y/4}),{x:0,y:0});
+  return q.map(p=>({x:Math.max(0,Math.min(1,center.x+(p.x-center.x)*factor)),y:Math.max(0,Math.min(1,center.y+(p.y-center.y)*factor))}));
+ }
+ function chooseScanQuad(api,detected,live){
+  if(!api.validQuad(live))return {quad:detected,confirmed:api.validQuad(detected)};
+  if(!api.validQuad(detected))return {quad:live,confirmed:false};
+  const area=q=>Math.abs(q.reduce((a,p,i)=>a+p.x*q[(i+1)%4].y-p.y*q[(i+1)%4].x,0))/2;
+  const contains=(outer,inner)=>inner.every(p=>outer.every((a,i)=>{const b=outer[(i+1)%4];return (b.x-a.x)*(p.y-a.y)-(b.y-a.y)*(p.x-a.x)>=-.018;}));
+  const larger=area(live)>area(detected)?live:detected,smaller=larger===live?detected:live;
+  if(contains(larger,smaller))return {quad:larger,confirmed:true};
+  const similar=live.every((p,i)=>Math.hypot(p.x-detected[i].x,p.y-detected[i].y)<.045);
+  return {quad:larger,confirmed:similar};
+ }
+ function addScanMargin(canvas){
+  const margin=Math.max(4,Math.round(Math.min(canvas.width,canvas.height)*.015));
+  const out=document.createElement("canvas");out.width=canvas.width+2*margin;out.height=canvas.height+2*margin;
+  const ctx=out.getContext("2d");ctx.fillStyle="#fff";ctx.fillRect(0,0,out.width,out.height);ctx.drawImage(canvas,margin,margin);return out;
+ }
  const initialDocumentQuad=()=>[{x:0,y:0},{x:1,y:0},{x:1,y:1},{x:0,y:1}];
- let documentToolsPromise=null;const documentTools=()=>documentToolsPromise||(documentToolsPromise=import("./document-edges.mjs?v=3").catch(error=>{documentToolsPromise=null;throw error;}));
+ let documentToolsPromise=null;const documentTools=()=>documentToolsPromise||(documentToolsPromise=import("./document-edges.mjs?v=4").catch(error=>{documentToolsPromise=null;throw error;}));
  const documentMode=()=>mode==="document";
  const stillMode=()=>mode==="photo"||documentMode();
  const $=id=>overlay&&overlay.querySelector("#"+id);
@@ -143,7 +163,8 @@
   if(!w||!h){status("La cámara todavía está enfocando. Inténtalo de nuevo.");return;}
   try{
    captureBusy=true;const activeOverlay=overlay,documentCapture=documentMode(),activeStream=stream;
-   if(documentCapture&&typeof window.ImageCapture==="function"){
+   const captureQuad=documentCapture&&liveQuad&&Date.now()-liveQuadAt<900?liveQuad.map(p=>({...p})):null;
+   if(documentCapture&&!captureQuad&&typeof window.ImageCapture==="function"){
     let timer;
     try{
      const track=activeStream?.getVideoTracks()[0];
@@ -160,13 +181,13 @@
    canvas.toBlob(blob=>{
     captureBusy=false;if(!overlay||overlay!==activeOverlay)return;
     if(!blob){status("No se pudo capturar la foto.");return;}
-    showReview(new File([blob],(documentCapture?"klk-documento-":"klk-foto-")+Date.now()+".jpg",{type:"image/jpeg",lastModified:Date.now()}));
+    showReview(new File([blob],(documentCapture?"klk-documento-":"klk-foto-")+Date.now()+".jpg",{type:"image/jpeg",lastModified:Date.now()}),null,captureQuad);
    },"image/jpeg",documentCapture ? .97 : .92);
   }catch(e){captureBusy=false;status("No se pudo capturar la foto: "+(e.message||"error"));}
 }
- function showReview(file,seconds=null){
+ function showReview(file,seconds=null,captureQuad=null){
   if(!overlay||!file)return;clearPendingPhoto();pendingPhoto=file;pendingSeconds=seconds;pendingPhotoIsImage=isPhotoFile(file);pendingPhotoUrl=URL.createObjectURL(file);photoRotation=0;editFilterIndex=0;stopStream();video.style.display="none";overlay.classList.add("klkReview");
-  const isPhoto=pendingPhotoIsImage,isDocument=documentMode()&&isPhoto;documentFormat="pdf";documentFilterIndex=isDocument?liveFilter:0;documentScanBusy=isDocument;if(isDocument)documentQuad=initialDocumentQuad();previewImage=document.createElement(isPhoto?"img":"video");previewImage.onload=()=>{const cropButton=previewActions&&previewActions.querySelector('[aria-label="Recortar foto"]');if(cropButton){cropButton.disabled=false;if(isDocument)void autoFrameDocument(previewImage,cropButton);}if(cropFrame)updateCropFrame();};if(isDocument){previewImage.style.filter=documentFilters[documentFilterIndex];previewImage.onerror=()=>{documentScanBusy=false;if(chatSendButton)chatSendButton.disabled=true;if(documentScanHint)documentScanHint.textContent="No se pudo leer la imagen";};}previewImage.src=pendingPhotoUrl;previewImage.alt=isPhoto?"Vista previa de la foto":"Vista previa del video";previewImage.setAttribute("playsinline","");
+  const isPhoto=pendingPhotoIsImage,isDocument=documentMode()&&isPhoto;documentFormat="pdf";documentFilterIndex=isDocument?liveFilter:0;documentScanBusy=isDocument;if(isDocument)documentQuad=initialDocumentQuad();previewImage=document.createElement(isPhoto?"img":"video");previewImage.onload=()=>{const cropButton=previewActions&&previewActions.querySelector('[aria-label="Recortar foto"]');if(cropButton){cropButton.disabled=false;if(isDocument)void autoFrameDocument(previewImage,cropButton,captureQuad);}if(cropFrame)updateCropFrame();};if(isDocument){previewImage.style.filter=documentFilters[documentFilterIndex];previewImage.onerror=()=>{documentScanBusy=false;if(chatSendButton)chatSendButton.disabled=true;if(documentScanHint)documentScanHint.textContent="No se pudo leer la imagen";};}previewImage.src=pendingPhotoUrl;previewImage.alt=isPhoto?"Vista previa de la foto":"Vista previa del video";previewImage.setAttribute("playsinline","");
   if(!isPhoto){previewImage.controls=true;previewImage.preload="metadata";}
   Object.assign(previewImage.style,{position:"absolute",inset:"0",width:"100%",height:"100%",objectFit:"contain",background:"#000",zIndex:"3"});$("klkCameraStage").appendChild(previewImage);
   const top=$("klkCameraTop"),statusBar=$("klkCameraStatus"),timerLabel=$("klkCameraTimer");
@@ -193,7 +214,7 @@
  function applyRotationPreview(){const stage=$("klkCameraStage").getBoundingClientRect(),sideways=photoRotation%180!==0;if(sideways)Object.assign(previewImage.style,{inset:"auto",left:"50%",top:"50%",right:"auto",bottom:"auto",width:stage.height+"px",height:stage.width+"px",transform:"translate(-50%,-50%) rotate("+photoRotation+"deg)"});else Object.assign(previewImage.style,{inset:"0",left:"0",top:"0",right:"0",bottom:"0",width:"100%",height:"100%",transform:photoRotation?"rotate("+photoRotation+"deg)":"none"});if(cropFrame&&cropFrame.style.display!=="none")updateCropFrame();}
  function paintCropFrame(){if(!cropFrame||!cropBounds)return;if(documentQuad){paintDocumentCorners();return;}Object.assign(cropFrame.style,{left:(cropBounds.left+cropBounds.width*cropRect.left)+"px",top:(cropBounds.top+cropBounds.height*cropRect.top)+"px",width:(cropBounds.width*(cropRect.right-cropRect.left))+"px",height:(cropBounds.height*(cropRect.bottom-cropRect.top))+"px"});}
  function updateCropFrame(){if(!cropFrame)return;cropBounds=getCropBounds();if(cropBounds)paintCropFrame();}
- async function autoFrameDocument(image,button){
+ async function autoFrameDocument(image,button,captureQuad=null){
   if(!image||image!==previewImage||!pendingPhoto)return;
   documentScanBusy=true;const file=pendingPhoto,review=overlay;
   try{
@@ -203,10 +224,11 @@
    c.width=Math.max(1,Math.round(image.naturalWidth*scale));c.height=Math.max(1,Math.round(image.naturalHeight*scale));
    const ctx=c.getContext("2d",{willReadFrequently:true});ctx.drawImage(image,0,0,c.width,c.height);
    const detected=api.detectDocumentQuad(ctx.getImageData(0,0,c.width,c.height).data,c.width,c.height);
-   documentQuad=detected?detected.map(p=>({x:Math.max(0,Math.min(1,.5+(p.x-.5)*1.018)),y:Math.max(0,Math.min(1,.5+(p.y-.5)*1.018))})):initialDocumentQuad();
-   documentCropConfirmed=!!detected;
-   if(detected){await showCleanDocumentPreview(button);}
-   else{if(documentScanHint)documentScanHint.textContent="Ajusta bordes y envía";toggleDocumentCorners(button);}
+   const selected=chooseScanQuad(api,detected,captureQuad);
+   documentQuad=api.validQuad(selected.quad)?expandScanQuad(selected.quad):initialDocumentQuad();
+   documentCropConfirmed=selected.confirmed&&api.validQuad(documentQuad);
+   if(documentCropConfirmed){await showCleanDocumentPreview(button);}
+   else{if(documentScanHint)documentScanHint.textContent="Comprueba los 4 bordes";toggleDocumentCorners(button);}
   }catch(error){
    if(overlay===review&&pendingPhoto===file){documentCropConfirmed=false;documentQuad=initialDocumentQuad();if(documentScanHint)documentScanHint.textContent="Ajusta bordes y envía";if(!cropFrame)toggleDocumentCorners(button);}
   }finally{
@@ -223,8 +245,8 @@
    const src=document.createElement("canvas");src.width=Math.max(2,Math.round(side?h:w));src.height=Math.max(2,Math.round(side?w:h));
    const ctx=src.getContext("2d",{willReadFrequently:true});ctx.translate(src.width/2,src.height/2);ctx.rotate(angle*Math.PI/180);ctx.drawImage(image,-w/2,-h/2,w,h);
    const result=api.rectifyDocument(ctx.getImageData(0,0,src.width,src.height).data,src.width,src.height,quad,1600);
-   const clean=document.createElement("canvas");clean.width=result.width;clean.height=result.height;clean.getContext("2d").putImageData(enhanceDocumentPixels(new ImageData(result.data,result.width,result.height),documentFilterIndex),0,0);
-   Object.assign(clean.style,{position:"absolute",inset:"0",width:"100%",height:"100%",objectFit:"contain",background:"#111",zIndex:"4",filter:"none"});
+   const raw=document.createElement("canvas");raw.width=result.width;raw.height=result.height;raw.getContext("2d").putImageData(enhanceDocumentPixels(new ImageData(result.data,result.width,result.height),documentFilterIndex),0,0);const clean=addScanMargin(raw);
+   Object.assign(clean.style,{position:"absolute",inset:"12px",width:"calc(100% - 24px)",height:"calc(100% - 24px)",objectFit:"contain",background:"#111",zIndex:"4",filter:"none"});
    documentCleanPreview?.remove();documentCleanPreview=clean;$("klkCameraStage").appendChild(clean);
    if(cropFrame)cropFrame.style.display="none";button.setAttribute("aria-pressed","false");button.title="Ajustar bordes";if(documentScanHint)documentScanHint.textContent="Documento recortado";
   }catch(error){documentCropConfirmed=false;documentCleanPreview?.remove();documentCleanPreview=null;if(!cropFrame||cropFrame.style.display==="none")toggleDocumentCorners(button);if(documentScanHint)documentScanHint.textContent="Ajusta bordes y envía";}
@@ -286,7 +308,7 @@
    let input=rotated,sx=Math.round(rotated.width*cropRect.left),sy=Math.round(rotated.height*cropRect.top),sw=Math.max(1,Math.round(rotated.width*(cropRect.right-cropRect.left))),sh=Math.max(1,Math.round(rotated.height*(cropRect.bottom-cropRect.top)));
    if(documentMode()&&documentQuad){const api=await documentTools();const result=api.rectifyDocument(rotateContext.getImageData(0,0,rotated.width,rotated.height).data,rotated.width,rotated.height,documentQuad,3000);input=document.createElement("canvas");input.width=sw=result.width;input.height=sh=result.height;input.getContext("2d").putImageData(new ImageData(result.data,sw,sh),0,0);sx=sy=0;}
    const canvas=document.createElement("canvas");canvas.width=sw;canvas.height=sh;const ctx=canvas.getContext("2d");if(!ctx)throw new Error("No se pudo preparar la foto.");ctx.filter=documentMode()?"none":(filters[editFilterIndex]||"none");ctx.drawImage(input,sx,sy,sw,sh,0,0,sw,sh);if(documentMode()&&documentFilterIndex!==2)ctx.putImageData(enhanceDocumentPixels(ctx.getImageData(0,0,sw,sh),documentFilterIndex),0,0);
-   const blob=await new Promise(resolve=>canvas.toBlob(resolve,"image/jpeg",documentMode() ? .96 : .92));if(!blob)throw new Error("No se pudo preparar la foto.");if(asPdf){const {createDocumentPdf}=await import("./document-scan.mjs?v=1");const pdf=createDocumentPdf(new Uint8Array(await blob.arrayBuffer()),sw,sh);return new File([pdf],"documento-"+Date.now()+".pdf",{type:"application/pdf",lastModified:Date.now()});}return new File([blob],(file.name||"foto.jpg").replace(/\.[^.]+$/,"-editada.jpg"),{type:"image/jpeg",lastModified:Date.now()});
+   const output=documentMode()?addScanMargin(canvas):canvas;const blob=await new Promise(resolve=>output.toBlob(resolve,"image/jpeg",documentMode() ? .96 : .92));if(!blob)throw new Error("No se pudo preparar la foto.");if(asPdf){const {createDocumentPdf}=await import("./document-scan.mjs?v=1");const pdf=createDocumentPdf(new Uint8Array(await blob.arrayBuffer()),output.width,output.height);return new File([pdf],"documento-"+Date.now()+".pdf",{type:"application/pdf",lastModified:Date.now()});}return new File([blob],(file.name||"foto.jpg").replace(/\.[^.]+$/,"-editada.jpg"),{type:"image/jpeg",lastModified:Date.now()});
   }finally{URL.revokeObjectURL(objectUrl);}
  }
  async function sendFile(file=pendingPhoto,seconds=pendingSeconds){if(mediaSending||documentScanBusy||!file)return false;if(documentMode()&&!documentCropConfirmed){if(!documentQuad||documentQuad.every((p,i)=>p.x===initialDocumentQuad()[i].x&&p.y===initialDocumentQuad()[i].y)){if(documentScanHint)documentScanHint.textContent="Ajusta las esquinas antes de enviar";return false;}documentCropConfirmed=true;}mediaSending=true;if(chatSendButton)chatSendButton.disabled=true;try{if(typeof window.uploadMedia!=="function")throw new Error("El envío multimedia no está disponible. Recarga KLK.");const isPhoto=pendingPhotoIsImage;const isDocument=isPhoto&&documentMode(),asPdf=isDocument&&documentFormat==="pdf";const outgoing=isPhoto&&(isDocument||photoRotation||editFilterIndex||cropChanged)?await exportEditedPhoto(file,asPdf):file;const result=await window.uploadMedia(outgoing,isPhoto&&!asPdf?"image":"file",seconds,{documentScan:isDocument});if(!result)throw new Error("No se pudo enviar. Comprueba el tamaño del archivo e inténtalo de nuevo.");close();return true;}catch(e){mediaSending=false;if(chatSendButton)chatSendButton.disabled=false;const statusBar=$("klkCameraStatus");if(statusBar){statusBar.style.display="block";statusBar.style.bottom="92px";statusBar.textContent="No se pudo enviar: "+(e?.message||"Inténtalo de nuevo.");statusBar.style.display="block";}return false;}}
