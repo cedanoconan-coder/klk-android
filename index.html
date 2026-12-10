@@ -1732,8 +1732,8 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
 </section>
 <section id="attachmentPanel" aria-label="Compartir archivos" aria-hidden="true">
  <div class="klkAttachmentDragHandle" role="button" tabindex="0" aria-label="Desliza hacia abajo para cerrar archivos adjuntos"><span></span></div>
- <div class="attachmentPanelHead">Compartir en klk</div>
- <button type="button" id="klkViewOnceToggle" aria-pressed="false" title="Solo para fotos, videos y audio"><span>①</span> Ver una sola vez</button>
+ <div class="attachmentPanelHead"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m12 2 10 5-10 5L2 7zM2 12l10 5 10-5M2 17l10 5 10-5"/></svg><span>Compartir en klk</span></div>
+ <button type="button" id="klkViewOnceToggle" aria-pressed="false" title="Solo para fotos, videos y audio"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg><span>Ver una sola vez</span></button>
  <div class="attachmentGrid">
   <button id="shareGallery" type="button" aria-label="Fotos y videos"><span class="attachmentIcon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9" r="1.5"/><path d="m21 15-5-5L5 20"/></svg></span><small>Fotos</small></button>
   <button id="shareDocument" type="button" aria-label="Documento"><span class="attachmentIcon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h8"/></svg></span><small>Documento</small></button>
@@ -1741,7 +1741,7 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
   <button id="shareLocation" type="button" aria-label="Ubicación"><span class="attachmentIcon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/></svg></span><small>Ubicación</small></button>
   <button id="shareCamera" type="button" aria-label="Cámara"><span class="attachmentIcon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="4"/></svg></span><small>Cámara</small></button>
  </div>
- <button id="sendAudio" type="button" disabled>Enviar audio</button>
+ <button id="sendAudio" type="button" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8"/></svg><span>Enviar audio</span></button>
 </section>
 <input id="galleryInput" class="filePickerInput" type="file" accept="image/*,video/*" aria-label="Seleccionar fotos o videos">
 <input id="cameraInput" class="filePickerInput" type="file" accept="image/*,video/*" capture="environment" aria-label="Tomar una foto o grabar un video">
@@ -6927,5 +6927,35 @@ html[data-density="comfortable"] #chat:not(.room-open) #homeView #chatsList .cha
  #chat.room-open .composer{--klk-control:38px;--klk-inline-control:32px;gap:2px!important;padding-inline:3px!important}
  #chat.room-open .composer .messageInputShell #message{padding-inline:5px!important}
 }
+</style>
+<style id="klk-attachment-panel-refresh">
+/* Scoped visual refresh; keep existing attachment IDs, events and privacy state. */
+#chat.room-open #attachmentPanel{
+ --attach-surface:#faf7ff;--attach-ink:#522181;--attach-border:#e5d7f5;--attach-pill:#eee2fc;--attach-pill-border:#d7b8f6;--attach-handle:#c8b6da;
+ box-sizing:border-box!important;flex:0 0 auto!important;width:auto!important;min-width:0!important;
+ margin:6px 8px 8px!important;padding:5px 12px 12px!important;border:1px solid var(--attach-border)!important;border-radius:22px!important;
+ background:var(--attach-surface)!important;color:var(--attach-ink)!important;box-shadow:0 3px 10px #63329b14!important;
+ max-height:44vh;max-height:44dvh;overflow-y:auto;overscroll-behavior:contain;
+}
+#chat.room-open #attachmentPanel .klkAttachmentDragHandle{height:12px}
+#chat.room-open #attachmentPanel .klkAttachmentDragHandle span{width:34px;height:4px;background:var(--attach-handle);margin-top:1px}
+#chat.room-open #attachmentPanel .attachmentPanelHead{display:flex;align-items:center;gap:8px;margin:0 0 9px!important;font-size:16px!important;font-weight:750!important;color:var(--attach-ink)!important;line-height:1.35}
+#chat.room-open #attachmentPanel .attachmentPanelHead svg{width:23px;height:23px;flex:none;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#chat.room-open #attachmentPanel #klkViewOnceToggle{box-sizing:border-box!important;display:flex!important;align-items:center;justify-content:center;gap:10px;width:100%!important;min-height:40px!important;margin:0 0 10px!important;padding:7px 10px!important;border:1px solid var(--attach-pill-border)!important;border-radius:24px!important;background:var(--attach-pill)!important;color:var(--attach-ink)!important;font-size:13px!important;font-weight:700!important;box-shadow:none!important}
+#chat.room-open #attachmentPanel #klkViewOnceToggle svg{width:21px;height:21px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+#chat.room-open #attachmentPanel #klkViewOnceToggle[aria-pressed="true"]{background:#7333b6!important;border-color:#7333b6!important;color:#fff!important}
+#chat.room-open #attachmentPanel .attachmentGrid{display:grid!important;grid-template-columns:repeat(6,minmax(0,1fr))!important;gap:9px 4px!important;margin:0 0 10px!important}
+#chat.room-open #attachmentPanel .attachmentGrid button{grid-column:span 2;min-width:0!important;min-height:0!important;gap:5px!important;padding:2px 0!important;color:var(--attach-ink)!important}
+#chat.room-open #attachmentPanel .attachmentGrid button:nth-child(4){grid-column:2/span 2}
+#chat.room-open #attachmentPanel .attachmentGrid button:nth-child(5){grid-column:4/span 2}
+#chat.room-open #attachmentPanel .attachmentGrid button .attachmentIcon{width:clamp(40px,12.8vw,52px)!important;height:clamp(40px,12.8vw,52px)!important}
+#chat.room-open #attachmentPanel .attachmentGrid button small{font-size:12px!important;font-weight:650!important;color:var(--attach-ink)!important;line-height:1.25;white-space:normal;overflow-wrap:anywhere}
+#chat.room-open #attachmentPanel #sendAudio{display:flex;align-items:center;justify-content:center;gap:8px;box-sizing:border-box;width:100%!important;min-height:44px!important;margin:0!important;padding:8px 12px!important;border:0!important;border-radius:24px!important;background:linear-gradient(150deg,#9d54db,#6722a7)!important;color:#fff!important;font-size:14px!important;font-weight:750!important;box-shadow:0 3px 7px #6827ab25!important}
+#chat.room-open #attachmentPanel #sendAudio svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+#chat.room-open #attachmentPanel #sendAudio:disabled{opacity:.55!important;cursor:default;box-shadow:none!important}
+#chat.room-open #attachmentPanel button:focus-visible{outline:2px solid #a16ce0;outline-offset:2px}
+html[data-theme="dark"] #chat.room-open #attachmentPanel{--attach-surface:#241d31;--attach-ink:#e6d5fc;--attach-border:#49375e;--attach-pill:#38294c;--attach-pill-border:#6d4b91;--attach-handle:#79628e}
+@media(max-width:360px){#chat.room-open #attachmentPanel{margin-inline:5px!important;padding-inline:8px!important}#chat.room-open #attachmentPanel .attachmentGrid{gap:6px 2px!important}}
+@media(max-height:560px){#chat.room-open #attachmentPanel{max-height:42vh;max-height:42dvh}}
 </style>
 </body></html>
