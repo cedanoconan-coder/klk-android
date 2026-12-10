@@ -6,6 +6,34 @@
  const filterNames=["Original","B/N","Cálido","Vivo","Suave"];
  const documentFilters=["contrast(1.18) brightness(1.06)","grayscale(1) contrast(1.35) brightness(1.08)","none"],documentFilterNames=["Color","Blanco y negro","Original"];
  let documentFormat="pdf",documentFilterIndex=0,captureBusy=false,documentQuad=null,documentScanBusy=false,documentScanHint=null,documentCleanPreview=null,documentCropConfirmed=false;
+ // Estimate the local paper illumination from bright samples, then lift shadows
+ // and sharpen only existing detail. Original mode always bypasses this processing.
+ function enhanceDocumentPixels(image,mode){
+  if(mode===2)return image;
+  const {data,width:w,height:h}=image,n=w*h,lum=new Uint8Array(n);
+  for(let i=0;i<n;i++)lum[i]=Math.round(.299*data[i*4]+.587*data[i*4+1]+.114*data[i*4+2]);
+  const cols=12,rows=12,grid=new Float32Array(cols*rows);
+  for(let gy=0;gy<rows;gy++)for(let gx=0;gx<cols;gx++){
+   const hist=new Uint32Array(256);let count=0;
+   const x0=Math.floor(gx*w/cols),x1=Math.min(w,Math.ceil((gx+1)*w/cols)),y0=Math.floor(gy*h/rows),y1=Math.min(h,Math.ceil((gy+1)*h/rows));
+   for(let y=y0;y<y1;y+=3)for(let x=x0;x<x1;x+=3){hist[lum[y*w+x]]++;count++;}
+   let sum=0,bg=255;for(let j=0;j<256;j++){sum+=hist[j];if(sum>=count*.82){bg=j;break;}}
+   grid[gy*cols+gx]=Math.max(100,bg);
+  }
+  const clamp=(v,min,max)=>Math.max(min,Math.min(max,v));
+  for(let y=0;y<h;y++){
+   const yy=clamp((y+.5)*rows/h-.5,0,rows-1),iy=Math.floor(yy),fy=yy-iy,ny=Math.min(rows-1,iy+1);
+   for(let x=0;x<w;x++){
+    const xx=clamp((x+.5)*cols/w-.5,0,cols-1),ix=Math.floor(xx),fx=xx-ix,nx=Math.min(cols-1,ix+1);
+    const bg=(grid[iy*cols+ix]*(1-fx)+grid[iy*cols+nx]*fx)*(1-fy)+(grid[ny*cols+ix]*(1-fx)+grid[ny*cols+nx]*fx)*fy;
+    const i=y*w+x,L=lum[i],gain=clamp(231/bg,1,1.65),local=L*gain;
+    const avg=(lum[y*w+Math.max(0,x-1)]+lum[y*w+Math.min(w-1,x+1)]+lum[Math.max(0,y-1)*w+x]+lum[Math.min(h-1,y+1)*w+x])/4;
+    const detail=clamp((L-avg)*.48,-16,16),target=clamp(128+(local-128)*1.10+detail,0,255);
+    for(let k=0;k<3;k++){const original=data[i*4+k];data[i*4+k]=mode===1?target:clamp(target+(original-L)*Math.min(gain,1.18),0,255);}
+   }
+  }
+  return image;
+ }
  const initialDocumentQuad=()=>[{x:0,y:0},{x:1,y:0},{x:1,y:1},{x:0,y:1}];
  let documentToolsPromise=null;const documentTools=()=>documentToolsPromise||(documentToolsPromise=import("./document-edges.mjs?v=3").catch(error=>{documentToolsPromise=null;throw error;}));
  const documentMode=()=>mode==="document";
@@ -35,7 +63,7 @@
   cameraBusy=true;
   try{
    const wantsAudio=!stillMode();
-   const constraints={audio:wantsAudio?{echoCancellation:true,noiseSuppression:true,autoGainControl:true}:false,video:{facingMode:{ideal:facing},width:{ideal:documentMode()?2560:1280},height:{ideal:documentMode()?1920:720},frameRate:{ideal:30,max:30}}};
+   const constraints={audio:wantsAudio?{echoCancellation:true,noiseSuppression:true,autoGainControl:true}:false,video:{facingMode:{ideal:facing},width:{ideal:documentMode()?3264:1280},height:{ideal:documentMode()?2448:720},frameRate:{ideal:documentMode()?15:30,max:30}}};
    const next=await navigator.mediaDevices.getUserMedia(constraints);
    if(request!==cameraRequest||!overlay){next.getTracks().forEach(t=>t.stop());return;}
    stream=next;video.srcObject=stream;video.style.transform=facing==="user"?"scaleX(-1)":"none";/* Mirror the front preview only; photo and video files retain their original orientation. */await video.play().catch(()=>{});
@@ -66,12 +94,23 @@
   try{chunks=[];recorder=new MediaRecorder(stream,mime?{mimeType:mime}:undefined);recorder.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data);};recorder.onerror=()=>status("La grabación se interrumpió.");recorder.onstop=async()=>{if(timer){clearInterval(timer);timer=null;}const seconds=Math.max(1,Math.round((Date.now()-recordStarted)/1000));const blob=new Blob(chunks,{type:recorder.mimeType||"video/webm"});const file=new File([blob],(mode==="note"?"nota-video-":"video-")+Date.now()+".webm",{type:blob.type,lastModified:Date.now()});$("klkCameraShutter").classList.remove("recording");$("klkCameraTimer").classList.remove("on");showReview(file,seconds);};recorder.start(250);recordStarted=Date.now();$("klkCameraShutter").classList.add("recording");$("klkCameraTimer").classList.add("on");status(mode==="note"?"Grabando nota de video…":"Grabando video…");timer=setInterval(()=>{const sec=Math.floor((Date.now()-recordStarted)/1000);$("klkCameraTimer").textContent="● "+String(Math.floor(sec/60)).padStart(2,"0")+":"+String(sec%60).padStart(2,"0");if(mode==="note"&&sec>=60&&recorder&&recorder.state==="recording")recorder.stop();},250);}
   catch(e){status("No se pudo iniciar la grabación: "+(e.message||"error"));}
  }
- function capturePhoto(){
+ async function capturePhoto(){
   if(pendingPhoto||captureBusy)return;
   const w=video.videoWidth,h=video.videoHeight;
   if(!w||!h){status("La cámara todavía está enfocando. Inténtalo de nuevo.");return;}
   try{
-   captureBusy=true;const activeOverlay=overlay,documentCapture=documentMode();const canvas=document.createElement("canvas");canvas.width=w;canvas.height=h;
+   captureBusy=true;const activeOverlay=overlay,documentCapture=documentMode(),activeStream=stream;
+   if(documentCapture&&typeof window.ImageCapture==="function"){
+    let timer;
+    try{
+     const track=activeStream?.getVideoTracks()[0];
+     const blob=await Promise.race([new window.ImageCapture(track).takePhoto(),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error("Captura no disponible")),2500);})]);
+     if(!overlay||overlay!==activeOverlay||stream!==activeStream)return;
+     if(blob?.size){captureBusy=false;showReview(new File([blob],"klk-documento-"+Date.now()+".jpg",{type:blob.type||"image/jpeg",lastModified:Date.now()}));return;}
+    }catch(e){}finally{clearTimeout(timer);}
+   }
+   if(!overlay||overlay!==activeOverlay||stream!==activeStream){captureBusy=false;return;}
+   const canvas=document.createElement("canvas");canvas.width=w;canvas.height=h;
    const ctx=canvas.getContext("2d");if(!ctx)throw new Error("No se pudo preparar la fotografía.");
    ctx.filter=documentCapture?"none":filters[filterIndex];
    ctx.drawImage(video,0,0,w,h);
@@ -79,7 +118,7 @@
     captureBusy=false;if(!overlay||overlay!==activeOverlay)return;
     if(!blob){status("No se pudo capturar la foto.");return;}
     showReview(new File([blob],(documentCapture?"klk-documento-":"klk-foto-")+Date.now()+".jpg",{type:"image/jpeg",lastModified:Date.now()}));
-   },"image/jpeg",.92);
+   },"image/jpeg",documentCapture ? .97 : .92);
   }catch(e){captureBusy=false;status("No se pudo capturar la foto: "+(e.message||"error"));}
 }
  function showReview(file,seconds=null){
@@ -98,7 +137,7 @@
    const crop=document.createElement("button");crop.type="button";crop.textContent="⛶";crop.title="Recortar foto";crop.setAttribute("aria-label","Recortar foto");crop.setAttribute("aria-pressed","false");crop.disabled=!previewImage.naturalWidth;
    const rotate=document.createElement("button");rotate.type="button";rotate.textContent="⟳";rotate.title="Girar foto";rotate.setAttribute("aria-label","Girar foto");
    for(const button of [filter,crop,rotate])Object.assign(button.style,{width:"46px",height:"46px",border:"0",borderRadius:"50%",background:"#111a",color:"#fff",fontSize:"24px"});
-   filter.onclick=()=>{if(isDocument){documentFilterIndex=(documentFilterIndex+1)%documentFilters.length;previewImage.style.filter=documentFilters[documentFilterIndex];if(documentCleanPreview)documentCleanPreview.style.filter=documentFilters[documentFilterIndex];filter.textContent=documentFilterIndex===1?"B/N":documentFilterIndex===2?"Orig":"Color";filter.title="Filtro: "+documentFilterNames[documentFilterIndex];filter.setAttribute("aria-label",filter.title);}else{editFilterIndex=(editFilterIndex+1)%filters.length;previewImage.style.filter=filters[editFilterIndex];filter.title="Filtro: "+filterNames[editFilterIndex];}};if(isDocument){filter.textContent="Color";filter.style.fontSize="12px";filter.title="Filtro: Color";}
+   filter.onclick=()=>{if(isDocument){documentFilterIndex=(documentFilterIndex+1)%documentFilters.length;previewImage.style.filter=documentFilters[documentFilterIndex];if(documentCleanPreview)void showCleanDocumentPreview(crop);filter.textContent=documentFilterIndex===1?"B/N":documentFilterIndex===2?"Orig":"Color";filter.title="Filtro: "+documentFilterNames[documentFilterIndex];filter.setAttribute("aria-label",filter.title);}else{editFilterIndex=(editFilterIndex+1)%filters.length;previewImage.style.filter=filters[editFilterIndex];filter.title="Filtro: "+filterNames[editFilterIndex];}};if(isDocument){filter.textContent="Color";filter.style.fontSize="12px";filter.title="Filtro: Color";}
    crop.onclick=()=>{if(documentScanBusy||mediaSending)return;if(isDocument)void switchDocumentPreview(crop);else toggleCropEditor(crop,false);};
    rotate.onclick=()=>{if(documentScanBusy||mediaSending)return;photoRotation=(photoRotation+90)%360;if(documentQuad){const q=documentQuad;documentQuad=[q[3],q[0],q[1],q[2]].map(p=>({x:1-p.y,y:p.x}));}const{left,top,right,bottom}=cropRect;cropRect={left:1-bottom,top:left,right:1-top,bottom:right};applyRotationPreview();if(documentCleanPreview)void showCleanDocumentPreview(crop);};tools.append(filter,crop,rotate);
   }
@@ -137,12 +176,12 @@
   try{
    const api=await documentTools();
    if(overlay!==review||pendingPhoto!==file||photoRotation!==angle)return;
-   const scale=Math.min(1,960/Math.max(image.naturalWidth,image.naturalHeight)),w=image.naturalWidth*scale,h=image.naturalHeight*scale,side=angle%180!==0;
+   const scale=Math.min(1,1600/Math.max(image.naturalWidth,image.naturalHeight)),w=image.naturalWidth*scale,h=image.naturalHeight*scale,side=angle%180!==0;
    const src=document.createElement("canvas");src.width=Math.max(2,Math.round(side?h:w));src.height=Math.max(2,Math.round(side?w:h));
    const ctx=src.getContext("2d",{willReadFrequently:true});ctx.translate(src.width/2,src.height/2);ctx.rotate(angle*Math.PI/180);ctx.drawImage(image,-w/2,-h/2,w,h);
-   const result=api.rectifyDocument(ctx.getImageData(0,0,src.width,src.height).data,src.width,src.height,quad,960);
-   const clean=document.createElement("canvas");clean.width=result.width;clean.height=result.height;clean.getContext("2d").putImageData(new ImageData(result.data,result.width,result.height),0,0);
-   Object.assign(clean.style,{position:"absolute",inset:"0",width:"100%",height:"100%",objectFit:"contain",background:"#111",zIndex:"4",filter:documentFilters[documentFilterIndex]});
+   const result=api.rectifyDocument(ctx.getImageData(0,0,src.width,src.height).data,src.width,src.height,quad,1600);
+   const clean=document.createElement("canvas");clean.width=result.width;clean.height=result.height;clean.getContext("2d").putImageData(enhanceDocumentPixels(new ImageData(result.data,result.width,result.height),documentFilterIndex),0,0);
+   Object.assign(clean.style,{position:"absolute",inset:"0",width:"100%",height:"100%",objectFit:"contain",background:"#111",zIndex:"4",filter:"none"});
    documentCleanPreview?.remove();documentCleanPreview=clean;$("klkCameraStage").appendChild(clean);
    if(cropFrame)cropFrame.style.display="none";button.setAttribute("aria-pressed","false");button.title="Ajustar bordes";if(documentScanHint)documentScanHint.textContent="Documento recortado";
   }catch(error){documentCropConfirmed=false;documentCleanPreview?.remove();documentCleanPreview=null;if(!cropFrame||cropFrame.style.display==="none")toggleDocumentCorners(button);if(documentScanHint)documentScanHint.textContent="Ajusta bordes y envía";}
@@ -197,14 +236,14 @@
   try{
    const source=await new Promise((resolve,reject)=>{const image=new Image();image.onload=()=>resolve(image);image.onerror=reject;image.src=objectUrl;});
    const rotated=document.createElement("canvas"),rotateSideways=photoRotation%180!==0;
-   const scale=documentMode()?Math.min(1,2800/Math.max(source.width,source.height)):1;
+   const scale=documentMode()?Math.min(1,3200/Math.max(source.width,source.height)):1;
    rotated.width=Math.max(1,Math.round((rotateSideways?source.height:source.width)*scale));rotated.height=Math.max(1,Math.round((rotateSideways?source.width:source.height)*scale));
    const rotateContext=rotated.getContext("2d");if(!rotateContext)throw new Error("No se pudo preparar la foto.");
    rotateContext.translate(rotated.width/2,rotated.height/2);rotateContext.rotate(photoRotation*Math.PI/180);rotateContext.drawImage(source,-source.width*scale/2,-source.height*scale/2,source.width*scale,source.height*scale);
    let input=rotated,sx=Math.round(rotated.width*cropRect.left),sy=Math.round(rotated.height*cropRect.top),sw=Math.max(1,Math.round(rotated.width*(cropRect.right-cropRect.left))),sh=Math.max(1,Math.round(rotated.height*(cropRect.bottom-cropRect.top)));
-   if(documentMode()&&documentQuad){const api=await documentTools();const result=api.rectifyDocument(rotateContext.getImageData(0,0,rotated.width,rotated.height).data,rotated.width,rotated.height,documentQuad);input=document.createElement("canvas");input.width=sw=result.width;input.height=sh=result.height;input.getContext("2d").putImageData(new ImageData(result.data,sw,sh),0,0);sx=sy=0;}
-   const canvas=document.createElement("canvas");canvas.width=sw;canvas.height=sh;const ctx=canvas.getContext("2d");if(!ctx)throw new Error("No se pudo preparar la foto.");ctx.filter=documentMode()?documentFilters[documentFilterIndex]:(filters[editFilterIndex]||"none");ctx.drawImage(input,sx,sy,sw,sh,0,0,sw,sh);
-   const blob=await new Promise(resolve=>canvas.toBlob(resolve,"image/jpeg",.92));if(!blob)throw new Error("No se pudo preparar la foto.");if(asPdf){const {createDocumentPdf}=await import("./document-scan.mjs?v=1");const pdf=createDocumentPdf(new Uint8Array(await blob.arrayBuffer()),sw,sh);return new File([pdf],"documento-"+Date.now()+".pdf",{type:"application/pdf",lastModified:Date.now()});}return new File([blob],(file.name||"foto.jpg").replace(/\.[^.]+$/,"-editada.jpg"),{type:"image/jpeg",lastModified:Date.now()});
+   if(documentMode()&&documentQuad){const api=await documentTools();const result=api.rectifyDocument(rotateContext.getImageData(0,0,rotated.width,rotated.height).data,rotated.width,rotated.height,documentQuad,3000);input=document.createElement("canvas");input.width=sw=result.width;input.height=sh=result.height;input.getContext("2d").putImageData(new ImageData(result.data,sw,sh),0,0);sx=sy=0;}
+   const canvas=document.createElement("canvas");canvas.width=sw;canvas.height=sh;const ctx=canvas.getContext("2d");if(!ctx)throw new Error("No se pudo preparar la foto.");ctx.filter=documentMode()?"none":(filters[editFilterIndex]||"none");ctx.drawImage(input,sx,sy,sw,sh,0,0,sw,sh);if(documentMode()&&documentFilterIndex!==2)ctx.putImageData(enhanceDocumentPixels(ctx.getImageData(0,0,sw,sh),documentFilterIndex),0,0);
+   const blob=await new Promise(resolve=>canvas.toBlob(resolve,"image/jpeg",documentMode() ? .96 : .92));if(!blob)throw new Error("No se pudo preparar la foto.");if(asPdf){const {createDocumentPdf}=await import("./document-scan.mjs?v=1");const pdf=createDocumentPdf(new Uint8Array(await blob.arrayBuffer()),sw,sh);return new File([pdf],"documento-"+Date.now()+".pdf",{type:"application/pdf",lastModified:Date.now()});}return new File([blob],(file.name||"foto.jpg").replace(/\.[^.]+$/,"-editada.jpg"),{type:"image/jpeg",lastModified:Date.now()});
   }finally{URL.revokeObjectURL(objectUrl);}
  }
  async function sendFile(file=pendingPhoto,seconds=pendingSeconds){if(mediaSending||documentScanBusy||!file)return false;if(documentMode()&&!documentCropConfirmed){if(!documentQuad||documentQuad.every((p,i)=>p.x===initialDocumentQuad()[i].x&&p.y===initialDocumentQuad()[i].y)){if(documentScanHint)documentScanHint.textContent="Ajusta las esquinas antes de enviar";return false;}documentCropConfirmed=true;}mediaSending=true;if(chatSendButton)chatSendButton.disabled=true;try{if(typeof window.uploadMedia!=="function")throw new Error("El envío multimedia no está disponible. Recarga KLK.");const isPhoto=pendingPhotoIsImage;const isDocument=isPhoto&&documentMode(),asPdf=isDocument&&documentFormat==="pdf";const outgoing=isPhoto&&(isDocument||photoRotation||editFilterIndex||cropChanged)?await exportEditedPhoto(file,asPdf):file;const result=await window.uploadMedia(outgoing,isPhoto&&!asPdf?"image":"file",seconds,{documentScan:isDocument});if(!result)throw new Error("No se pudo enviar. Comprueba el tamaño del archivo e inténtalo de nuevo.");close();return true;}catch(e){mediaSending=false;if(chatSendButton)chatSendButton.disabled=false;const statusBar=$("klkCameraStatus");if(statusBar){statusBar.style.display="block";statusBar.style.bottom="92px";statusBar.textContent="No se pudo enviar: "+(e?.message||"Inténtalo de nuevo.");statusBar.style.display="block";}return false;}}
