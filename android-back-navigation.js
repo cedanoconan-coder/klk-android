@@ -71,6 +71,15 @@
       return;
     }
 
+    // Group navigation must not depend on the arrow's CSS visibility or
+    // on unrelated transient panels that may still be mounted.
+    const groups=document.getElementById("klkGroupModal");
+    if(groups&&!groups.hidden&&getComputedStyle(groups).display!=="none"){
+      if(typeof window.klkGroupBack==="function"){window.klkGroupBack();return;}
+      const back=document.getElementById("klkGroupBack");
+      if(back){back.click();return;}
+    }
+
     if(closeTransientLayer())return;
 
     const state=window.history.state;
