@@ -33,6 +33,8 @@ jobs:
       - run: node --test tests/document-scan.test.mjs tests/document-edges.test.mjs
       - name: Probar archivo de chat cifrado
         run: node --check klk-chat-archive.js && node --test tests/klk-chat-archive.test.mjs
+      - name: Probar frecuencia de respaldos
+        run: node --check klk-backup-schedule.js && node --test tests/klk-backup-schedule.test.mjs
       - name: Asignar un versionCode monotónico entre flujos de APK
         run: |
           VERSION_CODE=$(( $(date -u +%s) - 1577836800 ))

@@ -30,16 +30,15 @@
    const p=peopleCache.get(members.find(x=>x!==uid)),name=p?.displayName||p?.name||"Contacto KLK";contacts.set(doc.id,name);select.add(new Option(name,doc.id));}
   status(contacts.size?"Selecciona una conversación.":"No hay chats individuales.");
  },true);
- $("klkArchiveSave").onclick=run(async(uid,e)=>{
-  const cid=select.value,name=contacts.get(cid);if(!name)throw Error("Selecciona un chat.");
-  const password=pass(true),m=await mod(),withMedia=$("klkArchiveMedia").checked,date=$("klkArchiveDate").value;guard(uid,e);
+ async function buildArchive(uid,e,{cid,name,password,withMedia,date,strict=false,check=()=>{}}){
+  const m=await mod();guard(uid,e);check();
   let query=db.collection("conversations").doc(cid).collection("messages");if(date)query=query.where("createdAt",">=",firebase.firestore.Timestamp.fromDate(new Date(date+"T00:00:00")));
   const snap=await query.orderBy("createdAt","desc").limit(501).get({source:"server"});guard(uid,e);
   if(snap.size>500)throw Error("Más de 500 mensajes. Elige una fecha de inicio más reciente.");
   const {engine}=await klkPrepareDmE2EE(cid,{allowInboxFailure:true});guard(uid,e);
   const messages=[];let omitted=0,failed=0,used=0;
   for(const doc of [...snap.docs].reverse()){
-   guard(uid,e);const d=doc.data();
+   guard(uid,e);check();const d=doc.data();
    if(!m.eligible(d,uid,cid)||!d.createdAt?.toMillis||(!withMedia&&d.attachmentStoragePath)){omitted++;continue;}
    status("Preparando "+(messages.length+omitted+failed+1)+" / "+snap.size);
    const params={scope:{scopeType:"dm",scopeId:cid},senderUid:d.uid,encryptedContent:d.encryptedContent.content,eventId:doc.id,originServerTs:d.createdAt.toMillis()};
@@ -63,10 +62,27 @@
    used+=new TextEncoder().encode(JSON.stringify(entry)).length+1;if(used>m.MAX-4096)throw Error("Límite de 15 MB. Reduce el intervalo.");messages.push(entry);
   }
   if(!messages.length)throw Error("No hay mensajes permanentes recuperables.");
-  guard(uid,e);if(!confirm("Incluidos: "+messages.length+". Omitidos: "+omitted+". No recuperables: "+failed+". Las copias no se borran al eliminar un mensaje después. ¿Guardar?")){status("Cancelado.");return;}
-  const raw=await m.seal({format:"klk-chat-content-v1",uid,chatName:name,messages},password);guard(uid,e);
-  const saved=await saveEnvelope(raw);guard(uid,e);status(saved?"Copia cifrada: "+messages.length+" elementos. Omitidos: "+omitted+". No recuperables: "+failed+".":"Guardado cancelado.");
+  guard(uid,e);check();
+  if(strict&&failed)throw Error("La copia del chat no está completa: "+failed+" elementos no recuperables.");
+  if(!strict&&!confirm("Incluidos: "+messages.length+". Omitidos: "+omitted+". No recuperables: "+failed+". Las copias no se borran al eliminar un mensaje después. ¿Guardar?"))return null;
+  const raw=await m.seal({format:"klk-chat-content-v1",uid,chatName:name,messages},password);guard(uid,e);check();
+  return {raw,count:messages.length,omitted,failed};
+ }
+ $("klkArchiveSave").onclick=run(async(uid,e)=>{
+  const cid=select.value,name=contacts.get(cid);if(!name)throw Error("Selecciona un chat.");
+  const result=await buildArchive(uid,e,{cid,name,password:pass(true),withMedia:$("klkArchiveMedia").checked,date:$("klkArchiveDate").value});
+  if(!result){status("Cancelado.");return;}
+  const saved=await saveEnvelope(result.raw);guard(uid,e);status(saved?"Copia cifrada: "+result.count+" elementos. Omitidos: "+result.omitted+". No recuperables: "+result.failed+".":"Guardado cancelado.");
  });
+ window.klkScheduledArchive={
+  selection:()=>({cid:select.value,name:contacts.get(select.value)||"",withMedia:$("klkArchiveMedia").checked,date:$("klkArchiveDate").value}),
+  build:async(uid,password,selection,check)=>{
+   if(busy)throw Error("Otro respaldo de chat está en curso.");
+   busy=true;buttons.forEach(b=>b.disabled=true);const e=epoch;
+   try{return await buildArchive(uid,e,{...selection,password,strict:true,check});}
+   finally{busy=false;buttons.forEach(b=>b.disabled=false);}
+  }
+ };
  async function saveAttachment(item,uid,e){
   try{guard(uid,e);const m=await mod();guard(uid,e);if(cap?.isNativePlatform?.()){const r=await native().saveArchivedAttachment({name:safeName(item.name),base64:item.data});if(owner()===uid)status(r.saved?"Archivo descifrado guardado.":"Cancelado.");}
    else{const bytes=m.un64(item.data,m.MAX);browserSave(new Blob([bytes],{type:"application/octet-stream"}),safeName(item.name));bytes.fill(0);}}

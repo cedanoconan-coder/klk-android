@@ -1,0 +1,12 @@
+
+export const frequencies=Object.freeze(["off","day","week","month"]);
+export function nextDue(last,frequency){
+ if(!frequencies.includes(frequency)||frequency==="off")return Infinity;
+ if(!Number.isFinite(last)||last<=0)return 0;
+ const d=new Date(last);
+ if(frequency==="day")d.setDate(d.getDate()+1);
+ else if(frequency==="week")d.setDate(d.getDate()+7);
+ else{const day=d.getDate();d.setDate(1);d.setMonth(d.getMonth()+1);const max=new Date(d.getFullYear(),d.getMonth()+1,0).getDate();d.setDate(Math.min(day,max));}
+ return d.getTime();
+}
+export function due(last,frequency,now=Date.now()){return Number.isFinite(now)&&now>=nextDue(last,frequency);}

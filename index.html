@@ -1908,6 +1908,24 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
  <p id="klkRecoveryNativeHint" class="hint" hidden>En Android, el selector de archivos permite elegir una carpeta local o Google Drive si tu teléfono ofrece ese proveedor. También puedes elegir el archivo de respaldo desde Drive al recuperarlo.</p>
  <p id="klkRecoveryFeedback" class="hint" role="status" aria-live="polite"></p>
 
+
+ <details id="klkBackupSchedule"><summary><strong>Copias automáticas</strong></summary>
+ <label for="klkBackupFrequency">Frecuencia</label>
+ <select id="klkBackupFrequency"><option value="off">Desactivadas / manual</option><option value="day">Diaria</option><option value="week">Semanal</option><option value="month">Mensual</option></select>
+ <p class="hint">Las copias vencidas se ejecutan cuando KLK está abierta, desbloqueada y conectada. No se garantiza ejecución con la app cerrada. Se conservan las versiones anteriores.</p>
+ <p id="klkBackupScheduleNative" class="hint" hidden>Elige una carpeta permanente en tu teléfono, o en un proveedor de nube compatible. Si eliges una carpeta local, la copia no te protege de perder el teléfono. Android no garantiza que Google Drive permita seleccionar carpetas.</p>
+ <button id="klkBackupChooseFolder" type="button" class="secondary" hidden>Elegir carpeta de respaldo</button>
+ <button id="klkBackupAuthorizeDrive" type="button" class="secondary" hidden>Autorizar Google Drive</button>
+ <p id="klkBackupFolderStatus" class="hint"></p>
+ <label><input id="klkBackupIncludeChat" type="checkbox" style="width:auto"> Incluir el chat seleccionado en Archivo cifrado de un chat</label>
+ <p class="hint" id="klkBackupScopeNote">Las claves se respaldan siempre. En Android puedes añadir un chat seleccionado con archivos dentro de los límites actuales. En web, la programación respalda únicamente las claves.</p>
+ <label><input id="klkBackupConsent" type="checkbox" style="width:auto"> Autorizo guardar la frase de recuperación protegida en este dispositivo para hacer copias cuando KLK esté desbloqueada.</label>
+ <p class="hint">La frase se cifra localmente con una clave no exportable del navegador. El dispositivo y el código de KLK deben ser de confianza. No se envía la frase a Drive. Puedes desactivar la programación y eliminar la frase guardada en cualquier momento.</p>
+ <button id="klkBackupScheduleSave" type="button">Guardar frecuencia</button>
+ <button id="klkBackupScheduleNow" type="button" class="secondary">Actualizar copia ahora</button>
+ <p id="klkBackupScheduleStatus" class="hint" role="status" aria-live="polite"></p>
+ <p id="klkBackupScheduleLast" class="hint"></p>
+ </details>
  <details id="klkArchiveSection"><summary><strong>Archivo cifrado de un chat</strong></summary>
  <p class="hint">Crea una copia independiente de mensajes permanentes y archivos cifrados de un chat individual. Se consulta en modo lectura, no se restaura al chat activo. Las eliminaciones posteriores no borran copias existentes. Excluye mensajes temporales, sorpresas, grupos y contenido que no pueda descifrarse.</p>
  <button id="klkArchiveLoad" type="button" class="secondary">Buscar mis chats</button>
@@ -7304,8 +7322,9 @@ html body #chat.room-open .chatTop .muted,html body #chat.room-open .chatTop .kl
 <link rel="stylesheet" href="./klk-live-wallpapers.css?v=2">
 <script src="./klk-language.js?v=5"></script>
 <script src="./klk-drive-backup.js?v=3"></script>
-<script src="./klk-recovery-backup.js?v=1"></script>
-<script src="./klk-chat-archive.js?v=1"></script>
+<script src="./klk-recovery-backup.js?v=2"></script>
+<script src="./klk-chat-archive.js?v=2"></script>
+<script src="./klk-backup-schedule.js?v=1"></script>
 <style id="klk-development-roadmap-v1">
 #toolsPanel .klkRoadmap{width:100%;display:flex;flex-direction:column;gap:10px}
 #toolsPanel .klkRoadmapIntro,#toolsPanel .klkRoadmapNote{font-size:13px;line-height:1.5;color:var(--klk-muted,#68736f);margin:0}
