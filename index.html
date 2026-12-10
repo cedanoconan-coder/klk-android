@@ -2811,10 +2811,14 @@ async function klkPrepareDmE2EE(conversationId,{syncInbox=true,allowInboxFailure
  return {engine,security};
 }
 async function klkEncryptDmMessage(conversationId,payload) {
+ const uid=auth?.currentUser?.uid;
+ if(!uid)throw new Error("Inicia sesión para cifrar el mensaje.");
  const {engine,security}=await klkPrepareDmE2EE(conversationId);
+ if(auth?.currentUser?.uid!==uid||!security.members.includes(uid))throw new Error("La sesión cambió durante el cifrado.");
  const scope={scopeType:"dm",scopeId:conversationId};
  const envelope=await engine.encryptRoomContent({scope,memberUids:security.members,eventType:"com.klk.message",content:payload,rotate:false});
- const encrypted={type:"encrypted",uid:auth.currentUser.uid,encryptionVersion:1,encryptedContent:envelope,deviceId:engine.deviceId};
+ if(auth?.currentUser?.uid!==uid)throw new Error("La sesión cambió durante el cifrado.");
+ const encrypted={type:"encrypted",uid,encryptionVersion:1,encryptedContent:envelope,deviceId:engine.deviceId};
  Object.defineProperty(encrypted,"identityVerificationOptional",{value:true,enumerable:false});
  return encrypted;
 }
@@ -4071,7 +4075,7 @@ function loadMessages(retryAttempt=0) {
   if(!localRetry&&!snapshot.metadata.fromCache)klkCountQuotaActivity("messageChanges",changes.length);
   if (window.klkNotificationsReady) changes.filter(change => change.type === "added").forEach(change => {const raw=change.doc.data();window.klkNotifyIncoming&&window.klkNotifyIncoming(raw.type==="encrypted"?{type:"text",text:"Nuevo mensaje cifrado",uid:raw.uid,createdAt:raw.createdAt}:raw,change.doc.id);});
   else window.klkNotificationsReady = true;
-  const renderFingerprint=snapshot.docs.map(doc=>{const data=doc.data({serverTimestamps:"estimate"});const deleted=Array.isArray(data.deletedFor)&&auth?.currentUser&&data.deletedFor.includes(auth.currentUser.uid);const expired=!!(data.expiresAt?.toMillis?.()<=Date.now());return doc.id+":"+(deleted?"deleted":"visible")+":"+(expired?"expired":"live")+":"+(data.viewOnceOpenedAt?"opened":"")}).join("\n");
+  const renderFingerprint=snapshot.docs.map(doc=>{const data=doc.data({serverTimestamps:"estimate"});const deleted=Array.isArray(data.deletedFor)&&auth?.currentUser&&data.deletedFor.includes(auth.currentUser.uid);const expired=!!(data.expiresAt?.toMillis?.()<=Date.now());return doc.id+":"+(deleted?"deleted":"visible")+":"+(expired?"expired":"live")+":"+(data.viewOnceOpenedAt?"opened":"")+":"+(doc.metadata.hasPendingWrites?"pending":"confirmed")}).join("\n");
   if(!localRetry&&lastRenderedFingerprint===renderFingerprint){
    const pane=$("messages");
    const messageElements=new Map(Array.from(pane.querySelectorAll(".msg[data-message-id]"),node=>[node.dataset.messageId,node]));
@@ -4374,7 +4378,7 @@ const meta=document.createElement("div");meta.className="messageMeta";
   klkKeepLatest();klkScheduleLatest();
  };
  klkCountQuotaActivity("historySubscriptions",1);
- unsubscribe=messagesCollection().orderBy("createdAt","desc").limit(100).onSnapshot(snapshot=>void renderRoomSnapshot(snapshot), error => {
+ unsubscribe=messagesCollection().orderBy("createdAt","desc").limit(100).onSnapshot({includeMetadataChanges:true},snapshot=>void renderRoomSnapshot(snapshot), error => {
   if(activeConversationId!==conversationId||loadEpoch!==klkMessagesLoadEpoch)return;
   if(roomRetryTimer){clearTimeout(roomRetryTimer);roomRetryTimer=null;}
   lastRoomSnapshot=null;
@@ -4629,6 +4633,9 @@ $("send").onclick = async () => {
  if (!user || !activeConversationId) { $("chatStatus").textContent = "Abre una conversación privada antes de enviar mensajes."; return; }
  if (!text || klkTextSending) return;
  const conversationId=activeConversationId;
+ const expiresAtMs=activeDisappearingHours?Date.now()+activeDisappearingHours*3600000:null;
+ const sameSession=()=>auth?.currentUser?.uid===user.uid;
+ const sameChat=()=>sameSession()&&activeConversationId===conversationId;
  const reply=klkReplyTarget&&klkReplyTarget.conversationId===conversationId?{...klkReplyTarget}:null;
  const optimisticMessage=klkShowOptimisticText(conversationId,text);
  klkTextSending=true;
@@ -4638,12 +4645,14 @@ $("send").onclick = async () => {
   input.value="";
   syncComposerMode();
   // Deja que WebView pinte el eco local antes de iniciar operaciones criptográficas.
-  await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+  await new Promise(resolve=>{const timer=setTimeout(resolve,100);requestAnimationFrame(()=>requestAnimationFrame(()=>{clearTimeout(timer);resolve();}));});
+  if(!sameSession())throw new Error("La sesión cambió durante el envío.");
   // Enviar el mensaje a Firebase.
   const messagePayload={type:"text",text,...(reply?{replyTo:reply}:{})};
   const encrypted=await klkEncryptDmMessage(conversationId,messagePayload);
-  if(!encrypted||encrypted.type!=="encrypted")throw new Error("El cifrado no preparó el mensaje; no se envió texto claro.");
-  const messageData={...encrypted,createdAt:firebase.firestore.FieldValue.serverTimestamp(),...(activeDisappearingHours?{expiresAt:firebase.firestore.Timestamp.fromDate(new Date(Date.now()+activeDisappearingHours*60*60*1000))}:{})};
+  if(!sameSession()||!encrypted||encrypted.type!=="encrypted"||encrypted.uid!==user.uid)throw new Error("El cifrado no preparó el mensaje; no se envió texto claro.");
+  if(expiresAtMs!==null&&expiresAtMs<=Date.now())throw new Error("El mensaje temporal venció antes de enviarse.");
+  const messageData={...encrypted,createdAt:firebase.firestore.FieldValue.serverTimestamp(),...(expiresAtMs!==null?{expiresAt:firebase.firestore.Timestamp.fromMillis(expiresAtMs)}:{})};
   const pendingWrite=messageRef.set(messageData);
   // navigator.onLine puede estar activo aunque no exista internet real.
   // No bloquear indefinidamente el botón Enviar esperando al servidor de Firebase.
@@ -4653,25 +4662,26 @@ $("send").onclick = async () => {
    :null;
   if(result===null){
    void confirmation.then(outcome=>{
-    if(auth.currentUser?.uid!==user.uid)return;
-    if(outcome.ok)void sendKlkPushForMessage(conversationId,messageRef.id);
-    else if(activeConversationId===conversationId){
+    if(!sameSession())return;
+    if(outcome.ok){void sendKlkPushForMessage(conversationId,messageRef.id);if(sameChat()&&$("chatStatus").textContent==="Mensaje pendiente: esperando Firebase")$("chatStatus").textContent="";}
+    else if(sameChat()){
      if(!input.value.trim())input.value=text;
      showError("chatStatus",outcome.error);syncComposerMode();
     }else console.error("Envío pendiente rechazado",outcome.error);
    });
-   if(reply&&klkReplyTarget&&klkReplyTarget.id===reply.id)klkClearReply();
-   if(activeConversationId===conversationId)$("chatStatus").textContent="Mensaje pendiente: esperando Firebase";
+   if(sameChat()&&reply&&klkReplyTarget&&klkReplyTarget.conversationId===conversationId&&klkReplyTarget.id===reply.id)klkClearReply();
+   if(sameChat())$("chatStatus").textContent="Mensaje pendiente: esperando Firebase";
    return;
   }
   if(!result.ok)throw result.error;
-  if(reply&&klkReplyTarget&&klkReplyTarget.id===reply.id)klkClearReply();
+  if(!sameSession())return;
+  if(sameChat()&&reply&&klkReplyTarget&&klkReplyTarget.conversationId===conversationId&&klkReplyTarget.id===reply.id)klkClearReply();
   void sendKlkPushForMessage(conversationId,messageRef.id);
-  if(activeConversationId===conversationId){const notice="🔒 Mensaje cifrado. Verificación de identidad opcional.";const status=$("chatStatus");status.textContent=notice;setTimeout(()=>{if(activeConversationId===conversationId&&status.textContent===notice)status.textContent="";},6000);}
+  if(sameChat()){const notice="🔒 Mensaje cifrado. Verificación de identidad opcional.";const status=$("chatStatus");status.textContent=notice;setTimeout(()=>{if(sameChat()&&status.textContent===notice)status.textContent="";},6000);}
  } catch(error) {
   // No perder el texto cuando Firestore rechaza o no puede completar el envío.
   if(optimisticMessage)optimisticMessage.remove();
-  if(activeConversationId===conversationId){
+  if(sameChat()){
    if(!input.value.trim())input.value=text;
    showError("chatStatus",error);
   } else {
@@ -4680,7 +4690,7 @@ $("send").onclick = async () => {
  } finally {
   klkTextSending=false;
   syncComposerMode();
-  if(activeConversationId===conversationId)input.focus({preventScroll:true});
+  if(sameChat())input.focus({preventScroll:true});
  }
 };
 
