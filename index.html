@@ -1803,6 +1803,7 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
   <button id="shareScanner" type="button" aria-label="Escanear documento"><span class="attachmentIcon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5M8 7h8v10H8zM10 10h4m-4 3h4"/></svg></span><small>Escanear</small></button>
   <button id="shareCamera" type="button" aria-label="Cámara"><span class="attachmentIcon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="4"/></svg></span><small>Cámara</small></button>
  </div>
+ <button id="klkDiscardPendingVoice" type="button" hidden disabled>Descartar nota pendiente</button>
  <button id="sendAudio" type="button" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8"/></svg><span>Reintentar nota de voz</span></button>
 </section>
 <input id="galleryInput" class="filePickerInput" type="file" accept="image/*,video/*" multiple aria-label="Seleccionar fotos o videos">
@@ -2207,7 +2208,8 @@ async function sendKlkPushForMessage(conversationId, messageId) {
   if (!response.ok) console.warn("No se pudo enviar la notificación push:",result.error||response.status);
  } catch(error) { console.warn("No se pudo conectar con el servicio push:",error); }
 }
-let auth, db, firebaseInitError = null, unsubscribe = null, sending = false, mediaRecorder = null, audioStream = null, audioBlob = null, audioStartedAt = 0;
+let auth, db, firebaseInitError = null, unsubscribe = null, sending = false, mediaRecorder = null, audioStream = null, audioStartedAt = 0;
+let klkVoiceDrafts=new Map(),klkVoiceSessionOwner=null,klkVoiceSessionEpoch=0;
 let authPersistenceReady = Promise.resolve(), firestorePersistenceReady = Promise.resolve(true);
 // Inicializar antes de cualquier apertura de chat que pueda llamar loadMessages().
 let messagesLoadingTimeout = null, disappearingExpiryTimer = null;
@@ -3575,7 +3577,7 @@ async function openPrivateConversation(otherUid, otherName) {
   klkPushView("conversation");$("chat").classList.add("room-open"); const chatFooter=$("chat").querySelector(".chatFoot"); if(chatFooter){chatFooter.hidden=false;chatFooter.style.display="block";} $("chatTitle").textContent = otherName; updateRoomAvatar(otherUid);
   $("dmPanel").style.display = "none"; $("messages").style.display = "block";
   const composer=document.querySelector(".composer"); if(composer) composer.style.display="flex"; const recordStatus=$("recordStatus"); if(recordStatus) recordStatus.style.display="block";
-  $("chatStatus").textContent=""; $("roomWallpaperPanel").hidden=true; applyRoomWallpaper(); klkRestoreReplyDraft(); klkLatestPinned=true;klkLatestUserUntil=0;loadMessages();klkKeepLatest();klkScheduleLatest();
+  $("chatStatus").textContent=""; $("roomWallpaperPanel").hidden=true; applyRoomWallpaper(); klkRestoreReplyDraft(); klkRefreshVoiceRetry(true); klkLatestPinned=true;klkLatestUserUntil=0;loadMessages();klkKeepLatest();klkScheduleLatest();
  } catch(error) { showError("chatStatus",error); }
 }
 $("showGroup").onclick = () => { $("chatStatus").textContent = "klk permite conversaciones privadas entre miembros."; };
@@ -4567,6 +4569,7 @@ function syncComposerMode(){
  ["pickPhoto","takePhoto","recordAudio"].forEach(id=>{const control=$(id);if(control)control.disabled=hasText||sending;});
  $("send").disabled=!hasText||klkTextSending;
  $("send").setAttribute("aria-disabled",String(!hasText||klkTextSending));
+ klkRefreshVoiceRetry();
 }
 $("message").addEventListener("input",syncComposerMode);
 $("message").addEventListener("input",()=>{
@@ -4876,11 +4879,13 @@ async function uploadMedia(file, type, durationSeconds = null, options = {}) {
  if (!file) throw new Error("Selecciona un archivo para enviar.");
  if (sending) throw new Error("Espera a que termine el envío anterior.");
  const conversationId=activeConversationId;
- const sameSession=()=>auth?.currentUser?.uid===user.uid;
+ const voiceDraft=options.voiceDraft||null;
+ const sameSession=()=>auth?.currentUser?.uid===user.uid&&(!voiceDraft||klkVoiceScopeValid(voiceDraft,false));
  const sameChat=()=>sameSession()&&activeConversationId===conversationId;
  const fail=message=>{if(sameChat())$("chatStatus").textContent=message;throw new Error(message);};
  const isSticker=options&&options.isSticker===true;
- const viewOnce=!isSticker&&klkViewOnceForConversation===conversationId;klkSetViewOnce(false);
+ if(voiceDraft&&(!klkVoiceScopeValid(voiceDraft,true)||type!=="audio"||!voiceDraft.id))fail("La nota de voz pertenece a otra conversación.");
+ const viewOnce=!isSticker&&(voiceDraft?voiceDraft.viewOnce:klkViewOnceForConversation===conversationId);if(!voiceDraft)klkSetViewOnce(false);
  const detectedMime=getMediaMimeType(file);
  if(viewOnce&&!/^(image|audio|video)\//i.test(detectedMime)){const message="La vista única admite fotos, videos y audio. Envía otros documentos en modo normal."; $("chatStatus").textContent=message;throw new Error(message);}
  if(viewOnce){try{const ready=await klkViewOnceRequest(user,{action:"view-once-capability"});const data=await ready.json().catch(()=>({}));if(!ready.ok||data.viewOnce!==true)throw Error("La vista única aún no está disponible en el servidor. No se envió el archivo.");if(auth.currentUser?.uid!==user.uid||activeConversationId!==conversationId||sending)throw Error("El chat cambió o hay otro envío en curso.");}catch(error){fail(error.message||"No se pudo comprobar la vista única.");}}
@@ -4889,17 +4894,22 @@ async function uploadMedia(file, type, durationSeconds = null, options = {}) {
  if (type === "image" && !detectedMime.startsWith("image/")) { fail("Selecciona un archivo de imagen."); }
  if (type === "audio" && !detectedMime.startsWith("audio/")) { fail("No se pudo reconocer el formato del audio."); }
  if(type==="file" && file.size>20*1024*1024){fail("El documento no puede superar 20 MB.");}
- const messageRef=db.collection("conversations").doc(conversationId).collection("messages").doc();
+ const messageCollection=db.collection("conversations").doc(conversationId).collection("messages");
+ const messageRef=voiceDraft?messageCollection.doc(voiceDraft.id):messageCollection.doc();
  const pending=viewOnce?null:klkShowPendingMedia(messageRef.id,conversationId,user.uid,normalizedFile,type,durationSeconds);
  sending = true;
  $("chatStatus").textContent = "";
  syncComposerMode(); $("pickPhoto").disabled = true; $("takePhoto").disabled = true; $("recordAudio").disabled = true; $("sendAudio").disabled = true;
  try {
+  if(voiceDraft){
+   if(voiceDraft.attempted){const existing=await messageRef.get({source:"server"});if(!sameSession())throw Error("La sesión cambió durante el envío.");if(existing.exists){const value=existing.data();if(value.uid!==user.uid||value.type!=="encrypted")throw Error("No se pudo verificar la nota pendiente.");klkDropPendingMedia(messageRef.id);return messageRef.id;}}
+   voiceDraft.attempted=true;
+  }
   if(pending)await new Promise(resolve=>{const timer=setTimeout(resolve,50);requestAnimationFrame(()=>{clearTimeout(timer);setTimeout(resolve,0);});});
   let [uploadFile,{security,engine},idToken] = await Promise.all([type === "image" && !isSticker && !options.documentScan ? compressImage(normalizedFile) : normalizedFile,klkPrepareDmE2EE(conversationId,{syncInbox:false}),user.getIdToken()]);
   const maxBytes = type === "image" ? 10 * 1024 * 1024 : 20 * 1024 * 1024;
   if (uploadFile.size > maxBytes) throw new Error(type === "image" ? "La foto pesa más de 10 MB incluso después de optimizarla." : type === "file" ? (isVideo?"El video no puede superar 20 MB.":"El archivo no puede superar 20 MB.") : "El audio no puede superar 20 MB.");
-  if(auth.currentUser?.uid!==user.uid)throw new Error("La sesión cambió durante el envío.");
+  if(!sameSession())throw new Error("La sesión cambió durante el envío.");
   const attachmentScope={scopeType:"dm",scopeId:conversationId};
   let mimeType = uploadFile.type || (type === "image" ? "image/jpeg" : type === "file" ? "application/octet-stream" : "audio/webm");
   const encryptedAttachment=await engine.encryptAttachment({
@@ -4909,7 +4919,7 @@ async function uploadMedia(file, type, durationSeconds = null, options = {}) {
   uploadFile=encryptedAttachment.blob;
   if(uploadFile.size>20*1024*1024)throw new Error("El archivo cifrado supera el límite de 20 MB.");
   mimeType="application/octet-stream";
-  if(auth.currentUser?.uid!==user.uid)throw new Error("La sesión cambió durante el envío.");
+  if(!sameSession())throw new Error("La sesión cambió durante el envío.");
   const response = await fetch(SUPABASE_URL + "/functions/v1/media", {
    method: "POST",
    headers: { "Content-Type": "application/json", "apikey": SUPABASE_PUBLISHABLE_KEY, "Authorization": "Bearer " + idToken },
@@ -4923,7 +4933,7 @@ async function uploadMedia(file, type, durationSeconds = null, options = {}) {
   const { error: uploadError } = await getSupabaseClient().storage.from("Chat-media").uploadToSignedUrl(signed.path, signed.token, uploadFile, { contentType: mimeType });
   if (uploadError) throw uploadError;
   klkRecordDataUsage("uploads",uploadFile.size);klkRecordDataUsage("files",1);
-  if(auth.currentUser?.uid!==user.uid)throw new Error("La sesión cambió durante el envío.");
+  if(!sameSession())throw new Error("La sesión cambió durante el envío.");
   await messageRef.set({type:"encrypted",uid:user.uid,encryptionVersion:1,encryptedContent:encryptedAttachment.encryptedContent,deviceId:engine.deviceId,attachmentStoragePath:signed.path,createdAt:firebase.firestore.FieldValue.serverTimestamp()});
   if(!sameSession())return messageRef.id;
   if(pending){pending.tick.textContent="✓";pending.tick.setAttribute("aria-label","Enviado");}
@@ -4937,7 +4947,7 @@ async function uploadMedia(file, type, durationSeconds = null, options = {}) {
   if(sameChat())$("chatStatus").textContent = "No se pudo enviar el archivo: " + (error.message || "Error desconocido");
   throw error;
  } finally {
-  sending = false; syncComposerMode(); $("pickPhoto").disabled = false; $("takePhoto").disabled = false; $("recordAudio").disabled = false; $("sendAudio").disabled = !audioBlob;
+  sending = false; syncComposerMode(); $("pickPhoto").disabled = false; $("takePhoto").disabled = false; $("recordAudio").disabled = false; klkRefreshVoiceRetry();
  }
 }
 $("pickPhoto").onclick = () => { const panel=$("attachmentPanel"); const opening=!panel.classList.contains("open"); if(opening)klkSetViewOnce(false);panel.classList.toggle("open",opening); panel.setAttribute("aria-hidden",String(!opening)); $("pickPhoto").setAttribute("aria-expanded",String(opening)); closeStickersPanel(); };
@@ -5007,6 +5017,31 @@ $("shareMusic").addEventListener("click",()=>{closeAttachmentPanel();openAttachm
 $("musicInput").addEventListener("change",async event=>{const file=event.target.files&&event.target.files[0];event.target.value="";if(file)await klkSendPickedMedia(file,"audio");});
 function closeAttachmentPanel(){const panel=$("attachmentPanel");if(panel){panel.classList.remove("open");panel.setAttribute("aria-hidden","true");}if($("pickPhoto"))$("pickPhoto").setAttribute("aria-expanded","false");}
 
+function klkVoiceScopeValid(scope,requireChat=true){
+ return !!scope&&!!scope.uid&&auth?.currentUser?.uid===scope.uid&&klkVoiceSessionEpoch===scope.epoch&&(!requireChat||activeConversationId===scope.conversationId);
+}
+function klkCurrentVoiceDraft(){
+ const draft=klkVoiceDrafts.get(activeConversationId);
+ return klkVoiceScopeValid(draft,true)?draft:null;
+}
+function klkRefreshVoiceRetry(updateStatus=false){
+ const draft=klkCurrentVoiceDraft(),retry=$("sendAudio"),discard=$("klkDiscardPendingVoice");
+ if(retry)retry.disabled=!draft||sending||draft.busy;
+ if(discard){discard.hidden=!draft;discard.disabled=!draft||sending||draft.busy;}
+ if(updateStatus&&!mediaRecorder&&$("recordStatus"))$("recordStatus").textContent=draft?"Nota de voz pendiente. Puedes reintentar en este chat.":"";
+}
+async function klkSendVoiceDraft(draft){
+ if(!klkVoiceScopeValid(draft,true)||draft.busy||sending||klkVoiceDrafts.get(draft.conversationId)!==draft)return;
+ draft.busy=true;klkRefreshVoiceRetry();
+ try{
+  const id=await uploadMedia(draft.file,"audio",draft.seconds,{voiceDraft:draft});
+  if(!id)throw Error("El audio no se confirmó.");
+  if(klkVoiceScopeValid(draft,false)&&klkVoiceDrafts.get(draft.conversationId)===draft)klkVoiceDrafts.delete(draft.conversationId);
+  if(klkVoiceScopeValid(draft,true))$("recordStatus").textContent="";
+ }catch(error){
+  if(klkVoiceScopeValid(draft,true))$("recordStatus").textContent="Audio pendiente. Reintenta con internet.";
+ }finally{draft.busy=false;klkRefreshVoiceRetry();}
+}
 let voiceHoldActive = false;
 let klkVoiceLocked=false,klkVoiceDiscard=false,klkVoiceStartY=0;
 let voiceStartPending = false;
@@ -5046,8 +5081,8 @@ function stopVoiceTimer() {
  if(voiceTimerInterval){clearInterval(voiceTimerInterval);voiceTimerInterval=null;}
  $("voiceTimer").hidden=true;
 }
-async function startVoiceHold() {
- if(mediaRecorder||voiceStartPending)return;
+async function startVoiceHold(scope) {
+ if(mediaRecorder||voiceStartPending||!klkVoiceScopeValid(scope,true))return;
  if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder){
   $("recordStatus").textContent="No se puede grabar. Abre klk en Chrome y permite el micrófono.";
   voiceHoldActive=false;stopVoiceTimer();return;
@@ -5055,7 +5090,7 @@ async function startVoiceHold() {
  voiceStartPending=true;
  try{
   const stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
-  if(!voiceHoldActive){stream.getTracks().forEach(track=>track.stop());stopVoiceTimer();return;}
+  if((!voiceHoldActive&&!klkVoiceLocked)||!klkVoiceScopeValid(scope,true)){stream.getTracks().forEach(track=>track.stop());voiceHoldActive=false;klkVoiceLocked=false;$("klkVoiceLockControls").hidden=true;stopVoiceTimer();return;}
   audioStream=stream;
   const mimeType=["audio/webm;codecs=opus","audio/webm","audio/mp4"].find(type=>MediaRecorder.isTypeSupported(type))||"";
   try{mediaRecorder=new MediaRecorder(stream,{...(mimeType?{mimeType}:{}),audioBitsPerSecond:32000});}catch(error){mediaRecorder=new MediaRecorder(stream,mimeType?{mimeType}:undefined);}
@@ -5065,19 +5100,23 @@ async function startVoiceHold() {
   recorder.onstop=async()=>{
    const type=recorder.mimeType||"audio/webm";
    const blob=new Blob(chunks,{type});
-   const seconds=Math.max(1,Math.round((Date.now()-audioStartedAt)/1000));
+   const seconds=Math.max(1,Math.round((Date.now()-scope.startedAt)/1000));
    $("recordAudio").classList.remove("recording");
    $("recordAudio").textContent="🎙";
    if(audioStream)audioStream.getTracks().forEach(track=>track.stop());
    stopVoiceTimer();audioStream=null;mediaRecorder=null;$("recordAudio").disabled=false;
    $("klkVoiceLockControls").hidden=true;klkVoiceLocked=false;
-   if(klkVoiceDiscard){klkVoiceDiscard=false;$("recordStatus").textContent="Nota de voz cancelada.";return;}
-   if(!blob.size){$("recordStatus").textContent="No se capturó audio. Mantén presionado un poco más.";return;}
+   const discarded=klkVoiceDiscard;klkVoiceDiscard=false;
+   if(!klkVoiceScopeValid(scope,false)){klkRefreshVoiceRetry();return;}
+   if(discarded){if(klkVoiceScopeValid(scope,true))$("recordStatus").textContent="Nota de voz cancelada.";return;}
+   if(!blob.size){if(klkVoiceScopeValid(scope,true))$("recordStatus").textContent="No se capturó audio. Mantén presionado un poco más.";return;}
    const ext=type.includes("mp4")?"m4a":"webm";
-   const voiceFile=new File([blob],"nota-de-voz."+ext,{type});
-   $("recordStatus").textContent="";
-   try { const id=await uploadMedia(voiceFile,"audio",seconds);if(!id)throw new Error("El audio no se confirmó."); audioBlob=null; } catch(error) { audioBlob=blob; $("sendAudio").disabled=false; $("recordStatus").textContent="Audio no enviado. Reintenta con internet."; return; }
-   $("recordStatus").textContent="";
+   const file=new File([blob],"nota-de-voz."+ext,{type});
+   const id=db.collection("conversations").doc(scope.conversationId).collection("messages").doc().id;
+   const draft={...scope,file,seconds,id,attempted:false,busy:false};
+   klkVoiceDrafts.set(scope.conversationId,draft);
+   if(klkVoiceScopeValid(scope,true)){klkRefreshVoiceRetry(true);await klkSendVoiceDraft(draft);}
+   else klkRefreshVoiceRetry();
   };
   recorder.start(250);
   void klkPublishActivity("recording");
@@ -5094,13 +5133,17 @@ async function startVoiceHold() {
 function beginVoiceHold(event){
  if(event.cancelable)event.preventDefault();
  if(event.button!==undefined&&event.button!==0)return;
- if(voiceHoldActive)return;
- voiceHoldActive=true;klkVoiceLocked=false;klkVoiceDiscard=false;klkVoiceStartY=event.clientY||0;audioStartedAt=Date.now();
+ if(voiceHoldActive||mediaRecorder||voiceStartPending||sending)return;
+ if(klkCurrentVoiceDraft()){$("recordStatus").textContent="Reintenta o descarta primero la nota pendiente de este chat.";return;}
+ const uid=auth?.currentUser?.uid,conversationId=activeConversationId;if(!uid||!conversationId)return;
+ const scope={uid,conversationId,epoch:klkVoiceSessionEpoch,startedAt:Date.now(),viewOnce:klkViewOnceForConversation===conversationId};
+ if(scope.viewOnce)klkSetViewOnce(false);
+ voiceHoldActive=true;klkVoiceLocked=false;klkVoiceDiscard=false;klkVoiceStartY=event.clientY||0;audioStartedAt=scope.startedAt;
  void playVoiceFeedbackSound("press");
  $("voiceTimer").hidden=false;updateVoiceTimer();
  voiceTimerInterval=setInterval(updateVoiceTimer,250);
  $("recordStatus").textContent="Solicitando micrófono… mantén presionado.";
- startVoiceHold();
+ startVoiceHold(scope);
 }
 function stopVoiceHold(event){
  if(event?.cancelable)event.preventDefault();
@@ -5139,21 +5182,23 @@ voiceButton.addEventListener("pointercancel",stopVoiceHold);
 voiceButton.addEventListener("lostpointercapture",stopVoiceHold);
 voiceButton.addEventListener("contextmenu",event=>event.preventDefault());
 voiceButton.addEventListener("click",event=>event.preventDefault());
-$("sendAudio").onclick = async () => {
- if (!audioBlob) return;
- const ext = audioBlob.type.includes("mp4") ? "m4a" : "webm";
- const file = new File([audioBlob],"nota-de-voz." + ext,{type:audioBlob.type});
- const duration = Number($("sendAudio").dataset.duration || 0);
- $("sendAudio").disabled = true;
- const recorded=audioBlob,uid=auth?.currentUser?.uid,conversationId=activeConversationId;
- try {const id=await uploadMedia(file,"audio",duration);if(!id)throw new Error("El audio no se confirmó.");}
- catch(error){if(auth?.currentUser?.uid===uid&&activeConversationId===conversationId&&audioBlob===recorded){$("sendAudio").disabled=false;$("recordStatus").textContent=error.message||"Audio no enviado. Reintenta con internet.";}return;}
- if(auth?.currentUser?.uid!==uid||audioBlob!==recorded)return;
- audioBlob = null;
- $("sendAudio").disabled = true;
- $("recordStatus").textContent = "";
- $("recordAudio").textContent = "🎙️ Grabar audio";
+$("sendAudio").onclick=()=>{const draft=klkCurrentVoiceDraft();if(draft)void klkSendVoiceDraft(draft);};
+$("klkDiscardPendingVoice").onclick=()=>{
+ const draft=klkCurrentVoiceDraft();if(!draft||draft.busy||sending)return;
+ if(!window.confirm("¿Descartar esta nota de voz pendiente? No se borrarán mensajes enviados."))return;
+ if(klkVoiceScopeValid(draft,true)&&klkVoiceDrafts.get(draft.conversationId)===draft){klkVoiceDrafts.delete(draft.conversationId);klkRefreshVoiceRetry(true);}
 };
+klkVoiceSessionOwner=auth?.currentUser?.uid||null;
+auth?.onAuthStateChanged(user=>{
+ const uid=user?.uid||null;if(uid===klkVoiceSessionOwner)return;
+ klkVoiceSessionOwner=uid;++klkVoiceSessionEpoch;klkVoiceDrafts.clear();
+ klkVoiceDiscard=true;voiceHoldActive=false;klkVoiceLocked=false;
+ if(mediaRecorder?.state==="recording")mediaRecorder.stop();
+ klkRefreshVoiceRetry(true);
+});
+window.addEventListener("online",()=>{
+ const draft=klkCurrentVoiceDraft();if(draft&&!draft.viewOnce&&!document.hidden)void klkSendVoiceDraft(draft);
+});
 
 /* Enter envía; Shift+Enter conserva el salto de línea. */
 </script>
@@ -5844,7 +5889,7 @@ window.$("homeMenu").addEventListener("click",toggleKlkSettings);
 window.$("backToChats").addEventListener("click",()=>{
  klkRememberRoomView();++klkMessagesLoadEpoch;++messagesRenderGeneration;renderedMessagesConversationId=null;
  if(unsubscribe){unsubscribe();unsubscribe=null;}
- if(disappearingSettingsUnsubscribe){disappearingSettingsUnsubscribe();disappearingSettingsUnsubscribe=null;} klkStopRoomPresence();activeConversationId=null;activeConversationName=null;activeConversationPeerUid=null;
+ if(disappearingSettingsUnsubscribe){disappearingSettingsUnsubscribe();disappearingSettingsUnsubscribe=null;} klkStopRoomPresence();activeConversationId=null;activeConversationName=null;activeConversationPeerUid=null;klkRefreshVoiceRetry(true);
  window.$("chat").classList.remove("room-open");
  const chatFooter=window.$("chat").querySelector(".chatFoot"); if(chatFooter) chatFooter.style.display="";
  window.$("messages").innerHTML="";
