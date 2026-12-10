@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- KLK_BUILD_20261208_190 -->
+<!-- KLK_BUILD_20261210_QUOTA_OPT -->
 <html lang="es">
 <head>
 <meta charset="UTF-8">
@@ -2184,7 +2184,7 @@ function klkStartPresence(){
  const pulse=()=>{if(activeConversationId&&document.visibilityState==="visible"&&auth?.currentUser&&!voiceHoldActive&&!document.getElementById("message")?.value.trim())void klkPublishActivity("online")};
  pulse();klkPresenceInterval=setInterval(pulse,25000);
 }
-document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="hidden"){void klkPublishActivity("offline")}else if(activeConversationId)klkStartPresence()});
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="hidden"){void klkPublishActivity("offline");klkStopRoomPresence();}else if(activeConversationId&&$("chat")?.classList.contains("room-open")){klkWatchActivity();klkStartPresence();}});
 window.addEventListener("pagehide",()=>{void klkPublishActivity("offline")});
 function klkStopRoomPresence(){
  if(klkActivityUnsubscribe){klkActivityUnsubscribe();klkActivityUnsubscribe=null;}
@@ -2193,6 +2193,7 @@ function klkStopRoomPresence(){
  klkPeerActivityState=null;klkLastActivitySent=0;
 }
 function klkWatchActivity(){
+ if(document.hidden)return;
  if(klkActivityUnsubscribe){klkActivityUnsubscribe();klkActivityUnsubscribe=null}
  const display=document.getElementById("klkPeerActivity");if(display){display.hidden=true;display.textContent=""}klkPeerActivityState=null;klkPresenceError=false;klkRenderPeerPresence()
  if(!db||!activeConversationId||!activeConversationPeerUid)return;
@@ -2643,7 +2644,7 @@ auth && auth.onAuthStateChanged(async user => {
   if (conversationListUnsubscribe) conversationListUnsubscribe(); conversationListUnsubscribe = null;
   conversationListenersOwnerUid = null;
   for (const entry of conversationSubscriptions.values()) { if (entry.messages) entry.messages(); if (entry.conversation) entry.conversation(); }
-  conversationSubscriptions.clear(); conversationCache.clear();window.klkCallConversationPeers=new Map();
+  conversationSubscriptions.clear(); conversationCache.clear();window.klkCallConversationPeers=new Map();window.klkCallConversationOwner=null;
   incomingRequests.clear(); outgoingRequests.clear(); peopleCache.clear();klkStopRoomPresence();peopleListenerOwner=null;klkProfileReads.clear();mediaUrlCache.clear();mediaUrlRetryAfter.clear();klkMediaQuotaUntil=0;
   for(const id of klkPendingMedia.keys())klkDropPendingMedia(id);
   klkRoomViews.clear();klkClearEncryptedMediaObjectUrls();window.klkDecryptedMessageCache?.clear();++klkMessagesLoadEpoch;++messagesRenderGeneration;renderedMessagesConversationId=null;
@@ -2684,6 +2685,15 @@ function klkInvalidateDmDeviceSetCode(conversationId) {
  const suffix="|"+conversationId;
  for(const key of klkDmDeviceSetCodeCache.keys())if(key.endsWith(suffix))klkDmDeviceSetCodeCache.delete(key);
 }
+const klkHistoryInboxSync=new WeakMap();
+async function klkSyncHistoryInbox(engine,scope){
+ const prior=klkHistoryInboxSync.get(engine);
+ if(prior?.pending)return prior.pending;
+ if(prior&&Date.now()-prior.at<2000)return;
+ const entry={at:0,pending:null};
+ entry.pending=Promise.resolve().then(()=>engine.processToDeviceInbox({scope}));klkHistoryInboxSync.set(engine,entry);
+ try{await entry.pending;entry.at=Date.now();}finally{entry.pending=null;}
+}
 async function klkPrepareDmE2EE(conversationId,{syncInbox=true,allowInboxFailure=false}={}) {
  const user=auth&&auth.currentUser;
  if(!user)throw new Error("Inicia sesión para cifrar el mensaje.");
@@ -2693,7 +2703,7 @@ async function klkPrepareDmE2EE(conversationId,{syncInbox=true,allowInboxFailure
  if(!conversation.exists)throw new Error("No se encontró la conversación.");
  const members=conversation.data().members;
  if(!Array.isArray(members)||members.length!==2||!members.includes(user.uid)||auth.currentUser?.uid!==user.uid)throw new Error("La lista de participantes no es válida.");
- if(syncInbox){try{await engine.processToDeviceInbox({scope});}catch(error){if(!allowInboxFailure)throw error;console.warn("KLK: sincronización de claves no disponible; se intentará abrir con las claves locales.",error);}}
+ if(syncInbox){try{if(allowInboxFailure)await klkSyncHistoryInbox(engine,scope);else await engine.processToDeviceInbox({scope});}catch(error){if(!allowInboxFailure)throw error;console.warn("KLK: sincronización de claves no disponible; se intentará abrir con las claves locales.",error);}}
  // Device keys and message encryption are automatic. The safety-code comparison
  // remains optional for users who want to authenticate the contact's identity.
  const security={members:[...members].sort(),state:"automatic",identityVerified:false};
@@ -3201,7 +3211,7 @@ function syncConversationListeners(){
  if(conversationListUnsubscribe){conversationListUnsubscribe();conversationListUnsubscribe=null;}
  conversationListUnsubscribe=db.collection("conversations").where("members","array-contains",user.uid).onSnapshot(snapshot=>{
   if(auth?.currentUser?.uid!==user.uid)return;
-  window.klkCallConversationPeers=new Map(snapshot.docs.flatMap(doc=>{const peer=(doc.data().members||[]).find(member=>member!==user.uid);return peer?[[peer,{displayName:"Contacto"}]]:[]}));
+  window.klkCallConversationOwner=user.uid;window.klkCallConversationPeers=new Map(snapshot.docs.flatMap(doc=>{const peer=(doc.data().members||[]).find(member=>member!==user.uid);return peer?[[peer,{displayName:"Contacto"}]]:[]}));
   window.klkRefreshCallContacts?.();
   const wanted=new Set(snapshot.docs.map(doc=>doc.id));
   for(const [id,entry] of conversationSubscriptions){
@@ -3287,7 +3297,7 @@ function loadPeople(force=false) {
     return [uid,peopleCache.get(uid)||{displayName:"Contacto KLK"}];
    }
   }));
-  if(auth?.currentUser?.uid!==ownerUid||currentGeneration!==generation)return;
+  if(auth?.currentUser?.uid!==ownerUid||currentGeneration!==generation||peopleListenerOwner!==ownerUid)return;
   peopleCache.clear();
   entries.forEach(([uid,profile])=>peopleCache.set(uid,profile));
   // Conversation listeners can fire before public profiles finish loading.
@@ -3854,7 +3864,7 @@ function loadMessages(retryAttempt=0) {
        lastDecryptError=error;
        const stage=error&&error.klkE2EEStage?String(error.klkE2EEStage):"";
        if(stage!=="descifrar con la clave de sala"||attempt===3)throw error;
-       await engine.processToDeviceInbox({scope});
+       await klkSyncHistoryInbox(engine,scope);
        await new Promise(resolve=>setTimeout(resolve,350*(attempt+1)));
       }
      }
@@ -4982,7 +4992,7 @@ function klkConfirmDeleteStatus(){
 </script>
 
 <script src="./chat-camera.js?v=244"></script>
-<script src="./calls.js?v=241"></script>
+<script src="./calls.js?v=242"></script>
 <script src="./group-calls.js?v=198" defer></script>
 <script>
 // Configuración compartida explícitamente entre scripts independientes.
