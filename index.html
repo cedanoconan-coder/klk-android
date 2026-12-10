@@ -1761,7 +1761,7 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
  </div>
  <button id="sendAudio" type="button" disabled><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8"/></svg><span>Enviar audio</span></button>
 </section>
-<input id="galleryInput" class="filePickerInput" type="file" accept="image/*,video/*" aria-label="Seleccionar fotos o videos">
+<input id="galleryInput" class="filePickerInput" type="file" accept="image/*,video/*" multiple aria-label="Seleccionar fotos o videos">
 <input id="cameraInput" class="filePickerInput" type="file" accept="image/*,video/*" capture="environment" aria-label="Tomar una foto o grabar un video">
 <input id="documentInput" class="filePickerInput" type="file" aria-label="Seleccionar cualquier archivo">
 <input id="musicInput" class="filePickerInput" type="file" accept="audio/*,.mp3,.m4a,.wav,.ogg" aria-label="Seleccionar audio">
@@ -4392,7 +4392,48 @@ async function uploadMedia(file, type, durationSeconds = null, options = {}) {
 $("pickPhoto").onclick = () => { const panel=$("attachmentPanel"); const opening=!panel.classList.contains("open"); if(opening)klkSetViewOnce(false);panel.classList.toggle("open",opening); panel.setAttribute("aria-hidden",String(!opening)); $("pickPhoto").setAttribute("aria-expanded",String(opening)); closeStickersPanel(); };
 $("takePhoto").addEventListener("click",()=>{closeStickersPanel();closeAttachmentPanel();if(typeof window.klkOpenChatCamera==="function")window.klkOpenChatCamera();else $("chatStatus").textContent="La cámara KLK todavía no está lista. Recarga la página.";});
 
-$("galleryInput").addEventListener("change", async event => { const file = event.target.files && event.target.files[0]; if (file) await uploadMedia(file,getMediaMimeType(file).startsWith("video/")?"file":"image"); event.target.value = ""; });
+// Multi-photo review: retain unsent files and use the existing encrypted upload path.
+let klkMediaBatchDialog=null;
+window.klkReviewMediaBatch=function(files){
+ const selection=Array.from(files||[]),limit=30;
+ const user=auth?.currentUser,conversationId=activeConversationId;
+ const feedback=$("chatStatus");
+ if(!user||!conversationId||sending||klkMediaBatchDialog){if(feedback)feedback.textContent="Abre un chat y espera a que termine el envío anterior.";return false;}
+ if(!selection.length)return false;
+ if(selection.length>limit){if(feedback)feedback.textContent="Selecciona hasta 30 fotos o videos por envío.";return false;}
+ if(klkViewOnceForConversation===conversationId){if(feedback)feedback.textContent="Para proteger la vista única, selecciona un solo archivo.";return false;}
+ if(selection.some(f=>!(/^(image|video)\//.test(getMediaMimeType(f))))){if(feedback)feedback.textContent="Selecciona únicamente fotos o videos.";return false;}
+ const dialog=document.createElement("dialog");klkMediaBatchDialog=dialog;
+ dialog.id="klkMediaBatch";dialog.setAttribute("aria-label","Revisar fotos y videos");
+ dialog.style.cssText="position:fixed;inset:0;margin:auto;width:min(100%,560px);max-width:100%;max-height:94dvh;border:0;border-radius:20px;padding:16px;background:var(--klk-surface,#fff);color:var(--klk-text,#172024);box-shadow:0 12px 60px #0005;overflow:auto";
+ dialog.innerHTML='<div style="display:flex;align-items:center;justify-content:space-between;gap:12px"><strong data-batch-title>Fotos seleccionadas</strong><button type="button" data-batch-close aria-label="Cancelar selección" style="border:0;background:transparent;font-size:28px;color:inherit">×</button></div><div data-batch-grid style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:16px 0"></div><p data-batch-error role="alert" style="font-size:13px;margin:8px 0;color:#b3261e"></p><button type="button" data-batch-send style="width:100%;border:0;border-radius:24px;background:#753db4;color:#fff;padding:14px;font-weight:700;font-size:16px">Enviar</button>';
+ const grid=dialog.querySelector("[data-batch-grid]"),send=dialog.querySelector("[data-batch-send]"),cancel=dialog.querySelector("[data-batch-close]"),error=dialog.querySelector("[data-batch-error]"),title=dialog.querySelector("[data-batch-title]");
+ const remaining=selection.map(file=>({file,url:URL.createObjectURL(file)}));
+ let busy=false,closed=false;
+ function clean(){if(closed)return;closed=true;remaining.forEach(item=>URL.revokeObjectURL(item.url));dialog.remove();if(klkMediaBatchDialog===dialog)klkMediaBatchDialog=null;}
+ function close(){if(busy)return;if(dialog.open)dialog.close();else clean();}
+ function render(){
+  title.textContent=remaining.length+" fotos y videos seleccionados";send.textContent="Enviar ("+remaining.length+")";send.disabled=busy||!remaining.length;cancel.disabled=busy;
+  grid.replaceChildren();
+  for(const item of remaining){const tile=document.createElement("div");tile.style.cssText="position:relative;aspect-ratio:1;background:#ddd;border-radius:12px;overflow:hidden";
+   const isImage=getMediaMimeType(item.file).startsWith("image/"),media=document.createElement(isImage?"img":"video");media.src=item.url;media.style.cssText="width:100%;height:100%;object-fit:cover;display:block";if(isImage){media.alt=item.file.name;media.loading="lazy";}else{media.muted=true;media.preload="metadata";media.playsInline=true;}
+   const remove=document.createElement("button");remove.type="button";remove.textContent="×";remove.disabled=busy;remove.setAttribute("aria-label","Quitar "+item.file.name);remove.style.cssText="position:absolute;right:4px;top:4px;border:0;border-radius:50%;width:30px;height:30px;color:#fff;background:#000a;font-size:21px";remove.onclick=()=>{if(busy)return;const i=remaining.indexOf(item);if(i<0)return;remaining.splice(i,1);URL.revokeObjectURL(item.url);if(!remaining.length)close();else render();};tile.append(media,remove);grid.append(tile);
+  }
+ }
+ cancel.onclick=close;dialog.addEventListener("close",clean);dialog.addEventListener("cancel",event=>{if(busy)event.preventDefault();});
+ send.onclick=async()=>{if(busy||!remaining.length)return;busy=true;send.disabled=true;cancel.disabled=true;grid.querySelectorAll("button").forEach(b=>b.disabled=true);error.textContent="";
+  try{while(remaining.length){
+   if(auth?.currentUser?.uid!==user.uid||activeConversationId!==conversationId||klkViewOnceForConversation===conversationId)throw Error("La conversación o la privacidad cambió. No se enviaron los archivos restantes.");
+   const item=remaining[0],mime=getMediaMimeType(item.file);
+   const id=await uploadMedia(item.file,mime.startsWith("video/")?"file":"image");
+   if(!id)throw Error("No se pudo enviar este archivo.");
+   remaining.shift();URL.revokeObjectURL(item.url);grid.firstElementChild?.remove();title.textContent=remaining.length+" archivos pendientes";
+  }}catch(e){error.textContent=(e?.message||"No se pudo enviar.")+" Puedes reintentar los archivos restantes.";}
+  finally{busy=false;if(!remaining.length)close();else render();}
+ };
+ document.body.append(dialog);render();try{dialog.showModal();}catch(e){clean();if(feedback)feedback.textContent="No se pudo abrir la vista previa.";return false;}return true;
+};
+$("galleryInput").addEventListener("change", async event => { const files=Array.from(event.target.files||[]);event.target.value="";if(files.length>1){window.klkReviewMediaBatch(files);return;}const file=files[0];if(file)try{await uploadMedia(file,getMediaMimeType(file).startsWith("video/")?"file":"image");}catch(error){$("chatStatus").textContent=error.message||"No se pudo enviar el archivo.";}});
 $("cameraInput").addEventListener("change", async event => { const file = event.target.files && event.target.files[0]; if (file) await uploadMedia(file,getMediaMimeType(file).startsWith("video/")?"file":"image"); event.target.value = ""; });
 function openAttachmentFilePicker(inputId){
  const input=$(inputId);
@@ -4867,7 +4908,7 @@ function klkConfirmDeleteStatus(){
 })();
 </script>
 
-<script src="./chat-camera.js?v=243"></script>
+<script src="./chat-camera.js?v=244"></script>
 <script src="./calls.js?v=241"></script>
 <script src="./group-calls.js?v=198" defer></script>
 <script>
