@@ -1871,7 +1871,7 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
 <div id="biometricLock" role="dialog" aria-modal="true" aria-label="Desbloquear Klk" style="display:none;position:fixed;z-index:1000;inset:0;background:#f7faf8;color:#15211d;align-items:center;justify-content:center;padding:24px;text-align:center"><div style="width:min(100%,360px);padding:26px;background:#fff;border-radius:22px;box-shadow:0 12px 40px #0002"><div style="font-size:48px">🔐</div><h2>Klk está bloqueado</h2><p class="hint">Confirma tu identidad con la huella, rostro o método seguro configurado en tu teléfono.</p><button id="unlockBiometric" type="button">Desbloquear Klk</button><p id="biometricLockStatus" class="hint" role="status" aria-live="polite"></p></div></div>
 <div id="statusViewer" class="statusViewer" role="dialog" aria-modal="true" aria-label="Ver estado"><div id="statusViewerMeta"></div><div id="statusViewerContent"></div><button id="closeStatusViewer" type="button">Cerrar</button></div>
 <script src="./navigation.js"></script>
-<script src="./android-back-navigation.js?v=6"></script>
+<script src="./android-back-navigation.js?v=7"></script>
 
 <script>
 /* Diagnóstico temporal visible: identifica errores que detienen los controles de KLK. */
@@ -6178,22 +6178,27 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
 #klkGroupModal[hidden]{display:none!important}.klkGroupHead{display:flex;align-items:center;gap:12px;padding:18px;border-bottom:1px solid #dce8e1}.klkGroupHead h2{margin:0;flex:1;font-size:21px}.klkGroupHead button{width:auto;margin:0;padding:8px 12px}.klkGroupContent{flex:1;overflow-y:auto;padding:18px}.klkGroupContent input:not([type=checkbox]){width:100%;margin:7px 0 15px;padding:13px;border:1px solid #cbdcd2;border-radius:14px}.klkGroupPerson{display:flex;align-items:center;gap:12px;padding:12px 5px;border-bottom:1px solid #e5eee8}.klkGroupPerson input{width:22px;height:22px;accent-color:#169c76}.klkGroupFooter{padding:12px 18px;border-top:1px solid #dce8e1}.klkGroupFooter button{width:100%;border-radius:15px;background:#128c7e;color:white;min-height:48px}.klkGroupMessage{padding:10px 13px;margin:8px 0;border-radius:16px;background:#eaf5f0;color:#18362b;max-width:86%;overflow-wrap:anywhere}.klkGroupMessage.mine{margin-left:auto;background:#d9f8df}.klkGroupMessage small{display:block;font-size:11px;color:#4e6c60;margin-bottom:3px}.klkGroupCompose{display:flex;gap:8px;padding:12px}.klkGroupCompose input{flex:1;min-width:0;margin:0!important}.klkGroupCompose button{width:auto;margin:0}.klkGroupEntry{display:flex;align-items:center;gap:12px;padding:14px;width:100%;border:0;border-bottom:1px solid #e7eee9;background:transparent;text-align:left;color:inherit}.klkGroupEntry span{font-size:28px}
 </style>
 <section id="klkGroupModal" hidden aria-label="Grupos KLK">
-<div class="klkGroupHead"><button type="button" id="klkGroupBack" class="secondary">‹ Volver</button><h2 id="klkGroupTitle">Grupos KLK</h2></div>
+<div class="klkGroupHead"><button type="button" id="klkGroupBack" class="secondary" aria-label="Atrás" title="Atrás"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button><h2 id="klkGroupTitle">Grupos KLK</h2></div>
 <div class="klkGroupContent" id="klkGroupContent"></div><div id="klkGroupBottom" class="klkGroupFooter"></div>
 </section>
 <script>
 (function(){
 const modal=document.getElementById("klkGroupModal"),content=document.getElementById("klkGroupContent"),bottom=document.getElementById("klkGroupBottom"),title=document.getElementById("klkGroupTitle");
-let stopList=null,stopMessages=null,currentGroup=null;
+let stopList=null,stopMessages=null,currentGroup=null,groupView="list";
 const el=(tag,cls,text)=>{const node=document.createElement(tag);if(cls)node.className=cls;if(text!==undefined)node.textContent=text;return node;};
-function close(){if(stopMessages){stopMessages();stopMessages=null;}if(stopList){stopList();stopList=null;}modal.hidden=true;currentGroup=null;}
-document.getElementById("klkGroupBack").onclick=close;
+function close(){if(stopMessages){stopMessages();stopMessages=null;}if(stopList){stopList();stopList=null;}modal.hidden=true;currentGroup=null;groupView="list";
+ const bar=document.getElementById("klkChatFilters");
+ if(bar){const selected=[...bar.querySelectorAll("button")].find(button=>button.querySelector("small")?.textContent===klkChatFilter)||bar.querySelector("button");if(selected){bar.querySelectorAll("button").forEach(button=>{button.classList.toggle("active",button===selected);button.setAttribute("aria-pressed",String(button===selected));});}}
+}
+function groupBack(){if(modal.hidden)return false;if(groupView!=="list"){showList();return true;}close();return true;}
+window.klkGroupBack=groupBack;
+document.getElementById("klkGroupBack").onclick=groupBack;
 function open(){modal.hidden=false;showList();}
-function showList(){if(stopMessages){stopMessages();stopMessages=null;}title.textContent="Grupos KLK";content.replaceChildren();bottom.replaceChildren();const create=el("button","","＋ Crear nuevo grupo");bottom.append(create);create.onclick=showCreate;
+function showList(){groupView="list";currentGroup=null;if(stopMessages){stopMessages();stopMessages=null;}title.textContent="Grupos KLK";content.replaceChildren();bottom.replaceChildren();const create=el("button","","＋ Crear nuevo grupo");bottom.append(create);create.onclick=showCreate;
 if(stopList)stopList();if(!auth.currentUser){content.textContent="Inicia sesión para ver tus grupos.";return;}
 stopList=db.collection("klkGroups").where("members","array-contains",auth.currentUser.uid).onSnapshot(snap=>{content.replaceChildren();if(snap.empty)content.append(el("p","","Todavía no perteneces a ningún grupo."));snap.docs.forEach(doc=>{const data=doc.data(),button=el("button","klkGroupEntry");button.append(el("span","","👥"),el("strong","",data.name||"Grupo KLK"));button.onclick=()=>showChat(doc.id,data);content.append(button);});},error=>content.textContent="No se pudieron cargar los grupos: "+error.message);
 }
-function showCreate(){if(stopList){stopList();stopList=null;}title.textContent="Nuevo grupo";content.replaceChildren();bottom.replaceChildren();
+function showCreate(){groupView="create";currentGroup=null;if(stopList){stopList();stopList=null;}title.textContent="Nuevo grupo";content.replaceChildren();bottom.replaceChildren();
 content.append(el("p","","Ponle un nombre y selecciona los contactos que participarán."));
 const name=el("input");name.placeholder="Nombre del grupo";name.maxLength=60;name.setAttribute("aria-label","Nombre del grupo");content.append(name);
 const contacts=el("div");content.append(contacts);const uid=auth.currentUser?.uid;
@@ -6201,9 +6206,9 @@ const people=[...peopleCache.entries()].filter(([id])=>id!==uid&&!blockedUsers.h
 if(!people.length)contacts.append(el("p","","No hay contactos disponibles para invitar."));
 people.forEach(([id,person])=>{const row=el("label","klkGroupPerson"),check=el("input");check.type="checkbox";check.value=id;row.append(check,el("span","",person.displayName||person.email||"Contacto"));contacts.append(row);});
 const status=el("p");content.append(status);const save=el("button","","Crear grupo");bottom.append(save);
-save.onclick=async()=>{const selected=[...contacts.querySelectorAll("input:checked")].map(n=>n.value);const groupName=name.value.trim();if(!groupName||selected.length<1){status.textContent="Escribe un nombre y selecciona al menos un contacto.";return;}if(selected.length>49){status.textContent="Máximo 50 participantes.";return;}save.disabled=true;try{await db.collection("klkGroups").add({name:groupName,members:[uid,...selected],admin:uid,createdAt:firebase.firestore.FieldValue.serverTimestamp()});showList();}catch(e){status.textContent="No se pudo crear el grupo: "+e.message;}finally{save.disabled=false;}};
+save.onclick=async()=>{const selected=[...contacts.querySelectorAll("input:checked")].map(n=>n.value);const groupName=name.value.trim();if(!groupName||selected.length<1){status.textContent="Escribe un nombre y selecciona al menos un contacto.";return;}if(selected.length>49){status.textContent="Máximo 50 participantes.";return;}save.disabled=true;try{await db.collection("klkGroups").add({name:groupName,members:[uid,...selected],admin:uid,createdAt:firebase.firestore.FieldValue.serverTimestamp()});if(!modal.hidden&&groupView==="create"&&save.isConnected)showList();}catch(e){status.textContent="No se pudo crear el grupo: "+e.message;}finally{save.disabled=false;}};
 }
-function showChat(id,data){if(stopList){stopList();stopList=null;}currentGroup=id;title.textContent=data.name||"Grupo KLK";content.replaceChildren();bottom.replaceChildren();const note=el("p","",data.members.length+" participantes · Administrador: "+(data.admin===auth.currentUser.uid?"tú":"otro miembro"));content.append(note);const messages=el("div");content.append(messages);
+function showChat(id,data){groupView="chat";if(stopList){stopList();stopList=null;}if(stopMessages){stopMessages();stopMessages=null;}currentGroup=id;title.textContent=data.name||"Grupo KLK";content.replaceChildren();bottom.replaceChildren();const note=el("p","",data.members.length+" participantes · Administrador: "+(data.admin===auth.currentUser.uid?"tú":"otro miembro"));content.append(note);const messages=el("div");content.append(messages);
 const compose=el("div","klkGroupCompose"),input=el("input");input.placeholder="Mensaje al grupo";input.maxLength=2000;const send=el("button","","Enviar");compose.append(input,send);bottom.append(compose);
 send.onclick=async()=>{const value=input.value.trim();if(!value)return;send.disabled=true;try{await db.collection("klkGroups").doc(id).collection("messages").add({uid:auth.currentUser.uid,text:value,createdAt:firebase.firestore.FieldValue.serverTimestamp()});input.value="";}catch(e){alert("No se pudo enviar: "+e.message);}finally{send.disabled=false;}};input.addEventListener("keydown",e=>{if(e.key==="Enter")send.click();});
 stopMessages=db.collection("klkGroups").doc(id).collection("messages").orderBy("createdAt","desc").limit(100).onSnapshot(snap=>{const follow=!messages.children.length||content.scrollHeight-content.clientHeight-content.scrollTop<80;const oldTop=content.scrollTop;messages.replaceChildren();snap.docs.slice().reverse().forEach(doc=>{const msg=doc.data(),mine=msg.uid===auth.currentUser.uid,bubble=el("div","klkGroupMessage"+(mine?" mine":""));const who=peopleCache.get(msg.uid);bubble.append(el("small","",mine?"Tú":(who?.displayName||"Participante")),el("span","",msg.text));messages.append(bubble);});if(follow){content.scrollTop=content.scrollHeight;requestAnimationFrame(()=>{if(currentGroup===id)content.scrollTop=content.scrollHeight;});}else content.scrollTop=oldTop;},error=>messages.textContent="No se pudieron cargar los mensajes: "+error.message);
@@ -6847,5 +6852,10 @@ button:focus-visible,a:focus-visible,[role="slider"]:focus-visible,summary:focus
 #chat:not(.room-open) #homeView #chatsList .chatRow:active{background:#f3f5f5!important}
 html[data-density="compact"] #chat:not(.room-open) #homeView #chatsList .chatRow{min-height:62px;padding-top:6px!important;padding-bottom:6px!important}
 html[data-density="comfortable"] #chat:not(.room-open) #homeView #chatsList .chatRow{min-height:78px;padding-top:12px!important;padding-bottom:12px!important}
+</style>
+<style id="klk-group-back-visible">
+#klkGroupModal .klkGroupHead{display:flex!important;align-items:center!important;gap:12px!important;padding:12px 16px!important}
+#klkGroupModal #klkGroupBack{display:grid!important;place-items:center!important;visibility:visible!important;opacity:1!important;position:relative!important;flex:0 0 44px!important;width:44px!important;min-width:44px!important;height:44px!important;min-height:44px!important;margin:0!important;padding:0!important;border:0!important;border-radius:50%!important;background:#f0e7fb!important;color:#7135a4!important;pointer-events:auto!important}
+#klkGroupModal #klkGroupBack svg{display:block!important;width:24px;height:24px}
 </style>
 </body></html>
