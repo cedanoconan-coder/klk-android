@@ -3462,7 +3462,7 @@ async function klkGetProfileImage(path,force=false){
  if(!signed||auth?.currentUser?.uid!==uid)return "";
  const key=uid+"|"+path+"|"+signed,prior=klkAvatarBytes.get(key);
  if(prior&&!force){klkAvatarBytes.delete(key);klkAvatarBytes.set(key,prior);klkCountQuotaActivity("avatarHits",1);return prior.url;}
- const pendingKey=key+"|"+signed;
+ const pendingKey=key;
  if(klkAvatarPending.has(pendingKey)){klkCountQuotaActivity("avatarHits",1);return klkAvatarPending.get(pendingKey);}
  const task=(async()=>{
   try{
@@ -3472,7 +3472,8 @@ async function klkGetProfileImage(path,force=false){
    if(!blob.size||blob.size>5*1024*1024||auth?.currentUser?.uid!==uid)return auth?.currentUser?.uid===uid?signed:"";
    const storageKey=key;
    const previous=klkAvatarBytes.get(storageKey);
-   if(previous){klkCountQuotaActivity("avatarHits",1);return previous.url;}
+   if(previous&&!force){klkCountQuotaActivity("avatarHits",1);return previous.url;}
+   if(previous){klkAvatarBytes.delete(storageKey);klkAvatarCacheBytes-=previous.size;URL.revokeObjectURL(previous.url);}
    while(klkAvatarBytes.size>=128||klkAvatarCacheBytes+blob.size>20*1024*1024){
     const oldest=klkAvatarBytes.keys().next().value;if(!oldest)break;
     const entry=klkAvatarBytes.get(oldest);klkAvatarBytes.delete(oldest);klkAvatarCacheBytes-=entry.size;URL.revokeObjectURL(entry.url);
@@ -3795,7 +3796,7 @@ function loadMessages(retryAttempt=0) {
   if(activeConversationId!==conversationId||loadEpoch!==klkMessagesLoadEpoch)return;
   clearTimeout(loadingHint);clearTimeout(messagesLoadingTimeout);messagesLoadingTimeout=null;
   if(roomRetryTimer){clearTimeout(roomRetryTimer);roomRetryTimer=null;}
-  if(!localRetry){lastRoomSnapshot=snapshot;localRetryCount=0;}
+  if(!localRetry){lastRoomSnapshot=snapshot;if(snapshot.docChanges().some(c=>c.type==="added"||c.type==="removed"))localRetryCount=0;}
   const changes = localRetry?[]:snapshot.docChanges();
   if(!localRetry&&!snapshot.metadata.fromCache)klkCountQuotaActivity("messageChanges",changes.length);
   if (window.klkNotificationsReady) changes.filter(change => change.type === "added").forEach(change => {const raw=change.doc.data();window.klkNotifyIncoming&&window.klkNotifyIncoming(raw.type==="encrypted"?{type:"text",text:"Nuevo mensaje cifrado",uid:raw.uid,createdAt:raw.createdAt}:raw,change.doc.id);});
@@ -5041,7 +5042,7 @@ function klkConfirmDeleteStatus(){
 </script>
 
 <script src="./chat-camera.js?v=244"></script>
-<script src="./calls.js?v=242"></script>
+<script src="./calls.js?v=243"></script>
 <script src="./group-calls.js?v=198" defer></script>
 <script>
 // Configuración compartida explícitamente entre scripts independientes.
