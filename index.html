@@ -2186,6 +2186,12 @@ function klkStartPresence(){
 }
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="hidden"){void klkPublishActivity("offline")}else if(activeConversationId)klkStartPresence()});
 window.addEventListener("pagehide",()=>{void klkPublishActivity("offline")});
+function klkStopRoomPresence(){
+ if(klkActivityUnsubscribe){klkActivityUnsubscribe();klkActivityUnsubscribe=null;}
+ if(klkPresenceInterval){clearInterval(klkPresenceInterval);klkPresenceInterval=null;}
+ if(klkActivityTimeout){clearTimeout(klkActivityTimeout);klkActivityTimeout=null;}
+ klkPeerActivityState=null;klkLastActivitySent=0;
+}
 function klkWatchActivity(){
  if(klkActivityUnsubscribe){klkActivityUnsubscribe();klkActivityUnsubscribe=null}
  const display=document.getElementById("klkPeerActivity");if(display){display.hidden=true;display.textContent=""}klkPeerActivityState=null;klkPresenceError=false;klkRenderPeerPresence()
@@ -2236,7 +2242,7 @@ async function setContactBlocked(uid,shouldBlock){
   if(shouldBlock&&activeConversationPeerUid===uid){
    if(unsubscribe){unsubscribe();unsubscribe=null;}
    if(disappearingSettingsUnsubscribe){disappearingSettingsUnsubscribe();disappearingSettingsUnsubscribe=null;}
-   activeConversationId=null;activeConversationPeerUid=null;
+   klkStopRoomPresence();activeConversationId=null;activeConversationPeerUid=null;
    $("chat").classList.remove("room-open");
    $("messages").innerHTML="";
    $("contactProfileStatus").textContent="Has bloqueado a este contacto.";
@@ -2637,8 +2643,8 @@ auth && auth.onAuthStateChanged(async user => {
   if (conversationListUnsubscribe) conversationListUnsubscribe(); conversationListUnsubscribe = null;
   conversationListenersOwnerUid = null;
   for (const entry of conversationSubscriptions.values()) { if (entry.messages) entry.messages(); if (entry.conversation) entry.conversation(); }
-  conversationSubscriptions.clear(); conversationCache.clear();
-  incomingRequests.clear(); outgoingRequests.clear(); peopleCache.clear();
+  conversationSubscriptions.clear(); conversationCache.clear();window.klkCallConversationPeers=new Map();
+  incomingRequests.clear(); outgoingRequests.clear(); peopleCache.clear();klkStopRoomPresence();peopleListenerOwner=null;klkProfileReads.clear();mediaUrlCache.clear();mediaUrlRetryAfter.clear();klkMediaQuotaUntil=0;
   for(const id of klkPendingMedia.keys())klkDropPendingMedia(id);
   klkRoomViews.clear();klkClearEncryptedMediaObjectUrls();window.klkDecryptedMessageCache?.clear();++klkMessagesLoadEpoch;++messagesRenderGeneration;renderedMessagesConversationId=null;
   activeConversationId = null; $("messages").innerHTML = "";
@@ -3063,7 +3069,7 @@ function renderPeople() {
   const refresh = document.createElement("button"); refresh.type = "button"; refresh.className = "secondary";
   refresh.style.cssText = "width:calc(100% - 40px);margin:0 20px 14px";
   refresh.textContent = "Actualizar personas";
-  refresh.onclick = () => loadPeople();
+  refresh.onclick = () => loadPeople(true);
   list.append(empty,refresh); syncConversationListeners(); return;
  }
  for (const [uid, person] of people) {
@@ -3194,6 +3200,9 @@ function syncConversationListeners(){
  conversationListenersOwnerUid = user.uid;
  if(conversationListUnsubscribe){conversationListUnsubscribe();conversationListUnsubscribe=null;}
  conversationListUnsubscribe=db.collection("conversations").where("members","array-contains",user.uid).onSnapshot(snapshot=>{
+  if(auth?.currentUser?.uid!==user.uid)return;
+  window.klkCallConversationPeers=new Map(snapshot.docs.flatMap(doc=>{const peer=(doc.data().members||[]).find(member=>member!==user.uid);return peer?[[peer,{displayName:"Contacto"}]]:[]}));
+  window.klkRefreshCallContacts?.();
   const wanted=new Set(snapshot.docs.map(doc=>doc.id));
   for(const [id,entry] of conversationSubscriptions){
    if(!wanted.has(id)){
@@ -3244,26 +3253,38 @@ function loadContactRequests() {
  incomingRequests.clear();outgoingRequests.clear();
  renderRequests();
 }
-function loadPeople() {
+let peopleListenerOwner=null;
+const klkProfileReads=new Map();
+async function klkReadContactProfile(uid,ownerUid){
+ const key=ownerUid+"|"+uid,prior=klkProfileReads.get(key);
+ if(prior&&prior.until>Date.now())return prior.promise;
+ const promise=db.collection("publicProfiles").doc(uid).get().then(profile=>profile.exists?profile.data():{displayName:"Contacto KLK"});
+ const entry={until:Date.now()+120000,promise};klkProfileReads.set(key,entry);
+ while(klkProfileReads.size>256)klkProfileReads.delete(klkProfileReads.keys().next().value);
+ try{return await promise;}catch(error){if(klkProfileReads.get(key)===entry)klkProfileReads.delete(key);throw error;}
+}
+function loadPeople(force=false) {
  loadBlockedUsers();
- if (peopleUnsubscribe) { peopleUnsubscribe(); peopleUnsubscribe=null; }
  const user=auth&&auth.currentUser;
+ if(!force&&peopleUnsubscribe&&peopleListenerOwner===user?.uid)return;
+ if (peopleUnsubscribe) { peopleUnsubscribe(); peopleUnsubscribe=null; }
+ if(force)klkProfileReads.clear();
  if (!user||!db) { $("peopleList").textContent="Inicia sesión para ver tus contactos."; return; }
  // QR contacts are scoped to the signed-in user's own members subcollection.
  // Never populate the Chats contact list from the global public directory.
- peopleCache.clear();
+ if(peopleListenerOwner!==user.uid)peopleCache.clear();
  $("peopleList").textContent="Cargando tus contactos...";
- const ownerUid=user.uid;
+ const ownerUid=user.uid;peopleListenerOwner=ownerUid;
  let generation=0;
  peopleUnsubscribe=db.collection("qrContacts").doc(ownerUid).collection("members").onSnapshot(async snapshot=>{
   const currentGeneration=++generation;
   const ids=snapshot.docs.map(doc=>doc.id).filter(uid=>uid!==ownerUid);
   const entries=await Promise.all(ids.map(async uid=>{
    try {
-    const profile=await db.collection("publicProfiles").doc(uid).get();
-    return [uid,profile.exists?profile.data():{displayName:"Contacto KLK"}];
+    const profile=await klkReadContactProfile(uid,ownerUid);
+    return [uid,profile];
    } catch(error) {
-    return [uid,{displayName:"Contacto KLK"}];
+    return [uid,peopleCache.get(uid)||{displayName:"Contacto KLK"}];
    }
   }));
   if(auth?.currentUser?.uid!==ownerUid||currentGeneration!==generation)return;
@@ -3274,7 +3295,7 @@ function loadPeople() {
   refreshConversationProfilesFromPeople();
   $("homeStatus").textContent="";
   renderPeople();renderConversations();
- },error=>showError("peopleList",error));
+ },error=>{peopleUnsubscribe=null;peopleListenerOwner=null;showError("peopleList",error);});
  syncConversationListeners();
 }
 async function sendContactRequest(otherUid, person) {
@@ -3469,6 +3490,7 @@ document.getElementById("klkDataRefresh")?.addEventListener("click",klkRenderDat
 document.getElementById("klkDataReset")?.addEventListener("click",()=>{if(auth?.currentUser?.uid!==KLK_DATA_OWNER||!confirm("¿Reiniciar las estadísticas locales?"))return;localStorage.removeItem(klkDataKey());klkRenderDataUsage();});
 window.klkResolveProfilePhoto = (path) => getMediaUrl(path); const mediaUrlPending = new Map();
 const mediaUrlRetryAfter = new Map();
+let klkMediaQuotaUntil=0;
 function klkBoundMediaCache(map,max=512){
  const now=Date.now();
  for(const [key,value] of map){if((typeof value==="number"?value:value.expiresAt)<=now)map.delete(key);}
@@ -3487,6 +3509,7 @@ async function getMediaUrl(path, conversationId = null, statusId = null, forceRe
  const retryAfter = mediaUrlRetryAfter.get(key) || 0;
  if (retryAfter > Date.now()) throw new Error("Servicio de archivos temporalmente limitado. Inténtalo de nuevo en unos minutos.");
  if (mediaUrlPending.has(key)) return mediaUrlPending.get(key);
+ if(klkMediaQuotaUntil>Date.now())throw new Error("Firebase temporalmente limitado.");
  const pending = (async () => {
   const user=mediaUser;
   if(auth?.currentUser?.uid!==user.uid)return "";
@@ -3505,8 +3528,8 @@ async function getMediaUrl(path, conversationId = null, statusId = null, forceRe
   const result = await response.json().catch(() => ({}));
   if (!response.ok || !result.signedUrl) {
    if (response.status === 402) mediaUrlRetryAfter.set(key, Date.now() + 30 * 60 * 1000);
-    else if (response.status === 429 || response.status === 503) mediaUrlRetryAfter.set(key, Date.now() + 120000);
-   else if (response.status === 403) mediaUrlRetryAfter.set(key, Date.now() + 30000);
+    else if (response.status === 429 || response.status === 503) {mediaUrlRetryAfter.set(key, Date.now() + 120000);if(result.code==="FIRESTORE_QUOTA")klkMediaQuotaUntil=Date.now()+120000;}
+   else if (response.status === 403) mediaUrlRetryAfter.set(key, Date.now() + 120000);
    klkBoundMediaCache(mediaUrlRetryAfter);
    throw new Error(result.error || "No se pudo abrir el archivo multimedia.");
   }
@@ -5265,7 +5288,7 @@ window.$("homeMenu").addEventListener("click",toggleKlkSettings);
 window.$("backToChats").addEventListener("click",()=>{
  klkRememberRoomView();++klkMessagesLoadEpoch;++messagesRenderGeneration;renderedMessagesConversationId=null;
  if(unsubscribe){unsubscribe();unsubscribe=null;}
- if(disappearingSettingsUnsubscribe){disappearingSettingsUnsubscribe();disappearingSettingsUnsubscribe=null;} activeConversationId=null;activeConversationName=null;
+ if(disappearingSettingsUnsubscribe){disappearingSettingsUnsubscribe();disappearingSettingsUnsubscribe=null;} klkStopRoomPresence();activeConversationId=null;activeConversationName=null;activeConversationPeerUid=null;
  window.$("chat").classList.remove("room-open");
  const chatFooter=window.$("chat").querySelector(".chatFoot"); if(chatFooter) chatFooter.style.display="";
  window.$("messages").innerHTML="";
