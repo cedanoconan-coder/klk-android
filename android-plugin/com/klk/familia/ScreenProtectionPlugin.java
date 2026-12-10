@@ -51,4 +51,131 @@ public class ScreenProtectionPlugin extends Plugin {
             }
         });
     }
+
+    // Ordinary documents only: keep decrypted viewing data in private cache.
+    private byte[] pdfBytes(PluginCall call) {
+        String encoded = call.getString("base64");
+        if (encoded == null || encoded.length() > 28 * 1024 * 1024) throw new IllegalArgumentException("PDF demasiado grande");
+        byte[] bytes = android.util.Base64.decode(encoded, android.util.Base64.DEFAULT);
+        if (bytes.length < 5 || bytes.length > 20 * 1024 * 1024 ||
+            bytes[0] != '%' || bytes[1] != 'P' || bytes[2] != 'D' || bytes[3] != 'F' || bytes[4] != '-')
+            throw new IllegalArgumentException("El archivo no es un PDF válido");
+        return bytes;
+    }
+
+    @PluginMethod
+    public void openPdf(PluginCall call) {
+        java.io.File temporary = null;
+        android.os.ParcelFileDescriptor fd = null;
+        try {
+            Activity activity = getActivity();
+            if (activity == null) throw new IllegalStateException("Lector no disponible");
+            byte[] bytes = pdfBytes(call);
+            temporary = java.io.File.createTempFile("klk-pdf-", ".pdf", activity.getCacheDir());
+            try (java.io.FileOutputStream output = new java.io.FileOutputStream(temporary)) {
+                output.write(bytes);
+            }
+            fd = android.os.ParcelFileDescriptor.open(temporary, android.os.ParcelFileDescriptor.MODE_READ_ONLY);
+            android.graphics.pdf.PdfRenderer renderer = new android.graphics.pdf.PdfRenderer(fd);
+            fd = null; // PdfRenderer now owns the descriptor.
+            final java.io.File privateFile = temporary;
+            // Linux retains the opened file descriptor after unlink; no persistent plaintext is needed.
+            privateFile.delete();
+            activity.runOnUiThread(() -> {
+                try {
+                    android.widget.LinearLayout layout = new android.widget.LinearLayout(activity);
+                    layout.setOrientation(android.widget.LinearLayout.VERTICAL);
+                    android.widget.TextView pageLabel = new android.widget.TextView(activity);
+                    pageLabel.setGravity(android.view.Gravity.CENTER);
+                    android.widget.LinearLayout controls = new android.widget.LinearLayout(activity);
+                    controls.setGravity(android.view.Gravity.CENTER);
+                    android.widget.Button previous = new android.widget.Button(activity);
+                    previous.setText("Anterior");
+                    android.widget.Button next = new android.widget.Button(activity);
+                    next.setText("Siguiente");
+                    controls.addView(previous); controls.addView(pageLabel); controls.addView(next);
+                    android.widget.ScrollView scroll = new android.widget.ScrollView(activity);
+                    android.widget.ImageView image = new android.widget.ImageView(activity);
+                    image.setAdjustViewBounds(true);
+                    image.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+                    scroll.addView(image, new android.widget.ScrollView.LayoutParams(-1, -2));
+                    layout.addView(controls);
+                    layout.addView(scroll, new android.widget.LinearLayout.LayoutParams(-1, 0, 1));
+                    final int[] current = {0};
+                    final android.graphics.Bitmap[] bitmap = {null};
+                    android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(activity)
+                        .setTitle(call.getString("name", "Documento PDF"))
+                        .setView(layout).setPositiveButton("Cerrar", null).create();
+                    Runnable render = () -> {
+                        try (android.graphics.pdf.PdfRenderer.Page page = renderer.openPage(current[0])) {
+                            float scale = Math.min(2.5f, Math.min(1800f / page.getWidth(), 2400f / page.getHeight()));
+                            android.graphics.Bitmap fresh = android.graphics.Bitmap.createBitmap(
+                                Math.max(1, Math.round(page.getWidth() * scale)),
+                                Math.max(1, Math.round(page.getHeight() * scale)), android.graphics.Bitmap.Config.ARGB_8888);
+                            fresh.eraseColor(android.graphics.Color.WHITE);
+                            page.render(fresh, null, null, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
+                            image.setImageBitmap(fresh);
+                            if (bitmap[0] != null) bitmap[0].recycle();
+                            bitmap[0] = fresh;
+                            pageLabel.setText("  " + (current[0] + 1) + " / " + renderer.getPageCount() + "  ");
+                            previous.setEnabled(current[0] > 0);
+                            next.setEnabled(current[0] + 1 < renderer.getPageCount());
+                            scroll.scrollTo(0, 0);
+                        } catch (Exception error) {
+                            android.widget.Toast.makeText(activity, "No se pudo mostrar esta página", android.widget.Toast.LENGTH_LONG).show();
+                        }
+                    };
+                    if (renderer.getPageCount() == 0) throw new IllegalArgumentException("PDF sin páginas");
+                    previous.setOnClickListener(v -> { if (current[0] > 0) { current[0]--; render.run(); } });
+                    next.setOnClickListener(v -> { if (current[0] + 1 < renderer.getPageCount()) { current[0]++; render.run(); } });
+                    dialog.setOnDismissListener(d -> {
+                        image.setImageDrawable(null);
+                        if (bitmap[0] != null) bitmap[0].recycle();
+                        renderer.close();
+                        privateFile.delete();
+                    });
+                    dialog.show();
+                    if (dialog.getWindow() != null) dialog.getWindow().setLayout(-1, -1);
+                    render.run();
+                    call.resolve();
+                } catch (Exception error) {
+                    renderer.close(); privateFile.delete();
+                    call.reject("No se pudo abrir el PDF", error);
+                }
+            });
+        } catch (Exception error) {
+            if (fd != null) try { fd.close(); } catch (Exception ignored) {}
+            if (temporary != null) temporary.delete();
+            call.reject("No se pudo abrir el PDF", error);
+        }
+    }
+
+    @PluginMethod
+    public void savePdf(PluginCall call) {
+        try {
+            pdfBytes(call);
+            android.content.Intent intent = new android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT);
+            intent.addCategory(android.content.Intent.CATEGORY_OPENABLE);
+            intent.setType("application/pdf");
+            intent.putExtra(android.content.Intent.EXTRA_TITLE, call.getString("name", "documento.pdf"));
+            startActivityForResult(call, intent, "pdfSaveResult");
+        } catch (Exception error) {
+            call.reject("No se pudo guardar el PDF", error);
+        }
+    }
+
+    @com.getcapacitor.annotation.ActivityCallback
+    private void pdfSaveResult(PluginCall call, androidx.activity.result.ActivityResult result) {
+        if (call == null) return;
+        if (result.getResultCode() != Activity.RESULT_OK || result.getData() == null || result.getData().getData() == null) {
+            call.resolve(); return;
+        }
+        try (java.io.OutputStream out = getContext().getContentResolver().openOutputStream(result.getData().getData(), "w")) {
+            if (out == null) throw new java.io.IOException("Destino no disponible");
+            out.write(pdfBytes(call));
+            call.resolve();
+        } catch (Exception error) {
+            call.reject("No se pudo guardar el PDF", error);
+        }
+    }
 }
