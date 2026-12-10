@@ -1,0 +1,124 @@
+/* Encrypted room-key recovery, independent of settings-only backup. */
+(()=>{
+ "use strict";
+ const $=id=>document.getElementById(id);
+ const secret=$("klkRecoverySecret"),repeat=$("klkRecoveryConfirm"),file=$("klkRecoveryImportFile"),feedback=$("klkRecoveryFeedback");
+ if(!secret||!feedback)return;
+ const save=$("klkRecoverySave"),restore=$("klkRecoveryRestore"),driveSave=$("klkRecoveryDriveSave"),driveList=$("klkRecoveryDriveList"),driveRestore=$("klkRecoveryDriveRestore"),versions=$("klkRecoveryDriveVersion");
+ const cap=window.Capacitor,isNative=!!cap?.isNativePlatform?.();
+ $("klkRecoveryNativeHint").hidden=!isNative;$("klkRecoveryWebDrive").hidden=isNative;
+ let busy=false,driveToken=null,driveOwner=null,driveExpires=0,gisPromise=null;
+ const MAX=30*1024*1024,scope="https://www.googleapis.com/auth/drive.appdata";
+ const status=message=>{feedback.textContent=message;};
+ const owner=()=>window.auth?.currentUser?.uid||"";
+ const unlocked=()=>getComputedStyle($("biometricLock")).display==="none";
+ const guard=uid=>{if(!uid||owner()!==uid||!unlocked())throw Error("La sesión cambió o KLK está bloqueado.");};
+ const sync=()=>{for(const b of [save,restore,driveSave,driveList])b.disabled=busy;driveRestore.disabled=busy||!versions.value;};
+ versions.onchange=sync;
+ function clearDrive(){driveToken=null;driveOwner=null;driveExpires=0;versions.replaceChildren(new Option("Busca tus copias",""));versions.disabled=true;sync();}
+ window.auth?.onAuthStateChanged(()=>{clearDrive();secret.value="";repeat.value="";file.value="";});
+ function loadGIS(){
+  if(window.google?.accounts?.oauth2)return Promise.resolve();
+  if(!gisPromise)gisPromise=new Promise((resolve,reject)=>{
+   const script=document.createElement("script");script.src="https://accounts.google.com/gsi/client";script.async=true;
+   script.onload=()=>window.google?.accounts?.oauth2?resolve():reject(Error("No se pudo iniciar Google."));
+   script.onerror=()=>reject(Error("No se pudo cargar Google."));
+   document.head.append(script);
+  }).catch(e=>{gisPromise=null;throw e;});
+  return gisPromise;
+ }
+ function pass(create){
+  const value=secret.value;
+  if(value.length<16||value.length>256)throw Error("Usa una frase de recuperación de 16 a 256 caracteres.");
+  if(create&&value!==repeat.value)throw Error("Las dos frases deben coincidir.");
+  return value;
+ }
+ function validateEnvelope(raw){
+  if(typeof raw!=="string"||raw.length>MAX)throw Error("La copia supera 30 MB.");
+  const data=JSON.parse(raw);
+  if(data?.format!=="klk-e2ee-recovery-v1"||data.cipher!=="AES-256-GCM"||data.kdf!=="PBKDF2-SHA-256"||data.iterations!==600000||typeof data.ciphertext!=="string"||!data.ciphertext)throw Error("El archivo no es una copia cifrada de KLK.");
+  return raw;
+ }
+ async function exportKeys(uid,password){
+  guard(uid);const engine=await window.klkEnsureE2EEEngine();guard(uid);
+  const raw=validateEnvelope(await engine.exportEncryptedRoomKeyBackup(password));guard(uid);return raw;
+ }
+ async function importKeys(uid,password,raw){
+  guard(uid);const engine=await window.klkEnsureE2EEEngine();guard(uid);
+  await engine.importEncryptedRoomKeyBackup(password,validateEnvelope(raw));guard(uid);
+  window.klkDecryptedMessageCache?.clear();
+  status("Claves importadas. Vuelve a abrir los chats o reinicia KLK. Solo podrás recuperar mensajes y archivos que aún existan y tengan una clave incluida.");
+ }
+ const filename=()=>"klk-claves-"+new Date().toISOString().replace(/[:.]/g,"-")+".json";
+ async function saveLocal(raw){
+  if(isNative){
+   const plugin=cap.registerPlugin?cap.registerPlugin("KlkScreenProtection"):cap.Plugins?.KlkScreenProtection;
+   if(!plugin?.saveRecoveryBackup)throw Error("Actualiza la APK para guardar la copia.");
+   return (await plugin.saveRecoveryBackup({content:raw,name:filename()})).saved===true;
+  }
+  const url=URL.createObjectURL(new Blob([raw],{type:"application/json"})),a=document.createElement("a");
+  a.href=url;a.download=filename();document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);return true;
+ }
+ function accessToken(uid){
+  guard(uid);
+  if(driveToken&&driveOwner===uid&&Date.now()<driveExpires)return Promise.resolve(driveToken);
+  const clientId=$("klkDriveClientId")?.value.trim();
+  if(!clientId)throw Error("Configura primero el ID OAuth público de KLK en Copia de ajustes.");
+  // Load GIS first so the next real click opens OAuth with a user gesture.
+  if(!window.google?.accounts?.oauth2)return loadGIS().then(()=>{throw Error("Google está listo. Pulsa el botón de nuevo para autorizar Drive.");});
+  return new Promise((resolve,reject)=>{
+   const client=google.accounts.oauth2.initTokenClient({client_id:clientId,scope,callback:r=>{
+    try{guard(uid);if(r.error||!r.access_token)throw Error("No se autorizó Google Drive.");
+     driveToken=r.access_token;driveOwner=uid;driveExpires=Date.now()+Math.max(0,Number(r.expires_in||0)-60)*1000;resolve(driveToken);
+    }catch(e){reject(e);}
+   },error_callback:()=>reject(Error("No se pudo abrir Google Drive. Permite la ventana de autorización."))});
+   client.requestAccessToken({prompt:"consent"});
+  });
+ }
+ async function api(url,token,options={}){
+  const response=await fetch(url,{...options,headers:{Authorization:"Bearer "+token,...options.headers}});
+  if(!response.ok){if(response.status===401)clearDrive();throw Error("Google Drive respondió "+response.status+".");}
+  return response;
+ }
+ async function namespace(uid){
+  const hash=await crypto.subtle.digest("SHA-256",new TextEncoder().encode("klk-recovery-v1:"+uid));
+  return Array.from(new Uint8Array(hash),x=>x.toString(16).padStart(2,"0")).join("");
+ }
+ async function driveUpload(uid,token,raw){
+  const account=await namespace(uid);guard(uid);
+  const boundary="klk_"+crypto.randomUUID(),metadata={name:filename(),parents:["appDataFolder"],appProperties:{klkKind:"room-keys-v1",klkAccount:account}};
+  const body=new Blob(["--"+boundary+"\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n",JSON.stringify(metadata),"\r\n--"+boundary+"\r\nContent-Type: application/json\r\n\r\n",raw,"\r\n--"+boundary+"--"],{type:"multipart/related; boundary="+boundary});
+  const response=await api("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id",token,{method:"POST",headers:{"Content-Type":body.type},body});
+  if(!(await response.json()).id)throw Error("Drive no confirmó el respaldo.");
+  guard(uid);status("Nueva copia cifrada guardada en Google Drive. Se conservaron las versiones anteriores.");
+ }
+ async function driveFind(uid,token){
+  const account=await namespace(uid);guard(uid);
+  const q="trashed=false and appProperties has { key='klkKind' and value='room-keys-v1' } and appProperties has { key='klkAccount' and value='"+account+"' }";
+  const query=new URLSearchParams({spaces:"appDataFolder",q,fields:"nextPageToken,files(id,name,createdTime,size)",orderBy:"createdTime desc",pageSize:"100"});
+  const data=await (await api("https://www.googleapis.com/drive/v3/files?"+query,token)).json();
+  guard(uid);versions.replaceChildren(new Option("Selecciona una copia",""));
+  for(const entry of data.files||[]){if(!entry.id||Number(entry.size)>MAX)continue;versions.add(new Option(new Date(entry.createdTime).toLocaleString()+" — "+entry.name,entry.id));}
+  versions.disabled=versions.options.length<2;
+  status(versions.disabled?"No se encontraron copias de esta cuenta de KLK.":"Selecciona la copia que deseas recuperar."+(data.nextPageToken?" Se muestran hasta 100 copias recientes.":""));
+ }
+ async function driveDownload(uid,token,id){
+  guard(uid);const meta=await (await api("https://www.googleapis.com/drive/v3/files/"+encodeURIComponent(id)+"?fields=size,appProperties,trashed",token)).json();
+  if(meta.trashed||meta.appProperties?.klkKind!=="room-keys-v1"||meta.appProperties?.klkAccount!==await namespace(uid)||Number(meta.size)>MAX)throw Error("Esta copia no pertenece a la cuenta o supera 30 MB.");
+  const response=await api("https://www.googleapis.com/drive/v3/files/"+encodeURIComponent(id)+"?alt=media",token);
+  const blob=await response.blob();if(blob.size>MAX)throw Error("La copia supera 30 MB.");guard(uid);return blob.text();
+ }
+ function run(task,{clear=true}={}){
+  return async()=>{
+   if(busy)return;busy=true;sync();const uid=owner();
+   try{guard(uid);await task(uid);}catch(error){if(owner()===uid)status(error.message||"No se pudo completar la operación.");}
+   finally{if(clear){secret.value="";repeat.value="";}busy=false;sync();}
+  };
+ }
+ save.onclick=run(async uid=>{const password=pass(true);status("Protegiendo las claves de tus conversaciones…");const raw=await exportKeys(uid,password);const saved=await saveLocal(raw);guard(uid);status(saved?"Copia cifrada preparada. Conserva el archivo y la frase en lugares separados.":"Guardado cancelado.");});
+ restore.onclick=run(async uid=>{const password=pass(false),selected=file.files?.[0];if(!selected||selected.size>MAX)throw Error("Selecciona una copia válida de hasta 30 MB.");status("Recuperando claves…");await importKeys(uid,password,await selected.text());file.value="";});
+ driveSave.onclick=run(async uid=>{const password=pass(true),token=await accessToken(uid);status("Cifrando y guardando en Drive…");await driveUpload(uid,token,await exportKeys(uid,password));});
+ driveList.onclick=run(async uid=>{const token=await accessToken(uid);await driveFind(uid,token);},{clear:false});
+ driveRestore.onclick=run(async uid=>{const id=versions.value,password=pass(false);if(!id)throw Error("Selecciona una copia.");const token=await accessToken(uid);await importKeys(uid,password,await driveDownload(uid,token,id));});
+ sync();
+})();

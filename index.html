@@ -1609,7 +1609,7 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
 <details class="klkHelpTopic"><summary>👥 Contactos e invitaciones</summary><p>En <strong>Herramientas → Contactos e invitaciones</strong>, genera un código o QR de un solo uso. El código vence a los 7 días. En Chats puedes usar Escanear QR para agregar contactos, de acuerdo con sus preferencias de privacidad.</p></details>
 <details class="klkHelpTopic"><summary>🔒 Seguridad y privacidad</summary><p>KLK incluye cifrado de extremo a extremo en las rutas de chat compatibles. Conserva tus claves y los datos de recuperación; no los compartas. Puedes verificar la identidad del contacto cuando sea necesario. En las opciones de la conversación puedes configurar mensajes temporales; en el perfil del contacto puedes bloquearlo o denunciarlo. No todas las funciones de KLK tienen la misma cobertura de cifrado.</p></details>
 <details class="klkHelpTopic"><summary>📖 Biblia</summary><p>Abre la Biblia en Herramientas para leer y escuchar pasajes. Puedes seleccionar la Reina-Valera 1909 en español. La reproducción usa la voz del dispositivo cuando está disponible.</p></details>
-<details class="klkHelpTopic"><summary>☁️ Copia de seguridad</summary><p>Usa la opción de copia en Google Drive para guardar y restaurar los ajustes de KLK con tu cuenta de Google. Esta copia guarda la configuración, no una copia completa de los chats, archivos ni claves de cifrado.</p></details>
+<details class="klkHelpTopic"><summary>☁️ Copia de seguridad</summary><p>Usa la opción de copia en Google Drive para guardar y restaurar los ajustes de KLK con tu cuenta de Google. La copia de ajustes guarda la configuración. En Respaldo y recuperación puedes guardar e importar claves cifradas para intentar recuperar conversaciones que sigan disponibles. Aún no es una copia completa del historial ni los archivos.</p></details>
 <details class="klkHelpTopic"><summary>Soporte KLK</summary><p>Abre Soporte KLK en Herramientas para consultar preguntas frecuentes, comprobar tu teléfono o enviar una solicitud privada cuando el servicio esté habilitado. Consulta Funciones en desarrollo para conocer las mejoras pendientes.</p></details>
 </div></details>
 <details class="klkSettingsItem">
@@ -1657,7 +1657,7 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
   </section>
   <section class="klkRoadmapCard">
    <div class="klkRoadmapTop"><h4>☁️ Copias de seguridad</h4><span class="klkRoadmapBadge">PENDIENTES</span></div>
-   <ul><li>La copia actual de Google Drive guarda ajustes. Falta implementar y probar copias protegidas de conversaciones, archivos y recuperación segura de claves. No se debe presentar la copia de ajustes como copia completa.</li></ul>
+   <ul><li>KLK permite exportar e importar claves de mensajes cifradas, con opción de respaldo privado en Drive. Falta validar recuperación entre dispositivos y desarrollar copias independientes del historial, archivos y copias automáticas. No se debe presentar la copia de claves como copia completa.</li></ul>
   </section>
   <section class="klkRoadmapCard">
    <div class="klkRoadmapTop"><h4>🚀 Preparación para lanzamiento</h4><span class="klkRoadmapBadge">PENDIENTES</span></div>
@@ -1885,6 +1885,28 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
  <div class="settingRow"><span>Guardar preferencias en Google Drive</span><button id="klkDriveSave" type="button" style="width:auto;margin:0;padding:9px 12px">Guardar en Drive</button></div>
  <div class="settingRow"><span>Restaurar preferencias</span><button id="klkDriveRestore" type="button" class="secondary" style="width:auto;margin:0;padding:9px 12px">Restaurar desde Drive</button></div>
  <input id="settingsBackupFile" type="file" accept="application/json,.json" hidden>
+
+ </div></details><details class="settingsGroup" id="klkRecoverySettings"><summary><span class="settingsGroupIcon">🔐</span><span><strong>Respaldo y recuperación</strong><small>Proteger las claves de tus conversaciones</small></span><b>⌄</b></summary><div class="settingsGroupBody">
+ <h3>Respaldo cifrado de conversaciones</h3>
+ <p class="hint">Guarda una copia de las claves que este dispositivo ya recibió. Con la misma cuenta de KLK podrás intentar recuperar mensajes y adjuntos que aún existan en el servidor. Esta copia no contiene los archivos ni mensajes originales, ni la identidad privada de este teléfono.</p>
+ <label for="klkRecoverySecret">Frase de recuperación (16 caracteres o más)</label>
+ <input id="klkRecoverySecret" type="password" minlength="16" maxlength="256" autocomplete="new-password" placeholder="Una frase larga y exclusiva">
+ <label for="klkRecoveryConfirm">Repite la frase para crear una copia</label>
+ <input id="klkRecoveryConfirm" type="password" minlength="16" maxlength="256" autocomplete="new-password">
+ <p class="hint">Guarda esta frase por separado. No la enviamos al servidor ni podemos recuperarla si la pierdes.</p>
+ <button id="klkRecoverySave" type="button">Guardar archivo cifrado</button>
+ <label for="klkRecoveryImportFile">Recuperar claves desde un archivo</label>
+ <input id="klkRecoveryImportFile" type="file" accept=".json,application/json">
+ <button id="klkRecoveryRestore" type="button" class="secondary">Recuperar claves</button>
+ <div id="klkRecoveryWebDrive" hidden>
+ <p class="hint">En el navegador, configura primero el ID OAuth público de KLK en Copia de ajustes. Puedes guardar nuevas versiones privadas en tu Drive; no se sobrescriben las anteriores.</p>
+ <button id="klkRecoveryDriveSave" type="button">Guardar claves en Google Drive</button>
+ <button id="klkRecoveryDriveList" type="button" class="secondary">Buscar copias en Google Drive</button>
+ <label for="klkRecoveryDriveVersion">Copia disponible</label><select id="klkRecoveryDriveVersion" disabled><option value="">Busca tus copias</option></select>
+ <button id="klkRecoveryDriveRestore" type="button" class="secondary" disabled>Recuperar copia seleccionada</button>
+ </div>
+ <p id="klkRecoveryNativeHint" class="hint" hidden>En Android, el selector de archivos permite elegir una carpeta local o Google Drive si tu teléfono ofrece ese proveedor. También puedes elegir el archivo de respaldo desde Drive al recuperarlo.</p>
+ <p id="klkRecoveryFeedback" class="hint" role="status" aria-live="polite"></p>
  </div></details><p id="settingsStatus" class="hint" role="status" aria-live="polite">Los cambios se guardan automáticamente en este teléfono.</p>
  <button id="resetSettings" class="secondary" type="button">Restablecer ajustes</button>
  
@@ -7266,7 +7288,8 @@ html body #chat.room-open .chatTop .muted,html body #chat.room-open .chatTop .kl
 <script src="./status-music-picker.js?v=445"></script>
 <link rel="stylesheet" href="./klk-live-wallpapers.css?v=2">
 <script src="./klk-language.js?v=5"></script>
-<script src="./klk-drive-backup.js?v=2"></script>
+<script src="./klk-drive-backup.js?v=3"></script>
+<script src="./klk-recovery-backup.js?v=1"></script>
 <style id="klk-development-roadmap-v1">
 #toolsPanel .klkRoadmap{width:100%;display:flex;flex-direction:column;gap:10px}
 #toolsPanel .klkRoadmapIntro,#toolsPanel .klkRoadmapNote{font-size:13px;line-height:1.5;color:var(--klk-muted,#68736f);margin:0}

@@ -178,4 +178,41 @@ public class ScreenProtectionPlugin extends Plugin {
             call.reject("No se pudo guardar el PDF", error);
         }
     }
+
+    // Only accept the encrypted recovery envelope; never write raw key material.
+    @PluginMethod
+    public void saveRecoveryBackup(PluginCall call) {
+        try {
+            String content = call.getString("content");
+            if (content == null || content.length() > 30 * 1024 * 1024) throw new IllegalArgumentException();
+            org.json.JSONObject envelope = new org.json.JSONObject(content);
+            if (!"klk-e2ee-recovery-v1".equals(envelope.optString("format")) ||
+                !"AES-256-GCM".equals(envelope.optString("cipher")) ||
+                envelope.optString("ciphertext").isEmpty()) throw new IllegalArgumentException();
+            android.content.Intent intent = new android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT);
+            intent.addCategory(android.content.Intent.CATEGORY_OPENABLE);
+            intent.setType("application/json");
+            intent.putExtra(android.content.Intent.EXTRA_TITLE, call.getString("name", "klk-respaldo-cifrado.json"));
+            startActivityForResult(call, intent, "recoverySaveResult");
+        } catch (Exception error) {
+            call.reject("No se pudo preparar la copia cifrada.");
+        }
+    }
+
+    @com.getcapacitor.annotation.ActivityCallback
+    private void recoverySaveResult(PluginCall call, androidx.activity.result.ActivityResult result) {
+        if (call == null) return;
+        JSObject response = new JSObject();
+        if (result.getResultCode() != Activity.RESULT_OK || result.getData() == null || result.getData().getData() == null) {
+            response.put("saved", false); call.resolve(response); return;
+        }
+        try (java.io.OutputStream out = getContext().getContentResolver().openOutputStream(result.getData().getData(), "w")) {
+            if (out == null) throw new java.io.IOException();
+            out.write(call.getString("content").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            response.put("saved", true); call.resolve(response);
+        } catch (Exception error) {
+            call.reject("No se pudo guardar la copia cifrada.");
+        }
+    }
+
 }
