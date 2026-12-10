@@ -1779,6 +1779,15 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
   <div class="stickerGifEmpty" hidden><strong>GIF</strong><span>La búsqueda y el envío de GIF se habilitarán al conectar un proveedor de GIF.</span></div>
  </div>
 </section>
+<dialog id="klkLocationDialog" aria-labelledby="klkLocationTitle">
+<form method="dialog">
+ <div class="klkLocationDialogHandle"></div><div class="klkLocationHeading"><span aria-hidden="true">⌖</span><div><h2 id="klkLocationTitle">Compartir ubicación</h2><p>Elige cómo compartirla con este contacto.</p></div></div>
+ <label class="klkLocationOption"><span class="klkLocationOptionIcon" aria-hidden="true">📍</span><span><strong>Ubicación actual</strong><small>Envía un punto una sola vez</small></span><input type="radio" name="klkLocationMode" value="current" checked></label>
+ <label class="klkLocationOption"><span class="klkLocationOptionIcon" aria-hidden="true">◉</span><span><strong>Tiempo real</strong><small>Actualizaciones mientras este chat está abierto</small></span><input type="radio" name="klkLocationMode" value="live"></label>
+ <div class="klkLocationDurations" hidden><p>Tiempo máximo</p><div><label><input type="radio" name="klkLiveDuration" value="15" checked><span>15 min</span></label><label><input type="radio" name="klkLiveDuration" value="60"><span>1 h</span></label><label><input type="radio" name="klkLiveDuration" value="480"><span>8 h</span></label></div><small>Se detiene al salir del chat, cerrar la app o perder Internet. Puedes detenerla antes.</small></div>
+ <div class="klkLocationActions"><button type="submit" value="cancel" class="secondary">Cancelar</button><button type="submit" value="share">Compartir</button></div>
+</form></dialog>
+<div id="klkLiveShareBar" hidden role="status"><span>● Compartiendo ubicación</span><button id="klkLiveStop" type="button">Detener</button></div>
 <section id="attachmentPanel" aria-label="Compartir archivos" aria-hidden="true">
  <div class="klkAttachmentDragHandle" role="button" tabindex="0" aria-label="Desliza hacia abajo para cerrar archivos adjuntos"><span></span></div>
  <div class="attachmentPanelHead"><span>Adjuntar</span></div>
@@ -3910,7 +3919,10 @@ function loadMessages(retryAttempt=0) {
    if(String(rawMessageData.attachmentStoragePath||"").startsWith("once/")){
     const own=rawMessageData.uid===auth.currentUser?.uid,item=document.createElement("div"),button=document.createElement("button"),meta=document.createElement("div"),time=document.createElement("time");
     item.className="msg"+(own?" mine":"");item.dataset.messageId=doc.id;
-    button.type="button";button.className="klkOnceBubble";button.textContent=rawMessageData.viewOnceOpenedAt?"① Abierto":own?"① Archivo de una sola vista":"① Abrir archivo";
+    button.type="button";button.className="klkOnceBubble klkSurprise"+(rawMessageData.viewOnceOpenedAt?" klkSurpriseOpened":"");
+    const gift=document.createElement("span");gift.className="klkSurpriseGift";gift.setAttribute("aria-hidden","true");
+    gift.innerHTML='<svg viewBox="0 0 64 64" fill="none"><rect x="10" y="27" width="44" height="30" rx="5" fill="#9d50e8"/><rect x="7" y="19" width="50" height="12" rx="4" fill="#c583ff"/><path d="M32 19C15 18 13 5 23 7c6 1 9 12 9 12zm0 0C49 18 51 5 41 7c-6 1-9 12-9 12z" stroke="#ffd36d" stroke-width="4"/><path d="M32 20v37" stroke="#ffd36d" stroke-width="7"/><circle cx="32" cy="43" r="11" fill="#ffdc85"/><path d="M23 43s4-6 9-6 9 6 9 6-4 6-9 6-9-6-9-6Z" stroke="#7233af" stroke-width="2"/><circle cx="32" cy="43" r="2.5" fill="#7233af"/></svg>';
+    const copy=document.createElement("span");copy.className="klkSurpriseCopy";const title=document.createElement("strong");title.textContent=rawMessageData.viewOnceOpenedAt?"Sorpresa abierta":"Sorpresa de una sola vista";const sub=document.createElement("small");sub.textContent=rawMessageData.viewOnceOpenedAt?"Ya no está disponible":own?"Enviada · solo el destinatario puede abrirla":"Toca para abrir";copy.append(title,sub);button.append(gift,copy);
     button.disabled=own||!!rawMessageData.viewOnceOpenedAt;button.onclick=()=>klkOpenViewOnce(doc,rawMessageData,conversationId,button);
     time.textContent=formatMessageTime(rawMessageData.createdAt);meta.className="messageMeta";meta.append(time);item.append(button,meta);renderedMessages.append(item);continue;
    }
@@ -4091,7 +4103,7 @@ function loadMessages(retryAttempt=0) {
      item.appendChild(body);
    }
    if (data.type === "location" && Number.isFinite(data.latitude) && Number.isFinite(data.longitude)) {
-    const mapLink=document.createElement("a");mapLink.href="https://www.google.com/maps?q="+encodeURIComponent(data.latitude+","+data.longitude);mapLink.target="_blank";mapLink.rel="noopener";mapLink.textContent="📍 Ver ubicación compartida";item.appendChild(mapLink);
+    item.classList.add("klkLocationMessage");item.appendChild(klkCreateLocationCard(data,conversationId,doc.id));
    }
    if(activeConversationId!==conversationId||renderGeneration!==messagesRenderGeneration)return;
 const meta=document.createElement("div");meta.className="messageMeta";
@@ -4180,34 +4192,142 @@ function klkShareLocationError(error){
  if(["KLK_LOCATION_PLUGIN","KLK_LOCATION_UNAVAILABLE"].includes(code))return error.message;
  return "No se pudo obtener la ubicación. Comprueba que el GPS y los permisos estén activos.";
 }
+// Live location deliberately stops when the app or this chat is left.
+let klkLiveShare=null;
+const klkLiveCards=new Map();
+const klkLiveDecoded=new Map();
+const klkLivePointValid=p=>Number.isFinite(p?.latitude)&&Number.isFinite(p?.longitude)&&Math.abs(p.latitude)<=90&&Math.abs(p.longitude)<=180;
+function klkLocationChoice(){
+ const dialog=document.getElementById("klkLocationDialog");
+ return new Promise(resolve=>{
+  if(dialog.open){resolve(null);return;}
+  dialog.querySelector('[name="klkLocationMode"][value="current"]').checked=true;
+  dialog.querySelector('[name="klkLiveDuration"][value="15"]').checked=true;
+  const durations=dialog.querySelector(".klkLocationDurations");
+  const sync=()=>{durations.hidden=dialog.querySelector('[name="klkLocationMode"]:checked').value!=="live";};
+  sync();dialog.addEventListener("change",sync);
+  dialog.returnValue="";dialog.addEventListener("close",()=>{
+   dialog.removeEventListener("change",sync);
+   resolve(dialog.returnValue==="share"?{live:dialog.querySelector('[name="klkLocationMode"]:checked').value==="live",minutes:Number(dialog.querySelector('[name="klkLiveDuration"]:checked').value)}:null);
+  },{once:true});
+  dialog.showModal();
+ });
+}
+function klkLivePath(cid,id){return db.collection("conversations").doc(cid).collection("liveLocations").doc(id);}
+function klkLiveHere(x){return klkLiveShare===x&&!document.hidden&&navigator.onLine&&auth?.currentUser?.uid===x.uid&&activeConversationId===x.cid&&Date.now()<x.end;}
+function klkStopLiveShare(){
+ const x=klkLiveShare;if(!x)return;
+ klkLiveShare=null;clearInterval(x.timer);clearTimeout(x.expiry);
+ // Stop collection immediately; a failed network update must never restart tracking.
+ if(auth?.currentUser?.uid===x.uid&&navigator.onLine)x.ref.update({active:false,updatedAt:firebase.firestore.FieldValue.serverTimestamp()}).catch(()=>{});
+ const bar=document.getElementById("klkLiveShareBar");if(bar)bar.hidden=true;
+}
+async function klkLiveTick(x){
+ if(!klkLiveHere(x)){if(klkLiveShare===x)klkStopLiveShare();return;}
+ if(x.busy)return;x.busy=true;
+ try{
+  const pos=await klkGetShareLocation();if(!klkLiveHere(x))return;
+  const point={type:"location",latitude:pos?.coords?.latitude,longitude:pos?.coords?.longitude};
+  if(!klkLivePointValid(point))throw Error("Ubicación no válida");
+  const encrypted=await klkEncryptDmMessage(x.cid,point);
+  if(!klkLiveHere(x))return;
+  if(encrypted?.type!=="encrypted"||encrypted.uid!==x.uid||encrypted.deviceId!==x.deviceId)throw Error("Identidad de ubicación cambió");
+  await x.ref.update({encryptedContent:encrypted.encryptedContent,sequence:x.sequence+1,updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
+  x.sequence++;
+ }catch(_){if(klkLiveShare===x)klkStopLiveShare();}
+ finally{x.busy=false;}
+}
+function klkCreateLocationCard(data,cid,id){
+ const card=document.createElement("div");card.className="klkLocationCard";
+ const graphic=document.createElement("div");graphic.className="klkLocationMapArt";graphic.setAttribute("aria-hidden","true");
+ graphic.innerHTML='<svg viewBox="0 0 220 64" preserveAspectRatio="xMidYMid slice"><rect width="220" height="64" fill="#efe7fa"/><path d="M0 18 52 24 72 0M0 48 52 24 95 49 160 10 220 20M95 49l14 15M160 10l20 54" fill="none" stroke="#fff" stroke-width="9"/><path d="M0 18 52 24 72 0M0 48 52 24 95 49 160 10 220 20M95 49l14 15M160 10l20 54" fill="none" stroke="#c6b0e5" stroke-width="1.5"/><circle cx="110" cy="30" r="23" fill="#b588ef" opacity=".24"/><path d="M110 7c-10 0-17 7-17 16 0 12 17 29 17 29s17-17 17-29c0-9-7-16-17-16z" fill="#7940bd"/><circle cx="110" cy="23" r="6" fill="white"/></svg>';
+ const title=document.createElement("strong"),info=document.createElement("small"),link=document.createElement("a");link.target="_blank";link.rel="noopener noreferrer";link.textContent="Abrir en Maps";
+ const live=Number.isFinite(data.liveUntil)&&data.liveUntil>0;
+ title.textContent=live?"Ubicación en tiempo real":"Ubicación actual";info.textContent=live?"Consultando estado…":"Punto compartido · mapa ilustrativo";
+ function point(p){if(klkLivePointValid(p))link.href="https://www.google.com/maps?q="+encodeURIComponent(p.latitude+","+p.longitude);}
+ point(data);card.append(graphic,title,info,link);
+ if(live){
+  const key=cid+":"+id;let unsubscribe=null,clock=null,latest=null,revision=0;
+  const own=data.uid===auth?.currentUser?.uid;
+  const stop=document.createElement("button");stop.type="button";stop.textContent="Detener ubicación";stop.className="klkLocationStop";stop.hidden=true;stop.onclick=()=>{if(klkLiveShare?.id===id&&klkLiveShare?.cid===cid)klkStopLiveShare();};if(own)card.append(stop);
+  const update=()=>{
+   const end=latest?.endsAt?.toMillis?.()||data.liveUntil;
+   const age=Date.now()-(latest?.updatedAt?.toMillis?.()||0);
+   const expired=Date.now()>=end;
+   stop.hidden=!(own&&klkLiveShare?.id===id&&klkLiveShare?.cid===cid);
+   info.textContent=expired||latest?.active===false?"Compartición finalizada · última ubicación":latest?.active&&age<90000?"En vivo · última actualización "+Math.max(0,Math.round(age/1000))+" s":latest?"Sin actualizaciones recientes · último punto":"Consultando estado…";
+   if(expired&&unsubscribe){unsubscribe();unsubscribe=null;}
+  };
+  const dispose=()=>{revision++;if(unsubscribe)unsubscribe();if(clock)clearInterval(clock);if(klkLiveCards.get(key)?.card===card)klkLiveCards.delete(key);};
+  setTimeout(()=>{
+   if(!card.isConnected||activeConversationId!==cid)return;
+   klkLiveCards.get(key)?.dispose();klkLiveCards.set(key,{card,dispose});
+   update();if(Date.now()>=data.liveUntil)return;
+   clock=setInterval(()=>{if(!card.isConnected||activeConversationId!==cid){dispose();return;}update();},3000);
+   unsubscribe=klkLivePath(cid,id).onSnapshot({includeMetadataChanges:true},async snap=>{
+    const version=++revision;
+    if(!snap.exists){info.textContent="Seguimiento no disponible · punto inicial";return;}
+    const d=snap.data();if(d.uid!==data.uid||d.deviceId!==data.deviceId){info.textContent="No se pudo verificar el seguimiento";return;}
+    latest=d;update();
+    if(!Number.isInteger(d.sequence)||d.sequence<=0)return;
+    const cacheKey=key+":"+d.sequence+":"+d.encryptedContent?.content?.ciphertext;
+    try{
+     let p=klkLiveDecoded.get(cacheKey);
+     if(!p){
+      const engine=window.klkE2EECryptoEngine;
+      if(!engine)throw Error("Cifrado no disponible");
+      const decoded=await engine.decryptRoomContent({scope:{scopeType:"dm",scopeId:cid},senderUid:d.uid,encryptedContent:d.encryptedContent.content,eventId:id+":live:"+d.sequence,originServerTs:d.updatedAt?.toMillis?.()||Date.now()});
+      if(decoded.eventType!=="com.klk.message"||decoded.payload?.type!=="location"||!klkLivePointValid(decoded.payload)||(decoded.senderDevice&&String(decoded.senderDevice)!==d.deviceId))throw Error("Punto no válido");
+      p=decoded.payload;klkLiveDecoded.set(cacheKey,p);while(klkLiveDecoded.size>40)klkLiveDecoded.delete(klkLiveDecoded.keys().next().value);
+     }
+     if(version===revision&&card.isConnected&&activeConversationId===cid)point(p);
+    }catch(_){if(version===revision)info.textContent="No se pudo abrir el último punto cifrado";}
+   },()=>{info.textContent="Seguimiento no disponible · último punto";});
+  },0);
+ }
+ return card;
+}
+document.getElementById("klkLiveStop").addEventListener("click",klkStopLiveShare);
+document.addEventListener("visibilitychange",()=>{if(document.hidden)klkStopLiveShare();});
+window.addEventListener("pagehide",klkStopLiveShare);
+window.addEventListener("offline",klkStopLiveShare);
+$("backToChats").addEventListener("click",klkStopLiveShare);
+auth?.onAuthStateChanged(user=>{if(klkLiveShare&&user?.uid!==klkLiveShare.uid)klkStopLiveShare();klkLiveDecoded.clear();});
 $("shareLocation").addEventListener("click",async()=>{
- const button=$("shareLocation");
- if(button.disabled)return;
- closeAttachmentPanel();
+ const button=$("shareLocation");if(button.disabled)return;
  const user=auth&&auth.currentUser;
  if(!user||!activeConversationId){$("chatStatus").textContent="Abre una conversación antes de compartir tu ubicación.";return;}
- const locationConversationId=activeConversationId,uid=user.uid;
- const stillHere=()=>auth?.currentUser?.uid===uid&&activeConversationId===locationConversationId;
- if(!window.confirm("¿Deseas enviar tu ubicación actual a este contacto? No se compartirá en tiempo real."))return;
+ const cid=activeConversationId,uid=user.uid;const stillHere=()=>auth?.currentUser?.uid===uid&&activeConversationId===cid&&!document.hidden;
  button.disabled=true;
- $("chatStatus").textContent="Obteniendo tu ubicación actual...";
  try{
-  let position;
-  try{position=await klkGetShareLocation();}
-  catch(error){if(stillHere())$("chatStatus").textContent=klkShareLocationError(error);return;}
+  const choice=await klkLocationChoice();if(!choice||!stillHere())return;
+  closeAttachmentPanel();$("chatStatus").textContent="Obteniendo tu ubicación actual...";
+  let pos;try{pos=await klkGetShareLocation();}catch(error){if(stillHere())$("chatStatus").textContent=klkShareLocationError(error);return;}
   if(!stillHere())return;
-  const latitude=position?.coords?.latitude,longitude=position?.coords?.longitude;
-  if(!Number.isFinite(latitude)||!Number.isFinite(longitude)||Math.abs(latitude)>90||Math.abs(longitude)>180)throw new Error("La ubicación obtenida no es válida.");
-  const locationPayload={type:"location",latitude,longitude};
-  const encrypted=await klkEncryptDmMessage(locationConversationId,locationPayload);
-  if(!stillHere())return;
-  if(!encrypted||encrypted.type!=="encrypted")throw new Error("No se pudo cifrar la ubicación; no fue enviada.");
-  const sent=await db.collection("conversations").doc(locationConversationId).collection("messages").add({...encrypted,createdAt:firebase.firestore.FieldValue.serverTimestamp()});
-  void sendKlkPushForMessage(locationConversationId,sent.id);
-  if(stillHere())$("chatStatus").textContent="Ubicación enviada.";
- }catch(error){if(stillHere())showError("chatStatus",error);}
+  const point={type:"location",latitude:pos?.coords?.latitude,longitude:pos?.coords?.longitude};
+  if(!klkLivePointValid(point))throw Error("La ubicación obtenida no es válida.");
+  if(choice.live&&![15,60,480].includes(choice.minutes))throw Error("Duración no válida.");
+  const end=choice.live?Date.now()+choice.minutes*60000:0;
+  const encrypted=await klkEncryptDmMessage(cid,{...point,...(choice.live?{liveUntil:end}:{})});
+  if(!stillHere())return;if(encrypted?.type!=="encrypted"||encrypted.uid!==uid)throw Error("No se pudo cifrar la ubicación.");
+  const ref=db.collection("conversations").doc(cid).collection("messages").doc();
+  const message={...encrypted,createdAt:firebase.firestore.FieldValue.serverTimestamp(),...(activeDisappearingHours?{expiresAt:firebase.firestore.Timestamp.fromDate(new Date(Date.now()+activeDisappearingHours*3600000))}:{})};
+  if(choice.live){
+   if(!navigator.onLine)throw Error("La ubicación en vivo necesita conexión.");
+   klkStopLiveShare();
+   const liveRef=klkLivePath(cid,ref.id),batch=db.batch();
+   batch.set(ref,message);batch.set(liveRef,{uid,deviceId:encrypted.deviceId,createdAt:firebase.firestore.FieldValue.serverTimestamp(),endsAt:firebase.firestore.Timestamp.fromMillis(end),updatedAt:firebase.firestore.FieldValue.serverTimestamp(),active:true,sequence:0,encryptedContent:encrypted.encryptedContent});
+   await batch.commit();
+   if(!stillHere()){liveRef.update({active:false,updatedAt:firebase.firestore.FieldValue.serverTimestamp()}).catch(()=>{});return;}
+   const x={uid,cid,id:ref.id,ref:liveRef,deviceId:encrypted.deviceId,end,sequence:0,busy:false,timer:null,expiry:null};klkLiveShare=x;
+   x.timer=setInterval(()=>void klkLiveTick(x),20000);x.expiry=setTimeout(()=>{if(klkLiveShare===x)klkStopLiveShare();},Math.max(0,end-Date.now()));
+   document.getElementById("klkLiveShareBar").hidden=false;
+  }else await ref.set(message);
+  void sendKlkPushForMessage(cid,ref.id);if(stillHere())$("chatStatus").textContent="";
+ }catch(error){if(stillHere())$("chatStatus").textContent=choiceErrorText(error);}
  finally{button.disabled=false;}
 });
+function choiceErrorText(error){return error?.code==="permission-denied"?"No se pudo autorizar el envío. Actualiza KLK y vuelve a probar.":error?.message||"No se pudo enviar la ubicación.";}
 function syncComposerMode(){
  const hasText=$("message").value.trim().length>0;
  ["pickPhoto","takePhoto","recordAudio"].forEach(id=>{const control=$(id);if(control)control.disabled=hasText||sending;});
@@ -7293,5 +7413,26 @@ html[data-theme="dark"] #chat.room-open #attachmentPanel{--attach-surface:#241d3
 #assistantPanel .klkSupportResult{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;line-height:1.5}
 #assistantPanel .klkSupportResult:empty{display:none}
 #assistantPanel .klkSupportPrivacy{font-size:12px!important;margin-top:8px!important}
+</style>
+<style id="klk-surprise-location">
+#klkLocationDialog:not([open]),#klkLiveShareBar[hidden],#klkLocationDialog [hidden],.klkLocationStop[hidden]{display:none!important}
+#klkLocationDialog{position:fixed;inset:0;margin:auto;max-height:calc(100dvh - 36px);width:min(calc(100% - 28px),430px);box-sizing:border-box;padding:18px;border:1px solid #e6d3fb;border-radius:27px;background:linear-gradient(145deg,#fff,#f7efff);color:#49216e;box-shadow:0 18px 70px #24103c55;overflow:auto}
+#klkLocationDialog::backdrop{background:#21102e7a}
+.klkLocationDialogHandle{width:32px;height:4px;border-radius:4px;background:#bb9bd9;margin:0 auto 12px}
+.klkLocationHeading{display:flex;align-items:center;gap:10px;margin-bottom:15px}
+.klkLocationHeading>span,.klkLocationOptionIcon{display:grid;place-items:center;width:42px;height:42px;flex:none;border-radius:13px;background:#e8d2fb;color:#7334ad;font-size:23px}
+#klkLocationDialog h2{font-size:20px;line-height:1.2;margin:0 0 4px;color:#49216e}
+#klkLocationDialog p,#klkLocationDialog small{font-size:12px;line-height:1.4;color:#65536f;margin:0}
+#klkLocationDialog .klkLocationOption{display:flex;align-items:center;gap:10px;padding:12px;border:1px solid #e5d6f4;border-radius:16px;background:#f3eafa;margin:8px 0;cursor:pointer}
+#klkLocationDialog .klkLocationOption:has(input:checked){border:2px solid #9954d2;background:#eee0fc;padding:11px}
+#klkLocationDialog .klkLocationOption>span:nth-child(2){flex:1;min-width:0;display:grid;gap:3px}
+#klkLocationDialog input[type=radio]{width:20px!important;height:20px!important;accent-color:#873ac1;margin:0}
+.klkLocationDurations{padding:8px 5px 4px}.klkLocationDurations>div{display:flex;gap:8px;margin:8px 0}.klkLocationDurations label{position:relative;flex:1}.klkLocationDurations input{position:absolute;opacity:0}.klkLocationDurations span{display:block;text-align:center;padding:9px 3px;background:#e8d5fa;border-radius:20px;font-size:13px;font-weight:700}.klkLocationDurations input:checked+span{background:#803bb8;color:#fff}.klkLocationDurations input:focus-visible+span{outline:2px solid #573080}
+.klkLocationActions{display:flex;gap:8px;margin-top:15px}.klkLocationActions button{flex:1;margin:0!important;border-radius:25px!important;min-height:44px!important;background:#823bc0!important;color:white!important}.klkLocationActions button.secondary{background:#ebdafa!important;color:#63318b!important}
+#klkLiveShareBar:not([hidden]){display:flex;align-items:center;justify-content:space-between;gap:6px;padding:7px 12px;background:#eee0fc;color:#623090;font-size:12px;flex:none}#klkLiveShareBar button{width:auto!important;margin:0!important;padding:6px 12px!important;background:#8538c3!important;color:#fff;border-radius:18px}
+#chat.room-open .msg .klkSurprise{display:flex!important;align-items:center;gap:9px;min-width:0;width:100%!important;max-width:280px!important;text-align:left;padding:10px!important;border:1px solid #cfa4ef!important;border-radius:18px!important;background:radial-gradient(circle at 10% 50%,#bc75ed 0,transparent 40%),linear-gradient(135deg,#9c51db,#58218c 65%,#8d40d0)!important;color:#fff5d6!important;box-shadow:inset 0 1px 5px #fff4!important;opacity:1!important}
+#chat.room-open .msg .klkSurpriseGift{width:57px;height:57px;flex:0 0 57px;filter:drop-shadow(0 3px 3px #35125766)}.klkSurpriseGift svg{width:100%;height:100%}
+.klkSurpriseCopy{display:flex;flex-direction:column;gap:4px;min-width:0}.klkSurpriseCopy strong{font-size:14px;line-height:1.2;color:inherit}.klkSurpriseCopy small{font-size:11px;color:#fff;background:#ffffff25;border-radius:10px;padding:4px 7px;line-height:1.2}.klkSurpriseOpened{filter:saturate(.35)}
+#chat.room-open .msg.klkLocationMessage>p:empty{display:none}.klkLocationCard{display:grid;gap:4px;padding:6px;border-radius:14px;background:#f8f3ff;color:#542b7c;min-width:170px;max-width:250px;overflow:hidden}.klkLocationMapArt{height:64px;border-radius:10px;overflow:hidden}.klkLocationMapArt svg{height:100%;width:100%;display:block}.klkLocationCard strong{font-size:14px;padding-inline:4px}.klkLocationCard small{font-size:11px;color:#735c88;padding-inline:4px}.klkLocationCard a,.klkLocationCard button{display:block;text-align:center;background:#ead9fa!important;color:#67339a!important;border-radius:12px;padding:8px!important;margin:3px 0 0!important;font-size:12px!important;font-weight:700;text-decoration:none!important}.klkLocationCard button{border:0}
 </style>
 </body></html>
