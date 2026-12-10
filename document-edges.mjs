@@ -87,7 +87,8 @@ export function detectDocumentQuad(rgba,w,h){
   if(!best)return inner;
   const innerArea=area(inner),outerArea=area(best);
   const enclosed=inner.every(p=>best.every((a,i)=>cross(a,best[(i+1)%4],p)>=-.02));
-  if(enclosed&&outerArea>innerArea*1.15)return inner;
+  // A printed inner frame is not the paper edge. Preserve the larger credible outline.
+  if(enclosed&&outerArea>innerArea)return best;
  }
  return best;
 }
