@@ -186,7 +186,7 @@ public class ScreenProtectionPlugin extends Plugin {
             String content = call.getString("content");
             if (content == null || content.length() > 30 * 1024 * 1024) throw new IllegalArgumentException();
             org.json.JSONObject envelope = new org.json.JSONObject(content);
-            if (!"klk-e2ee-recovery-v1".equals(envelope.optString("format")) ||
+            if (!("klk-e2ee-recovery-v1".equals(envelope.optString("format")) || "klk-chat-archive-v1".equals(envelope.optString("format"))) ||
                 !"AES-256-GCM".equals(envelope.optString("cipher")) ||
                 envelope.optString("ciphertext").isEmpty()) throw new IllegalArgumentException();
             android.content.Intent intent = new android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT);
@@ -213,6 +213,40 @@ public class ScreenProtectionPlugin extends Plugin {
         } catch (Exception error) {
             call.reject("No se pudo guardar la copia cifrada.");
         }
+    }
+
+
+    @PluginMethod
+    public void saveArchivedAttachment(PluginCall call) {
+        try {
+            String encoded = call.getString("base64");
+            if (encoded == null || encoded.length() > 21 * 1024 * 1024) throw new IllegalArgumentException();
+            android.content.Intent intent = new android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT);
+            intent.addCategory(android.content.Intent.CATEGORY_OPENABLE);
+            intent.setType("application/octet-stream");
+            intent.putExtra(android.content.Intent.EXTRA_TITLE, call.getString("name", "archivo"));
+            startActivityForResult(call, intent, "archiveAttachmentResult");
+        } catch (Exception error) { call.reject("No se pudo preparar el archivo."); }
+    }
+
+    @com.getcapacitor.annotation.ActivityCallback
+    private void archiveAttachmentResult(PluginCall call, androidx.activity.result.ActivityResult result) {
+        if (call == null) return;
+        JSObject response = new JSObject();
+        if (result.getResultCode() != Activity.RESULT_OK || result.getData() == null || result.getData().getData() == null) {
+            response.put("saved", false); call.resolve(response); return;
+        }
+        byte[] bytes = null;
+        try {
+            bytes = android.util.Base64.decode(call.getString("base64"), android.util.Base64.DEFAULT);
+            if (bytes.length > 15 * 1024 * 1024) throw new IllegalArgumentException();
+            try (java.io.OutputStream out = getContext().getContentResolver().openOutputStream(result.getData().getData(), "w")) {
+                if (out == null) throw new java.io.IOException();
+                out.write(bytes);
+            }
+            response.put("saved", true); call.resolve(response);
+        } catch (Exception error) { call.reject("No se pudo guardar el archivo."); }
+        finally { if (bytes != null) java.util.Arrays.fill(bytes, (byte) 0); }
     }
 
 }
