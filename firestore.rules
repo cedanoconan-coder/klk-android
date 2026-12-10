@@ -462,6 +462,56 @@ service cloud.firestore {
           && request.resource.data.updatedBy == request.auth.uid;
         allow delete: if false;
       }
+      // Only the latest encrypted position is stored, without a public listing.
+      match /liveLocations/{messageId} {
+        function parentMessage() {
+          return getAfter(/databases/$(database)/documents/conversations/$(conversationId)/messages/$(messageId)).data;
+        }
+        function validFields(d) {
+          return d.keys().hasOnly(['uid','deviceId','createdAt','endsAt','updatedAt','active','sequence','encryptedContent'])
+            && d.keys().hasAll(['uid','deviceId','createdAt','endsAt','updatedAt','active','sequence','encryptedContent'])
+            && d.uid == request.auth.uid && d.deviceId is string && d.deviceId.size() <= 128
+            && d.createdAt is timestamp && d.endsAt is timestamp
+            && d.updatedAt == request.time && d.active is bool && d.sequence is int
+            && d.encryptedContent is map
+            && d.encryptedContent.keys().hasOnly(['protocol','room_id','event_type','content'])
+            && d.encryptedContent.protocol == 'klk-e2ee-v1'
+            && d.encryptedContent.event_type == 'm.room.encrypted'
+            && d.encryptedContent.room_id is string
+            && d.encryptedContent.content is map
+            && d.encryptedContent.content.algorithm == 'm.megolm.v1.aes-sha2'
+            && d.encryptedContent.content.ciphertext is string
+            && d.encryptedContent.content.ciphertext.size() <= 12000
+            && d.encryptedContent.content.sender_key is string;
+        }
+        allow get: if isConversationMember(conversationId)
+          && exists(/databases/$(database)/documents/conversations/$(conversationId)/messages/$(messageId));
+        allow list: if false;
+        allow create: if isConversationMember(conversationId)
+          && validFields(request.resource.data)
+          && parentMessage().uid == request.auth.uid
+          && parentMessage().type == 'encrypted'
+          && !parentMessage().keys().hasAny(['attachmentStoragePath'])
+          && parentMessage().deviceId == request.resource.data.deviceId
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.endsAt > request.time
+          && request.resource.data.endsAt <= request.time + duration.value(8, 'h')
+          && request.resource.data.active == true && request.resource.data.sequence == 0;
+        allow update: if isConversationMember(conversationId)
+          && resource.data.uid == request.auth.uid
+          && resource.data.active == true
+          && validFields(request.resource.data)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['updatedAt','active','sequence','encryptedContent'])
+          && (
+            (request.resource.data.active == true && request.time < resource.data.endsAt
+              && request.time >= resource.data.updatedAt + duration.value(10, 's')
+              && request.resource.data.sequence == resource.data.sequence + 1)
+            || (request.resource.data.active == false
+              && request.resource.data.sequence == resource.data.sequence
+              && request.resource.data.encryptedContent == resource.data.encryptedContent)
+          );
+        allow delete: if false;
+      }
       match /messages/{messageId} {
         allow read: if isConversationMember(conversationId);
         allow create: if (
