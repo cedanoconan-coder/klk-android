@@ -466,7 +466,7 @@
    $("callContacts").textContent="No se pudo cargar el directorio: "+error.message;
   });
   // The main chat list owns this query. Reuse its snapshot instead of listening twice.
-  callConversationPeople=new Map(window.klkCallConversationPeers||[]);
+  callConversationPeople=new Map(window.klkCallConversationOwner===currentUid?(window.klkCallConversationPeers||[]):[]);
   updateCallPeople();
  }
  function formatCallTime(value){
@@ -1033,7 +1033,7 @@
  // La pantalla de llamadas mantiene sus propias suscripciones a Firestore.
  window.klkRefreshCallContacts=()=>{
   if(!currentUid||window.auth?.currentUser?.uid!==currentUid)return;
-  callConversationPeople=new Map(window.klkCallConversationPeers||[]);
+  callConversationPeople=new Map(window.klkCallConversationOwner===currentUid?(window.klkCallConversationPeers||[]):[]);
   for(const person of (window.klkGetCallInviteContacts?.()||[])){
    if(callConversationPeople.has(person.uid))callConversationPeople.set(person.uid,{displayName:person.name,photoURL:person.photoURL,photoPath:person.photoPath});
   }
