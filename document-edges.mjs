@@ -1,3 +1,4 @@
+import {findPaperLines} from "./document-paper-lines.mjs?v=1";
 // Local document edge detection and perspective correction, no uploads or dependencies.
 const cross=(a,b,c)=>(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
@@ -71,7 +72,7 @@ export function detectDocumentQuad(rgba,w,h){
    const pts=[];for(let y=minY;y<=maxY;y++)if(rowMax[y]>=0){pts.push({x:rowMin[y],y});if(rowMin[y]!==rowMax[y])pts.push({x:rowMax[y],y});}
    const outline=hull(pts),q=quadFromHull(outline);if(!q)continue;
    const a=area(q),fraction=a/n,fill=tail/a;
-   if(fraction<.10||fraction>.94||fill<.50||fill>1.15)continue;
+   if(fraction<.10||fraction>.88||fill<.50||fill>1.15)continue;
    const normalized=q.map(p=>({x:p.x/(w-1),y:p.y/(h-1)}));if(!validQuad(normalized))continue;
    const lens=q.map((p,i)=>dist(p,q[(i+1)%4]));
    if(Math.min(...lens)<Math.min(w,h)*.16||Math.max(lens[0],lens[2])/Math.min(lens[0],lens[2])>2.2||Math.max(lens[1],lens[3])/Math.min(lens[1],lens[3])>2.2)continue;
@@ -79,6 +80,14 @@ export function detectDocumentQuad(rgba,w,h){
    const score=fraction*Math.min(1,fill)*Math.min(2,evidence/25);
    if(score>bestScore){bestScore=score;best=normalized;}
   }
+ }
+ const inner=findPaperLines(g,w,h);
+ if(validQuad(inner)){
+  // Prefer a clear printed page nested in a substantially larger outline.
+  if(!best)return inner;
+  const innerArea=area(inner),outerArea=area(best);
+  const enclosed=inner.every(p=>best.every((a,i)=>cross(a,best[(i+1)%4],p)>=-.02));
+  if(enclosed&&outerArea>innerArea*1.35)return inner;
  }
  return best;
 }

@@ -29,3 +29,19 @@ test("rectification preserves full-frame dimensions and removes surrounding pixe
  assert.ok(out.width<w&&out.height<h);assert.equal(out.data[0],235);
  const all=rectifyDocument(src,w,h,fullQuad());assert.equal(all.width,w);assert.equal(all.height,h);
 });
+
+test("printed document on pale fabric is framed inside the image",()=>{
+ const w=270,h=360,rgba=new Uint8ClampedArray(w*h*4);
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+  let v=175+Math.round(18*Math.sin((x+y*.45)/17));
+  if(x>=57&&x<=220&&y>=42&&y<=277){
+   v=194+Math.round(8*Math.sin(y/25));
+   if((x>=62&&x<=65||x>=212&&x<=215)&&y>=48&&y<=270||(y>=48&&y<=51||y>=268&&y<=270)&&x>=62&&x<=215)v=45;
+   if(y>64&&y<255&&y%12<3&&x>73&&x<204&&x%19<15)v=75;
+  }
+  const i=(y*w+x)*4;rgba[i]=rgba[i+1]=rgba[i+2]=v;rgba[i+3]=255;
+ }
+ const q=detectDocumentQuad(rgba,w,h);assert.ok(validQuad(q));
+ assert.ok(q[0].x>.12&&q[0].x<.29&&q[0].y<.20);
+ assert.ok(q[2].x>.72&&q[2].x<.90&&q[2].y>.67&&q[2].y<.87);
+});
