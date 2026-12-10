@@ -997,6 +997,30 @@ service cloud.firestore {
       allow read, update, delete: if false;
     }
 
+    // Private support: one active request per account. Staff review using trusted
+    // Admin SDK / Firebase console, never an ordinary client or a public directory.
+    match /supportTickets/{uid} {
+      function owner() { return signedIn() && request.auth.uid == uid; }
+      function validNewTicket() {
+        let d = request.resource.data;
+        return d.keys().hasOnly(['reference','category','message','status','createdAt'])
+          && d.keys().hasAll(['reference','category','message','status','createdAt'])
+          && d.reference is string && d.reference.matches('KLK-[A-F0-9]{24}')
+          && d.category in ['account','messages','calls','states','privacy','suggestion','other']
+          && d.message is string && d.message.size() >= 10 && d.message.size() <= 1500
+          && d.status == 'open' && d.createdAt == request.time;
+      }
+      allow get: if owner();
+      allow list: if false;
+      allow create: if owner() && validNewTicket();
+      allow update: if owner() && resource.data.status == 'closed'
+        && resource.data.createdAt is timestamp
+        && request.time >= resource.data.createdAt + duration.value(1, 'h')
+        && request.resource.data.reference != resource.data.reference
+        && validNewTicket();
+      allow delete: if false;
+    }
+
     // The legacy global /messages collection is intentionally inaccessible.
     match /messages/{messageId} {
       allow read, write: if false;
