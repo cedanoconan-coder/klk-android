@@ -15,3 +15,41 @@ test("excludes temporary, deleted, once, legacy, cross-room",()=>{
  assert(eligible({...d,attachmentStoragePath:"dm/"+cid+"/file"},uid,cid));
 });
 test("base64 chunk boundaries",()=>{const x=crypto.getRandomValues(new Uint8Array(49153));assert.deepEqual(un64(b64(x),x.length),x);});
+
+
+import {readFileSync} from "node:fs";
+
+test("private archive closes even if backgrounded during asynchronous opening",async()=>{
+ const nodes=new Map(),listeners=new Map();
+ const element=()=>({value:"",hidden:true,children:[],files:[],replaceChildren(...children){this.children=children;},append(...children){this.children.push(...children);},addEventListener(){}});
+ const get=id=>{if(!nodes.has(id))nodes.set(id,element());return nodes.get(id);};
+ const document={hidden:false,getElementById:get,createElement:element,addEventListener:(name,handler)=>listeners.set(name,handler)};
+ let onAuth;
+ const window={auth:{currentUser:{uid},onAuthStateChanged(fn){onAuth=fn;}}};
+ let release,readStarted;
+ const started=new Promise(resolve=>{readStarted=resolve;});
+ const data={chatName:"Private",messages:[]};
+ const pending=new Promise(resolve=>{release=resolve;});
+ const source=readFileSync(new URL("../klk-chat-archive.js",import.meta.url),"utf8");
+ const original='const mod=()=>import("./klk-chat-archive.mjs");';
+ assert(source.includes(original));
+ const injected=source.replace(original,"const mod=()=>Promise.resolve(archiveModule);");
+ new Function("document","window","getComputedStyle","MutationObserver","Option","archiveModule",injected)(
+  document,window,()=>({display:"none"}),class{observe(){}},class{}, {MAX_FILE:1000,unseal:async()=>data});
+ const file=get("klkArchiveFile"),secret=get("klkRecoverySecret"),view=get("klkArchiveView");
+ file.files=[{size:10,text:()=>{readStarted();return pending;}}];secret.value=phrase;
+ const opening=get("klkArchiveOpen").onclick();
+ await started;
+ document.hidden=true;listeners.get("visibilitychange")();
+ document.hidden=false;listeners.get("visibilitychange")();
+ release("encrypted");
+ await opening;
+ assert.equal(view.hidden,true);assert.equal(view.children.length,0);assert.equal(secret.value,"");
+ file.files=[{size:10,text:async()=>"encrypted"}];secret.value=phrase;
+ await get("klkArchiveOpen").onclick();
+ assert.equal(view.hidden,false);
+ document.hidden=true;listeners.get("visibilitychange")();
+ assert.equal(view.hidden,true);assert.equal(view.children.length,0);
+ document.hidden=false;secret.value=phrase;get("klkRecoveryConfirm").value=phrase;onAuth();
+ assert.equal(secret.value,"");assert.equal(get("klkRecoveryConfirm").value,"");
+});
