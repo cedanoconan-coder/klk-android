@@ -21,8 +21,8 @@ export function outboxRecordKey(uid,conversationId,messageId){
  return JSON.stringify([uid,conversationId,messageId]);
 }
 export function encryptedOutboxRecord(value){
- requireValid(exactKeys(value,["uid","conversationId","messageId","deviceId","blob","encryptedContent","createdAt","uploadedPath"]),"Campos no admitidos en la cola cifrada.");
- const {uid,conversationId,messageId,deviceId,blob,encryptedContent,createdAt,uploadedPath=null}=value;
+ requireValid(exactKeys(value,["uid","conversationId","messageId","deviceId","blob","encryptedContent","createdAt","uploadedPath","publishing"]),"Campos no admitidos en la cola cifrada.");
+ const {uid,conversationId,messageId,deviceId,blob,encryptedContent,createdAt,uploadedPath=null,publishing=false}=value;
  const key=outboxRecordKey(uid,conversationId,messageId),scope=outboxScopeKey(uid,conversationId);
  requireValid(id(deviceId,128),"Dispositivo inválido.");
  requireValid(blob instanceof Blob&&blob.type==="application/octet-stream"&&blob.size>=17&&blob.size<=MAX_BYTES,"Adjunto cifrado inválido.");
@@ -30,12 +30,13 @@ export function encryptedOutboxRecord(value){
  requireValid(exactKeys(encryptedContent,["protocol","room_id","event_type","content"])&&encryptedContent.protocol==="klk-e2ee-v1"&&encryptedContent.event_type==="m.room.encrypted"&&text(encryptedContent.room_id,512),"Sobre cifrado inválido.");
  const c=encryptedContent.content;
  requireValid(exactKeys(c,["algorithm","ciphertext","sender_key","session_id","device_id"])&&c.algorithm==="m.megolm.v1.aes-sha2"&&text(c.ciphertext,12000)&&text(c.sender_key,512)&&text(c.session_id,512)&&(!("device_id" in c)||text(c.device_id,128)),"Contenido Megolm inválido.");
- requireValid(uploadedPath===null||(text(uploadedPath,1024)&&!uploadedPath.startsWith("once/")&&!uploadedPath.includes("://")&&!uploadedPath.includes("?")&&!uploadedPath.includes("#")&&!uploadedPath.split("/").includes("..")),"Ruta no admitida en la cola normal.");
+ requireValid(uploadedPath===null||(text(uploadedPath,512)&&uploadedPath.startsWith("dm/"+conversationId+"/"+uid+"/")&&/^[A-Za-z0-9-]{16,64}\.[a-z0-9]{1,8}$/i.test(uploadedPath.split("/")[3]||"")&&uploadedPath.split("/").length===4),"Ruta no admitida en la cola normal.");
+ requireValid(typeof publishing==="boolean"&&(!publishing||uploadedPath!==null),"Estado de publicación inválido.");
  // Explicit construction, never copy arbitrary metadata. This validates the shape,
  // not cryptographic authenticity: only call with the trusted encryption engine output.
  return {key,scope,uid,conversationId,messageId,deviceId,blob,
   encryptedContent:{protocol:encryptedContent.protocol,room_id:encryptedContent.room_id,event_type:encryptedContent.event_type,content:{algorithm:c.algorithm,ciphertext:c.ciphertext,sender_key:c.sender_key,session_id:c.session_id,...("device_id" in c?{device_id:c.device_id}:{})}},
-  createdAt,uploadedPath};
+  createdAt,uploadedPath,publishing};
 }
 function requestResult(request){
  return new Promise((resolve,reject)=>{request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error||Error("No se pudo acceder a la cola local."));});
@@ -93,6 +94,16 @@ export function createEncryptedMediaOutbox(indexedDB=globalThis.indexedDB){
     const {key:_,scope:__,...value}=r;
     const next=encryptedOutboxRecord({...value,uploadedPath:path});
     requireValid(next.uploadedPath!==null,"Falta la ruta del archivo subido.");
+    await requestResult(store.put(next));return true;
+   });
+  },
+  async markPublishing(uid,conversationId,messageId,deviceId){
+   const key=outboxRecordKey(uid,conversationId,messageId);
+   return transact("readwrite",async store=>{
+    const r=await requestResult(store.get(key));
+    if(!r||r.deviceId!==deviceId||!r.uploadedPath||r.publishing)return false;
+    const {key:_,scope:__,...value}=r;
+    const next=encryptedOutboxRecord({...value,publishing:true});
     await requestResult(store.put(next));return true;
    });
   },
