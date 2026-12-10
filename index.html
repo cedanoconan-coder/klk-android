@@ -3553,6 +3553,37 @@ function klkCreateVoicePlayer(url,uid,conversationId,durationHint){
       const speeds=[0.5,1,1.5,2];let speedIndex=1;speed.addEventListener("click",()=>{speedIndex=(speedIndex+1)%speeds.length;audio.playbackRate=speeds[speedIndex];speed.textContent=speeds[speedIndex]+"×";speed.setAttribute("aria-label","Velocidad de reproducción: "+speeds[speedIndex]+" veces");});
       player.append(play,main,speed);layout.append(avatar,player,audio);updateProgress();return layout;
 }
+async function klkHandleNativePdf(event,url,name,save){
+ const cap=window.Capacitor;
+ if(cap?.getPlatform?.()!=="android"||!cap.isNativePlatform?.())return;
+ event.preventDefault();event.stopPropagation();
+ const control=event.currentTarget;
+ if(control.dataset.pdfBusy==="true")return;
+ control.dataset.pdfBusy="true";control.setAttribute("aria-busy","true");
+ try{
+  const plugin=klkOnceScreenPlugin();
+  if(!plugin)throw Error("Actualiza KLK Familia para abrir documentos.");
+  const response=await fetch(url,{credentials:"omit"});
+  if(!response.ok)throw Error("No se pudo recuperar el documento.");
+  const blob=await response.blob();
+  if(blob.size>20*1024*1024)throw Error("El documento supera 20 MB.");
+  const signature=await blob.slice(0,5).text();
+  if(signature!=="%PDF-")throw Error("El contenido no es un PDF válido.");
+  const base64=await new Promise((resolve,reject)=>{
+   const reader=new FileReader();
+   reader.onload=()=>resolve(String(reader.result).split(",")[1]);
+   reader.onerror=()=>reject(Error("No se pudo leer el documento."));
+   reader.readAsDataURL(blob);
+  });
+  const filename=String(name||"Documento.pdf").replace(/[\\/\u0000-\u001f]/g,"_");
+  if(save)await plugin.savePdf({base64,name:filename});
+  else await plugin.openPdf({base64,name:filename});
+ }catch(error){
+  const message=String(error?.message||"");
+  const detail=/not implemented|unimplemented|not available/i.test(message)?"Actualiza la APK de KLK Familia.":message;
+  window.alert("No se pudo "+(save?"guardar":"abrir")+" el PDF. "+detail);
+ }finally{delete control.dataset.pdfBusy;control.removeAttribute("aria-busy");}
+}
 function klkCreateFileCard(data,url){
  const name=String(data.fileName||"Documento"),mime=String(data.mimeType||"").toLowerCase();
  const extension=(name.match(/\.([a-z0-9]{1,8})$/i)?.[1]||"").toUpperCase();
@@ -3569,7 +3600,7 @@ function klkCreateFileCard(data,url){
  const actions=document.createElement("div");actions.className="klkFileActions";
  if(url){
   const open=document.createElement("a");open.className="klkFileOpen";open.href=url;open.target="_blank";open.rel="noopener noreferrer";open.textContent="Abrir";open.setAttribute("aria-label","Abrir "+name);
-  const save=document.createElement("a");save.className="klkFileSave";save.href=url;save.download=name;save.setAttribute("aria-label","Guardar "+name);save.title="Guardar archivo";save.textContent="↓";actions.append(open,save);
+  const save=document.createElement("a");save.className="klkFileSave";save.href=url;save.download=name;save.setAttribute("aria-label","Guardar "+name);save.title="Guardar archivo";save.textContent="↓";if(kind==="pdf"){open.addEventListener("click",event=>void klkHandleNativePdf(event,url,name,false));save.addEventListener("click",event=>void klkHandleNativePdf(event,url,name,true));}actions.append(open,save);
  }else{const pending=document.createElement("span");pending.className="klkFilePending";pending.textContent="◷";pending.setAttribute("aria-label","Archivo pendiente");actions.append(pending);}
  card.append(icon,details,actions);return card;
 }
