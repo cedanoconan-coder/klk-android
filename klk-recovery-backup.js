@@ -120,5 +120,6 @@
  driveSave.onclick=run(async uid=>{const password=pass(true),token=await accessToken(uid);status("Cifrando y guardando en Drive…");await driveUpload(uid,token,await exportKeys(uid,password));});
  driveList.onclick=run(async uid=>{const token=await accessToken(uid);await driveFind(uid,token);},{clear:false});
  driveRestore.onclick=run(async uid=>{const id=versions.value,password=pass(false);if(!id)throw Error("Selecciona una copia.");const token=await accessToken(uid);await importKeys(uid,password,await driveDownload(uid,token,id));});
+ window.klkScheduledRecovery={authorize:accessToken,hasToken:uid=>!!driveToken&&driveOwner===uid&&Date.now()<driveExpires,export:exportKeys,upload:async(uid,raw)=>{if(!driveToken||driveOwner!==uid||Date.now()>=driveExpires)throw Error("Autoriza nuevamente Google Drive.");await driveUpload(uid,driveToken,raw);}};
  sync();
 })();

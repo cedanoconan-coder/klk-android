@@ -249,4 +249,65 @@ public class ScreenProtectionPlugin extends Plugin {
         finally { if (bytes != null) java.util.Arrays.fill(bytes, (byte) 0); }
     }
 
+
+    @PluginMethod
+    public void chooseBackupFolder(PluginCall call) {
+        android.content.Intent intent = new android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT_TREE);
+        intent.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION |
+            android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION |
+            android.content.Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION |
+            android.content.Intent.FLAG_GRANT_PREFIX_URI_PERMISSION);
+        try { startActivityForResult(call, intent, "backupFolderResult"); }
+        catch (Exception error) { call.reject("No se pudo abrir el selector de carpetas."); }
+    }
+
+    @com.getcapacitor.annotation.ActivityCallback
+    private void backupFolderResult(PluginCall call, androidx.activity.result.ActivityResult result) {
+        if (call == null) return;
+        JSObject response = new JSObject();
+        if (result.getResultCode() != Activity.RESULT_OK || result.getData() == null || result.getData().getData() == null) {
+            response.put("selected", false); call.resolve(response); return;
+        }
+        try {
+            android.net.Uri uri = result.getData().getData();
+            int flags = result.getData().getFlags() & (android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION | android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            if ((flags & android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION) == 0) throw new IllegalArgumentException();
+            getContext().getContentResolver().takePersistableUriPermission(uri, flags);
+            response.put("selected", true); response.put("uri", uri.toString());
+            call.resolve(response);
+        } catch (Exception error) { call.reject("La carpeta no admite acceso persistente de escritura."); }
+    }
+
+    @PluginMethod
+    public void writeScheduledBackup(PluginCall call) {
+        android.net.Uri created = null;
+        android.content.ContentResolver resolver = getContext().getContentResolver();
+        try {
+            String raw = call.getString("content"), name = call.getString("name"), folder = call.getString("folder");
+            if (raw == null || raw.length() > 30 * 1024 * 1024 || name == null ||
+                !name.matches("klk-(claves|chat)-[A-Za-z0-9-]+\\.json") || folder == null) throw new IllegalArgumentException();
+            org.json.JSONObject e = new org.json.JSONObject(raw);
+            if (!("klk-e2ee-recovery-v1".equals(e.optString("format")) || "klk-chat-archive-v1".equals(e.optString("format"))) ||
+                !"AES-256-GCM".equals(e.optString("cipher")) || e.optString("ciphertext").isEmpty()) throw new IllegalArgumentException();
+            android.net.Uri tree = android.net.Uri.parse(folder);
+            boolean allowed = false;
+            for (android.content.UriPermission permission : resolver.getPersistedUriPermissions()) {
+                if (permission.getUri().equals(tree) && permission.isWritePermission()) { allowed = true; break; }
+            }
+            if (!allowed || !android.provider.DocumentsContract.isTreeUri(tree)) throw new IllegalArgumentException("Carpeta no autorizada.");
+            android.net.Uri parent = android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, android.provider.DocumentsContract.getTreeDocumentId(tree));
+            created = android.provider.DocumentsContract.createDocument(resolver, parent, "application/json", name);
+            if (created == null) throw new java.io.IOException();
+            try (java.io.OutputStream out = resolver.openOutputStream(created, "w")) {
+                if (out == null) throw new java.io.IOException();
+                out.write(raw.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                out.flush();
+            }
+            JSObject response = new JSObject(); response.put("saved", true); call.resolve(response);
+        } catch (Exception error) {
+            if (created != null) try { android.provider.DocumentsContract.deleteDocument(resolver, created); } catch (Exception ignored) {}
+            call.reject("No se pudo guardar la copia automática. Revisa el permiso y el espacio de la carpeta.");
+        }
+    }
+
 }
