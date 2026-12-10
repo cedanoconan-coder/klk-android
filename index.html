@@ -3556,11 +3556,11 @@ function klkCreateVoicePlayer(url,uid,conversationId,durationHint){
       player.append(play,main,speed);layout.append(avatar,player,audio);updateProgress();return layout;
 }
 function klkShowPendingMedia(id,conversationId,uid,file,type,duration){
- if(type!=="audio"&&type!=="image")return null;
+ if(!["audio","image","file"].includes(type))return null;
  const url=URL.createObjectURL(file),node=document.createElement("div");node.className="msg mine";node.dataset.localPendingMessage="true";
- const media=document.createElement(type==="image"?"img":"audio");
- media.src=url;if(type==="image"){media.alt="Foto compartida";media.style.maxWidth="100%";}else{media.controls=true;media.preload="none";media.style.maxWidth="100%";}
- if(type==="audio"){media.removeAttribute("src");node.appendChild(klkCreateVoicePlayer(url,uid,conversationId,duration));}else node.appendChild(media);
+ if(type==="file"){const name=document.createElement("div");name.textContent="📄 "+(file.name||"Documento");name.style.cssText="font-size:14px;overflow-wrap:anywhere";node.appendChild(name);}
+ else if(type==="audio")node.appendChild(klkCreateVoicePlayer(url,uid,conversationId,duration));
+ else{const media=document.createElement("img");media.src=url;media.alt="Foto compartida";media.style.maxWidth="100%";node.appendChild(media);}
  const meta=document.createElement("div");meta.className="messageMeta";
  const time=document.createElement("time");time.textContent=formatMessageTime(new Date());
  const tick=document.createElement("span");tick.className="messageTick";tick.textContent="◷";tick.setAttribute("aria-label","Pendiente");
@@ -3573,7 +3573,8 @@ window.klkDecryptedMessageCache=window.klkDecryptedMessageCache||new Map();
 function klkHistoryWithTimeout(promise,ms){
  let timer;return Promise.race([promise,new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error("Tiempo de carga agotado")),ms);})]).finally(()=>clearTimeout(timer));
 }
-function loadMessages() {
+function loadMessages(retryAttempt=0) {
+ retryAttempt=Number.isInteger(retryAttempt)?retryAttempt:0;
  const loadEpoch=++klkMessagesLoadEpoch;++messagesRenderGeneration;
  if (messagesLoadingTimeout) clearTimeout(messagesLoadingTimeout);
  window.klkNotificationsReady = false;
@@ -3675,7 +3676,7 @@ function loadMessages() {
    catch(error){console.warn("No se pudo preparar automáticamente el chat cifrado:",error);}
   }
   if(activeConversationId!==conversationId||renderGeneration!==messagesRenderGeneration)return;
-  let encryptionNoticeShown=false;
+  let pendingEncryptedCount=0;
   const decryptFailureNotices=new Set();
   const orderedDocs=visibleDocs.filter(d=>!reusedIds.has(d.id)).reverse();
   for (const doc of orderedDocs) {
@@ -3704,8 +3705,8 @@ function loadMessages() {
    }
    if(data.type==="encrypted"&&!reusedDecrypted){
     const engine=window.klkE2EECryptoEngine;
-    if(!encryptedDeviceSetCurrent){const locked=document.createElement("div");locked.className="msg";locked.textContent="🔒 Mensaje cifrado pendiente";const retry=document.createElement("button");retry.type="button";retry.textContent="Reintentar";retry.onclick=loadMessages;locked.append(retry);renderedMessages.appendChild(locked);continue;}
-    if(!engine){const locked=document.createElement("div");locked.className="msg";locked.textContent="🔒 Mensaje cifrado. Desbloquea la clave local para leerlo."; renderedMessages.appendChild(locked);continue;}
+    if(!encryptedDeviceSetCurrent){pendingEncryptedCount++;continue;}
+    if(!engine){pendingEncryptedCount++;continue;}
     try{
      const scope={scopeType:"dm",scopeId:conversationId};
      const rawEncryptedContent=data.encryptedContent?.content;
@@ -3756,9 +3757,7 @@ function loadMessages() {
      console.warn("Fallo E2EE al abrir mensaje cifrado:",{stage,message:detail,error});
      {
       decryptFailureNotices.add(failureKey);
-      const locked=document.createElement("div");locked.className="msg";
-      locked.textContent="🔒 No se pudo abrir este mensaje. ";const retry=document.createElement("button");retry.type="button";retry.textContent="Reintentar";retry.onclick=loadMessages;locked.append(retry);
-      renderedMessages.appendChild(locked);
+       pendingEncryptedCount++;
      }
      continue;
     }
@@ -3895,6 +3894,14 @@ const meta=document.createElement("div");meta.className="messageMeta";
   clearTimeout(loadingHint);clearTimeout(messagesLoadingTimeout);messagesLoadingTimeout=null;
   klkRestorePendingMedia(conversationId);
   window.klkMessageRecords=nextRecords;lastRenderedFingerprint=renderFingerprint;inFlightFingerprint=null;
+  if(pendingEncryptedCount){
+   const notice=document.createElement("div");notice.dataset.klkEncryptedPending="true";notice.setAttribute("role","status");
+   notice.style.cssText="align-self:center;max-width:90%;margin:6px auto;padding:6px 10px;border-radius:12px;background:var(--surface,#eee);color:var(--text,#222);font-size:12px;text-align:center;display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:center";
+   const label=document.createElement("span");label.textContent="🔒 "+pendingEncryptedCount+(pendingEncryptedCount===1?" mensaje pendiente de abrir":" mensajes pendientes de abrir");
+   const retry=document.createElement("button");retry.type="button";retry.textContent="Reintentar";retry.style.cssText="width:auto;min-height:0;padding:3px 7px;font-size:12px;border-radius:8px";retry.onclick=()=>loadMessages(0);
+   notice.append(label,retry);pane.append(notice);
+   if(retryAttempt<2)setTimeout(()=>{if(current()&&pane.contains(notice))loadMessages(retryAttempt+1);},3000*(retryAttempt+1));
+  }
   for(const ref of readReceipts)void ref.update({readBy:firebase.firestore.FieldValue.arrayUnion(auth.currentUser.uid)}).catch(error=>console.warn("No se pudo guardar la confirmación de lectura:",error));
   renderedMessagesConversationId = conversationId;
   // Mantener visible el mensaje más reciente al entrar y al actualizar el chat.
@@ -4246,7 +4253,7 @@ async function uploadMedia(file, type, durationSeconds = null, options = {}) {
  if (sending) throw new Error("Espera a que termine el envío anterior.");
  const conversationId=activeConversationId;
  const isSticker=options&&options.isSticker===true;
- const viewOnce=!isSticker&&klkViewOnceForConversation===conversationId;klkSetViewOnce(false);
+ const viewOnce=!isSticker&&!options.forceNormal&&klkViewOnceForConversation===conversationId;klkSetViewOnce(false);
  const detectedMime=getMediaMimeType(file);
  if(viewOnce&&!/^(image|audio|video)\//i.test(detectedMime)){$("chatStatus").textContent="La vista única admite fotos, videos y audio. Envía otros documentos en modo normal.";return;}
  if(viewOnce){try{const ready=await klkViewOnceRequest(user,{action:"view-once-capability"});const data=await ready.json().catch(()=>({}));if(!ready.ok||data.viewOnce!==true)throw Error("La vista única aún no está disponible en el servidor. No se envió el archivo.");if(auth.currentUser?.uid!==user.uid||activeConversationId!==conversationId||sending)throw Error("El chat cambió o hay otro envío en curso.");}catch(error){$("chatStatus").textContent=error.message||"No se pudo comprobar la vista única.";return;}}
@@ -4782,7 +4789,7 @@ function klkConfirmDeleteStatus(){
 })();
 </script>
 
-<script src="./chat-camera.js?v=240"></script>
+<script src="./chat-camera.js?v=241"></script>
 <script src="./calls.js?v=241"></script>
 <script src="./group-calls.js?v=198" defer></script>
 <script>
