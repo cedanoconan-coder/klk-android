@@ -57,17 +57,17 @@ export function detectDocumentQuad(rgba,w,h){
    if(seen[seed]||!inside(seed))continue;
    let head=0,tail=1;queue[0]=seed;seen[seed]=1;
    let minX=w,maxX=0,minY=h,maxY=0;
-   const rowMin=new Int32Array(h).fill(w),rowMax=new Int32Array(h).fill(-1);
    while(head<tail){
     const i=queue[head++],x=i%w,y=(i/w)|0;
     if(x<minX)minX=x;if(x>maxX)maxX=x;if(y<minY)minY=y;if(y>maxY)maxY=y;
-    if(x<rowMin[y])rowMin[y]=x;if(x>rowMax[y])rowMax[y]=x;
     const visit=j=>{if(!seen[j]&&inside(j)){seen[j]=1;queue[tail++]=j;}};
     if(x)visit(i-1);if(x<w-1)visit(i+1);if(y)visit(i-w);if(y<h-1)visit(i+w);
    }
    if(tail<n*.07||maxX-minX<w*.20||maxY-minY<h*.20)continue;
    // Complete outline required: avoid cropping a page cut off by the photo.
    if(minX<=1||minY<=1||maxX>=w-2||maxY>=h-2)continue;
+   const rowMin=new Int32Array(h).fill(w),rowMax=new Int32Array(h).fill(-1);
+   for(let j=0;j<tail;j++){const i=queue[j],x=i%w,y=(i/w)|0;if(x<rowMin[y])rowMin[y]=x;if(x>rowMax[y])rowMax[y]=x;}
    const pts=[];for(let y=minY;y<=maxY;y++)if(rowMax[y]>=0){pts.push({x:rowMin[y],y});if(rowMin[y]!==rowMax[y])pts.push({x:rowMax[y],y});}
    const outline=hull(pts),q=quadFromHull(outline);if(!q)continue;
    const a=area(q),fraction=a/n,fill=tail/a;
