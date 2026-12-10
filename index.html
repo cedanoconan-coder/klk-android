@@ -2656,18 +2656,16 @@ function klkInvalidateDmDeviceSetCode(conversationId) {
  const suffix="|"+conversationId;
  for(const key of klkDmDeviceSetCodeCache.keys())if(key.endsWith(suffix))klkDmDeviceSetCodeCache.delete(key);
 }
-async function klkPrepareDmE2EE(conversationId) {
+async function klkPrepareDmE2EE(conversationId,{syncInbox=true,allowInboxFailure=false}={}) {
  const user=auth&&auth.currentUser;
  if(!user)throw new Error("Inicia sesión para cifrar el mensaje.");
  const engine=await window.klkEnsureE2EEEngine();
  const scope={scopeType:"dm",scopeId:conversationId};
- const [conversation]=await Promise.all([
-  db.collection("conversations").doc(conversationId).get(),
-  engine.processToDeviceInbox({scope})
- ]);
+ const conversation=await db.collection("conversations").doc(conversationId).get();
  if(!conversation.exists)throw new Error("No se encontró la conversación.");
  const members=conversation.data().members;
- if(!Array.isArray(members)||members.length!==2||!members.includes(user.uid))throw new Error("La lista de participantes no es válida.");
+ if(!Array.isArray(members)||members.length!==2||!members.includes(user.uid)||auth.currentUser?.uid!==user.uid)throw new Error("La lista de participantes no es válida.");
+ if(syncInbox){try{await engine.processToDeviceInbox({scope});}catch(error){if(!allowInboxFailure)throw error;console.warn("KLK: sincronización de claves no disponible; se intentará abrir con las claves locales.",error);}}
  // Device keys and message encryption are automatic. The safety-code comparison
  // remains optional for users who want to authenticate the contact's identity.
  const security={members:[...members].sort(),state:"automatic",identityVerified:false};
@@ -3672,7 +3670,7 @@ function loadMessages(retryAttempt=0) {
   const hasEncryptedDocs=visibleDocs.some(doc=>!reusedIds.has(doc.id)&&doc.data().type==="encrypted");
   let encryptedDeviceSetCurrent=false;
   if(hasEncryptedDocs){
-   try{await klkHistoryWithTimeout(klkPrepareDmE2EE(conversationId),12000);encryptedDeviceSetCurrent=true;}
+   try{await klkHistoryWithTimeout(klkPrepareDmE2EE(conversationId,{allowInboxFailure:true}),30000);encryptedDeviceSetCurrent=true;}
    catch(error){console.warn("No se pudo preparar automáticamente el chat cifrado:",error);}
   }
   if(activeConversationId!==conversationId||renderGeneration!==messagesRenderGeneration)return;
@@ -4253,9 +4251,9 @@ async function uploadMedia(file, type, durationSeconds = null, options = {}) {
  if (sending) throw new Error("Espera a que termine el envío anterior.");
  const conversationId=activeConversationId;
  const isSticker=options&&options.isSticker===true;
- const viewOnce=!isSticker&&!options.forceNormal&&klkViewOnceForConversation===conversationId;klkSetViewOnce(false);
+ const viewOnce=!isSticker&&klkViewOnceForConversation===conversationId;klkSetViewOnce(false);
  const detectedMime=getMediaMimeType(file);
- if(viewOnce&&!/^(image|audio|video)\//i.test(detectedMime)){$("chatStatus").textContent="La vista única admite fotos, videos y audio. Envía otros documentos en modo normal.";return;}
+ if(viewOnce&&!/^(image|audio|video)\//i.test(detectedMime)){const message="La vista única admite fotos, videos y audio. Envía otros documentos en modo normal."; $("chatStatus").textContent=message;throw new Error(message);}
  if(viewOnce){try{const ready=await klkViewOnceRequest(user,{action:"view-once-capability"});const data=await ready.json().catch(()=>({}));if(!ready.ok||data.viewOnce!==true)throw Error("La vista única aún no está disponible en el servidor. No se envió el archivo.");if(auth.currentUser?.uid!==user.uid||activeConversationId!==conversationId||sending)throw Error("El chat cambió o hay otro envío en curso.");}catch(error){$("chatStatus").textContent=error.message||"No se pudo comprobar la vista única.";return;}}
  const normalizedFile=file.type===detectedMime?file:new File([file],file.name||"archivo",{type:detectedMime,lastModified:file.lastModified||Date.now()});
  const isVideo = type === "file" && detectedMime.startsWith("video/");
@@ -4269,7 +4267,7 @@ async function uploadMedia(file, type, durationSeconds = null, options = {}) {
  syncComposerMode(); $("pickPhoto").disabled = true; $("takePhoto").disabled = true; $("recordAudio").disabled = true; $("sendAudio").disabled = true;
  try {
   if(pending)await new Promise(resolve=>{const timer=setTimeout(resolve,50);requestAnimationFrame(()=>{clearTimeout(timer);setTimeout(resolve,0);});});
-  let [uploadFile,{security,engine},idToken] = await Promise.all([type === "image" && !isSticker ? compressImage(normalizedFile) : normalizedFile,klkPrepareDmE2EE(conversationId),user.getIdToken()]);
+  let [uploadFile,{security,engine},idToken] = await Promise.all([type === "image" && !isSticker && !options.documentScan ? compressImage(normalizedFile) : normalizedFile,klkPrepareDmE2EE(conversationId,{syncInbox:false}),user.getIdToken()]);
   const maxBytes = type === "image" ? 10 * 1024 * 1024 : 20 * 1024 * 1024;
   if (uploadFile.size > maxBytes) throw new Error(type === "image" ? "La foto pesa más de 10 MB incluso después de optimizarla." : type === "file" ? (isVideo?"El video no puede superar 20 MB.":"El archivo no puede superar 20 MB.") : "El audio no puede superar 20 MB.");
   if(auth.currentUser?.uid!==user.uid)throw new Error("La sesión cambió durante el envío.");
