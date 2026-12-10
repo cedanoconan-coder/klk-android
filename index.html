@@ -2195,7 +2195,7 @@ function klkRememberRoomView(){
 function klkRestoreRoomView(id){
  const v=klkRoomViews.get(id);klkRoomViews.delete(id);
  if(!v||v.uid!==auth?.currentUser?.uid||Date.now()-v.at>KLK_ROOM_VIEW_TTL||[...v.records.values()].some(r=>r.data?.localMediaUrl&&!klkEncryptedMediaObjectUrls.has(r.data.localMediaUrl)))return false;
- const pane=document.getElementById("messages");pane.replaceChildren(...v.nodes);window.klkMessageRecords=v.records;renderedMessagesConversationId=id;klkKeepLatest();klkScheduleLatest();return true;
+ const pane=document.getElementById("messages");pane.replaceChildren(...v.nodes);window.klkMessageRecords=v.records;renderedMessagesConversationId=id;klkSyncMessageDates();klkKeepLatest();klkScheduleLatest();return true;
 }
 let klkActivityUnsubscribe=null,klkActivityTimeout=null,klkLastActivitySent=0,klkPresenceInterval=null,klkPeerActivityState=null,klkPresenceError=false;setInterval(()=>{if(activeConversationId&&document.visibilityState==="visible"&&document.getElementById("chat")?.classList.contains("room-open"))klkRenderPeerPresence()},10000);
 async function klkPublishActivity(kind){
@@ -3163,6 +3163,70 @@ function renderPeople() {
  syncConversationListeners();
  if(window.klkRefreshCallContacts)window.klkRefreshCallContacts();
 }
+// Group dates using local calendar days (not elapsed 24-hour intervals).
+function klkDateValue(value){
+ if(value==null||value===0||value==="")return null;
+ const d=typeof value.toDate==="function"?value.toDate():new Date(value);
+ return Number.isFinite(d.getTime())?d:null;
+}
+function klkLocalDay(d){return Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/86400000;}
+function klkDateGroup(value,inside=false,now=new Date()){
+ const d=klkDateValue(value);if(!d)return {key:"unknown",label:"Sin fecha"};
+ const diff=klkLocalDay(now)-klkLocalDay(d);
+ const dayKey="day:"+klkLocalDay(d);
+ if(diff===0)return {key:dayKey,label:"Hoy"};
+ if(diff===1)return {key:dayKey,label:"Ayer"};
+ const capitalize=t=>t.charAt(0).toUpperCase()+t.slice(1);
+ if(diff>=2&&diff<=6)return {key:dayKey,label:capitalize(d.toLocaleDateString("es-DO",{weekday:"long"}))};
+ if(inside||diff<0)return {key:dayKey,label:d.toLocaleDateString("es-DO",{day:"numeric",month:"long",...(d.getFullYear()!==now.getFullYear()?{year:"numeric"}:{})})};
+ return {key:"month:"+d.getFullYear()+":"+d.getMonth(),label:capitalize(d.toLocaleDateString("es-DO",{month:"long",...(d.getFullYear()!==now.getFullYear()?{year:"numeric"}:{})}))};
+}
+function klkDateHeading(group,inside=false){
+ const el=document.createElement("div");el.className=inside?"klkMessageDateDivider":"klkChatDateHeading";el.dataset.dateGroup=group.key;el.textContent=group.label;el.setAttribute("role","heading");el.setAttribute("aria-level","3");return el;
+}
+function klkApplyChatDateSearch(){
+ const list=$("chatsList");if(!list)return;
+ const q=($("chatSearch")?.value||"").trim().toLocaleLowerCase();
+ let header=null,visible=false;
+ for(const node of list.children){
+  if(node.classList.contains("klkChatDateHeading")){if(header)header.hidden=!visible;header=node;visible=false;}
+  else if(node.classList.contains("chatRow")){const match=!q||node.textContent.toLocaleLowerCase().includes(q);node.hidden=!match;node.style.display=match?"":"none";if(match)visible=true;}
+ }
+ if(header)header.hidden=!visible;
+}
+function klkStampMessageDate(node,value){
+ const date=klkDateValue(value);if(date)node.dataset.klkDateStamp=String(date.getTime());else delete node.dataset.klkDateStamp;
+}
+function klkSyncMessageDates(){
+ const pane=$("messages");if(!pane||!$("chat")?.classList.contains("room-open"))return;
+ let lastKey=null,header=null;const stale=new Set(pane.querySelectorAll(":scope > .klkMessageDateDivider"));
+ for(const node of Array.from(pane.children)){
+  if(node.classList.contains("klkMessageDateDivider")){header=node;continue;}
+  if(!node.classList.contains("msg")||node.hidden||node.dataset.klkLoadingMessage)continue;
+  const value=node.dataset.klkDateStamp?Number(node.dataset.klkDateStamp):node.querySelector("time[datetime]")?.dateTime;
+  if(!klkDateValue(value))continue;
+  const group=klkDateGroup(value,true);
+  if(group.key!==lastKey){
+   if(header&&header.nextElementSibling===node&&header.dataset.dateGroup===group.key){stale.delete(header);if(header.textContent!==group.label)header.textContent=group.label;}
+   else pane.insertBefore(klkDateHeading(group,true),node);
+   lastKey=group.key;
+  }
+  header=null;
+ }
+ for(const old of stale)old.remove();
+}
+let klkDateFrame=0;
+function klkQueueMessageDates(){
+ if(klkDateFrame)return;
+ klkDateFrame=requestAnimationFrame(()=>{klkDateFrame=0;klkSyncMessageDates();klkScheduleLatest();});
+}
+let klkLastCalendarDay=klkLocalDay(new Date());
+function klkRefreshCalendarLabels(){
+ const day=klkLocalDay(new Date());if(day===klkLastCalendarDay)return;klkLastCalendarDay=day;
+ if(auth?.currentUser){renderConversations();klkQueueMessageDates();}
+}
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)klkRefreshCalendarLabels();});
+setInterval(klkRefreshCalendarLabels,60000);
 function formatConversationTime(value) {
  if (!value || typeof value.toDate !== "function") return "";
  return value.toDate().toLocaleString("es-DO",{hour:"2-digit",minute:"2-digit",day:"2-digit",month:"short"});
@@ -3200,8 +3264,10 @@ function renderConversations() {
  list.innerHTML="";
  const prefs=klkChatPrefs();const rows=[...conversationCache.values()].filter(item=>!blockedUsers.has(item.uid)&&!prefs[item.uid]?.hidden&&(klkChatFilter==="Favoritos"?!!prefs[item.uid]?.favorite:klkChatFilter==="Archivados"?!!prefs[item.uid]?.archived:!prefs[item.uid]?.archived)).sort((a,b)=>(b.sortTime||0)-(a.sortTime||0));
  if(!rows.length){list.textContent="Todavía no tienes chats. Pulsa + para encontrar miembros y comenzar a conversar.";return;}
- const fragment=document.createDocumentFragment();
+ const fragment=document.createDocumentFragment();let previousGroup=null;
  for(const item of rows){
+  const group=klkDateGroup(item.sortTime);
+  if(group.key!==previousGroup){fragment.append(klkDateHeading(group));previousGroup=group.key;}
   const row=document.createElement("button");row.type="button";row.className="chatRow";
   const avatar=document.createElement("img");avatar.className="personAvatar";avatar.alt="Foto de "+item.name;avatar.loading="lazy";avatar.decoding="async";avatar.src=item.photoUrl||"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='32' fill='%23edf2ef'/%3E%3Ctext x='32' y='43' text-anchor='middle' font-size='32'%3E%F0%9F%91%A4%3C/text%3E%3C/svg%3E";
   klkRetryProfileImage(avatar,peopleCache.get(item.uid)?.photoPath,url=>{item.photoUrl=url;});
@@ -3220,7 +3286,7 @@ function renderConversations() {
   row.onclick=()=>{if(held){held=false;return}if(klkSelectedChats.size){select();return}openPrivateConversation(item.uid,item.name)};
   fragment.append(row);
  }
- list.append(fragment);
+ list.append(fragment);klkApplyChatDateSearch();
 }
 function refreshConversationProfilesFromPeople(){
  for(const [conversationId,cached] of conversationCache){
@@ -3651,13 +3717,13 @@ function klkShowOptimisticText(conversationId,text) {
  const time=document.createElement("time");const now=new Date();time.dateTime=now.toISOString();time.textContent=formatMessageTime(now);
  const tick=document.createElement("span");tick.className="messageTick";tick.setAttribute("aria-label","Pendiente");tick.textContent="◷";
  meta.append(time,tick);item.appendChild(meta);
- const pane=$("messages");pane.appendChild(item);klkKeepLatest(true);klkScheduleLatest();
+ const pane=$("messages");pane.appendChild(item);klkSyncMessageDates();klkKeepLatest(true);klkScheduleLatest();
  return item;
 }
 const klkPendingMedia=new Map();
 function klkDropPendingMedia(id){
  const entry=klkPendingMedia.get(id);if(!entry)return;
- klkPendingMedia.delete(id);entry.node.remove();URL.revokeObjectURL(entry.url);
+ klkPendingMedia.delete(id);entry.node.remove();URL.revokeObjectURL(entry.url);klkQueueMessageDates();
 }
 function klkRestorePendingMedia(conversationId){
  if(activeConversationId!==conversationId)return;
@@ -3666,7 +3732,7 @@ function klkRestorePendingMedia(conversationId){
  for(const [id,entry] of klkPendingMedia){
   if(entry.uid!==uid||entry.conversationId!==conversationId)continue;
   if(rendered.has(id)){klkDropPendingMedia(id);continue;}
-  if(entry.node.parentNode!==pane)pane.appendChild(entry.node);
+  if(entry.node.parentNode!==pane){pane.appendChild(entry.node);klkQueueMessageDates();}
  }
 }
 const klkVoiceProfileRequests=new Map();
@@ -3853,6 +3919,7 @@ function loadMessages(retryAttempt=0) {
     if(record)record.data={...record.data,readBy:Array.isArray(data.readBy)?data.readBy:[]};
     const item=messageElements.get(doc.id);
     if(!item)continue;
+    klkStampMessageDate(item,data.createdAt);
     const time=item.querySelector("time");
     if(time){time.dateTime=data.createdAt&&typeof data.createdAt.toDate==="function"?data.createdAt.toDate().toISOString():"";time.textContent=formatMessageTime(data.createdAt);}
     if(item.classList.contains("mine")){
@@ -3860,7 +3927,7 @@ function loadMessages(retryAttempt=0) {
      if(tick){const peerUid=activeConversationPeerUid||activeConversationId.split("__").find(uid=>uid!==auth.currentUser.uid);const isRead=Array.isArray(data.readBy)&&data.readBy.includes(peerUid);tick.classList.toggle("read",isRead);tick.setAttribute("aria-label",doc.metadata.hasPendingWrites?"Pendiente":isRead?"Leído":"Enviado");tick.textContent=doc.metadata.hasPendingWrites?"◷":isRead?"✓✓":"✓";}
     }
    }
-   return;
+   klkQueueMessageDates();return;
   }
   if(!localRetry&&inFlightFingerprint===renderFingerprint)return;
   inFlightFingerprint=renderFingerprint;
@@ -3890,7 +3957,7 @@ function loadMessages(retryAttempt=0) {
    const prior=existingRecords.get(doc.id);const valid=prior?.conversationId===conversationId&&(!prior.data?.localMediaUrl||klkEncryptedMediaObjectUrls.has(prior.data.localMediaUrl));
    const rawFingerprint=JSON.stringify(raw);const reuse=old&&!old.dataset.klkMediaFailed&&valid&&(raw.type==="encrypted"?cached?.fingerprint===fp:prior.rawFingerprint===rawFingerprint);
    if(reuse){
-    slots.set(doc.id,old);shell.append(old);reusedIds.add(doc.id);
+    klkStampMessageDate(old,doc.data({serverTimestamps:"estimate"}).createdAt);slots.set(doc.id,old);shell.append(old);reusedIds.add(doc.id);
     const data={...prior.data,createdAt:raw.createdAt,readBy:raw.readBy,expiresAt:raw.expiresAt,deletedFor:raw.deletedFor};nextRecords.set(doc.id,{ref:doc.ref,data,conversationId,rawFingerprint});
     if(data.localMediaUrl)activeEncryptedMediaUrls.add(data.localMediaUrl);
     const time=old.querySelector("time");if(time)time.textContent=formatMessageTime(raw.createdAt);
@@ -3898,7 +3965,7 @@ function loadMessages(retryAttempt=0) {
     if(raw.uid!==auth.currentUser.uid&&(!Array.isArray(raw.readBy)||!raw.readBy.includes(auth.currentUser.uid)))readReceipts.push(doc.ref);
    }else shell.append(slot);
   }
-  pane.replaceChildren(shell);klkRestorePendingMedia(conversationId);klkKeepLatest();klkScheduleLatest();
+  pane.replaceChildren(shell);klkRestorePendingMedia(conversationId);klkSyncMessageDates();klkKeepLatest();klkScheduleLatest();
   renderedMessagesConversationId=conversationId;
   window.klkMessageRecords=nextRecords;
   const hasEncryptedDocs=visibleDocs.some(doc=>!reusedIds.has(doc.id)&&doc.data().type==="encrypted");
@@ -4121,7 +4188,7 @@ const meta=document.createElement("div");meta.className="messageMeta";
      notice.textContent="No se pudo mostrar este mensaje. ";const retry=document.createElement("button");retry.type="button";retry.textContent="Reintentar";retry.onclick=loadMessages;notice.append(retry);renderedMessages.replaceChildren(notice);
     }else{preserveSlot=true;}
    }finally{
-    if(!preserveSlot&&current()&&slot?.parentNode===pane){slot.replaceWith(renderedMessages);klkRestorePendingMedia(conversationId);klkScheduleLatest();}
+    if(!preserveSlot&&current()&&slot?.parentNode===pane){for(const node of renderedMessages.children){if(node.classList.contains("msg"))klkStampMessageDate(node,doc.data({serverTimestamps:"estimate"}).createdAt);}slot.replaceWith(renderedMessages);klkRestorePendingMedia(conversationId);klkQueueMessageDates();klkScheduleLatest();}
    }
   }
   
@@ -5606,7 +5673,7 @@ window.$("chatSearch").addEventListener("input",event=>{
  const q=event.target.value.trim().toLocaleLowerCase();
  window.$("homeGroup").style.display="none";
  document.querySelectorAll("#peopleList .memberBtn").forEach(row=>{row.style.display=row.textContent.toLocaleLowerCase().includes(q)?"flex":"none";});
- document.querySelectorAll("#chatsList .chatRow").forEach(row=>{row.style.display=row.textContent.toLocaleLowerCase().includes(q)?"flex":"none";});
+ klkApplyChatDateSearch();
 });
 document.querySelectorAll(".homeFilters button").forEach(button=>button.addEventListener("click",()=>{
  document.querySelectorAll(".homeFilters button").forEach(b=>b.classList.toggle("active",b===button));
@@ -7484,5 +7551,17 @@ html[data-theme="dark"] #chat.room-open #attachmentPanel{--attach-surface:#241d3
 #chat:not(.room-open) #homeView[data-klk-tab="chats"] #chatsList .chatRowInfo small{font-size:14px!important;line-height:1.25!important;margin-top:2px!important}
 html[data-density="compact"] #chat:not(.room-open) #homeView[data-klk-tab="chats"] #chatsList .chatRow{min-height:60px!important;padding-block:5px!important}
 #chat:not(.room-open) #homeView[data-klk-tab="chats"] #klkChatFilters .klkChatFilter small{font-size:13px!important;line-height:1.2!important}
+</style>
+<style id="klk-chat-calendar-groups">
+#chat:not(.room-open) #homeView[data-klk-tab="chats"] #chatsList .chatRow,#chat:not(.room-open) #homeView[data-klk-tab="chats"] #chatsList .conversationRow{min-height:78px!important;gap:12px!important;padding:7px 12px!important}
+#chat:not(.room-open) #homeView[data-klk-tab="chats"] #chatsList .chatRow .personAvatar{width:58px!important;height:58px!important;flex-basis:58px!important}
+#chat:not(.room-open) #homeView[data-klk-tab="chats"] #chatsList .chatRowInfo strong{font-size:18px!important}
+#chat:not(.room-open) #homeView[data-klk-tab="chats"] #chatsList .chatRowInfo small{font-size:15px!important}
+html[data-density="compact"] #chat:not(.room-open) #homeView[data-klk-tab="chats"] #chatsList .chatRow{min-height:70px!important;padding-block:5px!important}
+#chatsList .klkChatDateHeading{padding:6px 14px 2px;margin:3px 0 0;font-size:12px;font-weight:750;color:#77449e;line-height:1.4}
+#chatsList .klkChatDateHeading[hidden],#chatsList .chatRow[hidden]{display:none!important}
+#chat.room-open #messages>.klkMessageDateDivider{align-self:center;flex:0 0 auto;max-width:90%;width:max-content;margin:8px auto 5px;padding:5px 12px;border-radius:15px;background:#eee2fa;color:#62358a;font-size:11px;font-weight:650;text-align:center;box-shadow:0 1px 3px #31204712;pointer-events:none}
+html[data-theme="dark"] #chatsList .klkChatDateHeading{color:#d7b6f5}
+html[data-theme="dark"] #chat.room-open #messages>.klkMessageDateDivider{background:#443054;color:#eedafa}
 </style>
 </body></html>
