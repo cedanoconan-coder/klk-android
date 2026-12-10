@@ -232,6 +232,9 @@ jobs:
       - name: Registrar protección nativa contra capturas
         run: python3 scripts/inject-screen-protection.py
 
+      - name: Registrar notificación compacta de audio
+        run: python3 scripts/inject-chat-audio-notification.py
+
       - name: Preparar firma persistente de publicación
         if: github.event_name != 'pull_request'
         env:
@@ -297,7 +300,11 @@ jobs:
               secure_class = 'com.klk.familia.ScreenProtectionPlugin'
               if not any(item.get('classpath') == secure_class for item in plugins):
                   raise SystemExit('La APK no registra la protección contra capturas.')
+              if not any(item.get('classpath') == 'com.klk.familia.ChatAudioNotificationPlugin' for item in plugins):
+                  raise SystemExit('Falta plugin de notificación de audio.')
               dex_files = [name for name in archive.namelist() if name.endswith('.dex')]
+              if not any(b'Lcom/klk/familia/ChatAudioNotificationPlugin;' in archive.read(name) for name in dex_files):
+                  raise SystemExit('La notificación de audio no está compilada.')
               if not any(b'Lcom/klk/familia/ScreenProtectionPlugin;' in archive.read(name) for name in dex_files):
                   raise SystemExit('La protección contra capturas no está compilada en la APK.')
               if not any(b'Lcom/klk/familia/CallCaptionsPlugin;' in archive.read(name) for name in dex_files):
