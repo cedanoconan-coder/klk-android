@@ -5166,7 +5166,7 @@ if (window.matchMedia("(display-mode: standalone)").matches || window.navigator.
   event.target.value="";
  });
  $("customSoundLibrary").addEventListener("change",()=>{$("deleteCustomSound").disabled=!$("customSoundLibrary").value;});
- $("previewCustomSound").addEventListener("click",()=>{const id=$("customSoundLibrary").value;if(!id){$("settingsStatus").textContent="Primero selecciona un sonido de la biblioteca.";return;}playCustomSound(id);});
+ $("previewCustomSound").addEventListener("click",()=>{const id=$("customSoundLibrary").value;if(!id){$("settingsStatus").textContent="Primero selecciona un sonido de la biblioteca.";return;}void playSettingsSoundPreview("custom:"+id);});
  $("deleteCustomSound").addEventListener("click",async()=>{
   const id=$("customSoundLibrary").value;if(!id)return;
   try{
@@ -5283,8 +5283,66 @@ if (window.matchMedia("(display-mode: standalone)").matches || window.navigator.
   ring();callRingtoneTimer=window.setInterval(ring,1900);
  }
  document.addEventListener("pointerdown",()=>{getNotificationAudioContext();},{once:true,passive:true});
- $("testNotificationSound").addEventListener("click",()=>{if(!prefs.sound){$("settingsStatus").textContent="Activa primero «Sonido de mensajes».";return;}playChime();$("settingsStatus").textContent="Probando sonido de mensaje: "+$("settingMessageTone").selectedOptions[0].text+".";});
- $("testCallSound").addEventListener("click",()=>{if(!prefs.sound){$("settingsStatus").textContent="Activa primero «Sonido de mensajes».";return;}playCallChime();$("settingsStatus").textContent="Probando sonido de llamada: "+$("settingCallTone").selectedOptions[0].text+".";});
+ // Las muestras son efectos breves de interfaz, no reproductores multimedia.
+ let settingsPreview=null;
+ function stopSettingsSoundPreview(){
+  const preview=settingsPreview;settingsPreview=null;
+  if(!preview)return;
+  if(preview.timer!==null)clearTimeout(preview.timer);
+  for(const node of preview.nodes){try{node.stop();}catch(_){}try{node.disconnect();}catch(_){}}
+  if(preview.context.state!=="closed")void preview.context.close().catch(()=>{});
+ }
+ async function playSettingsSoundPreview(kind){
+  stopSettingsSoundPreview();
+  const AudioContextClass=window.AudioContext||window.webkitAudioContext;
+  if(!AudioContextClass){$("settingsStatus").textContent="La prueba de sonido no está disponible en este navegador.";return;}
+  let preview=null;
+  try{
+   const context=new AudioContextClass();
+   preview={context,nodes:[],timer:null};settingsPreview=preview;
+   await context.resume();
+   if(settingsPreview!==preview)return;
+   if(context.state!=="running")throw new Error("Audio no disponible");
+   let duration=0;
+   if(typeof kind==="string"&&kind.startsWith("custom:")){
+    const item=customSoundRecords.find(x=>x.id===kind.slice(7));
+    if(!item)throw new Error("No se encontró el sonido seleccionado.");
+    const bytes=await item.blob.arrayBuffer();
+    if(settingsPreview!==preview)return;
+    const buffer=await context.decodeAudioData(bytes);
+    if(settingsPreview!==preview)return;
+    duration=Math.min(buffer.duration,3);
+    const node=context.createBufferSource(),gain=context.createGain(),at=context.currentTime;
+    node.buffer=buffer;node.connect(gain);gain.connect(context.destination);
+    gain.gain.setValueAtTime(1,at);
+    if(duration>.08){gain.gain.setValueAtTime(1,at+duration-.05);gain.gain.linearRampToValueAtTime(0,at+duration);}
+    preview.nodes.push(node);
+    node.onended=()=>{if(settingsPreview===preview)stopSettingsSoundPreview();};
+    node.start(at,0,duration);
+   }else{
+    const pattern=soundPatterns[kind]||soundPatterns.classic,base=context.currentTime;
+    for(const note of pattern.notes){
+     const oscillator=context.createOscillator(),gain=context.createGain(),at=base+note.t;
+     oscillator.type=pattern.wave;oscillator.frequency.setValueAtTime(note.f,at);
+     gain.gain.setValueAtTime(.0001,at);gain.gain.exponentialRampToValueAtTime(.32,at+.018);gain.gain.exponentialRampToValueAtTime(.0001,at+note.d);
+     oscillator.connect(gain);gain.connect(context.destination);preview.nodes.push(oscillator);
+     oscillator.start(at);oscillator.stop(at+note.d+.02);duration=Math.max(duration,note.t+note.d+.02);
+    }
+   }
+   if(settingsPreview===preview)preview.timer=setTimeout(()=>{if(settingsPreview===preview)stopSettingsSoundPreview();},Math.ceil(duration*1000)+120);
+  }catch(error){
+   if(settingsPreview!==preview)return;
+   stopSettingsSoundPreview();
+   $("settingsStatus").textContent="No se pudo probar este sonido. Comprueba el formato o toca de nuevo.";
+  }
+ }
+ $("closeSettings").addEventListener("click",stopSettingsSoundPreview);
+ window.addEventListener("popstate",stopSettingsSoundPreview);
+ window.addEventListener("pagehide",stopSettingsSoundPreview);
+ document.addEventListener("visibilitychange",()=>{if(document.hidden)stopSettingsSoundPreview();});
+ document.querySelectorAll(".homeBottom button[data-tab]").forEach(button=>button.addEventListener("click",stopSettingsSoundPreview));
+ $("testNotificationSound").addEventListener("click",()=>{if(!prefs.sound){$("settingsStatus").textContent="Activa primero «Sonido de mensajes».";return;}void playSettingsSoundPreview(prefs.messageTone);});
+ $("testCallSound").addEventListener("click",()=>{if(!prefs.sound){$("settingsStatus").textContent="Activa primero «Sonido de mensajes».";return;}void playSettingsSoundPreview(prefs.callTone);});
  window.klkPlayNotificationSound=playChime;
  window.klkStartIncomingCallSound=startCallRingtone;
  window.klkStopIncomingCallSound=stopCallRingtone;
