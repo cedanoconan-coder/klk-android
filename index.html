@@ -2621,6 +2621,7 @@ $("enableBiometric").addEventListener("click",()=>{let saved=null;try{saved=JSON
 $("unlockBiometric").addEventListener("click",unlockKlkBiometric);
 try{const savedBiometric=JSON.parse(localStorage.getItem(KLK_BIOMETRIC_KEY)||"null");if(savedBiometric)$("enableBiometric").textContent="Activada";}catch(e){}
 auth && auth.onAuthStateChanged(async user => {
+ window.klkShareProfileReady=null;
  window.__klkBootComplete=true;
  clearTimeout(window.__klkBootFallbackTimer);
  $("klkSessionLoading").style.display="none";
@@ -2668,7 +2669,8 @@ auth && auth.onAuthStateChanged(async user => {
     console.warn("Perfil KLK ausente para usuario autenticado:",user.uid);
     return;
    }
-   await profileRef.set({uid:user.uid,email:user.email || "",displayName:user.displayName || (user.email || "Miembro").split("@")[0],updatedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true}); const privateProfile=(await profileRef.get()).data()||{};
+   if(auth.currentUser?.uid===user.uid)window.klkShareProfileReady=user.uid;
+    await profileRef.set({uid:user.uid,email:user.email || "",displayName:user.displayName || (user.email || "Miembro").split("@")[0],updatedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true}); const privateProfile=(await profileRef.get()).data()||{};
  const publicProfile={uid:user.uid,displayName:((privateProfile.displayName||user.displayName||(user.email||"").split("@")[0]||"").trim().length>=2?(privateProfile.displayName||user.displayName||(user.email||"").split("@")[0]).trim():"Miembro"),about:privateProfile.about||"",mood:privateProfile.mood||"",directoryVisible:privateProfile.directoryVisible!==false,updatedAt:firebase.firestore.FieldValue.serverTimestamp()};
  if(privateProfile.photoPath)publicProfile.photoPath=privateProfile.photoPath;
  await db.collection("publicProfiles").doc(user.uid).set(publicProfile,{merge:true});
@@ -3410,7 +3412,7 @@ function loadPeople(force=false) {
   }));
   if(auth?.currentUser?.uid!==ownerUid||currentGeneration!==generation||peopleListenerOwner!==ownerUid)return;
   peopleCache.clear();
-  entries.forEach(([uid,profile])=>peopleCache.set(uid,profile));
+  entries.forEach(([uid,profile])=>peopleCache.set(uid,profile));window.klkShareContactsReady=ownerUid;
   // Conversation listeners can fire before public profiles finish loading.
   // Hydrate cached chat rows now so names and profile photos appear without a new message.
   refreshConversationProfilesFromPeople();
@@ -5994,15 +5996,17 @@ document.querySelectorAll("[data-tool-action]").forEach(button=>button.addEventL
 
 
 /* Reenvío: selector visual y cifrado independiente para cada destinatario. */
-function klkChooseForwardContacts(candidates,count){
+function klkChooseForwardContacts(candidates,count,options={}){
  return new Promise(resolve=>{
   const overlay=document.createElement("div");overlay.className="klkForwardOverlay";
   overlay.innerHTML='<section class="klkForwardSheet" role="dialog" aria-modal="true" aria-label="Reenviar a contactos"><header><button type="button" data-close aria-label="Cerrar">‹</button><div><strong>Reenviar a...</strong><small></small></div></header><input type="search" placeholder="Buscar contacto" aria-label="Buscar contacto"><div class="klkForwardList"></div><footer><span aria-live="polite">Selecciona contactos</span><button type="button" data-send disabled aria-label="Enviar a los contactos seleccionados">➤</button></footer></section>';
   const sheet=overlay.querySelector("section"),list=overlay.querySelector(".klkForwardList"),search=overlay.querySelector("input"),send=overlay.querySelector("[data-send]"),summary=overlay.querySelector("footer span"),chosen=new Set(),rows=[];
-  sheet.querySelector("small").textContent=count+" mensaje"+(count===1?"":"s");
+  sheet.querySelector("small").textContent=count+(options.external?" elemento":" mensaje")+(count===1?"":"s");
+  if(options.external){sheet.querySelector("header strong").textContent="Compartir con…";sheet.setAttribute("aria-label","Compartir con contactos");const preview=document.createElement("p");preview.textContent=options.preview||"Contenido compartido";preview.style.cssText="margin:8px 18px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:100px;overflow:auto";search.before(preview);}
   const previous=document.activeElement;
   function sync(){send.disabled=!chosen.size;summary.textContent=chosen.size?chosen.size+" contacto"+(chosen.size===1?" seleccionado":"s seleccionados"):"Selecciona contactos";}
-  function finish(result){document.removeEventListener("keydown",key);overlay.remove();if(previous?.isConnected)previous.focus({preventScroll:true});resolve(result)}
+  let finished=false;function finish(result){if(finished)return;finished=true;options.signal?.removeEventListener("abort",abort);document.removeEventListener("keydown",key);overlay.remove();if(previous?.isConnected)previous.focus({preventScroll:true});resolve(result)}
+  function abort(){finish([])}
   function key(e){if(e.key==="Escape"){e.preventDefault();finish([])}}
   const empty=document.createElement("p");empty.className="klkForwardEmpty";empty.textContent="No se encontraron contactos.";
   for(const [uid,p] of [...candidates].sort((a,b)=>(a[1].displayName||a[1].name||"Contacto").localeCompare(b[1].displayName||b[1].name||"Contacto","es"))){
@@ -6015,23 +6019,24 @@ function klkChooseForwardContacts(candidates,count){
   list.append(empty);empty.hidden=rows.length>0;
   search.oninput=()=>{const q=search.value.trim().toLocaleLowerCase("es");let visible=0;for(const {row,name} of rows){row.hidden=!name.includes(q);if(!row.hidden)visible++}empty.hidden=visible>0};
   send.onclick=()=>{if(chosen.size)finish(candidates.filter(([uid])=>chosen.has(uid)))};
-  overlay.querySelector("[data-close]").onclick=()=>finish([]);overlay.onclick=e=>{if(e.target===overlay)finish([])};document.addEventListener("keydown",key);document.body.append(overlay);sync();
+  overlay.querySelector("[data-close]").onclick=()=>finish([]);overlay.onclick=e=>{if(e.target===overlay)finish([])};document.addEventListener("keydown",key);document.body.append(overlay);sync();if(options.signal?.aborted)abort();else options.signal?.addEventListener('abort',abort,{once:true});
  });
 }
 let klkForwardBusy=false;
-async function klkForwardEncrypted(items,status,onSuccess){
+async function klkForwardEncrypted(items,status,onSuccess,options={}){
  if(klkForwardBusy||!items.length||!auth?.currentUser)return;
  klkForwardBusy=true;
  const user=auth.currentUser,uid=user.uid;let delivered=0,expected=0;
  try{
   const candidates=[...peopleCache.entries()].filter(([id])=>id!==uid&&isAcceptedContact(id)&&!blockedUsers.has(id));
   if(!candidates.length)throw Error("No hay contactos disponibles para reenviar.");
-  const targets=await klkChooseForwardContacts(candidates,items.length);if(!targets.length)return;
+  const targets=await klkChooseForwardContacts(candidates,items.length,options);if(!targets.length)return;
   expected=items.length*targets.length;
-  const ensureSession=()=>{if(auth.currentUser?.uid!==uid)throw Error("La sesión cambió durante el reenvío.");};
+  const ensureSession=()=>{if(auth.currentUser?.uid!==uid||options.guard&&!options.guard())throw Error("La sesión cambió o KLK está bloqueado.");};
   const prepared=[];
   for(const item of items){
    ensureSession();const d=item.data;
+   if(options.external&&typeof item.readExternalFile==='function'){prepared.push({readExternalFile:item.readExternalFile,duration:null});continue;}
    if(["image","audio","file"].includes(d.type)){
     if(d.encryptedContent&&!d.localMediaUrl)throw Error("Abre primero el archivo cifrado.");
     const source=d.localMediaUrl||item.url||(d.storagePath?await getMediaUrl(d.storagePath,item.conversationId):d.mediaUrl);
@@ -6050,9 +6055,10 @@ async function klkForwardEncrypted(items,status,onSuccess){
    const snap=await conversation.get();ensureSession();if(!snap.exists)await conversation.set({members:ids,createdAt:firebase.firestore.FieldValue.serverTimestamp()});
    for(const entry of prepared){
     ensureSession();let encrypted;
-    if(entry.file){
+    if(entry.file||entry.readExternalFile){
+     let file=entry.file||await entry.readExternalFile();ensureSession();if(options.external&&file.type.startsWith('image/'))file=await compressImage(file);
      const {engine,security}=await klkPrepareDmE2EE(conversationId);
-     const attachment=await engine.encryptAttachment({scope:{scopeType:"dm",scopeId:conversationId},memberUids:security.members,file:entry.file,metadata:{name:entry.file.name,mimeType:entry.file.type,duration:entry.duration}});
+     const attachment=await engine.encryptAttachment({scope:{scopeType:"dm",scopeId:conversationId},memberUids:security.members,file,metadata:{name:file.name,mimeType:file.type,duration:entry.duration}});
      const blob=attachment.blob;if(blob.size>20*1024*1024)throw Error("El archivo cifrado supera 20 MB.");
      ensureSession();const token=await user.getIdToken(),response=await fetch(SUPABASE_URL+"/functions/v1/media",{method:"POST",headers:{"Content-Type":"application/json","apikey":SUPABASE_PUBLISHABLE_KEY,"Authorization":"Bearer "+token},body:JSON.stringify({action:"create-upload",type:"file",size:blob.size,mimeType:"application/octet-stream",conversationId,encrypted:true})});
      const signed=await response.json().catch(()=>({}));if(!response.ok||!signed.path||!signed.token)throw Error(signed.error||"No se pudo preparar el archivo cifrado.");
@@ -6067,6 +6073,63 @@ async function klkForwardEncrypted(items,status,onSuccess){
  }catch(error){status.textContent=(delivered?delivered+" de "+expected+" envíos completados. ":"")+"No se pudo completar el reenvío: "+(error.message||"error");}
  finally{klkForwardBusy=false;}
 }
+
+/* Android share intake: only after account validation and explicit recipient selection. */
+(function(){
+ const cap=window.Capacitor;
+ if(!cap?.isNativePlatform?.()||cap.getPlatform?.()!=="android")return;
+ const native=cap.registerPlugin?cap.registerPlugin("KlkShareReceiver"):cap.Plugins?.KlkShareReceiver;
+ if(!native)return;
+ let busy=false,unsupported=false,owner=null,controller=null;
+ const ready=uid=>!!uid&&auth?.currentUser?.uid===uid&&window.klkShareProfileReady===uid&&window.klkShareContactsReady===uid&&peopleListenerOwner===uid&&getComputedStyle($("biometricLock")).display==="none"&&getComputedStyle($("chat")).display!=="none";
+ auth?.onAuthStateChanged(user=>{if(owner&&user?.uid!==owner)controller?.abort();});
+ async function readFile(batch,index,guard){
+  const item=batch.files[index],parts=[];
+  await native.startFile({id:batch.id,index});
+  try{
+   let total=0;
+   for(;;){
+    if(!guard())throw Error("KLK está bloqueado o la sesión cambió.");
+    const chunk=await native.readChunk({id:batch.id});
+    if(chunk.data){const raw=atob(chunk.data),bytes=new Uint8Array(raw.length);for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);total+=bytes.length;if(total>20*1024*1024)throw Error("El archivo supera 20 MB.");parts.push(bytes);}
+    if(chunk.done)break;
+   }
+   if(!total)throw Error("El archivo está vacío.");
+   const file=new File(parts,item.name||"archivo compartido",{type:item.mime||"application/octet-stream"});
+   const mime=getMediaMimeType(file);return mime===file.type?file:new File([file],file.name,{type:mime});
+  }finally{await native.closeFile({id:batch.id}).catch(()=>{});}
+ }
+ async function poll(){
+  if(busy||unsupported||document.hidden||klkForwardBusy||document.querySelector(".klkForwardOverlay"))return;
+  const uid=auth?.currentUser?.uid;if(!ready(uid))return;
+  busy=true;owner=uid;let batch=null;controller=new AbortController();
+  const guard=()=>ready(uid)&&!controller.signal.aborted;
+  const watchdog=setInterval(()=>{if(!guard())controller.abort();},400);
+  try{
+   batch=await native.getPending();if(!batch?.id||!guard())return;
+   if(batch.error)throw Error(batch.error);
+   const items=[];
+   if(typeof batch.text==="string"&&batch.text.trim())items.push({data:{type:"text",text:batch.text}});
+   for(let i=0;i<(batch.files||[]).length;i++)items.push({readExternalFile:()=>readFile(batch,i,guard)});
+   if(!items.length)throw Error("No se recibió contenido compatible.");
+   const preview=[batch.text?batch.text.slice(0,500):"",...(batch.files||[]).map(f=>f.name)].filter(Boolean).join("\n");
+   const status=document.createElement("span");
+   await klkForwardEncrypted(items,status,null,{external:true,preview,signal:controller.signal,guard});
+   if(status.textContent&&guard())alert(status.textContent);
+  }catch(error){
+   if(!batch){if(/not implemented|not available|unimplemented/i.test(error?.message||""))unsupported=true;}
+   else if(guard())alert(error?.message||"No se pudo compartir el contenido.");
+  }finally{
+   clearInterval(watchdog);
+   if(batch?.id)await native.clear({id:batch.id}).catch(()=>{});
+   owner=null;controller=null;busy=false;
+  }
+ }
+ document.addEventListener("visibilitychange",()=>{if(!document.hidden)void poll();});
+ window.addEventListener("focus",()=>void poll());
+ setInterval(()=>void poll(),1000);
+})();
+
 
 /* Galería de fotos y videos por conversación: selección, descarga, reenvío y borrado */
 (function(){
