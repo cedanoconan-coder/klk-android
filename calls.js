@@ -465,17 +465,9 @@
    console.error("Directorio de llamadas:",error);
    $("callContacts").textContent="No se pudo cargar el directorio: "+error.message;
   });
-  callConversationUnsub=window.db.collection("conversations").where("members","array-contains",uid).onSnapshot(snapshot=>{
-   callConversationPeople.clear();
-   snapshot.docs.forEach(doc=>{
-    const peerUid=(doc.data().members||[]).find(member=>member!==uid);
-    if(peerUid)callConversationPeople.set(peerUid,{displayName:"Contacto"});
-   });
-   updateCallPeople();
-  },error=>{
-   console.error("Conversaciones disponibles para llamadas:",error);
-   setStatus("No se pudieron cargar los chats para llamadas: "+error.message);
-  });
+  // The main chat list owns this query. Reuse its snapshot instead of listening twice.
+  callConversationPeople=new Map(window.klkCallConversationPeers||[]);
+  updateCallPeople();
  }
  function formatCallTime(value){
   if(!value)return "Fecha no disponible";
@@ -1039,5 +1031,12 @@
  $("callDiagnostics")?.addEventListener("click",runCallDiagnostics);
 
  // La pantalla de llamadas mantiene sus propias suscripciones a Firestore.
- window.klkRefreshCallContacts=renderCallContacts;
+ window.klkRefreshCallContacts=()=>{
+  if(!currentUid||window.auth?.currentUser?.uid!==currentUid)return;
+  callConversationPeople=new Map(window.klkCallConversationPeers||[]);
+  for(const person of (window.klkGetCallInviteContacts?.()||[])){
+   if(callConversationPeople.has(person.uid))callConversationPeople.set(person.uid,{displayName:person.name,photoURL:person.photoURL,photoPath:person.photoPath});
+  }
+  updateCallPeople();
+ };
 })();
