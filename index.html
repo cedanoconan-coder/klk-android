@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- KLK_BUILD_20261210_QUOTA_OPT -->
+<!-- KLK_BUILD_20261210_QUOTA_OPT_2 -->
 <html lang="es">
 <head>
 <meta charset="UTF-8">
@@ -2645,7 +2645,7 @@ auth && auth.onAuthStateChanged(async user => {
   conversationListenersOwnerUid = null;
   for (const entry of conversationSubscriptions.values()) { if (entry.messages) entry.messages(); if (entry.conversation) entry.conversation(); }
   conversationSubscriptions.clear(); conversationCache.clear();window.klkCallConversationPeers=new Map();window.klkCallConversationOwner=null;
-  incomingRequests.clear(); outgoingRequests.clear(); peopleCache.clear();klkStopRoomPresence();peopleListenerOwner=null;klkProfileReads.clear();mediaUrlCache.clear();mediaUrlRetryAfter.clear();klkMediaQuotaUntil=0;
+  incomingRequests.clear(); outgoingRequests.clear(); peopleCache.clear();klkStopRoomPresence();klkClearAvatarCache();klkClearPhotoCache();peopleListenerOwner=null;klkProfileReads.clear();mediaUrlCache.clear();mediaUrlRetryAfter.clear();klkMediaQuotaUntil=0;
   for(const id of klkPendingMedia.keys())klkDropPendingMedia(id);
   klkRoomViews.clear();klkClearEncryptedMediaObjectUrls();window.klkDecryptedMessageCache?.clear();++klkMessagesLoadEpoch;++messagesRenderGeneration;renderedMessagesConversationId=null;
   activeConversationId = null; $("messages").innerHTML = "";
@@ -2907,7 +2907,7 @@ function loadMyProfile() {
   const image = $("myProfilePhoto");
   if (!image) return;
   if (!path) { image.removeAttribute("src"); image.alt = "Sin foto de perfil"; return; }
-  try { const url=await getMediaUrl(path);if(auth?.currentUser?.uid!==user.uid||!url)return;klkRetryProfileImage(image,path,next=>{const panel=$("profilePanelPhoto");if(panel)panel.src=next;});image.src=url; image.alt = "Mi foto de perfil"; const panelPhoto=$("profilePanelPhoto"); if(panelPhoto) panelPhoto.src=url; }
+  try { const url=await klkGetProfileImage(path);if(auth?.currentUser?.uid!==user.uid||!url)return;klkRetryProfileImage(image,path,next=>{const panel=$("profilePanelPhoto");if(panel)panel.src=next;});image.src=url; image.alt = "Mi foto de perfil"; const panelPhoto=$("profilePanelPhoto"); if(panelPhoto) panelPhoto.src=url; }
   catch(error) { console.warn("No se pudo cargar la foto de perfil:", error); }
  }, error => showError("chatStatus", error));
 }
@@ -3002,7 +3002,7 @@ async function openContactProfile(uid,person,returnTo="people"){
  $("contactProfileAboutDetail").textContent=about;
  const mood=person.mood||"";const moodEl=$("contactProfileMood");moodEl.textContent=mood;moodEl.hidden=!mood;
  $("contactProfilePhoto").src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ctext x='32' y='45' text-anchor='middle' font-size='44'%3E%F0%9F%91%A4%3C/text%3E%3C/svg%3E";
- if(person.photoPath)try{$("contactProfilePhoto").src=await getMediaUrl(person.photoPath);}catch(e){}
+ if(person.photoPath)try{$("contactProfilePhoto").src=await klkGetProfileImage(person.photoPath);}catch(e){}
  const canWrite=isInvitedContact(uid), accepted=isAcceptedContact(uid);
  await renderContactBlockButton(uid);
  $("contactReportButton").onclick=()=>reportContactAccount(uid,displayName);
@@ -3058,12 +3058,12 @@ function klkRetryProfileImage(img,path,onSuccess){
  img.addEventListener("error",async()=>{
   if(retried||!owner||auth?.currentUser?.uid!==owner||!img.isConnected)return;
   retried=true;
-  try{const url=await getMediaUrl(path,null,null,true);if(url&&img.isConnected&&auth?.currentUser?.uid===owner){img.src=url;onSuccess?.(url);}}catch(error){console.warn("No se pudo renovar la foto de perfil",error);}
+  try{const url=await klkGetProfileImage(path,true);if(url&&img.isConnected&&auth?.currentUser?.uid===owner){img.src=url;onSuccess?.(url);}}catch(error){console.warn("No se pudo renovar la foto de perfil",error);}
  },{once:true});
 }
 async function resolveContactPhoto(person) {
  const directUrl=person&&(person.photoURL||person.photoUrl||person.avatarUrl||person.profilePhotoURL||person.profilePhoto);
- if(person?.photoPath){try{const url=await getMediaUrl(person.photoPath);if(url)return url;}catch(error){console.warn("No se pudo resolver la ruta de la foto del contacto:",error);}}
+ if(person?.photoPath){try{const url=await klkGetProfileImage(person.photoPath);if(url)return url;}catch(error){console.warn("No se pudo resolver la ruta de la foto del contacto:",error);}}
  return typeof directUrl==="string"&&/^https?:\/\//i.test(directUrl)?directUrl:"";
 }
 function renderPeople() {
@@ -3322,7 +3322,7 @@ async function updateRoomAvatar(otherUid) {
  avatar.src=fallback; avatar.alt="Foto de perfil del contacto";
  const person=peopleCache.get(otherUid);
  if(!person || !person.photoPath)return;
- try { const url=await getMediaUrl(person.photoPath); if(url && activeConversationPeerUid===otherUid)avatar.src=url; }
+ try { const url=await klkGetProfileImage(person.photoPath); if(url && activeConversationPeerUid===otherUid)avatar.src=url; }
  catch(error){console.warn("No se pudo cargar la foto del contacto:",error);}
 }
 const roomWallpaperChoices={
@@ -3447,6 +3447,42 @@ async function klkCachedPhotoUrl(path, conversationId, fallbackUrl){
   return url;
  }catch(error){return fallbackUrl;} // Browsers may disallow CORS reads; regular image loading still works.
 }
+// Profile images are cached only in this session, under the authenticated viewer.
+const klkAvatarBytes=new Map(),klkAvatarPending=new Map();
+let klkAvatarCacheBytes=0;
+function klkClearAvatarCache(){
+ for(const entry of klkAvatarBytes.values())URL.revokeObjectURL(entry.url);
+ klkAvatarBytes.clear();klkAvatarPending.clear();klkAvatarCacheBytes=0;
+}
+async function klkGetProfileImage(path,force=false){
+ const uid=auth?.currentUser?.uid;
+ if(!uid||typeof path!=="string"||!path.startsWith("avatars/"))return getMediaUrl(path,null,null,force);
+ // Obtain an authorized URL first; never use cached pixels as authorization.
+ const signed=await getMediaUrl(path,null,null,force);
+ if(!signed||auth?.currentUser?.uid!==uid)return "";
+ const key=uid+"|"+path+"|"+signed,prior=klkAvatarBytes.get(key);
+ if(prior&&!force){klkAvatarBytes.delete(key);klkAvatarBytes.set(key,prior);klkCountQuotaActivity("avatarHits",1);return prior.url;}
+ const pendingKey=key+"|"+signed;
+ if(klkAvatarPending.has(pendingKey)){klkCountQuotaActivity("avatarHits",1);return klkAvatarPending.get(pendingKey);}
+ const task=(async()=>{
+  try{
+   const response=await fetch(signed,{credentials:"omit",signal:AbortSignal.timeout(10000)});
+   if(!response.ok||!response.headers.get("content-type")?.startsWith("image/"))return signed;
+   const blob=await response.blob();
+   if(!blob.size||blob.size>5*1024*1024||auth?.currentUser?.uid!==uid)return auth?.currentUser?.uid===uid?signed:"";
+   const storageKey=key;
+   const previous=klkAvatarBytes.get(storageKey);
+   if(previous){klkCountQuotaActivity("avatarHits",1);return previous.url;}
+   while(klkAvatarBytes.size>=128||klkAvatarCacheBytes+blob.size>20*1024*1024){
+    const oldest=klkAvatarBytes.keys().next().value;if(!oldest)break;
+    const entry=klkAvatarBytes.get(oldest);klkAvatarBytes.delete(oldest);klkAvatarCacheBytes-=entry.size;URL.revokeObjectURL(entry.url);
+   }
+   const url=URL.createObjectURL(blob);klkAvatarBytes.set(storageKey,{url,signed,size:blob.size});klkAvatarCacheBytes+=blob.size;klkCountQuotaActivity("avatarDownloads",1);klkRecordDataUsage("downloads",blob.size);return url;
+  }catch{return auth?.currentUser?.uid===uid?signed:"";}
+ })();
+ klkAvatarPending.set(pendingKey,task);
+ try{return await task;}finally{if(klkAvatarPending.get(pendingKey)===task)klkAvatarPending.delete(pendingKey);}
+}
 function klkLoadPhotoWhenVisible(img, load){
  if(!("IntersectionObserver" in window)){void load();return;}
  const observer=new IntersectionObserver(entries=>{
@@ -3504,7 +3540,7 @@ for(const id of ["klkBillGb","klkBillRate"])document.getElementById(id)?.addEven
 klkUpdateBillEstimate();
 document.getElementById("klkDataRefresh")?.addEventListener("click",klkRenderDataUsage);
 document.getElementById("klkDataReset")?.addEventListener("click",()=>{if(auth?.currentUser?.uid!==KLK_DATA_OWNER||!confirm("¿Reiniciar las estadísticas locales?"))return;localStorage.removeItem(klkDataKey());klkRenderDataUsage();});
-window.klkResolveProfilePhoto = (path) => getMediaUrl(path); const mediaUrlPending = new Map();
+window.klkResolveProfilePhoto = (path) => klkGetProfileImage(path); const mediaUrlPending = new Map();
 const mediaUrlRetryAfter = new Map();
 let klkMediaQuotaUntil=0;
 function klkBoundMediaCache(map,max=512){
@@ -3597,7 +3633,7 @@ function klkSetVoiceAvatar(img,uid,conversationId){
  img.classList.add("voiceMessageAvatar","avatar");
  const fallback="./icon.svg";img.src=fallback;
  const active=()=>auth?.currentUser?.uid===viewer&&activeConversationId===conversationId;
- const show=url=>{if(active()&&typeof url==="string"&&/^https:\/\//i.test(url)){img.onerror=()=>{img.onerror=null;img.src=fallback;};img.src=url;}};
+ const show=url=>{if(active()&&typeof url==="string"&&/^(https:\/\/|blob:)/i.test(url)){img.onerror=()=>{img.onerror=null;img.src=fallback;};img.src=url;}};
  const direct=p=>p&&(p.photoURL||p.photoUrl||p.avatarUrl||p.profilePhotoURL||p.profilePhoto);
  const cached=peopleCache.get(uid);
  if(uid===viewer){const own=$("myProfilePhoto");if(own?.getAttribute("src"))show(own.src);}
@@ -3612,7 +3648,7 @@ function klkSetVoiceAvatar(img,uid,conversationId){
     const snap=await db.collection(uid===viewer?"users":"publicProfiles").doc(uid).get();if(snap.exists)profile=snap.data();
    }
    if(!active())return "";
-   return profile?.photoPath?await getMediaUrl(profile.photoPath):direct(profile)||"";
+   return profile?.photoPath?await klkGetProfileImage(profile.photoPath):direct(profile)||"";
   })().finally(()=>klkVoiceProfileRequests.delete(key));
   klkVoiceProfileRequests.set(key,request);
  }
@@ -4736,7 +4772,7 @@ $("sendAudio").onclick = async () => {
   const profile=typeof peopleCache!=="undefined"?peopleCache.get(item.uid):null;
   const setAvatar=url=>{if(!url||viewerEpoch!==klkViewerEpoch)return;const im=document.createElement("img");im.src=url;im.alt="";im.onerror=()=>{avatar.textContent=own?"YO":displayName.slice(0,1).toUpperCase()};avatar.replaceChildren(im);};
   const avatarUrl=item.klkAvatarUrl||profile?.photoURL||profile?.photoUrl||profile?.avatarUrl;
-  if(avatarUrl)setAvatar(avatarUrl);else if(profile?.photoPath)getMediaUrl(profile.photoPath).then(setAvatar).catch(()=>{});
+  if(avatarUrl)setAvatar(avatarUrl);else if(profile?.photoPath)klkGetProfileImage(profile.photoPath).then(setAvatar).catch(()=>{});
   const identity=document.createElement("div");identity.className="klkStoryIdentity";const heading=document.createElement("strong");heading.textContent=displayName;const stamp=document.createElement("small");stamp.textContent=age(item.createdAt);identity.append(heading,stamp);header.append(avatar,identity);$("statusViewerMeta").appendChild(header);
   const strip=document.createElement("div");strip.className="klkStoryMusicAnchor";$("statusViewerMeta").appendChild(strip);
   const box=$("statusViewerContent");box.querySelectorAll("audio,video").forEach(media=>{media.pause();media.removeAttribute("src");media.load()});box.replaceChildren();
@@ -4921,10 +4957,10 @@ function klkConfirmDeleteStatus(){
    if(item.uid!==user.uid&&!contactSectionAdded){const heading=document.createElement("h3");heading.className="klkStatusSectionTitle";heading.textContent="Actualizaciones recientes";feed.appendChild(heading);contactSectionAdded=true;}
    const card=document.createElement("article");card.className="statusCard";const avatar=document.createElement("div");avatar.className="statusAvatar";avatar.textContent="◉";
    let cachedProfile=typeof peopleCache!=="undefined"?peopleCache.get(item.uid):null;
-   if(item.uid===user.uid&&!cachedProfile){try{const own=await window.db.collection("publicProfiles").doc(user.uid).get();if(own.exists)cachedProfile=own.data()}catch(e){console.warn("No se pudo cargar el perfil propio para estados",e)}}
+   if(item.uid===user.uid&&!cachedProfile){try{cachedProfile=await klkReadContactProfile(user.uid,user.uid)}catch(e){console.warn("No se pudo cargar el perfil propio para estados",e)}}
    let avatarUrl=cachedProfile&&(cachedProfile.photoURL||cachedProfile.photoUrl||cachedProfile.avatarUrl);
    const photoPath=cachedProfile?.photoPath;
-   if(!avatarUrl&&photoPath){try{avatarUrl=await getMediaUrl(photoPath)}catch(e){console.warn("No se pudo cargar la foto de perfil del estado",e)}}
+   if(!avatarUrl&&photoPath){try{avatarUrl=await klkGetProfileImage(photoPath)}catch(e){console.warn("No se pudo cargar la foto de perfil del estado",e)}}
    if(!current())return;
    if(!avatarUrl&&item.uid===user.uid)avatarUrl=user.photoURL||"";if(avatarUrl)group.forEach(s=>s.klkAvatarUrl=avatarUrl);
    if(avatarUrl){const im=document.createElement("img");im.src=avatarUrl;im.decoding="async";im.alt="Foto de perfil de "+(item.uid===user.uid?"mi cuenta":item.displayName||"contacto");im.onerror=()=>{avatar.replaceChildren();avatar.textContent=(item.uid===user.uid?"YO":(item.displayName||"?").slice(0,1).toUpperCase())};avatar.replaceChildren(im)}
