@@ -106,7 +106,15 @@ async function verifyScopeWith(fetchScope: () => Promise<Response>, wait: (ms: n
     if (response.status === 403) return null;
     if (response.status === 401) throw new ScopeCheckError(401, "La sesión de Firebase necesita actualizarse.");
     if (!response.ok) {
-      const retryable = response.status === 404 || response.status === 408 || response.status === 429 || response.status >= 500;
+      // Log only the HTTP code and Google's machine-readable error status, never tokens, IDs or document content.
+      const details = await response.json().catch(() => ({}));
+      const rawStatus = details?.error?.status;
+      const googleStatus = typeof rawStatus === "string" && /^[A-Z_]{1,40}$/.test(rawStatus) ? rawStatus : "UNKNOWN";
+      console.warn("Firestore scope upstream:", response.status, googleStatus);
+      if (googleStatus === "RESOURCE_EXHAUSTED" || response.status === 429) {
+        throw new ScopeCheckError(503, "Firebase alcanzó un límite de consultas. Intenta más tarde.");
+      }
+      const retryable = response.status === 404 || response.status === 408 || response.status >= 500;
       if (retryable && attempt < 2) { await wait(150 * (attempt + 1)); continue; }
       throw new ScopeCheckError(503, "No se pudo sincronizar la conversación. Intenta nuevamente.");
     }
