@@ -78,6 +78,14 @@ export function createEncryptedMediaOutbox(indexedDB=globalThis.indexedDB){
     await requestResult(store.add(record));return record.key;
    });
   },
+  async get(uid,conversationId,messageId,deviceId){
+   const key=outboxRecordKey(uid,conversationId,messageId);
+   requireValid(id(deviceId,128),"Dispositivo inválido.");
+   return transact("readonly",async store=>{
+    const row=await requestResult(store.get(key));
+    return row&&row.uid===uid&&row.conversationId===conversationId&&row.messageId===messageId&&row.deviceId===deviceId?row:null;
+   });
+  },
   async list(uid,conversationId,deviceId){
    const scope=outboxScopeKey(uid,conversationId);requireValid(id(deviceId,128),"Dispositivo inválido.");
    return transact("readonly",async store=>{
