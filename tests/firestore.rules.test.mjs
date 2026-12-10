@@ -501,3 +501,33 @@ test("vista única: solo el destinatario puede marcar una apertura, sin revertir
   await assertSucceeds(setDoc(doc(sender,regular),{...payload,attachmentStoragePath:"dm/"+cid+"/member-1/normal.bin"}));
   await assertFails(setDoc(doc(receiver,regular),{viewOnceOpenedAt:serverTimestamp()},{merge:true}));
 });
+
+
+test("support: authenticated user can submit and read only own request", async () => {
+  const owner = testEnv.authenticatedContext("support-owner").firestore();
+  const other = testEnv.authenticatedContext("support-other").firestore();
+  const anon = testEnv.unauthenticatedContext().firestore();
+  const path = "supportTickets/support-owner";
+  const ticket = {reference:"KLK-ABCDEF0123456789ABCDEF01",category:"messages",message:"No llegan mis mensajes",status:"open",createdAt:serverTimestamp()};
+  await assertFails(setDoc(doc(anon,path),ticket));
+  await assertFails(setDoc(doc(other,path),ticket));
+  await assertFails(setDoc(doc(owner,path),{...ticket,status:"closed"}));
+  await assertFails(setDoc(doc(owner,path),{...ticket,response:"staff spoof"}));
+  await assertSucceeds(setDoc(doc(owner,path),ticket));
+  await assertSucceeds(getDoc(doc(owner,path)));
+  await assertFails(getDoc(doc(other,path)));
+  await assertFails(getDocs(collection(owner,"supportTickets")));
+  await assertFails(setDoc(doc(owner,path),{...ticket,reference:"KLK-111111111111111111111111"}));
+  await assertFails(deleteDoc(doc(owner,path)));
+});
+test("support: only staff closes requests; closed request may be replaced after cooldown", async () => {
+  const uid="support-owner";
+  const path="supportTickets/"+uid;
+  const owner=testEnv.authenticatedContext(uid).firestore();
+  const newTicket={reference:"KLK-222222222222222222222222",category:"suggestion",message:"Una sugerencia de prueba",status:"open",createdAt:serverTimestamp()};
+  const old={reference:"KLK-111111111111111111111111",category:"other",message:"Solicitud anterior",status:"closed",response:"Respuesta de soporte"};
+  await testEnv.withSecurityRulesDisabled(async c=>setDoc(doc(c.firestore(),path),{...old,createdAt:Timestamp.now()}));
+  await assertFails(setDoc(doc(owner,path),newTicket));
+  await testEnv.withSecurityRulesDisabled(async c=>setDoc(doc(c.firestore(),path),{...old,createdAt:Timestamp.fromMillis(Date.now()-7200000)}));
+  await assertSucceeds(setDoc(doc(owner,path),newTicket));
+});
