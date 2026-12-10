@@ -10,6 +10,21 @@ xml, count = re.subn(r'(<activity\b[^>]*android:name="\.MainActivity"[^>]*)(>)',
     if 'supportsPictureInPicture' not in m.group(1) else m.group(0), xml, count=1, flags=re.S)
 if count != 1:
     raise SystemExit("MainActivity not found in AndroidManifest.xml")
+# Keep the native chat viewport above the Android IME. Preserve any state flags.
+def set_keyboard_resize(match):
+    tag = match.group(0)
+    pattern = r'android:windowSoftInputMode="([^"]*)"'
+    existing = re.search(pattern, tag)
+    if existing:
+        modes = [part for part in existing.group(1).split("|")
+                 if part and not part.strip().startswith("adjust")]
+        modes.append("adjustResize")
+        return re.sub(pattern, lambda _: 'android:windowSoftInputMode="' + "|".join(modes) + '"', tag, count=1)
+    return tag[:-1] + ' android:windowSoftInputMode="adjustResize">'
+
+xml, count = re.subn(r'<activity\b[^>]*android:name="\.MainActivity"[^>]*>', set_keyboard_resize, xml, count=1, flags=re.S)
+if count != 1:
+    raise SystemExit("MainActivity not found while setting keyboard resize")
 manifest.write_text(xml)
 
 activity = Path("android/app/src/main/java/com/klk/familia/MainActivity.java")
