@@ -3553,10 +3553,30 @@ function klkCreateVoicePlayer(url,uid,conversationId,durationHint){
       const speeds=[0.5,1,1.5,2];let speedIndex=1;speed.addEventListener("click",()=>{speedIndex=(speedIndex+1)%speeds.length;audio.playbackRate=speeds[speedIndex];speed.textContent=speeds[speedIndex]+"×";speed.setAttribute("aria-label","Velocidad de reproducción: "+speeds[speedIndex]+" veces");});
       player.append(play,main,speed);layout.append(avatar,player,audio);updateProgress();return layout;
 }
+function klkCreateFileCard(data,url){
+ const name=String(data.fileName||"Documento"),mime=String(data.mimeType||"").toLowerCase();
+ const extension=(name.match(/\.([a-z0-9]{1,8})$/i)?.[1]||"").toUpperCase();
+ const format=mime==="application/pdf"||extension==="PDF"?"PDF":extension||"ARCHIVO";
+ const kind=format==="PDF"?"pdf":/^(DOCX?|RTF|ODT|TXT)$/.test(format)?"word":/^(XLSX?|CSV|ODS)$/.test(format)?"sheet":/^(PPTX?|ODP)$/.test(format)?"slides":/^(ZIP|RAR|7Z|GZ)$/.test(format)?"archive":"other";
+ const card=document.createElement("div");card.className="klkFileCard";card.dataset.format=kind;
+ const icon=document.createElement("span");icon.className="klkFileIcon";icon.setAttribute("aria-hidden","true");
+ const label=document.createElement("span");label.textContent=format.length>5?"FILE":format;icon.append(label);
+ const details=document.createElement("div");details.className="klkFileDetails";
+ const title=document.createElement("strong");title.className="klkFileName";title.textContent=/^documento-\d{10,15}\.pdf$/i.test(name)?"Documento escaneado.pdf":name;title.title=name;
+ const info=document.createElement("span");info.className="klkFileInfo";const bytes=Number(data.size);
+ const size=Number.isFinite(bytes)&&bytes>0?(bytes>=1048576?(bytes/1048576).toLocaleString("es",{maximumFractionDigits:1})+" MB":bytes>=1024?Math.round(bytes/1024)+" KB":bytes+" B"):"";
+ info.textContent=[format,size].filter(Boolean).join(" · ");details.append(title,info);
+ const actions=document.createElement("div");actions.className="klkFileActions";
+ if(url){
+  const open=document.createElement("a");open.className="klkFileOpen";open.href=url;open.target="_blank";open.rel="noopener noreferrer";open.textContent="Abrir";open.setAttribute("aria-label","Abrir "+name);
+  const save=document.createElement("a");save.className="klkFileSave";save.href=url;save.download=name;save.setAttribute("aria-label","Guardar "+name);save.title="Guardar archivo";save.textContent="↓";actions.append(open,save);
+ }else{const pending=document.createElement("span");pending.className="klkFilePending";pending.textContent="◷";pending.setAttribute("aria-label","Archivo pendiente");actions.append(pending);}
+ card.append(icon,details,actions);return card;
+}
 function klkShowPendingMedia(id,conversationId,uid,file,type,duration){
  if(!["audio","image","file"].includes(type))return null;
  const url=URL.createObjectURL(file),node=document.createElement("div");node.className="msg mine";node.dataset.localPendingMessage="true";
- if(type==="file"){const name=document.createElement("div");name.textContent="📄 "+(file.name||"Documento");name.style.cssText="font-size:14px;overflow-wrap:anywhere";node.appendChild(name);}
+ if(type==="file"){node.classList.add("klkFileMessage");node.appendChild(klkCreateFileCard({fileName:file.name,mimeType:file.type,size:file.size},null));}
  else if(type==="audio")node.appendChild(klkCreateVoicePlayer(url,uid,conversationId,duration));
  else{const media=document.createElement("img");media.src=url;media.alt="Foto compartida";media.style.maxWidth="100%";node.appendChild(media);}
  const meta=document.createElement("div");meta.className="messageMeta";
@@ -3809,7 +3829,7 @@ function loadMessages(retryAttempt=0) {
       if((data.mimeType||"").startsWith("video/")){const video=document.createElement("video");video.src=url;video.controls=true;video.preload="none";video.playsInline=true;item.appendChild(video);}
       else { const img = document.createElement("img"); img.src = url; img.alt = isStickerMedia?"Sticker compartido":"Foto compartida"; img.loading = "lazy"; img.decoding = "async"; if(isStickerMedia)img.className="messageStickerImage"; item.appendChild(img); }
      }
-     else if(data.type==="file"&&(data.mimeType||"").startsWith("video/")){const video=document.createElement("video");video.src=url;video.controls=true;video.preload="none";video.playsInline=true;item.appendChild(video);} else if(data.type==="file"){const link=document.createElement("a");link.href=url;link.target="_blank";link.rel="noopener";link.textContent="📄 "+(data.fileName||"Abrir documento");item.appendChild(link);}
+     else if(data.type==="file"&&(data.mimeType||"").startsWith("video/")){const video=document.createElement("video");video.src=url;video.controls=true;video.preload="none";video.playsInline=true;item.appendChild(video);} else if(data.type==="file"){item.classList.add("klkFileMessage");item.appendChild(klkCreateFileCard(data,url));}
      else {
       item.appendChild(klkCreateVoicePlayer(url,data.uid,conversationId,data.duration));
      }
@@ -6702,5 +6722,26 @@ button:focus-visible,a:focus-visible,[role="slider"]:focus-visible,summary:focus
 #klkStatusPrivacy .klkPrivacyMode[aria-pressed=true],#klkStatusPrivacy .klkPrivacyContact[aria-pressed=true]{border-color:#b98bd9;background:#f1e8fa}#klkStatusPrivacy .klkPrivacyRadio{height:20px;width:20px;flex:none;border:2px solid #a59aaf;border-radius:50%}#klkStatusPrivacy [aria-pressed=true] .klkPrivacyRadio{border:6px solid #8734c6}
 #klkStatusPrivacy .klkPrivacyMode strong,#klkStatusPrivacy .klkPrivacyMode small{display:block}#klkStatusPrivacy .klkPrivacyMode small{font-size:12px;font-weight:400;color:#665d70;margin-top:3px}
 #klkStatusPrivacy .klkPrivacyContacts{display:flex;flex-direction:column;min-height:0;gap:7px}#klkStatusPrivacy input{width:100%;padding:10px;border:1px solid #ddd3e5;border-radius:12px;margin:0}#klkStatusPrivacy .klkPrivacyList{display:grid;gap:4px;max-height:25dvh;overflow:auto;overscroll-behavior:contain}#klkStatusPrivacy .klkPrivacyContact{padding:8px}#klkStatusPrivacy .klkPrivacyAvatar{width:34px;height:34px;border-radius:50%;background:#e0c7f4;color:#5d2788;display:grid;place-items:center;flex:none}#klkStatusPrivacy .klkPrivacyCheck{margin-left:auto;color:#8734c6;font-size:19px}#klkStatusPrivacy .klkPrivacyInfo{margin:0;color:#665d70;font-size:12px}#klkStatusPrivacy footer button{width:100%;margin:0;background:#8734c6;color:#fff;border-radius:25px;padding:13px;font-weight:700}#klkStatusPrivacy button:disabled{opacity:.45}
+</style>
+<style id="klk-file-cards-v1">
+#chat.room-open #messages .msg.klkFileMessage{box-sizing:border-box!important;width:min(286px,86%)!important;max-width:86%!important;padding:6px 7px 4px!important;border-radius:14px!important;overflow:hidden!important}
+#chat.room-open #messages .klkFileCard{display:grid;grid-template-columns:42px minmax(0,1fr) auto;gap:9px;align-items:center;padding:9px 7px 9px 9px;border-radius:10px;background:rgba(255,255,255,.76);color:#30283a;box-sizing:border-box;min-width:0;text-align:left}
+#chat.room-open #messages .klkFileIcon{display:grid;place-items:end center;width:36px;height:46px;padding-bottom:7px;background:#7a4bb0;color:white;border-radius:5px;clip-path:polygon(0 0,68% 0,100% 26%,100% 100%,0 100%);position:relative;font-size:9px;font-weight:800;letter-spacing:.15px;box-sizing:border-box}
+#chat.room-open #messages .klkFileIcon:before{content:"";position:absolute;top:0;right:0;width:12px;height:12px;background:#ffffff65}
+#chat.room-open #messages .klkFileCard[data-format=pdf] .klkFileIcon{background:#d54c56}
+#chat.room-open #messages .klkFileCard[data-format=word] .klkFileIcon{background:#3974bb}
+#chat.room-open #messages .klkFileCard[data-format=sheet] .klkFileIcon{background:#18815a}
+#chat.room-open #messages .klkFileCard[data-format=slides] .klkFileIcon{background:#c77532}
+#chat.room-open #messages .klkFileCard[data-format=archive] .klkFileIcon{background:#746086}
+#chat.room-open #messages .klkFileDetails{display:flex;flex-direction:column;gap:5px;min-width:0}
+#chat.room-open #messages .klkFileName{font-size:12.5px!important;line-height:1.25;font-weight:650;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;color:#30283a}
+#chat.room-open #messages .klkFileInfo{font-size:10.5px;line-height:1.15;color:#6b6574}
+#chat.room-open #messages .klkFileActions{display:flex;align-items:center;gap:5px;flex:none}
+#chat.room-open #messages .klkFileActions a{display:grid!important;place-items:center;text-decoration:none!important;color:#5e358b!important;background:#eee7f8;border:0!important;box-sizing:border-box;margin:0!important;font-weight:650;line-height:1!important}
+#chat.room-open #messages .klkFileOpen{font-size:11px!important;border-radius:12px;padding:9px 8px!important;min-height:32px}
+#chat.room-open #messages .klkFileSave{width:30px;height:32px;border-radius:50%;font-size:19px!important;padding:0!important}
+#chat.room-open #messages .klkFilePending{font-size:17px;color:#786a86;padding:5px}
+#chat.room-open #messages .klkFileMessage .messageMeta{padding:2px 2px 0!important}
+@media(max-width:380px){#chat.room-open #messages .klkFileCard{grid-template-columns:35px minmax(0,1fr) auto;gap:5px;padding:7px 5px}#chat.room-open #messages .klkFileIcon{width:30px;height:40px}#chat.room-open #messages .klkFileActions{gap:3px}#chat.room-open #messages .klkFileOpen{padding:8px 5px!important}#chat.room-open #messages .klkFileSave{width:25px}}
 </style>
 </body></html>
