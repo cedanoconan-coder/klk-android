@@ -6858,4 +6858,74 @@ html[data-density="comfortable"] #chat:not(.room-open) #homeView #chatsList .cha
 #klkGroupModal #klkGroupBack{display:grid!important;place-items:center!important;visibility:visible!important;opacity:1!important;position:relative!important;flex:0 0 44px!important;width:44px!important;min-width:44px!important;height:44px!important;min-height:44px!important;margin:0!important;padding:0!important;border:0!important;border-radius:50%!important;background:#f0e7fb!important;color:#7135a4!important;pointer-events:auto!important}
 #klkGroupModal #klkGroupBack svg{display:block!important;width:24px;height:24px}
 </style>
+
+<style id="klk-responsive-chat-v2">
+/* One responsive sizing system for the chat, independent of device height. */
+#chat.room-open .composer{
+ --klk-control:clamp(40px,11vw,46px);
+ --klk-inline-control:clamp(34px,9.5vw,40px);
+ box-sizing:border-box!important;width:100%!important;min-width:0!important;
+ min-height:0!important;gap:clamp(3px,1vw,6px)!important;
+ padding-inline:clamp(4px,1.5vw,9px)!important;
+ align-items:center!important;flex-wrap:nowrap!important;
+}
+#chat.room-open .composer .messageInputShell{
+ box-sizing:border-box!important;flex:1 1 0!important;min-width:0!important;
+ min-height:var(--klk-control)!important;gap:0!important;padding:0 2px!important;
+ overflow:hidden;border-radius:26px!important;
+}
+#chat.room-open .composer .messageInputShell #message{
+ box-sizing:border-box!important;flex:1 1 0!important;width:0!important;min-width:0!important;
+ height:var(--klk-control)!important;min-height:0!important;padding:0 9px!important;
+ border:0!important;box-shadow:none!important;background:transparent!important;font-size:16px!important;
+}
+#chat.room-open .composer :is(#stickersToggle,#send,#recordAudio){
+ box-sizing:border-box!important;flex:0 0 var(--klk-control)!important;width:var(--klk-control)!important;
+ min-width:var(--klk-control)!important;height:var(--klk-control)!important;
+ min-height:var(--klk-control)!important;margin:0!important;padding:0!important;
+}
+#chat.room-open .composer .messageInputShell :is(#pickPhoto,#takePhoto){
+ box-sizing:border-box!important;flex:0 0 var(--klk-inline-control)!important;width:var(--klk-inline-control)!important;
+ min-width:var(--klk-inline-control)!important;height:var(--klk-control)!important;
+ min-height:0!important;margin:0!important;padding:0!important;
+}
+#chat.room-open .composer #send{transform:none!important;box-shadow:0 2px 3px #51217f45!important}
+#chat.room-open .composer #send .sendGlyph{width:22px!important;height:22px!important}
+#chat.room-open .composer #voiceTimer:not([hidden]){flex:0 0 auto;font-size:11px;white-space:nowrap}
+#chat.room-open .composer #voiceTimer[hidden]{display:none!important}
+#chat.room-open #messages{box-sizing:border-box!important;min-width:0!important;gap:0!important;justify-content:flex-start!important}
+#chat.room-open #messages > .msg{flex:0 0 auto!important}
+#chat.room-open #messages > .msg:is(.stickerMedia,:has(.stickerMessage),:has(.klkMessageSticker),:has(.klkOriginalMessage),:has(.klkAnimatedSticker)){
+ --klk-sticker-size:clamp(88px,31vw,124px);
+ min-height:0!important;height:auto!important;max-width:100%!important;
+ margin-block:2px!important;padding:0!important;
+}
+#chat.room-open #messages .msg .stickerMessage.klkAnimatedSticker{
+ width:var(--klk-sticker-size)!important;height:auto!important;min-height:0!important;
+ line-height:1!important;margin:0!important;padding:0!important;
+}
+#chat.room-open #messages .msg img.messageStickerImage,
+#chat.room-open #messages .msg .klkAnimatedSticker img{
+ width:var(--klk-sticker-size)!important;height:auto!important;
+ max-width:var(--klk-sticker-size)!important;max-height:var(--klk-sticker-size)!important;
+ aspect-ratio:1;object-fit:contain!important;margin:0!important;
+}
+#chat.room-open #messages .msg .klkOriginalMessage{
+ width:var(--klk-sticker-size)!important;height:auto!important;max-width:var(--klk-sticker-size)!important;
+ aspect-ratio:1.8;background-image:url("assets/klk-30-stickers.webp")!important;
+}
+#chat.room-open #messages .msg:is(.stickerMedia,:has(.stickerMessage),:has(.klkMessageSticker),:has(.klkOriginalMessage),:has(.klkAnimatedSticker)) .messageMeta{
+ position:static!important;margin:0!important;padding:1px 2px!important;min-height:0!important;
+ line-height:1.2!important;font-size:10px!important;
+}
+#chat.room-open #messages [data-klk-encrypted-pending]{
+ box-sizing:border-box!important;flex:0 0 auto!important;max-width:100%!important;
+ margin:3px auto!important;padding:3px 6px!important;gap:4px!important;font-size:11px!important;line-height:1.2!important;
+}
+#chat.room-open #messages [data-klk-encrypted-pending] button{margin:0!important;min-height:32px!important}
+@media(max-width:320px){
+ #chat.room-open .composer{--klk-control:38px;--klk-inline-control:32px;gap:2px!important;padding-inline:3px!important}
+ #chat.room-open .composer .messageInputShell #message{padding-inline:5px!important}
+}
+</style>
 </body></html>
