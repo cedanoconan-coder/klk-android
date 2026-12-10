@@ -47,9 +47,9 @@ export function findPaperLines(gray,w,h){
  }
  if(!best||score<.57)return null;
  const contained=(outer,p)=>outer.every((a,i)=>{const b=outer[(i+1)%4];return(b.x-a.x)*(p.y-a.y)-(b.y-a.y)*(p.x-a.x)>=-3*length(a,b);});
- const ba=polygonArea(best);const outer=candidates.filter(c=>c.value>=score*.72&&c.a*w*h>ba*1.025&&c.a*w*h<ba*1.32&&best.every(p=>contained(c.q,p))).sort((a,b)=>b.value-a.value)[0];
+ const ba=polygonArea(best);const outer=candidates.filter(c=>c.value>=score*.72&&c.a*w*h>ba*1.025&&c.a*w*h<ba*1.18&&best.every(p=>contained(c.q,p))).sort((a,b)=>b.value-a.value)[0];
  if(outer)best=outer.q;
  // Small conservative margin protects text and paper edges outside printed frame.
- const center=sample(best,.5,.5);best=best.map(p=>({x:cl(center.x+(p.x-center.x)*1.10,1,w-2),y:cl(center.y+(p.y-center.y)*1.10,1,h-2)}));
+ const center=sample(best,.5,.5);best=best.map(p=>({x:cl(center.x+(p.x-center.x)*1.05,1,w-2),y:cl(center.y+(p.y-center.y)*1.05,1,h-2)}));
  return best.map(p=>({x:p.x/(w-1),y:p.y/(h-1)}));
 }

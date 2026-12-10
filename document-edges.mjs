@@ -1,4 +1,4 @@
-import {findPaperLines} from "./document-paper-lines.mjs?v=1";
+import {findPaperLines} from "./document-paper-lines.mjs?v=2";
 // Local document edge detection and perspective correction, no uploads or dependencies.
 const cross=(a,b,c)=>(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
@@ -87,7 +87,7 @@ export function detectDocumentQuad(rgba,w,h){
   if(!best)return inner;
   const innerArea=area(inner),outerArea=area(best);
   const enclosed=inner.every(p=>best.every((a,i)=>cross(a,best[(i+1)%4],p)>=-.02));
-  if(enclosed&&outerArea>innerArea*1.35)return inner;
+  if(enclosed&&outerArea>innerArea*1.15)return inner;
  }
  return best;
 }
