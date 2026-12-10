@@ -1907,6 +1907,21 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
  </div>
  <p id="klkRecoveryNativeHint" class="hint" hidden>En Android, el selector de archivos permite elegir una carpeta local o Google Drive si tu teléfono ofrece ese proveedor. También puedes elegir el archivo de respaldo desde Drive al recuperarlo.</p>
  <p id="klkRecoveryFeedback" class="hint" role="status" aria-live="polite"></p>
+
+ <details id="klkArchiveSection"><summary><strong>Archivo cifrado de un chat</strong></summary>
+ <p class="hint">Crea una copia independiente de mensajes permanentes y archivos cifrados de un chat individual. Se consulta en modo lectura, no se restaura al chat activo. Las eliminaciones posteriores no borran copias existentes. Excluye mensajes temporales, sorpresas, grupos y contenido que no pueda descifrarse.</p>
+ <button id="klkArchiveLoad" type="button" class="secondary">Buscar mis chats</button>
+ <label for="klkArchiveChat">Conversación</label><select id="klkArchiveChat"><option value="">Selecciona un chat</option></select>
+ <label><input id="klkArchiveMedia" type="checkbox" checked style="width:auto"> Incluir fotos, videos, audios y documentos</label>
+ <label for="klkArchiveDate">Desde (opcional)</label><input id="klkArchiveDate" type="date">
+ <p class="hint">Hasta 500 mensajes y 15 MB de contenido por copia, incluida la codificación de archivos. Si supera el límite, reduce el intervalo. Usa la frase de recuperación y su confirmación de arriba.</p>
+ <button id="klkArchiveSave" type="button">Crear archivo cifrado del chat</button>
+ <label for="klkArchiveFile">Abrir un archivo de chat cifrado</label><input id="klkArchiveFile" type="file" accept=".json,application/json">
+ <button id="klkArchiveOpen" type="button" class="secondary">Abrir respaldo privado</button>
+ <button id="klkArchiveClose" type="button" class="secondary" hidden>Cerrar archivo privado</button>
+ <p id="klkArchiveStatus" class="hint" role="status" aria-live="polite"></p>
+ <div id="klkArchiveView" hidden></div>
+ </details>
  </div></details><p id="settingsStatus" class="hint" role="status" aria-live="polite">Los cambios se guardan automáticamente en este teléfono.</p>
  <button id="resetSettings" class="secondary" type="button">Restablecer ajustes</button>
  
@@ -7290,6 +7305,7 @@ html body #chat.room-open .chatTop .muted,html body #chat.room-open .chatTop .kl
 <script src="./klk-language.js?v=5"></script>
 <script src="./klk-drive-backup.js?v=3"></script>
 <script src="./klk-recovery-backup.js?v=1"></script>
+<script src="./klk-chat-archive.js?v=1"></script>
 <style id="klk-development-roadmap-v1">
 #toolsPanel .klkRoadmap{width:100%;display:flex;flex-direction:column;gap:10px}
 #toolsPanel .klkRoadmapIntro,#toolsPanel .klkRoadmapNote{font-size:13px;line-height:1.5;color:var(--klk-muted,#68736f);margin:0}

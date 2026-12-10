@@ -1,0 +1,86 @@
+
+(()=>{
+ const $=id=>document.getElementById(id),section=$("klkArchiveSection");if(!section)return;
+ const select=$("klkArchiveChat"),file=$("klkArchiveFile"),view=$("klkArchiveView"),close=$("klkArchiveClose"),secret=$("klkRecoverySecret"),repeat=$("klkRecoveryConfirm");
+ const cap=window.Capacitor,native=()=>cap.registerPlugin?cap.registerPlugin("KlkScreenProtection"):cap.Plugins?.KlkScreenProtection;
+ const buttons=["klkArchiveLoad","klkArchiveSave","klkArchiveOpen"].map($);
+ const status=s=>{$("klkArchiveStatus").textContent=s;};
+ const owner=()=>window.auth?.currentUser?.uid||"",unlocked=()=>getComputedStyle($("biometricLock")).display==="none";
+ let epoch=0,busy=false,opened=null,contacts=new Map();
+ function clear(){opened=null;view.replaceChildren();view.hidden=true;close.hidden=true;}
+ function guard(uid,e){if(!uid||owner()!==uid||epoch!==e||!unlocked())throw Error("Sesión cambiada o KLK bloqueado.");}
+ function reset(){epoch++;clear();contacts.clear();select.replaceChildren(new Option("Selecciona un chat",""));file.value="";status("");}
+ window.auth?.onAuthStateChanged(reset);
+ new MutationObserver(()=>{if(!unlocked()){epoch++;clear();secret.value=repeat.value="";}}).observe($("biometricLock"),{attributes:true,attributeFilter:["style","class"]});
+ section.addEventListener("toggle",()=>{if(!section.open){epoch++;clear();}});
+ document.addEventListener("visibilitychange",()=>{if(document.hidden&&opened){epoch++;clear();}});
+ close.onclick=()=>{epoch++;clear();status("Archivo cerrado.");};
+ const mod=()=>import("./klk-chat-archive.mjs");
+ function pass(create){const p=secret.value;if(p.length<16||p.length>256)throw Error("Frase de 16 a 256 caracteres.");if(create&&p!==repeat.value)throw Error("Confirma la frase de recuperación.");return p;}
+ function run(task,keep=false){return async()=>{if(busy)return;busy=true;buttons.forEach(b=>b.disabled=true);const uid=owner(),e=epoch;
+  try{guard(uid,e);await task(uid,e);}catch(err){if(uid===owner()&&epoch===e)status(err.message||"No se pudo completar.");}
+  finally{if(!keep)secret.value=repeat.value="";busy=false;buttons.forEach(b=>b.disabled=false);}};}
+ function safeName(n){return String(n||"archivo").replace(/[\/\\\x00-\x1f\x7f]/g,"_").slice(0,180)||"archivo";}
+ function browserSave(blob,name){const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+ async function saveEnvelope(raw){const name="klk-chat-"+new Date().toISOString().replace(/[:.]/g,"-")+".json";if(cap?.isNativePlatform?.())return (await native().saveRecoveryBackup({name,content:raw})).saved===true;browserSave(new Blob([raw],{type:"application/json"}),name);return true;}
+ $("klkArchiveLoad").onclick=run(async(uid,e)=>{
+  status("Buscando chats…");const snap=await db.collection("conversations").where("members","array-contains",uid).limit(250).get({source:"server"});guard(uid,e);
+  contacts.clear();select.replaceChildren(new Option("Selecciona un chat",""));
+  for(const doc of snap.docs){const members=doc.data().members;if(!Array.isArray(members)||members.length!==2||!members.includes(uid))continue;
+   const p=peopleCache.get(members.find(x=>x!==uid)),name=p?.displayName||p?.name||"Contacto KLK";contacts.set(doc.id,name);select.add(new Option(name,doc.id));}
+  status(contacts.size?"Selecciona una conversación.":"No hay chats individuales.");
+ },true);
+ $("klkArchiveSave").onclick=run(async(uid,e)=>{
+  const cid=select.value,name=contacts.get(cid);if(!name)throw Error("Selecciona un chat.");
+  const password=pass(true),m=await mod(),withMedia=$("klkArchiveMedia").checked,date=$("klkArchiveDate").value;guard(uid,e);
+  let query=db.collection("conversations").doc(cid).collection("messages");if(date)query=query.where("createdAt",">=",firebase.firestore.Timestamp.fromDate(new Date(date+"T00:00:00")));
+  const snap=await query.orderBy("createdAt","desc").limit(501).get({source:"server"});guard(uid,e);
+  if(snap.size>500)throw Error("Más de 500 mensajes. Elige una fecha de inicio más reciente.");
+  const {engine}=await klkPrepareDmE2EE(cid,{allowInboxFailure:true});guard(uid,e);
+  const messages=[];let omitted=0,failed=0,used=0;
+  for(const doc of [...snap.docs].reverse()){
+   guard(uid,e);const d=doc.data();
+   if(!m.eligible(d,uid,cid)||!d.createdAt?.toMillis||(!withMedia&&d.attachmentStoragePath)){omitted++;continue;}
+   status("Preparando "+(messages.length+omitted+failed+1)+" / "+snap.size);
+   const params={scope:{scopeType:"dm",scopeId:cid},senderUid:d.uid,encryptedContent:d.encryptedContent.content,eventId:doc.id,originServerTs:d.createdAt.toMillis()};
+   let entry;
+   try{
+    const decoded=await engine.decryptRoomContent(params);guard(uid,e);if(String(decoded.senderDevice)!==d.deviceId)throw Error("Identidad no válida.");
+    const p=decoded.payload,meta={mine:d.uid===uid,at:params.originServerTs};
+    if(decoded.eventType==="com.klk.message"&&["text","sticker"].includes(p.type)&&typeof p.text==="string"&&p.text.length<=2000)entry={...meta,type:p.type,text:p.text};
+    else if(decoded.eventType==="com.klk.message"&&p.type==="location"&&Number.isFinite(p.latitude)&&Math.abs(p.latitude)<=90&&Number.isFinite(p.longitude)&&Math.abs(p.longitude)<=180)entry={...meta,type:"location",latitude:p.latitude,longitude:p.longitude};
+    else if(decoded.eventType==="com.klk.attachment"&&withMedia&&d.attachmentStoragePath){
+     if(!Number.isSafeInteger(p.size)||p.size<=0||Math.ceil(p.size/3)*4>m.MAX-used)throw Object.assign(Error("Límite de 15 MB. Reduce el intervalo o excluye archivos."),{limit:true});
+     const url=await getMediaUrl(d.attachmentStoragePath,cid);guard(uid,e);
+     const response=await fetch(url,{credentials:"omit",signal:AbortSignal.timeout(30000)});if(!response.ok)throw Error("Archivo no disponible.");
+     const ciphertext=await response.blob();guard(uid,e);
+     const a=await engine.decryptAttachment({...params,ciphertext});guard(uid,e);if(String(a.senderDevice)!==d.deviceId)throw Error("Identidad no válida.");
+     const bytes=new Uint8Array(await a.blob.arrayBuffer());try{entry={...meta,type:"attachment",name:safeName(a.metadata.name),data:m.b64(bytes)};}finally{bytes.fill(0);}
+    }else{omitted++;continue;}
+    const latest=await doc.ref.get({source:"server"});guard(uid,e);
+    if(!latest.exists||!m.eligible(latest.data(),uid,cid)||JSON.stringify(latest.data().encryptedContent)!==JSON.stringify(d.encryptedContent)){omitted++;continue;}
+   }catch(err){guard(uid,e);if(err.limit)throw err;failed++;continue;}
+   used+=new TextEncoder().encode(JSON.stringify(entry)).length+1;if(used>m.MAX-4096)throw Error("Límite de 15 MB. Reduce el intervalo.");messages.push(entry);
+  }
+  if(!messages.length)throw Error("No hay mensajes permanentes recuperables.");
+  guard(uid,e);if(!confirm("Incluidos: "+messages.length+". Omitidos: "+omitted+". No recuperables: "+failed+". Las copias no se borran al eliminar un mensaje después. ¿Guardar?")){status("Cancelado.");return;}
+  const raw=await m.seal({format:"klk-chat-content-v1",uid,chatName:name,messages},password);guard(uid,e);
+  const saved=await saveEnvelope(raw);guard(uid,e);status(saved?"Copia cifrada: "+messages.length+" elementos. Omitidos: "+omitted+". No recuperables: "+failed+".":"Guardado cancelado.");
+ });
+ async function saveAttachment(item,uid,e){
+  try{guard(uid,e);const m=await mod();guard(uid,e);if(cap?.isNativePlatform?.()){const r=await native().saveArchivedAttachment({name:safeName(item.name),base64:item.data});if(owner()===uid)status(r.saved?"Archivo descifrado guardado.":"Cancelado.");}
+   else{const bytes=m.un64(item.data,m.MAX);browserSave(new Blob([bytes],{type:"application/octet-stream"}),safeName(item.name));bytes.fill(0);}}
+  catch(err){if(owner()===uid&&epoch===e)status(err.message||"No se pudo guardar.");}
+ }
+ $("klkArchiveOpen").onclick=run(async(uid,e)=>{
+  const chosen=file.files?.[0],password=pass(false),m=await mod();if(!chosen||chosen.size>m.MAX_FILE)throw Error("Selecciona una copia cifrada de hasta 24 MB.");
+  clear();const data=await m.unseal(await chosen.text(),password,uid);guard(uid,e);opened=data;
+  const title=document.createElement("h3");title.textContent=data.chatName;view.append(title);
+  for(const item of data.messages){const row=document.createElement("div"),label=document.createElement("small"),p=document.createElement("p");
+   row.style.cssText="padding:10px;border:1px solid #ddd;border-radius:10px;margin:5px 0;overflow-wrap:anywhere";p.style.whiteSpace="pre-wrap";
+   label.textContent=(item.mine?"Tú":"Contacto")+" · "+new Date(item.at).toLocaleString();
+   p.textContent=item.type==="attachment"?item.name:item.type==="location"?"Ubicación: "+item.latitude+", "+item.longitude:item.text;row.append(label,p);
+   if(item.type==="attachment"){const b=document.createElement("button");b.type="button";b.textContent="Guardar archivo";b.onclick=()=>{if(opened===data&&confirm("El archivo fuera de KLK estará descifrado. ¿Guardar?"))void saveAttachment(item,uid,e);};row.append(b);}view.append(row);}
+  view.hidden=false;close.hidden=false;file.value="";status("Archivo privado de solo lectura. Ciérralo al terminar.");
+ });
+})();
