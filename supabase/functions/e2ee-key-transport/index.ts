@@ -90,6 +90,43 @@ function createAdmin() {
   });
 }
 
+class ScopeCheckError extends Error {
+  constructor(public readonly status: number, message: string) { super(message); }
+}
+
+async function verifyScopeWith(fetchScope: () => Promise<Response>, wait: (ms: number) => Promise<void>, uid: string, maxMembers: number): Promise<string[] | null> {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    let response: Response;
+    try {
+      response = await fetchScope();
+    } catch {
+      if (attempt < 2) { await wait(150 * (attempt + 1)); continue; }
+      throw new ScopeCheckError(503, "No se pudo verificar el chat. Intenta nuevamente.");
+    }
+    if (response.status === 403) return null;
+    if (response.status === 401) throw new ScopeCheckError(401, "La sesión de Firebase necesita actualizarse.");
+    if (!response.ok) {
+      const retryable = response.status === 404 || response.status === 408 || response.status === 429 || response.status >= 500;
+      if (retryable && attempt < 2) { await wait(150 * (attempt + 1)); continue; }
+      throw new ScopeCheckError(503, "No se pudo sincronizar la conversación. Intenta nuevamente.");
+    }
+    let document: any;
+    try { document = await response.json(); }
+    catch {
+      if (attempt < 2) { await wait(150 * (attempt + 1)); continue; }
+      throw new ScopeCheckError(503, "No se pudo verificar el chat. Intenta nuevamente.");
+    }
+    const values = document?.fields?.members?.arrayValue?.values;
+    if (!Array.isArray(values)) throw new ScopeCheckError(503, "No se pudo verificar la lista de participantes.");
+    const members = values.map((value: any) => value?.stringValue);
+    if (members.some((value: unknown) => !validUid(value)) || members.length < 2 ||
+        members.length > maxMembers || !members.includes(uid) ||
+        new Set(members).size !== members.length) return null;
+    return members;
+  }
+  throw new ScopeCheckError(503, "No se pudo verificar el chat. Intenta nuevamente.");
+}
+
 async function verifyScope(
   scopeType: "dm" | "group",
   scopeId: string,
@@ -97,22 +134,13 @@ async function verifyScope(
 ): Promise<string[] | null> {
   const collection = scopeType === "dm" ? "conversations" : "klkGroups";
   const url = `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents/${collection}/${encodeURIComponent(scopeId)}`;
-  try {
-    // Use the caller's Firebase token so the deployed Firestore rules authorize
-    // this exact conversation/group read.
-    const response = await fetch(url, { headers: { Authorization: `Bearer ${user.token}` } });
-    if (!response.ok) return null;
-    const document = await response.json();
-    const members = document?.fields?.members?.arrayValue?.values
-      ?.map((value: any) => value?.stringValue)
-      .filter((value: unknown) => validUid(value)) ?? [];
-    const maxMembers = scopeType === "dm" ? 2 : 50;
-    if (members.length < 2 || members.length > maxMembers || !members.includes(user.uid)) return null;
-    if (new Set(members).size !== members.length) return null;
-    return members;
-  } catch {
-    return null;
-  }
+  // Always use the caller's Firebase token; never bypass Firestore rules.
+  return verifyScopeWith(
+    () => fetch(url, { headers: { Authorization: `Bearer ${user.token}` }, signal: AbortSignal.timeout(4000) }),
+    (ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
+    user.uid,
+    scopeType === "dm" ? 2 : 50,
+  );
 }
 
 async function activeDevice(admin: ReturnType<typeof createAdmin>, uid: string, deviceId: string) {
@@ -450,13 +478,21 @@ async function handleAction(admin: ReturnType<typeof createAdmin>, user: Authent
       }
     }
     const scopes = [...scopeMap.values()];
-    const checks = await Promise.all(scopes.map(async (scope) => ({
-      key: scope.scopeType + ":" + scope.scopeId,
-      allowed: Boolean(await verifyScope(scope.scopeType, scope.scopeId, user)),
-    })));
-    const allowedScopes = new Set(checks.filter((check) => check.allowed).map((check) => check.key));
+    const checks = await Promise.all(scopes.map(async (scope) => {
+      const key = scope.scopeType + ":" + scope.scopeId;
+      try {
+        const members = await verifyScope(scope.scopeType, scope.scopeId, user);
+        return { key, state: members ? "allowed" : "denied" };
+      } catch (error) {
+        if (!(error instanceof ScopeCheckError)) throw error;
+        // A transient failure is not proof of lost membership. Preserve pending keys.
+        return { key, state: "deferred" };
+      }
+    }));
+    const allowedScopes = new Set(checks.filter((check) => check.state === "allowed").map((check) => check.key));
+    const deniedScopes = new Set(checks.filter((check) => check.state === "denied").map((check) => check.key));
     const allowedEvents = events.filter((event) => allowedScopes.has(event.scope_type + ":" + event.scope_id));
-    const staleIds = events.filter((event) => !allowedScopes.has(event.scope_type + ":" + event.scope_id)).map((event) => event.id);
+    const staleIds = events.filter((event) => deniedScopes.has(event.scope_type + ":" + event.scope_id)).map((event) => event.id);
     if (staleIds.length) {
       await admin.from("e2ee_inbox").delete()
         .eq("recipient_uid", user.uid)
@@ -528,6 +564,10 @@ Deno.serve(async (request) => {
   try {
     return await handleAction(admin, user, body);
   } catch (error) {
+    if (error instanceof ScopeCheckError) {
+      console.warn("E2EE scope verification temporarily unavailable:", error.status);
+      return reply(error.status, { error: error.message });
+    }
     console.error("E2EE key transport request failed:", String(error));
     return reply(500, { error: "No se pudo completar la operación de transporte." });
   }
