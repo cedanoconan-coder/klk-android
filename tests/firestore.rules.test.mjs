@@ -531,3 +531,25 @@ test("support: only staff closes requests; closed request may be replaced after 
   await testEnv.withSecurityRulesDisabled(async c=>setDoc(doc(c.firestore(),path),{...old,createdAt:Timestamp.fromMillis(Date.now()-7200000)}));
   await assertSucceeds(setDoc(doc(owner,path),newTicket));
 });
+
+
+test("live location: only the sender may update a bounded encrypted point", async () => {
+  await seedConversation();
+  const a=testEnv.authenticatedContext("member-1").firestore(), b=testEnv.authenticatedContext("member-2").firestore(), other=testEnv.authenticatedContext("outsider").firestore();
+  const base="conversations/member-1__member-2";
+  const envelope={protocol:"klk-e2ee-v1",room_id:"!room:klk.local",event_type:"m.room.encrypted",content:{algorithm:"m.megolm.v1.aes-sha2",ciphertext:"opaque",sender_key:"opaque"}};
+  await assertSucceeds(setDoc(doc(a,base+"/messages/live-1"),{type:"encrypted",uid:"member-1",deviceId:"DEVICE1",encryptionVersion:1,encryptedContent:envelope,createdAt:serverTimestamp()}));
+  const path=base+"/liveLocations/live-1";
+  const ticket={uid:"member-1",deviceId:"DEVICE1",createdAt:serverTimestamp(),updatedAt:serverTimestamp(),endsAt:Timestamp.fromMillis(Date.now()+900000),sequence:0,active:true,encryptedContent:envelope};
+  await assertFails(setDoc(doc(b,path),ticket));
+  await assertFails(setDoc(doc(a,path),{...ticket,latitude:18.4}));
+  await assertFails(setDoc(doc(a,path),{...ticket,endsAt:Timestamp.fromMillis(Date.now()+9*3600000)}));
+  await assertSucceeds(setDoc(doc(a,path),ticket));
+  await assertSucceeds(getDoc(doc(b,path)));
+  await assertFails(getDoc(doc(other,path)));
+  await assertFails(getDocs(collection(b,base+"/liveLocations")));
+  await assertFails(setDoc(doc(a,path),{sequence:1,updatedAt:serverTimestamp()},{merge:true}));
+  await assertFails(setDoc(doc(b,path),{active:false,updatedAt:serverTimestamp()},{merge:true}));
+  await assertSucceeds(setDoc(doc(a,path),{active:false,updatedAt:serverTimestamp()},{merge:true}));
+  await assertFails(setDoc(doc(a,path),{active:true,updatedAt:serverTimestamp(),sequence:1},{merge:true}));
+});
