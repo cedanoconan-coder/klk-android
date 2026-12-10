@@ -3674,7 +3674,7 @@ function loadMessages(retryAttempt=0) {
    const old=existingNodes.get(doc.id),cached=window.klkDecryptedMessageCache.get(conversationId+":"+doc.id);
    const fp=JSON.stringify({uid:raw.uid,deviceId:raw.deviceId,encryptionVersion:raw.encryptionVersion,encryptedContent:raw.encryptedContent,attachmentStoragePath:raw.attachmentStoragePath});
    const prior=existingRecords.get(doc.id);const valid=prior?.conversationId===conversationId&&(!prior.data?.localMediaUrl||klkEncryptedMediaObjectUrls.has(prior.data.localMediaUrl));
-   const rawFingerprint=JSON.stringify(raw);const reuse=old&&valid&&(raw.type==="encrypted"?cached?.fingerprint===fp:prior.rawFingerprint===rawFingerprint);
+   const rawFingerprint=JSON.stringify(raw);const reuse=old&&!old.dataset.klkMediaFailed&&valid&&(raw.type==="encrypted"?cached?.fingerprint===fp:prior.rawFingerprint===rawFingerprint);
    if(reuse){
     slots.set(doc.id,old);shell.append(old);reusedIds.add(doc.id);
     const data={...prior.data,createdAt:raw.createdAt,readBy:raw.readBy,expiresAt:raw.expiresAt,deletedFor:raw.deletedFor};nextRecords.set(doc.id,{ref:doc.ref,data,conversationId,rawFingerprint});
@@ -3838,6 +3838,8 @@ function loadMessages(retryAttempt=0) {
      if(activeConversationId!==conversationId||renderGeneration!==messagesRenderGeneration)return;
      // Preserve the message in Firestore; a temporary media outage must not replace its content.
      console.warn("KLK media unavailable", {type:data.type, conversationId:activeConversationId, error});
+     item.dataset.klkMediaFailed="true";
+     if(!placeholder.parentNode)item.appendChild(placeholder);
      placeholder.textContent="";
      const notice=document.createElement("span");
      notice.textContent="Archivo no disponible temporalmente";
@@ -3854,7 +3856,7 @@ function loadMessages(retryAttempt=0) {
      placeholder.append(notice,document.createTextNode(" "),retry);
     }
    } else {
-    const body = document.createElement("p"); body.textContent = data.text || (data.type === "image" ? "📷 Foto" : data.type === "audio" ? "🎙️ Nota de voz" : ""); if(data.type==="sticker"){body.className="stickerMessage";body.setAttribute("aria-label","Sticker "+(data.text||""));if(typeof data.text==="string"&&(data.text.startsWith("KLK:A")||data.text.startsWith("KLK:B"))){const gifMap={"KLK:A01":"klk-saludos.gif","KLK:A02":"klk-amor.gif","KLK:A03":"klk-fiesta.gif","KLK:A04":"klk-alegria.gif","KLK:B01":"klk-familia-original-01.webp","KLK:B02":"klk-familia-original-02.webp","KLK:B03":"klk-familia-original-03.webp","KLK:B04":"klk-familia-original-04.webp","KLK:B05":"klk-familia-original-05.webp","KLK:B06":"klk-familia-original-06.webp"};const file=gifMap[data.text];if(file){body.textContent="";body.classList.add("klkAnimatedSticker");const image=document.createElement("img");image.src="assets/"+file;image.alt="Sticker animado de KLK Familia";image.loading="lazy";const fallback=data.text.startsWith("KLK:B")?"assets/klk-familia-original-"+data.text.slice(-2)+".png":"";if(fallback)image.onerror=()=>{image.onerror=null;image.src=fallback};body.appendChild(image);}}else if(typeof data.text==="string"&&data.text.startsWith("KLK:")){body.textContent="";body.classList.add("klkMessageSticker");const letters=document.createElement("span");letters.className="klkStickerLetters";letters.textContent="KLK";const mood=document.createElement("span");mood.className="klkStickerMood";mood.textContent=data.text.slice(4);body.append(letters,mood);}} if(typeof data.text==="string"&&data.text.startsWith("Contacto de KLK: ")){
+    const body = document.createElement("p"); body.textContent = data.text || (data.type === "image" ? "📷 Foto" : data.type === "audio" ? "🎙️ Nota de voz" : data.type === "file" ? "📄 "+(data.fileName||"Documento no disponible") : ""); if(data.type==="sticker"){body.className="stickerMessage";body.setAttribute("aria-label","Sticker "+(data.text||""));if(typeof data.text==="string"&&(data.text.startsWith("KLK:A")||data.text.startsWith("KLK:B"))){const gifMap={"KLK:A01":"klk-saludos.gif","KLK:A02":"klk-amor.gif","KLK:A03":"klk-fiesta.gif","KLK:A04":"klk-alegria.gif","KLK:B01":"klk-familia-original-01.webp","KLK:B02":"klk-familia-original-02.webp","KLK:B03":"klk-familia-original-03.webp","KLK:B04":"klk-familia-original-04.webp","KLK:B05":"klk-familia-original-05.webp","KLK:B06":"klk-familia-original-06.webp"};const file=gifMap[data.text];if(file){body.textContent="";body.classList.add("klkAnimatedSticker");const image=document.createElement("img");image.src="assets/"+file;image.alt="Sticker animado de KLK Familia";image.loading="lazy";const fallback=data.text.startsWith("KLK:B")?"assets/klk-familia-original-"+data.text.slice(-2)+".png":"";if(fallback)image.onerror=()=>{image.onerror=null;image.src=fallback};body.appendChild(image);}}else if(typeof data.text==="string"&&data.text.startsWith("KLK:")){body.textContent="";body.classList.add("klkMessageSticker");const letters=document.createElement("span");letters.className="klkStickerLetters";letters.textContent="KLK";const mood=document.createElement("span");mood.className="klkStickerMood";mood.textContent=data.text.slice(4);body.append(letters,mood);}} if(typeof data.text==="string"&&data.text.startsWith("Contacto de KLK: ")){
       // Acepta mensajes antiguos con saltos reales, literales o eliminados.
       const normalized=data.text.replace(/\\n/g,"\n");
       const match=normalized.match(/Contacto\s+de\s+KLK\s*:\s*([\s\S]*?)\s*Identificador\s*:?\s*([A-Za-z0-9_-]{12,128})/i);
@@ -6724,8 +6726,10 @@ button:focus-visible,a:focus-visible,[role="slider"]:focus-visible,summary:focus
 #klkStatusPrivacy .klkPrivacyContacts{display:flex;flex-direction:column;min-height:0;gap:7px}#klkStatusPrivacy input{width:100%;padding:10px;border:1px solid #ddd3e5;border-radius:12px;margin:0}#klkStatusPrivacy .klkPrivacyList{display:grid;gap:4px;max-height:25dvh;overflow:auto;overscroll-behavior:contain}#klkStatusPrivacy .klkPrivacyContact{padding:8px}#klkStatusPrivacy .klkPrivacyAvatar{width:34px;height:34px;border-radius:50%;background:#e0c7f4;color:#5d2788;display:grid;place-items:center;flex:none}#klkStatusPrivacy .klkPrivacyCheck{margin-left:auto;color:#8734c6;font-size:19px}#klkStatusPrivacy .klkPrivacyInfo{margin:0;color:#665d70;font-size:12px}#klkStatusPrivacy footer button{width:100%;margin:0;background:#8734c6;color:#fff;border-radius:25px;padding:13px;font-weight:700}#klkStatusPrivacy button:disabled{opacity:.45}
 </style>
 <style id="klk-file-cards-v1">
-#chat.room-open #messages .msg.klkFileMessage{box-sizing:border-box!important;width:min(286px,86%)!important;max-width:86%!important;padding:6px 7px 4px!important;border-radius:14px!important;overflow:hidden!important}
-#chat.room-open #messages .klkFileCard{display:grid;grid-template-columns:42px minmax(0,1fr) auto;gap:9px;align-items:center;padding:9px 7px 9px 9px;border-radius:10px;background:rgba(255,255,255,.76);color:#30283a;box-sizing:border-box;min-width:0;text-align:left}
+/* Chat history scrolls instead of compressing its message rows. */
+#chat.room-open #messages > .msg{flex:0 0 auto!important}
+#chat.room-open #messages .msg.klkFileMessage{box-sizing:border-box!important;flex:0 0 auto!important;width:min(286px,86%)!important;max-width:86%!important;min-height:76px!important;padding:6px 7px 4px!important;border-radius:14px!important;overflow:visible!important}
+#chat.room-open #messages .klkFileCard{display:grid;min-height:58px;grid-template-columns:42px minmax(0,1fr) auto;gap:9px;align-items:center;padding:9px 7px 9px 9px;border-radius:10px;background:rgba(255,255,255,.76);color:#30283a;box-sizing:border-box;min-width:0;text-align:left}
 #chat.room-open #messages .klkFileIcon{display:grid;place-items:end center;width:36px;height:46px;padding-bottom:7px;background:#7a4bb0;color:white;border-radius:5px;clip-path:polygon(0 0,68% 0,100% 26%,100% 100%,0 100%);position:relative;font-size:9px;font-weight:800;letter-spacing:.15px;box-sizing:border-box}
 #chat.room-open #messages .klkFileIcon:before{content:"";position:absolute;top:0;right:0;width:12px;height:12px;background:#ffffff65}
 #chat.room-open #messages .klkFileCard[data-format=pdf] .klkFileIcon{background:#d54c56}
@@ -6741,7 +6745,7 @@ button:focus-visible,a:focus-visible,[role="slider"]:focus-visible,summary:focus
 #chat.room-open #messages .klkFileOpen{font-size:11px!important;border-radius:12px;padding:9px 8px!important;min-height:32px}
 #chat.room-open #messages .klkFileSave{width:30px;height:32px;border-radius:50%;font-size:19px!important;padding:0!important}
 #chat.room-open #messages .klkFilePending{font-size:17px;color:#786a86;padding:5px}
-#chat.room-open #messages .klkFileMessage .messageMeta{padding:2px 2px 0!important}
+#chat.room-open #messages .klkFileMessage .messageMeta{position:static!important;min-height:12px;display:flex!important;justify-content:flex-end;padding:2px 2px 0!important}
 @media(max-width:380px){#chat.room-open #messages .klkFileCard{grid-template-columns:35px minmax(0,1fr) auto;gap:5px;padding:7px 5px}#chat.room-open #messages .klkFileIcon{width:30px;height:40px}#chat.room-open #messages .klkFileActions{gap:3px}#chat.room-open #messages .klkFileOpen{padding:8px 5px!important}#chat.room-open #messages .klkFileSave{width:25px}}
 </style>
 </body></html>
