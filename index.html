@@ -6785,14 +6785,33 @@ if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",
    open(summary.parentElement);
   },true);
   back.addEventListener('click',()=>{if(selected&&history.state?.klkView==='tools-detail')history.back();else close();});
-  window.addEventListener('popstate',()=>{if(selected)close();});
-  document.querySelectorAll('.homeBottom button[data-tab]').forEach(button=>{
-   button.addEventListener('click',()=>{if(button.dataset.tab!=='tools')close();});
+  function leaveDetail(){
+   if(!selected)return;
+   close();
+   // Reuse the current history entry when leaving via a main tab rather than
+   // navigating back asynchronously and accidentally closing the new screen.
+   if(history.state?.klkView==='tools-detail'){
+    try{history.replaceState({...history.state,klkView:'home'},'',location.href);}catch(e){}
+   }
+  }
+  window.addEventListener('popstate',()=>{
+   // Returning from the general settings overlay should preserve its parent tool.
+   if(selected&&history.state?.klkView!=='tools-detail')close();
   });
-  document.querySelectorAll('[data-go-tab]').forEach(button=>button.addEventListener('click',()=>close()));
-  document.querySelectorAll('[data-tool-action="back-tools"]').forEach(button=>button.addEventListener('click',()=>close()));
+  // The main navigation handles clicks in capture phase and stops propagation.
+  // Observe them at document level first so stale detail views are cleaned up.
+  document.addEventListener('click',event=>{
+   const control=event.target.closest?.('.homeBottom button[data-tab],[data-go-tab],[data-tool-action="back-tools"]');
+   if(control)leaveDetail();
+  },true);
+  document.getElementById('closeSettings')?.addEventListener('click',()=>{
+   if(selected&&history.state?.klkView==='settings')history.back();
+  });
   document.addEventListener('keydown',event=>{
-   if(event.key==='Escape'&&selected&&document.getElementById('settingsPanel')?.style.display!=='block'){event.preventDefault();close();}
+   if(event.key==='Escape'&&selected&&document.getElementById('settingsPanel')?.style.display!=='block'){
+    event.preventDefault();
+    if(history.state?.klkView==='tools-detail')history.back();else close();
+   }
   });
  }
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
@@ -7302,6 +7321,7 @@ html[data-theme="dark"] #chat.room-open #attachmentPanel{--attach-surface:#241d3
 #toolsPanel .klkToolIntro{line-height:1.6!important;font-size:14px!important;color:#50485b!important;margin:0 0 5px!important}
 #toolsPanel .klkSettingsDetail>button{min-height:46px!important}
 #toolsPanel:has(#invitePanel[style*="display: block"]) .klkSettingsList{display:none!important}
+#toolsPanel:has(#invitePanel[style*="display: block"])>.klkToolScreenHeader{display:none!important}
 @media(max-width:360px){#toolsPanel .klkSettingsList>.klkSettingsItem>summary,#toolsPanel #klkBibleEntry{gap:9px!important;padding-inline:2px!important}#toolsPanel .klkSettingsLabels small{font-size:11px!important}}
 </style>
 <script id="klk-tools-bible-group">
