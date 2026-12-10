@@ -50,17 +50,31 @@ async function verifyFirebaseUser(request: Request): Promise<string | null> {
   }
 }
 
+class FirestoreQuotaError extends Error {}
+async function mediaFirestoreFetch(url: string, token: string) {
+  const response = await fetch(url, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(5000) });
+  if (!response.ok) {
+    const body = await response.clone().json().catch(() => ({}));
+    const raw = body?.error?.status;
+    const status = typeof raw === "string" && /^[A-Z_]{1,40}$/.test(raw) ? raw : "UNKNOWN";
+    console.warn("Media Firestore upstream:", response.status, status);
+    if (response.status === 429 || status === "RESOURCE_EXHAUSTED") throw new FirestoreQuotaError("Firebase quota exhausted");
+  }
+  return response;
+}
+
 async function verifyConversationMember(conversationId: string, token: string, uid: string): Promise<string[] | null> {
   if (!/^[A-Za-z0-9_-]{1,256}$/.test(conversationId)) return null;
   const url = `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents/conversations/${encodeURIComponent(conversationId)}`;
   try {
-    const response = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+    const response = await mediaFirestoreFetch(url, token);
     if (!response.ok) return null;
     const document = await response.json();
     const members = document?.fields?.members?.arrayValue?.values?.map((v: any) => v.stringValue).filter((v: unknown) => typeof v === "string") ?? [];
     if (members.length !== 2 || !members.includes(uid)) return null;
     return members;
-  } catch {
+  } catch (error) {
+    if (error instanceof FirestoreQuotaError) throw error;
     return null;
   }
 }
@@ -73,7 +87,7 @@ async function verifyStatusVisible(statusId: string, token: string, expectedOwne
     const url = `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents/${collection}/${encodeURIComponent(statusId)}`;
     // This uses the caller's Firebase token, so Firestore rules still decide whether
     // this specific status is visible to this person (including contact and block rules).
-    const response = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+    const response = await mediaFirestoreFetch(url, token);
     if (!response.ok) return false;
     const document = await response.json();
     const fields = document?.fields ?? {};
@@ -84,6 +98,7 @@ async function verifyStatusVisible(statusId: string, token: string, expectedOwne
       && typeof expiresAt === "string"
       && Date.parse(expiresAt) > Date.now();
   } catch (error) {
+    if (error instanceof FirestoreQuotaError) throw error;
     console.error("media status authorization failed:", String(error));
     return false;
   }
@@ -94,11 +109,12 @@ async function verifyPublicProfileVisible(profileUid: string, token: string, req
   if (!/^[A-Za-z0-9_-]{1,128}$/.test(profileUid)) return false;
   const url = `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents/publicProfiles/${encodeURIComponent(profileUid)}`;
   try {
-    const response = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+    const response = await mediaFirestoreFetch(url, token);
     if (!response.ok) return false;
     const document = await response.json();
     return document?.fields?.directoryVisible?.booleanValue === true;
-  } catch {
+  } catch (error) {
+    if (error instanceof FirestoreQuotaError) throw error;
     return false;
   }
 }
@@ -133,6 +149,7 @@ Deno.serve(async (request) => {
     auth: { persistSession: false, autoRefreshToken: false },
   });
 
+  try {
   if (body.action === "create-upload") {
     const type = body.type;
     const size = Number(body.size);
@@ -253,4 +270,9 @@ Deno.serve(async (request) => {
   }
 
   return reply(400, { error: "Acción no reconocida." });
+  } catch (error) {
+    if (error instanceof FirestoreQuotaError) return reply(503, { error: "Firebase alcanzó su límite temporal de consultas.", code: "FIRESTORE_QUOTA" });
+    console.error("Media request failed:", error instanceof Error ? error.name : "UnknownError");
+    return reply(503, { error: "No se pudo completar la operación multimedia." });
+  }
 });
