@@ -37,6 +37,13 @@ export function createMediaRecoveryController({store=createEncryptedMediaOutbox(
    });
    return r.key;
   },
+  async listCurrent(){
+   const initial=session();
+   if(!supported()||!initial||!scoped(initial,initial))return [];
+   const rows=await store.list(initial.uid,initial.conversationId,initial.deviceId);
+   const now=session();if(!identical(initial,now)||!scoped(initial,now))return [];
+   return rows.map(r=>({uid:r.uid,conversationId:r.conversationId,messageId:r.messageId,deviceId:r.deviceId,createdAt:r.createdAt,publishing:r.publishing===true}));
+  },
   async retryCurrent(){
    const initial=session();
    if(!supported()||!initial||!valid(initial,initial))return [];
