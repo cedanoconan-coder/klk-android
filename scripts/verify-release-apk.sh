@@ -10,8 +10,12 @@ keytool -exportcert -keystore android/klk-release.jks -storepass:env KLK_STORE_P
 expected="$(sha256sum "$cert" | cut -d' ' -f1)"
 report="$("$build_tools" verify --verbose --print-certs "$apk")"
 printf '%s\n' "$report"
-actual="$(printf '%s\n' "$report" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | tr '[:upper:]' '[:lower:]')"
-test "$actual" = "$expected"
+actual="$(printf '%s\n' "$report" | sed -nE 's/^(Signer #[0-9]+|V[0-9]+(\.[0-9]+)? Signer( #[0-9]+)?):? certificate SHA-256 digest: ([[:xdigit:]]{64})$/\4/p' | tr '[:upper:]' '[:lower:]' | sort -u)"
+if [ "$actual" != "$expected" ]; then
+  echo "::error::APK certificate missing or does not match the permanent certificate"
+  exit 1
+fi
+echo "APK signing certificate matches permanent certificate."
 badging="$("$(dirname "$build_tools")/aapt" dump badging "$apk")"
 printf '%s\n' "$badging" | head -n 12 || true
 printf '%s\n' "$badging" | grep -q "^package: name='com.klk.familia' "
