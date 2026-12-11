@@ -4161,7 +4161,8 @@ function klkCreateFileCard(data,url){
 function klkShowPendingMedia(id,conversationId,uid,file,type,duration){
  if(!["audio","image","file"].includes(type))return null;
  const url=URL.createObjectURL(file),node=document.createElement("div");node.className="msg mine";node.dataset.localPendingMessage="true";
- if(type==="file"){node.classList.add("klkFileMessage");node.appendChild(klkCreateFileCard({fileName:file.name,mimeType:file.type,size:file.size},null));}
+ if(type==="file"&&file.type.startsWith("video/")){node.appendChild(window.klkCreateChatVideo(url));}
+ else if(type==="file"){node.classList.add("klkFileMessage");node.appendChild(klkCreateFileCard({fileName:file.name,mimeType:file.type,size:file.size},null));}
  else if(type==="audio")node.appendChild(klkCreateVoicePlayer(url,uid,conversationId,duration,file.name));
  else{const media=document.createElement("img");media.src=url;media.alt="Foto compartida";media.style.maxWidth="100%";node.appendChild(media);}
  const meta=document.createElement("div");meta.className="messageMeta";
@@ -4418,10 +4419,10 @@ function loadMessages(retryAttempt=0) {
      if(activeConversationId!==conversationId||renderGeneration!==messagesRenderGeneration)return;
      placeholder.remove();
      if (data.type === "image") {
-      if((data.mimeType||"").startsWith("video/")){const video=document.createElement("video");video.src=url;video.controls=true;video.preload="none";video.playsInline=true;item.appendChild(video);}
+      if((data.mimeType||"").startsWith("video/")){item.appendChild(window.klkCreateChatVideo(url));}
       else { const img = document.createElement("img"); img.src = url; img.alt = isStickerMedia?"Sticker compartido":"Foto compartida"; img.loading = "lazy"; img.decoding = "async"; if(isStickerMedia)img.className="messageStickerImage"; item.appendChild(img); }
      }
-     else if(data.type==="file"&&(data.mimeType||"").startsWith("video/")){const video=document.createElement("video");video.src=url;video.controls=true;video.preload="none";video.playsInline=true;item.appendChild(video);} else if(data.type==="file"){item.classList.add("klkFileMessage");item.appendChild(klkCreateFileCard(data,url));}
+     else if(data.type==="file"&&(data.mimeType||"").startsWith("video/")){item.appendChild(window.klkCreateChatVideo(url));} else if(data.type==="file"){item.classList.add("klkFileMessage");item.appendChild(klkCreateFileCard(data,url));}
      else {
       item.appendChild(klkCreateVoicePlayer(url,data.uid,conversationId,data.duration,data.fileName));
      }
@@ -5920,7 +5921,7 @@ function klkConfirmDeleteStatus(){
 })();
 </script>
 
-<script src="./chat-camera.js?v=246"></script>
+<script src="./chat-camera.js?v=247"></script>
 <script src="./calls.js?v=245"></script>
 <script src="./group-calls.js?v=198" defer></script>
 <script>

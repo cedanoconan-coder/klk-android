@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: ["main"]
   push:
-    branches: ["main", "market-readiness", "integrar-supabase-storage", "features/notificaciones-ajustes", "build/klk-ajustes-apk", "feature/complete-interface-settings", "feature/invitation-only-registration", "fix/integral-klk-reliability", "fix/remove-klk-puente", "fix/android-back-button", "fix/call-captions-remote-audio", "fix/three-session-presence-chat-adjustments-20261209", "klk/google-auth-no-sms"]
+    branches: ["main", "market-readiness", "integrar-supabase-storage", "features/notificaciones-ajustes", "build/klk-ajustes-apk", "feature/complete-interface-settings", "feature/invitation-only-registration", "fix/integral-klk-reliability", "fix/remove-klk-puente", "fix/android-back-button", "fix/call-captions-remote-audio", "fix/three-session-presence-chat-adjustments-20261209", "klk/google-auth-no-sms", "build/camera-only-no-pay-20261211"]
   workflow_dispatch:
 
 permissions:
@@ -399,6 +399,27 @@ jobs:
               assert any(p.get('classpath')=='com.klk.familia.KlkGoogleCredentialPlugin' for p in plugins), 'Plugin Google ausente'
               assert any(b'Lcom/klk/familia/KlkGoogleCredentialPlugin;' in z.read(n) for n in z.namelist() if n.endswith('.dex')), 'Clase Google ausente'
           PY
+
+      - name: Verificar firma permanente e integridad completa
+        if: github.event_name != 'pull_request'
+        run: bash scripts/verify-release-apk.sh
+
+      - name: Habilitar aceleración de emulador para validar instalación
+        if: github.event_name != 'pull_request'
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Probar instalación y actualización sin borrar datos en Android
+        if: github.event_name != 'pull_request'
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          script: adb install android/app/build/outputs/apk/release/app-release.apk && adb install -r android/app/build/outputs/apk/release/app-release.apk && adb shell pm path com.klk.familia
 
       - name: Guardar APK instalable con firma persistente
         if: github.event_name != 'pull_request'
