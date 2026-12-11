@@ -22,6 +22,7 @@ try{
   assert(await store.markUploaded(...ids,path),"No se guardó la ruta");
   assert(await store.markPublishing(...ids),"No se guardó la marca de publicación");
   assert(!(await store.markPublishing(...ids)),"La publicación se reservó dos veces");
+  await store.put(input({messageId:"m3",createdAt:2}));
   await finish(true,"Persistencia inicial, aislamiento y reserva verificados.");
  }else if(phase==="read"){
   const recovered=await store.get(...ids);
@@ -30,8 +31,8 @@ try{
   assert(recovered.encryptedContent.content.ciphertext==="test-ciphertext","El sobre cifrado cambió");
   const calls=[],session=()=>({uid:"a",conversationId:"a__b",deviceId:"d1",unlocked:true,visible:true,online:true,epoch:1});
   const controller=createMediaRecoveryController({store,session,readMessage:async()=>null,upload:async()=>{calls.push("upload");return path;},publish:async()=>{calls.push("publish");}});
-  const results=await controller.retryCurrent();
-  assert(results[0]?.status==="needs-review"&&calls.length===0,"Se republicó un mensaje ambiguo");
+  const result=await controller.retryOne(...ids);
+  assert(result.status==="needs-review"&&calls.length===0,"Se republicó un mensaje ambiguo");
   assert(await controller.discard(...ids),"No se pudo descartar el pendiente local");
   assert((await store.get(...ids))===null,"El descarte no persistió");
   assert((await store.list("b","b__c","d2")).length===1,"El descarte afectó otra cuenta");
@@ -49,7 +50,35 @@ try{
    const acquired=await child.navigator.locks.request(key,{ifAvailable:true},lock=>!!lock);
    assert(acquired,"El bloqueo no se liberó");
   }finally{if(release)release();child.close();}
-  await finish(true,"Reapertura real, Blob, publicación ambigua, aislamiento y Web Locks verificados.");
+  const nextIds=["a","a__b","m3","d1"];
+  const saved=await store.get(...nextIds);
+  assert(saved&&!saved.publishing&&!saved.uploadedPath,"No se recuperó el envío sin publicar");
+  let network=false,remote=null,uploads=0,publications=0;
+  const opts={
+   session:()=>({...session(),online:network}),
+   readMessage:async()=>remote,
+   upload:async r=>{
+    uploads++;
+    assert(r.messageId==="m3"&&r.blob.type==="application/octet-stream","Adjunto incorrecto");
+    assert(new Uint8Array(await r.blob.arrayBuffer()).every(n=>n===37),"El ciphertext cambió");
+    await new Promise(r=>setTimeout(r,25));return path;
+   },
+   publish:async r=>{
+    publications++;
+    const persisted=await store.get(...nextIds);
+    assert(persisted?.publishing&&persisted.uploadedPath===path,"Publicación sin reserva persistente");
+    remote={uid:r.uid,type:"encrypted",encryptionVersion:1,deviceId:r.deviceId,attachmentStoragePath:r.uploadedPath,encryptedContent:r.encryptedContent};
+   }
+  };
+  const first=createMediaRecoveryController(opts),second=createMediaRecoveryController(opts);
+  assert((await first.retryCurrent()).length===0,"Se intentó subir sin conexión");
+  network=true;
+  const attempts=(await Promise.all([first.retryCurrent(),second.retryCurrent()])).flat();
+  assert(uploads===1&&publications===1,"Se duplicó la recuperación concurrente");
+  assert(attempts.some(r=>r.status==="confirmed"),"No se confirmó la recuperación");
+  assert(await store.get(...nextIds)===null,"El envío confirmado sigue en la cola");
+  assert((await store.list("b","b__c","d2")).length===1,"Se alteró la cola de otra cuenta");
+  await finish(true,"Reapertura real, reconexión simulada con IndexedDB/Web Locks reales, publicación única y aislamiento verificados.");
  }else throw Error("Fase desconocida");
 }catch(error){await finish(false,error.stack||String(error));}
 </script></body></html>
