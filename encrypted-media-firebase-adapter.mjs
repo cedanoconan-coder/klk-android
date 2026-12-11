@@ -1,8 +1,9 @@
 import {encryptedOutboxRecord} from "./encrypted-media-outbox.mjs";
 import {createMediaRecoveryController} from "./encrypted-media-recovery-controller.mjs";
+import {publishEncryptedMedia} from "./encrypted-media-expiry.mjs";
 // Adapter for the existing KLK private-chat E2EE protocol. Pass live session
 // snapshots including an epoch that changes on auth, room and lock transitions.
-export function createKlkMediaRecovery({store,locks,session,auth,db,serverTimestamp,supabaseClient,mediaUrl,publishableKey,fetchImpl=globalThis.fetch,onConfirmed,onPublished=()=>{},onUploaded=()=>{}}){
+export function createKlkMediaRecovery({store,locks,session,auth,db,serverTimestamp,timestampFromMillis,supabaseClient,mediaUrl,publishableKey,fetchImpl=globalThis.fetch,onConfirmed,onPublished=()=>{},onUploaded=()=>{}}){
  const ref=r=>db.collection("conversations").doc(r.conversationId).collection("messages").doc(r.messageId);
  const assertOwner=r=>{if(auth.currentUser?.uid!==r.uid)throw Error("La cuenta cambió.");};
  const readMessage=async(r,check)=>{
@@ -33,13 +34,10 @@ export function createKlkMediaRecovery({store,locks,session,auth,db,serverTimest
  const publish=async(r,check)=>{
   check();assertOwner(r);
   const messageRef=ref(r);
-  const created=await db.runTransaction(async tx=>{
-   check();assertOwner(r);
-   const existing=await tx.get(messageRef);
-   check();assertOwner(r);
-   if(existing.exists)return false; // Recovery validates the existing envelope; never overwrite.
-   tx.set(messageRef,{type:"encrypted",uid:r.uid,encryptionVersion:1,encryptedContent:r.encryptedContent,deviceId:r.deviceId,attachmentStoragePath:r.uploadedPath,createdAt:serverTimestamp()});
-   return true;
+  const created=await publishEncryptedMedia({
+   db,messageRef,settingsRef:db.collection("conversations").doc(r.conversationId).collection("settings").doc("disappearingMessages"),
+   fields:{type:"encrypted",uid:r.uid,encryptionVersion:1,encryptedContent:r.encryptedContent,deviceId:r.deviceId,attachmentStoragePath:r.uploadedPath},
+   check:()=>{check();assertOwner(r);},serverTimestamp,timestampFromMillis
   });
   check();assertOwner(r);
   if(created){try{await onPublished(r);}catch(error){console.warn("KLK: notificación del envío recuperado no disponible.",error);}}
