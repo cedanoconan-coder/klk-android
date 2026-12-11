@@ -30,3 +30,9 @@ test("changed session during upload stops publication",async()=>{
 test("discard only clears local pending record, even offline",async()=>{
  const h=setup(),c=createMediaRecoveryController(h.options);await c.enqueue(input());h.change({online:false});assert.equal(await c.discard("a","a__b","m1","d1"),true);assert.equal(h.row,null);assert.equal(h.doc,null);assert.deepEqual(h.calls,[]);
 });
+
+test("pending list exposes only scoped summaries, even offline",async()=>{
+ const h=setup(),c=createMediaRecoveryController(h.options);await c.enqueue(input());h.change({online:false});
+ const rows=await c.listCurrent();assert.equal(rows.length,1);assert.equal(rows[0].messageId,"m1");assert.equal("blob" in rows[0],false);assert.equal("encryptedContent" in rows[0],false);
+ h.change({unlocked:false});assert.deepEqual(await c.listCurrent(),[]);
+});
