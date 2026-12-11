@@ -14,7 +14,7 @@ let observer;
 function stop(){if(playing){playing.pause();playing.currentTime=0;playing=null;}}
 document.addEventListener("visibilitychange",()=>{if(document.hidden)stop();});
 function render(source,thumbnail=false){
- const button=document.createElement("button");button.type="button";button.className="klkSoundSticker";button.setAttribute("aria-label",thumbnail?"Sticker con sonido":"Reproducir sticker con sonido");button.textContent="♪";
+ const button=document.createElement(thumbnail?"div":"button");if(!thumbnail)button.type="button";button.className="klkSoundSticker";button.setAttribute("aria-label",thumbnail?"Sticker con sonido":"Reproducir sticker con sonido");button.textContent="♪";
  (async()=>{try{const blob=typeof source==="string"?await (await fetch(source,{credentials:"omit"})).blob():source;const {i,a}=await unpack(blob);if(!button.isConnected)return;
  const img=document.createElement("img"),badge=document.createElement("span");img.alt="Sticker con sonido";img.src=URL.createObjectURL(i);badge.textContent="♪";badge.className="klkSoundBadge";button.replaceChildren(img,badge);
  if(thumbnail){live.set(button,{audio:{pause(){}},urls:[img.src]});}
