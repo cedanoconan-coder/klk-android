@@ -553,3 +553,24 @@ test("live location: only the sender may update a bounded encrypted point", asyn
   await assertSucceeds(setDoc(doc(a,path),{active:false,updatedAt:serverTimestamp()},{merge:true}));
   await assertFails(setDoc(doc(a,path),{active:true,updatedAt:serverTimestamp(),sequence:1},{merge:true}));
 });
+
+
+test("el teléfono declarado es privado, opcional y no es una credencial", async () => {
+  await testEnv.withSecurityRulesDisabled(async context => {
+    await setDoc(doc(context.firestore(),"users/member-1"),{uid:"member-1"});
+  });
+  const owner=testEnv.authenticatedContext("member-1").firestore();
+  const stranger=testEnv.authenticatedContext("member-2").firestore();
+  const anonymous=testEnv.unauthenticatedContext().firestore();
+  const path="users/member-1/privateData/declaredPhone";
+  await assertSucceeds(setDoc(doc(owner,path),{number:"+18091234567",updatedAt:serverTimestamp()}));
+  await assertSucceeds(getDoc(doc(owner,path)));
+  await assertFails(getDoc(doc(stranger,path)));
+  await assertFails(getDoc(doc(anonymous,path)));
+  await assertFails(getDocs(collection(owner,"users/member-1/privateData")));
+  await assertFails(setDoc(doc(stranger,path),{number:"+18091234567",updatedAt:serverTimestamp()}));
+  await assertFails(setDoc(doc(owner,path),{number:"8091234567",updatedAt:serverTimestamp()}));
+  await assertFails(setDoc(doc(owner,path),{number:"+18091234567",verified:true,updatedAt:serverTimestamp()}));
+  await assertFails(setDoc(doc(stranger,"users/member-2/privateData/declaredPhone"),{number:"+18091234567",updatedAt:serverTimestamp()}));
+  await assertSucceeds(deleteDoc(doc(owner,path)));
+});
