@@ -1612,7 +1612,7 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
 <details class="klkHelpTopic"><summary>🌐 Subtítulos y traducción</summary><p>Durante una llamada compatible, activa los subtítulos, selecciona manualmente el idioma y confirma el consentimiento si se solicita. Idiomas disponibles: español, inglés, francés, polaco, alemán e italiano. En Android, el reconocimiento se procesa en el dispositivo; la primera descarga del modelo requiere Internet y espacio.</p></details>
 <details class="klkHelpTopic"><summary>✨ Estados y Novedades</summary><p>En <strong>Novedades</strong>, crea un estado de texto, foto o video. Puedes preparar el contenido con las opciones del editor y añadir música desde el selector disponible. Toca Publicar cuando esté listo. Para ver estados, toca a la derecha para avanzar, a la izquierda para retroceder y mantén pulsado para pausar.</p></details>
 <details class="klkHelpTopic"><summary>🔏 Privacidad de estados</summary><p>Antes de publicar, toca el selector de privacidad. Elige <strong>Mis contactos</strong>, <strong>Mis contactos, excepto…</strong>, <strong>Solo compartir con…</strong> o <strong>Una persona</strong>. Selecciona los contactos correspondientes y pulsa Listo. La elección se aplica a ese estado. Si no se puede validar la privacidad, la publicación restringida se bloquea.</p></details>
-<details class="klkHelpTopic"><summary>🎨 Stickers</summary><p>Abre el selector desde un chat para enviar los diseños de KLK. En <strong>Crear</strong> puedes diseñar un sticker y en <strong>Importar</strong>, añadir imágenes compatibles. Tus stickers personales se guardan en ese dispositivo. Mantén presionado un sticker del chat y pulsa Añadir a favoritos; abre la estrella del selector para volver a enviarlo o quitarlo. Los favoritos son locales por cuenta y no se sincronizan entre dispositivos. En Mis stickers, toca × para quitar uno o Vaciar este paquete para eliminar los del paquete seleccionado.</p></details>
+<details class="klkHelpTopic"><summary>🎨 Stickers</summary><p>Abre el selector desde un chat para enviar los diseños de KLK. En <strong>Crear</strong> puedes diseñar un sticker y en <strong>Importar</strong>, añadir imágenes compatibles. Tus stickers personales se guardan en ese dispositivo. Mantén presionado un sticker del chat (incluidos GIF y WebP compartidos desde otras aplicaciones) y pulsa Añadir a favoritos; abre la estrella del selector para volver a enviarlo o quitarlo. Los favoritos son locales por cuenta y no se sincronizan entre dispositivos. En Mis stickers, toca × para quitar uno o Vaciar este paquete para eliminar los del paquete seleccionado.</p></details>
 <details class="klkHelpTopic"><summary>👤 Perfil y apariencia</summary><p>Abre tu perfil desde el menú principal para cambiar la foto y tus datos. En Herramientas → Apariencia puedes personalizar el tema y el atenuador de pantalla. Desde las opciones de un chat puedes cambiar el fondo de la conversación.</p></details>
 <details class="klkHelpTopic"><summary>👥 Contactos e invitaciones</summary><p>En <strong>Herramientas → Contactos e invitaciones</strong>, genera un código o QR sin vencimiento, con el límite de registros que elijas. En Chats puedes usar Escanear QR para agregar contactos, de acuerdo con sus preferencias de privacidad.</p></details>
 <details class="klkHelpTopic"><summary>🔒 Seguridad y privacidad</summary><p>KLK incluye cifrado de extremo a extremo en las rutas de chat compatibles. Conserva tus claves y los datos de recuperación; no los compartas. Puedes verificar la identidad del contacto cuando sea necesario. En las opciones de la conversación puedes configurar mensajes temporales; en el perfil del contacto puedes bloquearlo o denunciarlo. No todas las funciones de KLK tienen la misma cobertura de cifrado.</p></details>
@@ -4158,12 +4158,18 @@ function klkCreateFileCard(data,url){
  }else{const pending=document.createElement("span");pending.className="klkFilePending";pending.textContent="◷";pending.setAttribute("aria-label","Archivo pendiente");actions.append(pending);}
  card.append(icon,details,actions);return card;
 }
+async function klkIsAnimatedStickerBlob(blob,mime){
+ if(/^image\/gif$/i.test(mime||""))return true;
+ if(!/^image\/webp$/i.test(mime||"")||!blob||blob.size<21)return false;
+ try{const b=new Uint8Array(await blob.slice(0,21).arrayBuffer());return b.length===21&&String.fromCharCode(...b.slice(0,4))==="RIFF"&&String.fromCharCode(...b.slice(8,16))==="WEBPVP8X"&&(b[20]&2)!==0;}catch{return false;}
+}
 function klkShowPendingMedia(id,conversationId,uid,file,type,duration){
  if(!["audio","image","file"].includes(type))return null;
  const url=URL.createObjectURL(file),node=document.createElement("div");node.className="msg mine";node.dataset.localPendingMessage="true";
- if(type==="file"){node.classList.add("klkFileMessage");node.appendChild(klkCreateFileCard({fileName:file.name,mimeType:file.type,size:file.size},null));}
+ if(type==="file"&&file.type.startsWith("video/")){node.appendChild(window.klkCreateChatVideo(url));}
+ else if(type==="file"){node.classList.add("klkFileMessage");node.appendChild(klkCreateFileCard({fileName:file.name,mimeType:file.type,size:file.size},null));}
  else if(type==="audio")node.appendChild(klkCreateVoicePlayer(url,uid,conversationId,duration,file.name));
- else{const media=document.createElement("img");media.src=url;media.alt="Foto compartida";media.style.maxWidth="100%";node.appendChild(media);}
+ else{const media=document.createElement("img");media.src=url;media.alt="Foto compartida";media.style.maxWidth="100%";node.appendChild(media);void klkIsAnimatedStickerBlob(file,file.type).then(animated=>{if(animated){node.classList.add("stickerMedia","klkCompactAnimatedMedia");media.classList.add("messageStickerImage");media.alt="Sticker animado";}});}
  const meta=document.createElement("div");meta.className="messageMeta";
  const time=document.createElement("time");time.textContent=formatMessageTime(new Date());
  const tick=document.createElement("span");tick.className="messageTick";tick.textContent="◷";tick.setAttribute("aria-label","Pendiente");
@@ -4355,10 +4361,12 @@ function loadMessages(retryAttempt=0) {
       if(decrypted.senderDevice&&String(decrypted.senderDevice)!==data.deviceId)throw new Error("La identidad del dispositivo no coincide.");
       const mimeType=decrypted.metadata.mimeType||"application/octet-stream";
       if(!current())return;
+      const animatedStickerMedia=await klkIsAnimatedStickerBlob(decrypted.blob,mimeType);
+      if(!current())return;
       const attachmentUrl=URL.createObjectURL(decrypted.blob);
       klkEncryptedMediaObjectUrls.add(attachmentUrl);
-      const type=mimeType.startsWith("image/")&&!mimeType.startsWith("image/gif")?"image":mimeType.startsWith("audio/")?"audio":"file";
-      data={...data,type,storagePath:path,conversationId,mimeType,fileName:decrypted.metadata.name,size:decrypted.metadata.size,...(decrypted.metadata.duration===undefined?{}:{duration:decrypted.metadata.duration}),localMediaUrl:attachmentUrl};
+      const type=mimeType.startsWith("image/")?"image":mimeType.startsWith("audio/")?"audio":"file";
+      data={...data,type,storagePath:path,conversationId,mimeType,fileName:decrypted.metadata.name,size:decrypted.metadata.size,...(decrypted.metadata.duration===undefined?{}:{duration:decrypted.metadata.duration}),localMediaUrl:attachmentUrl,animatedStickerMedia};
      }else throw new Error("Tipo de evento cifrado no admitido.");
     }catch(error){
      const detail=(error&&error.message?String(error.message):"Error interno del motor criptográfico").slice(0,180);
@@ -4382,7 +4390,9 @@ function loadMessages(retryAttempt=0) {
    if (data.expiresAt && typeof data.expiresAt.toDate === "function" && data.expiresAt.toDate().getTime() <= Date.now()) continue;
    if (Array.isArray(data.deletedFor) && auth.currentUser && data.deletedFor.includes(auth.currentUser.uid)) continue;
    item.className = "msg" + (auth.currentUser && data.uid === auth.currentUser.uid ? " mine" : "");
-   const isStickerMedia=data.type==="image"&&(data.isSticker===true||/^sticker-klk(?:\.|-)/i.test(data.fileName||""));
+   const compactAnimatedMedia=data.type==="image"&&(data.animatedStickerMedia===true||/^image\/gif$/i.test(data.mimeType||""));
+   const isStickerMedia=data.type==="image"&&(compactAnimatedMedia||data.isSticker===true||/^sticker-klk(?:\.|-)/i.test(data.fileName||""));
+   if(compactAnimatedMedia)item.classList.add("klkCompactAnimatedMedia");
    if(isStickerMedia)item.classList.add("stickerMedia");
    else if(data.type==="image"){
     item.classList.add("photoMessage");
@@ -4418,10 +4428,10 @@ function loadMessages(retryAttempt=0) {
      if(activeConversationId!==conversationId||renderGeneration!==messagesRenderGeneration)return;
      placeholder.remove();
      if (data.type === "image") {
-      if((data.mimeType||"").startsWith("video/")){const video=document.createElement("video");video.src=url;video.controls=true;video.preload="none";video.playsInline=true;item.appendChild(video);}
+      if((data.mimeType||"").startsWith("video/")){item.appendChild(window.klkCreateChatVideo(url));}
       else { const img = document.createElement("img"); img.src = url; img.alt = isStickerMedia?"Sticker compartido":"Foto compartida"; img.loading = "lazy"; img.decoding = "async"; if(isStickerMedia)img.className="messageStickerImage"; item.appendChild(img); }
      }
-     else if(data.type==="file"&&(data.mimeType||"").startsWith("video/")){const video=document.createElement("video");video.src=url;video.controls=true;video.preload="none";video.playsInline=true;item.appendChild(video);} else if(data.type==="file"){item.classList.add("klkFileMessage");item.appendChild(klkCreateFileCard(data,url));}
+     else if(data.type==="file"&&(data.mimeType||"").startsWith("video/")){item.appendChild(window.klkCreateChatVideo(url));} else if(data.type==="file"){item.classList.add("klkFileMessage");item.appendChild(klkCreateFileCard(data,url));}
      else {
       item.appendChild(klkCreateVoicePlayer(url,data.uid,conversationId,data.duration,data.fileName));
      }
@@ -4924,7 +4934,7 @@ let activeStickerMode="sticker",activeStickerCategory="recent",activeStickerPack
   const d=record?.data;
   if(!d||record.conversationId!==activeConversationId||d.expiresAt||d.viewOnce||d.viewOnceOpenedAt)return null;
   if(d.type==="sticker"&&typeof d.text==="string"&&!/^KLK:A0[1-4]$/.test(d.text)&&Array.from(stickerItemsGrid.querySelectorAll("[data-sticker]")).some(b=>b.dataset.sticker===d.text))return {key:"catalog:"+d.text,value:d.text};
-  if((d.type==="image"||d.type==="file")&&(d.isSticker===true||/^sticker-klk(?:\.|-)/i.test(d.fileName||""))&&favoriteMime.test(d.mimeType||"")&&typeof d.localMediaUrl==="string"&&d.localMediaUrl.startsWith("blob:"))return {url:d.localMediaUrl};
+  if((d.type==="image"||d.type==="file")&&(d.isSticker===true||/^sticker-klk(?:\.|-)/i.test(d.fileName||"")||/^image\/(gif|webp)$/i.test(d.mimeType||""))&&favoriteMime.test(d.mimeType||"")&&typeof d.localMediaUrl==="string"&&d.localMediaUrl.startsWith("blob:"))return {url:d.localMediaUrl};
   return null;
  }
  window.klkFavoriteActionLabel=record=>{
@@ -5919,7 +5929,7 @@ function klkConfirmDeleteStatus(){
 })();
 </script>
 
-<script src="./chat-camera.js?v=246"></script>
+<script src="./chat-camera.js?v=247"></script>
 <script src="./calls.js?v=245"></script>
 <script src="./group-calls.js?v=198" defer></script>
 <script>
@@ -6642,7 +6652,7 @@ async function klkForwardEncrypted(items,status,onSuccess,options={}){
    for(const entry of prepared){
     ensureSession();let encrypted;
     if(entry.file||entry.readExternalFile){
-     let file=entry.file||await entry.readExternalFile();ensureSession();if(options.external&&file.type.startsWith('image/'))file=await compressImage(file);
+     let file=entry.file||await entry.readExternalFile();ensureSession();if(options.external&&file.type.startsWith('image/')&&!/^image\/(gif|webp|apng)$/i.test(file.type))file=await compressImage(file);
      const {engine,security}=await klkPrepareDmE2EE(conversationId);
      const attachment=await engine.encryptAttachment({scope:{scopeType:"dm",scopeId:conversationId},memberUids:security.members,file,metadata:{name:file.name,mimeType:file.type,duration:entry.duration}});
      const blob=attachment.blob;if(blob.size>20*1024*1024)throw Error("El archivo cifrado supera 20 MB.");
@@ -8480,4 +8490,10 @@ html[data-theme="dark"] #chat.room-open #messages>.klkChatEncryptionNote{backgro
  schedule();
 })();
 </script>
+<style id="klk-compact-animated-stickers">
+#chat.room-open #messages > .msg:is(.klkCompactAnimatedMedia,:has(.klkAnimatedSticker)){--klk-sticker-size:clamp(72px,26vw,100px);width:fit-content!important;min-width:0!important;padding:0!important;background:transparent!important;border:0!important;box-shadow:none!important;}
+#chat.room-open #messages .msg.klkCompactAnimatedMedia img.messageStickerImage,
+#chat.room-open #messages .msg .klkAnimatedSticker img{display:block!important;width:var(--klk-sticker-size)!important;height:auto!important;max-width:var(--klk-sticker-size)!important;max-height:var(--klk-sticker-size)!important;min-height:0!important;aspect-ratio:auto!important;object-fit:contain!important;margin:0!important;padding:0!important;}
+#chat.room-open #messages .msg .stickerMessage.klkAnimatedSticker{width:var(--klk-sticker-size)!important;max-width:var(--klk-sticker-size)!important;}
+</style>
 </body></html>
