@@ -135,6 +135,23 @@ service cloud.firestore {
 
       allow delete: if false;
     }
+    // Declared phone is not an authentication credential or a public identifier.
+    match /users/{userId}/privateData/declaredPhone {
+      function ownerWithProfile() {
+        return signedIn() && request.auth.uid == userId
+          && exists(/databases/$(database)/documents/users/$(userId));
+      }
+      allow get, delete: if ownerWithProfile();
+      allow list: if false;
+      allow create, update: if signedIn() && request.auth.uid == userId
+        && existsAfter(/databases/$(database)/documents/users/$(userId))
+        && request.resource.data.keys().hasOnly(['number','updatedAt'])
+        && request.resource.data.keys().hasAll(['number','updatedAt'])
+        && request.resource.data.number is string
+        && request.resource.data.number.matches('[+][1-9][0-9]{7,14}')
+        && request.resource.data.updatedAt == request.time;
+    }
+
     match /publicProfiles/{userId} {
       function validPublicProfile() {
         return signedIn()
