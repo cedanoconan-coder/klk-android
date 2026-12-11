@@ -160,7 +160,7 @@
   const theme=document.createElement("link");
   theme.id="klkPurpleCallTheme";
   theme.rel="stylesheet";
-  theme.href="./klk-call-theme.css?v=3";
+  theme.href="./klk-call-theme.css?v=4";
   document.head.appendChild(theme);
  }
 
@@ -683,7 +683,7 @@
  // Capacitor native back button, if the Android bridge is present.
  document.addEventListener("backbutton",event=>{if(klkCanFloat()&&!overlay.classList.contains("klkFloating")){event.preventDefault();klkMinimize();}},true);
 
- const groupAdd=document.createElement("button");groupAdd.id="klkPrivateAddParticipant";groupAdd.type="button";groupAdd.hidden=true;groupAdd.title="Añadir participantes";groupAdd.setAttribute("aria-label","Añadir participantes");groupAdd.textContent="＋";$("callControls").insertBefore(groupAdd,$("endCall"));
+ const groupAdd=document.createElement("button");groupAdd.id="klkPrivateAddParticipant";groupAdd.type="button";groupAdd.hidden=true;groupAdd.title="Añadir participantes";groupAdd.setAttribute("aria-label","Añadir participantes");groupAdd.textContent="＋";groupAdd.classList.add("klkIdentitySide");overlay.append(groupAdd);const klkIdentitySwitch=$("switchCameraCall");klkIdentitySwitch.classList.add("klkIdentitySide");overlay.append(klkIdentitySwitch);
  groupAdd.onclick=()=>{if(typeof window.klkOpenPrivateGroupInvite==="function")window.klkOpenPrivateGroupInvite();else $("callStatus").textContent="Invitaciones grupales todavía no disponibles.";};
  function showOverlay(name,status){
   groupAdd.hidden=true;
@@ -691,19 +691,19 @@
   klkSetIncomingSwipe(false);$("callPeerName").textContent=name||"Contacto";klkResetVideoLayout();klkCallAvatar(klkPeerUid);
   // Keep the hang-up control available while browser permissions are pending.
   $("callStatus").textContent=status||"";
-  overlay.classList.add("visible");overlay.classList.toggle("klkOutgoingVideoWaiting",callRole==="caller"&&callMode==="video");minimizeButton.hidden=true;klkUpdateMirrorPreview();
+  overlay.classList.remove("klkIdentityPreview","klkIdentityActive");overlay.classList.add("visible","klkIdentityCall");overlay.classList.toggle("klkOutgoingVideoWaiting",callRole==="caller"&&callMode==="video");minimizeButton.hidden=true;klkUpdateMirrorPreview();
   $("answerCall").hidden=true;$("rejectCall").hidden=true;$("muteCall").hidden=true;$("cameraCall").hidden=true;$("switchCameraCall").hidden=true;$("endCall").hidden=false;
   $("callAvatar").style.display="grid";$("remoteVideo").style.display="none";$("localVideo").style.display="none";
   $("remoteAudio").srcObject=null;$("remoteVideo").srcObject=null;$("remoteVideo").muted=true;$("localVideo").srcObject=null;
  }
  function showActiveControls(){
   groupAdd.hidden=false;
-  overlay.classList.remove("klkOutgoingVideoWaiting");
+  overlay.classList.remove("klkOutgoingVideoWaiting","klkIdentityPreview");overlay.classList.toggle("klkIdentityActive",callMode==="video");
   klkReactionBar.style.display=callMode==="video"?"flex":"none";klkLooksVisibility();
   klkSetIncomingSwipe(false);
   $("answerCall").hidden=true;$("rejectCall").hidden=true;$("endCall").hidden=false;$("muteCall").hidden=false;
   $("cameraCall").hidden=callMode!=="video";$("switchCameraCall").hidden=callMode!=="video";
-  $("cameraCall").textContent="Apagar cámara";
+  $("cameraCall").textContent="Apagar cámara";$("cameraCall").classList.remove("camera-off");
   $("muteCall").textContent="Silenciar";$("muteCall").classList.remove("muted");
   $("callAvatar").style.display=callMode==="video"?"none":"grid";
   $("remoteVideo").style.display=callMode==="video"?"block":"none";
@@ -725,7 +725,7 @@
   if(localStream){localStream.getTracks().forEach(t=>t.stop());localStream=null;}
   $("remoteVideo").srcObject=null;$("localVideo").srcObject=null;$("remoteAudio").srcObject=null;
   callRef=null;callRole=null;callState=null;incomingCall=null;queuedCandidates=[];pendingLocalCandidates=[];muted=false;cameraOff=false;cameraFacingMode="user";ending=false;
-  overlay.classList.remove("visible","klkOutgoingVideoWaiting");minimizeButton.hidden=true;klkMirrorPreview=false;klkUpdateMirrorPreview();
+  overlay.classList.remove("visible","klkOutgoingVideoWaiting","klkIdentityCall","klkIdentityPreview","klkIdentityActive");minimizeButton.hidden=true;klkMirrorPreview=false;klkUpdateMirrorPreview();
  }
  function klkCallVideoConstraints(facing){return {facingMode:{ideal:facing},width:{ideal:1280},height:{ideal:720},frameRate:{ideal:24,max:30},resizeMode:"crop-and-scale"};}
  async function klkTuneCallVideo(track){if(!track)return;try{const caps=typeof track.getCapabilities==="function"?track.getCapabilities():{};const extras={};if(caps.frameRate&&caps.frameRate.max>=24)extras.frameRate={ideal:24,max:30};if(caps.width&&caps.width.max>=640)extras.width={ideal:Math.min(1280,caps.width.max)};if(caps.height&&caps.height.max>=480)extras.height={ideal:Math.min(720,caps.height.max)};if(Object.keys(extras).length)await track.applyConstraints(extras)}catch(e){console.warn("Ajustes opcionales de cámara no disponibles",e)}}
@@ -867,7 +867,7 @@
   try{
    callMode=mode;callRole="caller";klkPeerUid=uid;showOverlay(name,mode==="video"?"Solicitando cámara y micrófono...":"Solicitando micrófono...");
    const requestedStream=await getLocalMedia(mode);if(!callStarting){requestedStream.getTracks().forEach(track=>track.stop());return;}localStream=requestedStream;createPeer();
-   if(mode==="video"){$("localVideo").srcObject=localStream;}
+   if(mode==="video"){$("localVideo").srcObject=localStream;overlay.classList.add("klkIdentityPreview");$("switchCameraCall").hidden=false;}
    const offer=await peer.createOffer();await peer.setLocalDescription(offer);
    const members=[currentUid,uid].sort();
    const conversationId=members.join("__");
@@ -877,7 +877,7 @@
    callRef=window.db.collection("calls").doc();
    await callRef.set({callerUid:currentUid,calleeUid:uid,conversationId,mode,status:"ringing",offer:{type:offer.type,sdp:offer.sdp},createdAt:firebase.firestore.FieldValue.serverTimestamp(),updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
    await flushLocalCandidates();
-   $("callStatus").textContent="Videollamada · Llamando...";klkStartOutgoingRing();
+   $("callStatus").textContent=mode==="video"?"Videollamada · Llamando...":"Llamada de voz · Llamando...";klkStartOutgoingRing();
    $("endCall").hidden=false;watchCallDocument();watchRemoteCandidates();
    ringTimeout=window.setTimeout(()=>{if(callRef&&callRole==="caller"&&(callState==="ringing"||!callState)){ $("callStatus").textContent="No hubo respuesta.";endCall();}},45000);
   }catch(error){console.error("No se pudo iniciar la llamada:",error);$("callStatus").textContent=permissionMessage(error);setTimeoutSafeCleanup();}
@@ -953,7 +953,7 @@
  });
  $("cameraCall").addEventListener("click",()=>{
   if(!localStream)return;cameraOff=!cameraOff;localStream.getVideoTracks().forEach(t=>t.enabled=!cameraOff);
-  $("cameraCall").textContent=cameraOff?"Activar cámara":"Apagar cámara";
+  $("cameraCall").textContent=cameraOff?"Activar cámara":"Apagar cámara";$("cameraCall").classList.toggle("camera-off",cameraOff);
  });
  $("switchCameraCall").addEventListener("click",async()=>{
   if(!localStream||!peer||callMode!=="video"||!navigator.mediaDevices?.getUserMedia)return;
