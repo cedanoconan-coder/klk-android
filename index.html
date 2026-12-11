@@ -1458,6 +1458,7 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
 <button id="enter" type="submit">Iniciar sesión</button>
 </form>
 <input id="invitationCode" type="text" autocomplete="one-time-code" autocapitalize="characters" placeholder="Código de invitación para crear cuenta">
+<label for="klkGooglePhone" style="display:block;margin-top:8px;font-size:13px">Teléfono (opcional para cuentas nuevas, sin verificar)</label><input id="klkGooglePhone" type="tel" autocomplete="tel" inputmode="tel" maxlength="25" placeholder="+18091234567">
 <button id="klkGoogleLogin" class="secondary" type="button" style="border:1px solid #ddc8ef;background:#fff;color:#65338c">Continuar con Google</button><p id="klkGoogleHint" class="hint">Sin SMS ni costo de verificación. Para una cuenta nueva necesitas invitación. Si ya tienes cuenta KLK, entra con tu contraseña y vincula Google desde Configuración.</p>
 <button id="register" class="secondary" type="button">Crear cuenta con invitación</button><button id="verifyInviteEmail" class="secondary" type="button">Ya confirmé mi correo · Activar invitación</button><button id="resendInviteEmail" class="secondary" type="button">Reenviar correo de confirmación</button>
 <p class="hint">El registro está cerrado: necesitas un código de invitación de un miembro de klk.</p>
@@ -2569,7 +2570,8 @@ $("register").addEventListener("click", async () => {
   if(klkNativeGoogleUnavailable){$("status").textContent="Google todavía requiere configuración nativa en la APK. Puedes usar el acceso por correo aquí o Google en Chrome.";return;}
   if(klkGoogleBusy||$("register").disabled||!auth||!db)return;
   if(auth.currentUser){$("status").textContent="Ya existe una sesión. Activa tu invitación pendiente o cierra sesión antes de elegir otra cuenta.";return;}
-  const code=$("invitationCode").value.trim().toUpperCase();
+  const code=$("invitationCode").value.trim().toUpperCase(),phone=$("klkGooglePhone").value.replace(/[\s().-]/g,"");
+  if(phone&&!/^\+[1-9]\d{7,14}$/.test(phone)){$("status").textContent="Introduce el teléfono con prefijo internacional o déjalo vacío.";return;}
   klkGoogleBusy=true;invitationActivationInProgress=true;setBusy(true);$("klkGoogleLogin").disabled=true;
   let user=null,active=false;
   try{
@@ -2589,6 +2591,7 @@ $("register").addEventListener("click", async () => {
      const name=String(user.displayName||user.email.split("@")[0]).trim().slice(0,100)||"Miembro";
      tx.update(inviteRef,{redeemedBy:user.uid,redeemedAt:firebase.firestore.FieldValue.serverTimestamp()});
      tx.set(profileRef,{uid:user.uid,email:user.email,displayName:name,inviteCode:code,invitedBy:invitation.data().createdBy,directoryVisible:true,updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
+     if(phone)tx.set(klkPhonePrivateRef(user.uid),{number:phone,updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
     });
    }
    active=true;
