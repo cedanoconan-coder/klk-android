@@ -4376,13 +4376,10 @@ const meta=document.createElement("div");meta.className="messageMeta";
   clearTimeout(loadingHint);clearTimeout(messagesLoadingTimeout);messagesLoadingTimeout=null;
   klkRestorePendingMedia(conversationId);
   window.klkMessageRecords=nextRecords;lastRenderedFingerprint=renderFingerprint;inFlightFingerprint=null;
-  if(pendingEncryptedCount){
-   const notice=document.createElement("div");notice.dataset.klkEncryptedPending="true";notice.setAttribute("role","status");
-   notice.style.cssText="align-self:center;max-width:90%;margin:6px auto;padding:6px 10px;border-radius:12px;background:var(--surface,#eee);color:var(--text,#222);font-size:12px;text-align:center;display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:center";
-   const label=document.createElement("span");label.textContent="🔒 "+pendingEncryptedCount+(pendingEncryptedCount===1?" mensaje pendiente de abrir":" mensajes pendientes de abrir");
-   const retry=document.createElement("button");retry.type="button";retry.textContent="Reintentar";retry.style.cssText="width:auto;min-height:0;padding:3px 7px;font-size:12px;border-radius:8px";retry.onclick=()=>{localRetryCount=0;if(lastRoomSnapshot&&current())void renderRoomSnapshot(lastRoomSnapshot,true);};
-   notice.append(label,retry);pane.append(notice);
-   if(localRetryCount<2){localRetryCount++;roomRetryTimer=setTimeout(()=>{if(current()&&pane.contains(notice)&&lastRoomSnapshot&&!document.hidden){klkCountQuotaActivity("localHistoryRetries",1);void renderRoomSnapshot(lastRoomSnapshot,true);}},3000*localRetryCount);}
+  // Recuperar mensajes cifrados en silencio, sin insertar avisos en el chat.
+  if(pendingEncryptedCount&&localRetryCount<2){
+   localRetryCount++;
+   roomRetryTimer=setTimeout(()=>{if(current()&&lastRoomSnapshot&&!document.hidden){klkCountQuotaActivity("localHistoryRetries",1);void renderRoomSnapshot(lastRoomSnapshot,true);}},3000*localRetryCount);
   }
   for(const ref of readReceipts)void ref.update({readBy:firebase.firestore.FieldValue.arrayUnion(auth.currentUser.uid)}).catch(error=>console.warn("No se pudo guardar la confirmación de lectura:",error));
   renderedMessagesConversationId = conversationId;
