@@ -2556,8 +2556,17 @@ $("register").addEventListener("click", async () => {
  } finally { setBusy(false); }
 });
 
- // Google OAuth is deliberately restricted to a supported standalone browser.
- const klkNativeGoogleUnavailable=!!(window.Capacitor?.isNativePlatform?.())||/; wv\)/i.test(navigator.userAgent);
+ // Use a native Google credential picker inside the APK, not OAuth in a WebView.
+ const klkGoogleNative=!!window.Capacitor?.isNativePlatform?.();
+ const klkGoogleBridge=()=>window.Capacitor?.registerPlugin?.("KlkGoogleCredential")||window.Capacitor?.Plugins?.KlkGoogleCredential;
+ const klkGoogleUnsupported=!klkGoogleNative&&/; wv\)/i.test(navigator.userAgent);
+ async function klkNativeGoogleCredential(){
+  const bridge=klkGoogleBridge();
+  if(!bridge?.selectAccount)throw Error("Actualiza KLK para utilizar el acceso nativo de Google.");
+  const result=await bridge.selectAccount();
+  if(typeof result?.idToken!=="string"||!result.idToken)throw Error("Google no confirmó la cuenta.");
+  return firebase.auth.GoogleAuthProvider.credential(result.idToken);
+ }
  function klkGoogleProvider(){const provider=new firebase.auth.GoogleAuthProvider();provider.setCustomParameters({prompt:"select_account"});return provider;}
  function klkGoogleMessage(error){return error?.code==="auth/operation-not-allowed"?"El acceso con Google aún no está habilitado en Firebase. Usa tu correo y contraseña.":error?.code==="auth/unauthorized-domain"?"Este dominio aún no está autorizado para Google. Usa tu correo y contraseña.":error?.code==="auth/account-exists-with-different-credential"||error?.code==="auth/credential-already-in-use"||error?.code==="auth/email-already-in-use"?"Este correo o Google ya corresponde a otra cuenta. Inicia sesión en tu cuenta KLK habitual; no se fusionarán cuentas automáticamente.":error?.code==="auth/popup-closed-by-user"?"Acceso cancelado.":error?.code==="auth/popup-blocked"?"Permite ventanas emergentes para KLK en tu navegador.":error?.message||"No se pudo continuar con Google.";}
  async function klkValidateGoogleInvite(code){
@@ -2567,7 +2576,7 @@ $("register").addEventListener("click", async () => {
   return ref;
  }
  $("klkGoogleLogin").addEventListener("click",async()=>{
-  if(klkNativeGoogleUnavailable){$("status").textContent="Google todavía requiere configuración nativa en la APK. Puedes usar el acceso por correo aquí o Google en Chrome.";return;}
+  if(klkGoogleUnsupported){$("status").textContent="Abre KLK en un navegador compatible o en la APK actualizada.";return;}
   if(klkGoogleBusy||$("register").disabled||!auth||!db)return;
   if(auth.currentUser){$("status").textContent="Ya existe una sesión. Activa tu invitación pendiente o cierra sesión antes de elegir otra cuenta.";return;}
   const code=$("invitationCode").value.trim().toUpperCase(),phone=$("klkGooglePhone").value.replace(/[\s().-]/g,"");
@@ -2576,7 +2585,7 @@ $("register").addEventListener("click", async () => {
   let user=null,active=false;
   try{
    await authPersistenceReady;
-   const credential=await auth.signInWithPopup(klkGoogleProvider());user=credential.user;
+   const credential=klkGoogleNative?await auth.signInWithCredential(await klkNativeGoogleCredential()):await auth.signInWithPopup(klkGoogleProvider());user=credential.user;
    if(!user||!user.emailVerified||!user.email||auth.currentUser?.uid!==user.uid)throw Error("Google no confirmó una cuenta válida.");
    const profileRef=db.collection("users").doc(user.uid);
    const profile=await profileRef.get({source:"server"});
@@ -2605,20 +2614,20 @@ $("register").addEventListener("click", async () => {
  });
  $("klkGoogleLink").addEventListener("click",async()=>{
   const status=$("klkGoogleLinkStatus"),user=auth?.currentUser;
-  if(klkNativeGoogleUnavailable){status.textContent="Vinculación con Google disponible desde Chrome; la APK requiere configuración nativa.";return;}
+  if(klkGoogleUnsupported){status.textContent="Abre KLK en un navegador compatible o en la APK actualizada.";return;}
   if(!user||klkGoogleBusy)return;
   if(user.providerData.some(p=>p.providerId==="google.com")){status.textContent="Google ya está vinculado a esta cuenta.";return;}
   klkGoogleBusy=true;$("klkGoogleLink").disabled=true;
   try{
    const profile=await db.collection("users").doc(user.uid).get({source:"server"});
    if(!profile.exists||auth.currentUser?.uid!==user.uid)throw Error("Activa tu perfil KLK primero.");
-   const result=await user.linkWithPopup(klkGoogleProvider());
+   const result=klkGoogleNative?await user.linkWithCredential(await klkNativeGoogleCredential()):await user.linkWithPopup(klkGoogleProvider());
    if(result.user.uid!==user.uid)throw Error("La identidad de la cuenta cambió.");
    status.textContent="Google vinculado. Tu cuenta y conversaciones se conservan.";
   }catch(error){status.textContent=klkGoogleMessage(error);}
   finally{klkGoogleBusy=false;$("klkGoogleLink").disabled=false;}
  });
- if(klkNativeGoogleUnavailable)$("klkGoogleHint").textContent="La APK aún no admite acceso nativo con Google. Usa correo y contraseña o abre KLK en Chrome.";
+ if(klkGoogleUnsupported)$("klkGoogleHint").textContent="Abre KLK en un navegador compatible o en la APK actualizada."
  function klkPhonePrivateRef(uid){return db.collection("users").doc(uid).collection("privateData").doc("declaredPhone");}
  async function klkReadDeclaredPhone(){
   const user=auth?.currentUser,input=$("klkDeclaredPhone"),status=$("klkDeclaredPhoneStatus");
