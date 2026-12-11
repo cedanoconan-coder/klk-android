@@ -1,6 +1,9 @@
 package com.klk.familia;
 
 import android.content.Intent;
+import android.app.Activity;
+import androidx.activity.result.ActivityResult;
+import com.getcapacitor.annotation.ActivityCallback;
 import android.content.ClipData;
 import android.database.Cursor;
 import android.net.Uri;
@@ -151,5 +154,86 @@ public class ShareReceiverPlugin extends Plugin {
     public synchronized void clear(PluginCall call) {
         if (matches(call)) reset();
         call.resolve();
+    }
+
+    // Separate from incoming Android shares so the file browser cannot overwrite them.
+    private boolean pickerPending;
+    private String pickedId;
+    private InputStream pickedStream;
+    private long pickedBytes;
+
+    private synchronized void closePicked() {
+        if (pickedStream != null) try { pickedStream.close(); } catch (IOException ignored) {}
+        pickedStream = null; pickedId = null; pickedBytes = 0;
+    }
+
+    @PluginMethod
+    public synchronized void pickAttachment(PluginCall call) {
+        String kind = call.getString("kind", "");
+        if (!"document".equals(kind) && !"audio".equals(kind)) { call.reject("Tipo de archivo no válido."); return; }
+        if (pickerPending || pickedId != null) { call.reject("Ya hay una selección abierta."); return; }
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("audio".equals(kind) ? "audio/*" : "*/*");
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        pickerPending = true;
+        try { startActivityForResult(call, intent, "attachmentPicked"); }
+        catch (RuntimeException e) { pickerPending = false; call.reject("No se encontró un explorador de archivos compatible."); }
+    }
+
+    @ActivityCallback
+    private synchronized void attachmentPicked(PluginCall call, ActivityResult result) {
+        pickerPending = false;
+        if (call == null) return;
+        if (result.getResultCode() != Activity.RESULT_OK || result.getData() == null) {
+            JSObject cancelled = new JSObject(); cancelled.put("cancelled", true); call.resolve(cancelled); return;
+        }
+        Uri uri = result.getData().getData();
+        if (uri == null || !"content".equals(uri.getScheme()) ||
+            (uri.getAuthority() != null && uri.getAuthority().startsWith(getContext().getPackageName()))) {
+            call.reject("Origen de archivo no permitido."); return;
+        }
+        try {
+            String mime = getContext().getContentResolver().getType(uri);
+            try (Cursor c = getContext().getContentResolver().query(uri, new String[]{OpenableColumns.SIZE}, null, null, null)) {
+                if (c != null && c.moveToFirst() && !c.isNull(0) && c.getLong(0) > MAX_BYTES)
+                    throw new IOException("El archivo supera 20 MB.");
+            }
+            pickedStream = getContext().getContentResolver().openInputStream(uri);
+            if (pickedStream == null) throw new IOException();
+            pickedId = UUID.randomUUID().toString(); pickedBytes = 0;
+            JSObject info = new JSObject();
+            info.put("id", pickedId); info.put("name", fileName(uri));
+            info.put("mime", mime == null ? "application/octet-stream" : mime);
+            call.resolve(info);
+        } catch (Exception e) { closePicked(); call.reject("No se pudo abrir el archivo o supera 20 MB."); }
+    }
+
+    @PluginMethod
+    public synchronized void readPickedChunk(PluginCall call) {
+        if (pickedId == null || !pickedId.equals(call.getString("id")) || pickedStream == null) { call.reject("Archivo no disponible."); return; }
+        try {
+            byte[] buffer = new byte[CHUNK];
+            int n = pickedStream.read(buffer);
+            JSObject result = new JSObject();
+            if (n < 0) { closePicked(); result.put("done", true); }
+            else {
+                pickedBytes += n;
+                if (pickedBytes > MAX_BYTES) throw new IOException();
+                result.put("data", Base64.encodeToString(buffer, 0, n, Base64.NO_WRAP));
+                result.put("done", false);
+            }
+            call.resolve(result);
+        } catch (Exception e) { closePicked(); call.reject("No se pudo leer el archivo o supera 20 MB."); }
+    }
+
+    @PluginMethod
+    public synchronized void closePickedAttachment(PluginCall call) {
+        if (pickedId != null && pickedId.equals(call.getString("id"))) closePicked();
+        call.resolve();
+    }
+
+    @Override protected void handleOnDestroy() {
+        closePicked(); closeStream(); super.handleOnDestroy();
     }
 }

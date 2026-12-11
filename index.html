@@ -1458,6 +1458,8 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
 <button id="enter" type="submit">Iniciar sesión</button>
 </form>
 <input id="invitationCode" type="text" autocomplete="one-time-code" autocapitalize="characters" placeholder="Código de invitación para crear cuenta">
+<label for="klkGooglePhone" style="display:block;margin-top:8px;font-size:13px">Teléfono (opcional para cuentas nuevas, sin verificar)</label><input id="klkGooglePhone" type="tel" autocomplete="tel" inputmode="tel" maxlength="25" placeholder="+18091234567">
+<button id="klkGoogleLogin" class="secondary" type="button" style="border:1px solid #ddc8ef;background:#fff;color:#65338c">Continuar con Google</button><p id="klkGoogleHint" class="hint">Sin SMS ni costo de verificación. Para una cuenta nueva necesitas invitación. Si ya tienes cuenta KLK, entra con tu contraseña y vincula Google desde Configuración.</p>
 <button id="register" class="secondary" type="button">Crear cuenta con invitación</button><button id="verifyInviteEmail" class="secondary" type="button">Ya confirmé mi correo · Activar invitación</button><button id="resendInviteEmail" class="secondary" type="button">Reenviar correo de confirmación</button>
 <p class="hint">El registro está cerrado: necesitas un código de invitación de un miembro de klk.</p>
 <button id="forgot" class="secondary" type="button">Olvidé mi contraseña</button>
@@ -1570,20 +1572,26 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
   <div class="klkInviteIntro"><span class="klkInviteGlyph"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="7" r="4"/><path d="M3 21v-2a7 7 0 0 1 14 0v2zM19 7v6m-3-3h6"/></svg></span><div><h2>Invitaciones</h2><p>Invita a más personas a KLK Familia</p></div></div>
   <div class="klkInviteInner">
    <div class="klkInviteHeader"><strong>Invitar a KLK</strong><span class="klkInviteTicket"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="7" r="4"/><path d="M3 21v-2a7 7 0 0 1 14 0v2zM19 7v6m-3-3h6"/></svg></span></div>
-   <p class="hint klkInviteDescription">Crea un código de un solo uso, válido durante 7 días. Compártelo solo con la persona que deseas agregar.</p>
+   <p class="hint klkInviteDescription">Crea una invitación sin vencimiento. Elige el número de registros y cancélala cuando quieras.</p>
+   <label for="inviteMaxUses">Personas que podrán registrarse</label>
+   <select id="inviteMaxUses" style="width:100%;padding:12px;border-radius:12px;margin:8px 0"><option value="1">1 persona</option><option value="5">5 personas</option><option value="10">10 personas</option><option value="50">50 personas</option><option value="100">100 personas</option><option value="custom">Cantidad personalizada</option></select>
+   <input id="inviteCustomUses" type="number" min="1" max="1000" step="1" placeholder="Cantidad (1–1000)" hidden>
    <div class="klkInviteCodeRow" hidden><p id="inviteCodeDisplay"></p><button id="copyInviteCode" type="button" aria-label="Copiar código" title="Copiar código"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></svg></button></div>
    <div id="inviteQr" aria-label="Código QR de invitación" style="display:none"></div>
    <div class="klkInviteScanHint"><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="4"/></svg></span><p id="inviteQrHint" class="hint">Crea una invitación para obtener el código QR.</p></div>
    <button id="createInvite" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v8m-4-4h8"/></svg><span>Crear invitación</span></button>
    <button id="shareInvite" class="secondary" type="button" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m9 10 6-3m-6 7 6 3"/></svg><span>Compartir invitación</span></button>
+   <button id="revokeInvite" type="button" class="secondary" hidden>Cancelar esta invitación</button>
    <p id="inviteStatus" class="hint" role="status" aria-live="polite"></p>
+   <details id="myInvites"><summary>Mis invitaciones</summary><button type="button" id="refreshInvites" class="secondary">Actualizar invitaciones</button><div id="myInvitesList"></div><button type="button" id="moreInvites" class="secondary" hidden>Ver más invitaciones</button></details>
+   <details id="inviteHistory" hidden><summary>Personas registradas con este código</summary><button type="button" id="refreshInviteHistory" class="secondary">Actualizar historial</button><div id="inviteHistoryList"></div><button type="button" id="moreInviteHistory" class="secondary" hidden>Ver más registros</button></details>
   </div>
  </section>
 <div class="klkSettingsList">
 <h3 class="klkToolsGroupTitle">Cuenta y privacidad</h3>
 <details class="klkSettingsItem"><summary><span class="klkSettingsGlyph" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/></svg></span><span class="klkSettingsLabels"><strong>Cuenta y perfil</strong><small>Tu foto, nombre y acceso a la cuenta</small></span><span class="klkSettingsChevron" aria-hidden="true">⌄</span></summary><div class="klkSettingsDetail"><p class="klkToolIntro">Cambia tu foto y tus datos desde Mi perfil. En Configuración de la cuenta puedes revisar las opciones de acceso y seguridad.</p><button type="button" data-tool-action="profile">Abrir mi perfil</button><button type="button" data-tool-action="settings">Configuración de la cuenta</button></div></details>
 <details class="klkSettingsItem"><summary><span class="klkSettingsGlyph" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 6v6c0 5 4 8 8 10 4-2 8-5 8-10V6z"/><path d="m9 12 2 2 4-4"/></svg></span><span class="klkSettingsLabels"><strong>Privacidad y seguridad</strong><small>Controla quién te ve y protege tus mensajes</small></span><span class="klkSettingsChevron" aria-hidden="true">⌄</span></summary><div class="klkSettingsDetail"><div class="klkSecurityGuide"><div class="klkSecurityHero"><span aria-hidden="true" class="klkSecurityShield">🛡️</span><h3>Cómo te protege KLK</h3><p>Tu privacidad, explicada paso a paso.</p><svg class="klkSecurityDiagram" viewBox="0 0 320 112" role="img" aria-label="Tu teléfono cifra el mensaje, el servidor transporta datos cifrados y tu contacto lo descifra"><g stroke="#8958b5" stroke-width="2" fill="none"><rect x="8" y="7" width="68" height="72" rx="12"/><rect x="244" y="7" width="68" height="72" rx="12"/><path d="M82 43h38m80 0h38" stroke-dasharray="4 4"/><path d="m114 39 6 4-6 4m118-8 6 4-6 4"/><rect x="130" y="19" width="60" height="49" rx="10"/><path d="M151 39v-6a9 9 0 0 1 18 0v6"/><rect x="147" y="39" width="26" height="19" rx="4" fill="#8958b5"/></g><g fill="currentColor" font-size="10" text-anchor="middle"><text x="42" y="42">Hola</text><text x="278" y="42">Hola</text><text x="42" y="94">Tu teléfono</text><text x="42" y="106">Cifra</text><text x="160" y="94">Servidor</text><text x="160" y="106">Datos cifrados</text><text x="278" y="94">Tu contacto</text><text x="278" y="106">Descifra</text></g></svg><p class="klkSecurityNote">Este dibujo explica el cifrado cuando está activo. La protección depende de la función y de los dispositivos compatibles.</p></div><details class="klkSecurityTopic"><summary><span aria-hidden="true">🔐</span><strong>Cifrado de extremo a extremo</strong><span class="klkSecurityArrow" aria-hidden="true">⌄</span></summary><p>En los chats individuales compatibles, el teléfono cifra el contenido antes de enviarlo. El dispositivo autorizado del destinatario lo descifra. El servidor puede transportar o almacenar el contenido cifrado sin disponer de la clave privada necesaria para leerlo. El contenido antiguo o las funciones no compatibles pueden tener otra protección.</p></details><details class="klkSecurityTopic"><summary><span aria-hidden="true">🗝️</span><strong>Claves e identidad</strong><span class="klkSecurityArrow" aria-hidden="true">⌄</span></summary><p>Cada dispositivo genera claves criptográficas. Las claves públicas ayudan a establecer la comunicación; las privadas deben permanecer protegidas. El código de seguridad permite comparar la identidad de los dispositivos con tu contacto. Si cambia un dispositivo o una clave, comprueba su identidad antes de compartir información sensible. No compartas claves privadas ni archivos de recuperación.</p></details><details class="klkSecurityTopic"><summary><span aria-hidden="true">📎</span><strong>Fotos, videos, audios y documentos</strong><span class="klkSecurityArrow" aria-hidden="true">⌄</span></summary><p>En las rutas individuales compatibles, los adjuntos se cifran antes de subirlos. El destinatario autorizado recibe la información necesaria para abrirlos. Una vez abiertos, el destinatario puede conservar o compartir su contenido salvo las restricciones específicas que funcionen en su dispositivo.</p></details><details class="klkSecurityTopic"><summary><span aria-hidden="true">👁️</span><strong>Una sola visualización y capturas</strong><span class="klkSecurityArrow" aria-hidden="true">⌄</span></summary><p>Los archivos enviados con la opción de una sola visualización se diseñan para abrirse una vez. Android dispone de protección de pantalla en vistas compatibles. No se garantiza el bloqueo de capturas en todos los navegadores o dispositivos, ni se puede impedir que otra cámara fotografíe la pantalla.</p></details><details class="klkSecurityTopic"><summary><span aria-hidden="true">👥</span><strong>Grupos, llamadas y estados</strong><span class="klkSecurityArrow" aria-hidden="true">⌄</span></summary><p>No todas las funciones usan el mismo cifrado. No debes asumir que los grupos, llamadas, traducciones o estados tienen la misma cobertura de extremo a extremo que los chats individuales compatibles. Antes de publicar un estado, elige sus destinatarios.</p></details><details class="klkSecurityTopic"><summary><span aria-hidden="true">☁️</span><strong>Qué recibe el servidor</strong><span class="klkSecurityArrow" aria-hidden="true">⌄</span></summary><p>Además del contenido cifrado de los chats compatibles, los servicios pueden procesar datos necesarios para operar: identificadores de cuentas y dispositivos, participantes, fechas, entrega, almacenamiento y notificaciones. El cifrado de contenido no equivale a anonimato. Las vistas previas pueden mostrar información en la pantalla bloqueada; puedes desactivarlas.</p></details><details class="klkSecurityTopic"><summary><span aria-hidden="true">🛡️</span><strong>Cuenta y acceso al teléfono</strong><span class="klkSecurityArrow" aria-hidden="true">⌄</span></summary><p>Usa una contraseña única y protege tu correo de recuperación. En Ajustes → Seguridad y cuenta puedes consultar la opción de bloqueo del dispositivo, si es compatible. No compartas invitaciones, contraseñas ni códigos con desconocidos. Cierra sesión en equipos que no controles.</p></details><details class="klkSecurityTopic"><summary><span aria-hidden="true">🚫</span><strong>Privacidad, bloqueo y denuncias</strong><span class="klkSecurityArrow" aria-hidden="true">⌄</span></summary><p>Desde el perfil de un contacto puedes bloquearlo o reportarlo. Los mensajes temporales permiten limitar el tiempo de disponibilidad, pero no impiden que alguien copie el contenido mientras lo ve. Las preferencias locales no siempre modifican la información visible para otros usuarios.</p></details><details class="klkSecurityTopic"><summary><span aria-hidden="true">💾</span><strong>Copias de seguridad y recuperación</strong><span class="klkSecurityArrow" aria-hidden="true">⌄</span></summary><p>La recuperación de la cuenta no garantiza recuperar las claves de cifrado ni los mensajes antiguos. La copia de ajustes no equivale a una copia completa de los chats. Si exportas claves de recuperación, conserva el archivo y su contraseña en un lugar seguro, separado de tu teléfono.</p></details><details class="klkSecurityTopic"><summary><span aria-hidden="true">✅</span><strong>Consejos para mantenerte seguro</strong><span class="klkSecurityArrow" aria-hidden="true">⌄</span></summary><p>Mantén KLK y Android actualizados, verifica la identidad de tus contactos si tienes dudas, usa bloqueo de pantalla, revisa permisos y evita enlaces sospechosos. Ningún sistema protege contra todos los riesgos, especialmente si el dispositivo está comprometido.</p></details></div><button type="button" data-tool-action="settings">Abrir privacidad y seguridad</button></div></details>
-<details class="klkSettingsItem"><summary><span class="klkSettingsGlyph" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2 21v-2a7 7 0 0 1 14 0v2m3-14v6m-3-3h6"/></svg></span><span class="klkSettingsLabels"><strong>Contactos e invitaciones</strong><small>Añade personas mediante código o QR</small></span><span class="klkSettingsChevron" aria-hidden="true">⌄</span></summary><div class="klkSettingsDetail"><p class="klkToolIntro">Crea una invitación de un solo uso y comparte el código o QR con la persona que deseas añadir.</p><button type="button" data-tool-action="invite">Invitar a un contacto</button></div></details>
+<details class="klkSettingsItem"><summary><span class="klkSettingsGlyph" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2 21v-2a7 7 0 0 1 14 0v2m3-14v6m-3-3h6"/></svg></span><span class="klkSettingsLabels"><strong>Contactos e invitaciones</strong><small>Añade personas mediante código o QR</small></span><span class="klkSettingsChevron" aria-hidden="true">⌄</span></summary><div class="klkSettingsDetail"><p class="klkToolIntro">Crea una invitación permanente, elige el número de registros y comparte el código o QR.</p><button type="button" data-tool-action="invite">Invitar a un contacto</button></div></details>
 <details class="klkSettingsItem"><summary><span class="klkSettingsGlyph" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 18H6a4 4 0 0 1-.5-8 6 6 0 0 1 11.8-1A4.5 4.5 0 0 1 18 18h-1M12 11v10m-4-6 4-4 4 4"/></svg></span><span class="klkSettingsLabels"><strong>Copia de ajustes</strong><small>Guarda y recupera tus preferencias</small></span><span class="klkSettingsChevron" aria-hidden="true">⌄</span></summary><div class="klkSettingsDetail"><p class="klkToolIntro">Guarda o restaura tus preferencias. La copia de ajustes no incluye conversaciones, archivos ni claves de cifrado.</p><button type="button" data-tool-action="settings" data-settings-group="5">Abrir opciones de copia</button></div></details>
 <h3 class="klkToolsGroupTitle">Personalización y comunicación</h3>
 <details class="klkSettingsItem"><summary><span class="klkSettingsGlyph" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 0 1-8 8H8l-5 3 1.5-5A8 8 0 1 1 20 11z"/><path d="M8 10h8m-8 4h5"/></svg></span><span class="klkSettingsLabels"><strong>Chats</strong><small>Texto, fondos y preferencias de conversación</small></span><span class="klkSettingsChevron" aria-hidden="true">⌄</span></summary><div class="klkSettingsDetail"><p>Personaliza la apariencia y el comportamiento de tus conversaciones.</p><button type="button" data-tool-action="settings">Configurar chats</button><button type="button" data-go-tab="chats">Ir a mis chats</button></div></details>
@@ -1606,7 +1614,7 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
 <details class="klkHelpTopic"><summary>🔏 Privacidad de estados</summary><p>Antes de publicar, toca el selector de privacidad. Elige <strong>Mis contactos</strong>, <strong>Mis contactos, excepto…</strong>, <strong>Solo compartir con…</strong> o <strong>Una persona</strong>. Selecciona los contactos correspondientes y pulsa Listo. La elección se aplica a ese estado. Si no se puede validar la privacidad, la publicación restringida se bloquea.</p></details>
 <details class="klkHelpTopic"><summary>🎨 Stickers</summary><p>Abre el selector desde un chat para enviar los diseños de KLK. En <strong>Crear</strong> puedes diseñar un sticker y en <strong>Importar</strong>, añadir imágenes compatibles. Tus stickers personales se guardan en ese dispositivo. Mantén presionado un sticker del chat y pulsa Añadir a favoritos; abre la estrella del selector para volver a enviarlo o quitarlo. Los favoritos son locales por cuenta y no se sincronizan entre dispositivos. En Mis stickers, toca × para quitar uno o Vaciar este paquete para eliminar los del paquete seleccionado.</p></details>
 <details class="klkHelpTopic"><summary>👤 Perfil y apariencia</summary><p>Abre tu perfil desde el menú principal para cambiar la foto y tus datos. En Herramientas → Apariencia puedes personalizar el tema y el atenuador de pantalla. Desde las opciones de un chat puedes cambiar el fondo de la conversación.</p></details>
-<details class="klkHelpTopic"><summary>👥 Contactos e invitaciones</summary><p>En <strong>Herramientas → Contactos e invitaciones</strong>, genera un código o QR de un solo uso. El código vence a los 7 días. En Chats puedes usar Escanear QR para agregar contactos, de acuerdo con sus preferencias de privacidad.</p></details>
+<details class="klkHelpTopic"><summary>👥 Contactos e invitaciones</summary><p>En <strong>Herramientas → Contactos e invitaciones</strong>, genera un código o QR sin vencimiento, con el límite de registros que elijas. En Chats puedes usar Escanear QR para agregar contactos, de acuerdo con sus preferencias de privacidad.</p></details>
 <details class="klkHelpTopic"><summary>🔒 Seguridad y privacidad</summary><p>KLK incluye cifrado de extremo a extremo en las rutas de chat compatibles. Conserva tus claves y los datos de recuperación; no los compartas. Puedes verificar la identidad del contacto cuando sea necesario. En las opciones de la conversación puedes configurar mensajes temporales; en el perfil del contacto puedes bloquearlo o denunciarlo. No todas las funciones de KLK tienen la misma cobertura de cifrado.</p></details>
 <details class="klkHelpTopic"><summary>📖 Biblia</summary><p>Abre la Biblia en Herramientas para leer y escuchar pasajes. Puedes seleccionar la Reina-Valera 1909 en español. La reproducción usa la voz del dispositivo cuando está disponible.</p></details>
 <details class="klkHelpTopic"><summary>☁️ Copia de seguridad</summary><p>Usa la opción de copia en Google Drive para guardar y restaurar los ajustes de KLK con tu cuenta de Google. La copia de ajustes guarda la configuración. En Respaldo y recuperación puedes guardar e importar claves cifradas para intentar recuperar conversaciones que sigan disponibles. Aún no es una copia completa del historial ni los archivos.</p></details>
@@ -1814,10 +1822,10 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
 </section>
 <input id="galleryInput" class="filePickerInput" type="file" accept="image/*,video/*" multiple aria-label="Seleccionar fotos o videos">
 <input id="cameraInput" class="filePickerInput" type="file" accept="image/*,video/*" capture="environment" aria-label="Tomar una foto o grabar un video">
-<input id="documentInput" class="filePickerInput" type="file" aria-label="Seleccionar cualquier archivo">
-<input id="musicInput" class="filePickerInput" type="file" accept="audio/*,.mp3,.m4a,.wav,.ogg" aria-label="Seleccionar audio">
+<input id="documentInput" class="filePickerInput" type="file" accept="application/*,text/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip,.rar,.7z,.odt,.ods,.odp" aria-label="Seleccionar documentos">
+<input id="musicInput" class="filePickerInput" type="file" accept="audio/*" aria-label="Seleccionar música o audio">
 <p id="recordStatus" class="hint" role="status" aria-live="polite"></p>
-<section id="settingsPanel" aria-label="Configuración de klk"><details id="klkPhoneSecurity" style="margin:14px 0;padding:14px;border:1px solid #b9c9c5;border-radius:16px"><summary style="font-weight:700;cursor:pointer">🪪 Mi identidad KLK · invitación QR</summary><p class="hint">Tu identidad y tus conversaciones se conservan en la cuenta con la que ya iniciaste sesión. Para invitar a alguien, utiliza un código o QR de KLK. No necesitas SMS.</p><button id="klkIdentityInvite" type="button">Crear mi invitación QR</button><p class="hint">Para recuperar el acceso, usa el correo y contraseña de tu cuenta actual. No cierres sesión hasta comprobar tu método de acceso.</p><div hidden aria-hidden="true"><p class="hint">Primero inicia sesión con tu cuenta actual. Verificaremos tu número sin crear otra cuenta ni cambiar tus conversaciones.</p><label for="klkPhoneNumber">Número internacional</label><input id="klkPhoneNumber" type="tel" inputmode="tel" autocomplete="tel" placeholder="+18091234567"><div id="klkPhoneRecaptcha" style="margin:10px 0"></div><button id="klkPhoneSend" type="button">Enviar código SMS</button><label for="klkPhoneCode">Código recibido</label><input id="klkPhoneCode" inputmode="numeric" autocomplete="one-time-code" placeholder="6 dígitos"><button id="klkPhoneVerify" type="button" disabled>Verificar y vincular</button><p id="klkPhoneStatus" role="status" aria-live="polite"></p></div></details>
+<section id="settingsPanel" aria-label="Configuración de klk"><details id="klkPhoneSecurity" style="margin:14px 0;padding:14px;border:1px solid #b9c9c5;border-radius:16px"><summary style="font-weight:700;cursor:pointer">🪪 Mi identidad KLK · invitación QR</summary><p class="hint">Tu identidad y tus conversaciones se conservan en la cuenta con la que ya iniciaste sesión. Para invitar a alguien, utiliza un código o QR de KLK. No necesitas SMS.</p><button id="klkIdentityInvite" type="button">Crear mi invitación QR</button><hr><strong>Acceso con Google</strong><p class="hint">Vincula Google a esta cuenta sin cambiar tu identificador ni tus conversaciones.</p><button id="klkGoogleLink" type="button" class="secondary">Vincular Google</button><p id="klkGoogleLinkStatus" class="hint" role="status"></p><hr><label for="klkDeclaredPhone">Número de teléfono privado (opcional, sin verificar)</label><input id="klkDeclaredPhone" type="tel" autocomplete="tel" inputmode="tel" maxlength="25" placeholder="+18091234567"><p class="hint">No se usa para iniciar sesión, buscar contactos ni recuperar la cuenta. Solo tú puedes consultar este dato. No se envía SMS.</p><button id="klkSaveDeclaredPhone" type="button" class="secondary">Guardar número privado</button><button id="klkDeleteDeclaredPhone" type="button" class="secondary">Quitar número</button><p id="klkDeclaredPhoneStatus" class="hint" role="status"></p><p class="hint">Para recuperar el acceso, usa el correo y contraseña de tu cuenta actual. No cierres sesión hasta comprobar tu método de acceso.</p><div hidden aria-hidden="true"><p class="hint">Primero inicia sesión con tu cuenta actual. Verificaremos tu número sin crear otra cuenta ni cambiar tus conversaciones.</p><label for="klkPhoneNumber">Número internacional</label><input id="klkPhoneNumber" type="tel" inputmode="tel" autocomplete="tel" placeholder="+18091234567"><div id="klkPhoneRecaptcha" style="margin:10px 0"></div><button id="klkPhoneSend" type="button">Enviar código SMS</button><label for="klkPhoneCode">Código recibido</label><input id="klkPhoneCode" inputmode="numeric" autocomplete="one-time-code" placeholder="6 dígitos"><button id="klkPhoneVerify" type="button" disabled>Verificar y vincular</button><p id="klkPhoneStatus" role="status" aria-live="polite"></p></div></details>
  <div class="settingsHeader"><div><h2>Configuración</h2><p>Todo organizado para que encuentres rápido lo que necesitas.</p></div><button id="closeSettings" class="settingsClose" type="button" aria-label="Cerrar ajustes">×</button></div>
  <section id="klkDataPanel" class="card" hidden style="margin:12px 16px;padding:16px;border-radius:18px" aria-label="Panel privado de consumo de datos"><h3>📊 Control de datos · Desarrollador</h3><p class="hint">Estadísticas locales de este dispositivo, no el consumo total ni la cuota oficial de Supabase.</p><div style="display:grid;grid-template-columns:1fr 1fr;gap:12px"><p>Subidas confirmadas<br><strong id="klkDataUploads">0 MB</strong></p><p>Fotos descargadas<br><strong id="klkDataDownloads">0 MB</strong></p><p>Fotos desde caché<br><strong id="klkDataCacheHits">0</strong></p><p>Archivos subidos<br><strong id="klkDataFiles">0</strong></p></div><p id="klkDataPeriod" class="hint"></p>
 <div style="margin:14px 0;padding:14px;border:1px solid #b9ccc5;border-radius:14px">
@@ -2468,6 +2476,7 @@ $("authForm").addEventListener("submit", async event => {
  finally { setBusy(false); }
 });
 let invitationActivationInProgress = false;
+let klkGoogleBusy=false;
 const inviteParams = new URLSearchParams(window.location.search);
 const inviteFromUrl = inviteParams.get("invite") || new URLSearchParams((window.location.hash || "").replace(/^#/,"")).get("invite");
 const registrationLabels=["Validando invitación","Creando o recuperando cuenta","Confirmando correo","Activando perfil","Entrando a KLK"];
@@ -2488,6 +2497,18 @@ function setInvitationMode(code){
 if (inviteFromUrl) {
  setInvitationMode(inviteFromUrl.trim().toUpperCase());
 }
+function klkInvitationAvailable(data){
+ if(!data||data.revoked===true)return false;
+ if(Object.prototype.hasOwnProperty.call(data,"maxUses"))return Number.isInteger(data.maxUses)&&Number.isInteger(data.uses)&&(data.maxUses===0||data.uses<data.maxUses);
+ return !data.redeemedBy&&typeof data.expiresAt?.toMillis==="function"&&data.expiresAt.toMillis()>Date.now();
+}
+function klkConsumeInvitation(tx,ref,data,uid,name){
+ if(!klkInvitationAvailable(data))throw new Error("Invitación agotada, cancelada o caducada.");
+ if(Object.prototype.hasOwnProperty.call(data,"maxUses")){
+  tx.update(ref,{uses:data.uses+1});
+  tx.set(ref.collection("registrations").doc(uid),{displayName:name,registeredAt:firebase.firestore.FieldValue.serverTimestamp()});
+ }else tx.update(ref,{redeemedBy:uid,redeemedAt:firebase.firestore.FieldValue.serverTimestamp()});
+}
 $("register").addEventListener("click", async () => {
  if ($("register").disabled) return;
  $("status").textContent = "Validando invitación…";
@@ -2504,7 +2525,7 @@ $("register").addEventListener("click", async () => {
   const invitationSnapshot = await invitationRef.get({source:"server"});
   if (!invitationSnapshot.exists) throw new Error("El código de invitación no existe.");
   const invitation = invitationSnapshot.data();
-  if (invitation.redeemedBy || !invitation.expiresAt || invitation.expiresAt.toDate() <= new Date()) throw new Error("Este código ya se utilizó o ha caducado. Pide otra invitación.");
+  if (!klkInvitationAvailable(invitation)) throw new Error("Este código ya se utilizó o ha caducado. Pide otra invitación.");
   invitationActivationInProgress = true;
   registrationStep(1,"Creando tu cuenta en Firebase…");
   await authPersistenceReady;
@@ -2527,13 +2548,14 @@ $("register").addEventListener("click", async () => {
     return;
   }
   registrationStep(3,"Activando tu perfil…");
+  await newUser.getIdToken(true);
   const profileRef = db.collection("users").doc(newUser.uid);
   await db.runTransaction(async transaction => {
    const fresh = await transaction.get(invitationRef);
    const existingProfile = await transaction.get(profileRef);
    if (existingProfile.exists) throw new Error("Esta cuenta ya está activada. Inicia sesión desde la pantalla principal.");
-   if (!fresh.exists || fresh.data().redeemedBy || !fresh.data().expiresAt || typeof fresh.data().expiresAt.toDate !== "function" || fresh.data().expiresAt.toDate() <= new Date()) throw new Error("La invitación ya no está disponible.");
-   transaction.update(invitationRef,{redeemedBy:newUser.uid,redeemedAt:firebase.firestore.FieldValue.serverTimestamp()});
+   if (!fresh.exists || !klkInvitationAvailable(fresh.data())) throw new Error("La invitación ya no está disponible.");
+   klkConsumeInvitation(transaction,invitationRef,fresh.data(),newUser.uid,newUser.displayName || email.split("@")[0]);
    transaction.set(profileRef,{
     uid:newUser.uid,email:newUser.email || email,displayName:newUser.displayName || email.split("@")[0],
     inviteCode:code,invitedBy:fresh.data().createdBy,directoryVisible:true,
@@ -2552,6 +2574,103 @@ $("register").addEventListener("click", async () => {
   $("status").textContent = error.code === "auth/too-many-requests" ? "Firebase bloqueó temporalmente los intentos. Espera antes de volver a registrarte." : (error.message || "No se pudo completar el registro. Revisa el código e inténtalo de nuevo.");
  } finally { setBusy(false); }
 });
+
+ // Use a native Google credential picker inside the APK, not OAuth in a WebView.
+ const klkGoogleNative=!!window.Capacitor?.isNativePlatform?.();
+ const klkGoogleBridge=()=>window.Capacitor?.registerPlugin?.("KlkGoogleCredential")||window.Capacitor?.Plugins?.KlkGoogleCredential;
+ const klkGoogleUnsupported=!klkGoogleNative&&/; wv\)/i.test(navigator.userAgent);
+ async function klkNativeGoogleCredential(){
+  const bridge=klkGoogleBridge();
+  if(!bridge?.selectAccount)throw Error("Actualiza KLK para utilizar el acceso nativo de Google.");
+  const result=await bridge.selectAccount();
+  if(typeof result?.idToken!=="string"||!result.idToken)throw Error("Google no confirmó la cuenta.");
+  return firebase.auth.GoogleAuthProvider.credential(result.idToken);
+ }
+ function klkGoogleProvider(){const provider=new firebase.auth.GoogleAuthProvider();provider.setCustomParameters({prompt:"select_account"});return provider;}
+ function klkGoogleMessage(error){return error?.code==="auth/operation-not-allowed"?"El acceso con Google aún no está habilitado en Firebase. Usa tu correo y contraseña.":error?.code==="auth/unauthorized-domain"?"Este dominio aún no está autorizado para Google. Usa tu correo y contraseña.":error?.code==="auth/account-exists-with-different-credential"||error?.code==="auth/credential-already-in-use"||error?.code==="auth/email-already-in-use"?"Este correo o Google ya corresponde a otra cuenta. Inicia sesión en tu cuenta KLK habitual; no se fusionarán cuentas automáticamente.":error?.code==="auth/popup-closed-by-user"?"Acceso cancelado.":error?.code==="auth/popup-blocked"?"Permite ventanas emergentes para KLK en tu navegador.":error?.message||"No se pudo continuar con Google.";}
+ async function klkValidateGoogleInvite(code){
+  if(!/^[A-Z0-9]{8,16}$/.test(code))throw Error("Necesitas una invitación válida para crear una cuenta nueva.");
+  const ref=db.collection("invitations").doc(code),snap=await ref.get({source:"server"});
+  if(!snap.exists||!klkInvitationAvailable(snap.data()))throw Error("La invitación no está disponible.");
+  return ref;
+ }
+ $("klkGoogleLogin").addEventListener("click",async()=>{
+  if(klkGoogleUnsupported){$("status").textContent="Abre KLK en un navegador compatible o en la APK actualizada.";return;}
+  if(klkGoogleBusy||$("register").disabled||!auth||!db)return;
+  if(auth.currentUser){$("status").textContent="Ya existe una sesión. Activa tu invitación pendiente o cierra sesión antes de elegir otra cuenta.";return;}
+  const code=$("invitationCode").value.trim().toUpperCase(),phone=$("klkGooglePhone").value.replace(/[\s().-]/g,"");
+  if(phone&&!/^\+[1-9]\d{7,14}$/.test(phone)){$("status").textContent="Introduce el teléfono con prefijo internacional o déjalo vacío.";return;}
+  klkGoogleBusy=true;invitationActivationInProgress=true;setBusy(true);$("klkGoogleLogin").disabled=true;
+  let user=null,active=false;
+  try{
+   await authPersistenceReady;
+   const credential=klkGoogleNative?await auth.signInWithCredential(await klkNativeGoogleCredential()):await auth.signInWithPopup(klkGoogleProvider());user=credential.user;
+   if(!user||!user.emailVerified||!user.email||auth.currentUser?.uid!==user.uid)throw Error("Google no confirmó una cuenta válida.");
+   const profileRef=db.collection("users").doc(user.uid);
+   const profile=await profileRef.get({source:"server"});
+   if(!profile.exists){
+    const inviteRef=await klkValidateGoogleInvite(code);
+    await user.getIdToken(true);
+    await db.runTransaction(async tx=>{
+     const invitation=await tx.get(inviteRef),existing=await tx.get(profileRef);
+     if(auth.currentUser?.uid!==user.uid)throw Error("La sesión cambió.");
+     if(existing.exists)return;
+     if(!invitation.exists||!klkInvitationAvailable(invitation.data()))throw Error("La invitación ya no está disponible.");
+     const name=String(user.displayName||user.email.split("@")[0]).trim().slice(0,100)||"Miembro";
+     klkConsumeInvitation(tx,inviteRef,invitation.data(),user.uid,name);
+     tx.set(profileRef,{uid:user.uid,email:user.email,displayName:name,inviteCode:code,invitedBy:invitation.data().createdBy,directoryVisible:true,updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
+     if(phone)tx.set(klkPhonePrivateRef(user.uid),{number:phone,updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
+    });
+   }
+   active=true;
+   sessionStorage.removeItem("klkPendingInvite");localStorage.removeItem("klkPendingInvite");
+   registrationStep(4,"Cuenta Google confirmada. Entrando a KLK…");
+   history.replaceState({},document.title,location.pathname);location.reload();
+  }catch(error){
+   if(!active&&user&&auth.currentUser?.uid===user.uid)await auth.signOut().catch(()=>{});
+   $("status").textContent=klkGoogleMessage(error);
+  }finally{invitationActivationInProgress=false;klkGoogleBusy=false;setBusy(false);$("klkGoogleLogin").disabled=false;}
+ });
+ $("klkGoogleLink").addEventListener("click",async()=>{
+  const status=$("klkGoogleLinkStatus"),user=auth?.currentUser;
+  if(klkGoogleUnsupported){status.textContent="Abre KLK en un navegador compatible o en la APK actualizada.";return;}
+  if(!user||klkGoogleBusy)return;
+  if(user.providerData.some(p=>p.providerId==="google.com")){status.textContent="Google ya está vinculado a esta cuenta.";return;}
+  klkGoogleBusy=true;$("klkGoogleLink").disabled=true;
+  try{
+   const profile=await db.collection("users").doc(user.uid).get({source:"server"});
+   if(!profile.exists||auth.currentUser?.uid!==user.uid)throw Error("Activa tu perfil KLK primero.");
+   const result=klkGoogleNative?await user.linkWithCredential(await klkNativeGoogleCredential()):await user.linkWithPopup(klkGoogleProvider());
+   if(result.user.uid!==user.uid)throw Error("La identidad de la cuenta cambió.");
+   status.textContent="Google vinculado. Tu cuenta y conversaciones se conservan.";
+  }catch(error){status.textContent=klkGoogleMessage(error);}
+  finally{klkGoogleBusy=false;$("klkGoogleLink").disabled=false;}
+ });
+ if(klkGoogleUnsupported)$("klkGoogleHint").textContent="Abre KLK en un navegador compatible o en la APK actualizada."
+ function klkPhonePrivateRef(uid){return db.collection("users").doc(uid).collection("privateData").doc("declaredPhone");}
+ async function klkReadDeclaredPhone(){
+  const user=auth?.currentUser,input=$("klkDeclaredPhone"),status=$("klkDeclaredPhoneStatus");
+  input.value="";status.textContent="";if(!user)return;
+  try{const snap=await klkPhonePrivateRef(user.uid).get({source:"server"});if(auth.currentUser?.uid===user.uid)input.value=snap.exists?snap.data().number:"";}
+  catch(error){if(auth.currentUser?.uid===user.uid)status.textContent="No se pudo consultar el número privado.";}
+ }
+ $("klkPhoneSecurity").addEventListener("toggle",()=>{if($("klkPhoneSecurity").open)void klkReadDeclaredPhone();});
+ $("klkSaveDeclaredPhone").addEventListener("click",async()=>{
+  const user=auth?.currentUser,status=$("klkDeclaredPhoneStatus"),input=$("klkDeclaredPhone"),number=input.value.replace(/[\s().-]/g,"");
+  if(!user)return;
+  if(!/^\+[1-9]\d{7,14}$/.test(number)){status.textContent="Escribe el número internacional, por ejemplo +18091234567.";return;}
+  $("klkSaveDeclaredPhone").disabled=true;
+  try{await klkPhonePrivateRef(user.uid).set({number,updatedAt:firebase.firestore.FieldValue.serverTimestamp()});if(auth.currentUser?.uid===user.uid){input.value=number;status.textContent="Guardado como número privado sin verificar.";}}
+  catch(error){if(auth.currentUser?.uid===user.uid)status.textContent="No se pudo guardar. Comprueba la conexión y que las reglas estén publicadas.";}
+  finally{$("klkSaveDeclaredPhone").disabled=false;}
+ });
+ $("klkDeleteDeclaredPhone").addEventListener("click",async()=>{
+  const user=auth?.currentUser;if(!user)return;
+  try{await klkPhonePrivateRef(user.uid).delete();if(auth.currentUser?.uid===user.uid){$("klkDeclaredPhone").value="";$("klkDeclaredPhoneStatus").textContent="Número eliminado.";}}
+  catch(error){if(auth.currentUser?.uid===user.uid)$("klkDeclaredPhoneStatus").textContent="No se pudo quitar el número.";}
+ });
+ auth?.onAuthStateChanged(()=>{$("klkDeclaredPhone").value="";$("klkDeclaredPhoneStatus").textContent="";$("klkGoogleLinkStatus").textContent="";});
+
 let klkInviteVerificationBusy = false;
 async function klkAutoActivateVerifiedInvite(user) {
  if (!user || invitationActivationInProgress || klkInviteVerificationBusy) return false;
@@ -2583,12 +2702,13 @@ $("verifyInviteEmail").addEventListener("click",async()=>{
   const code=(sessionStorage.getItem("klkPendingInvite")||localStorage.getItem("klkPendingInvite")||$("invitationCode").value).trim().toUpperCase();
   if(!/^[A-Z0-9]{8,16}$/.test(code)){status.textContent="Introduce tu código de invitación para activar la cuenta.";return}
   registrationStep(3,"Activando perfil e invitación…");
+  await user.getIdToken(true);
   const invitationRef=db.collection("invitations").doc(code),profileRef=db.collection("users").doc(user.uid);
   await db.runTransaction(async tx=>{
    const invitation=await tx.get(invitationRef),profile=await tx.get(profileRef);
    if(profile.exists)throw new Error("Tu cuenta ya está activada.");
-   if(!invitation.exists||invitation.data().redeemedBy||!invitation.data().expiresAt||invitation.data().expiresAt.toDate()<=new Date())throw new Error("La invitación ya caducó o fue utilizada.");
-   tx.update(invitationRef,{redeemedBy:user.uid,redeemedAt:firebase.firestore.FieldValue.serverTimestamp()});
+   if(!invitation.exists||!klkInvitationAvailable(invitation.data()))throw new Error("La invitación ya caducó o fue utilizada.");
+   klkConsumeInvitation(tx,invitationRef,invitation.data(),user.uid,user.displayName||user.email.split("@")[0]);
    tx.set(profileRef,{uid:user.uid,email:user.email,displayName:user.displayName||user.email.split("@")[0],inviteCode:code,invitedBy:invitation.data().createdBy,directoryVisible:true,updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
   });
   sessionStorage.removeItem("klkPendingInvite");localStorage.removeItem("klkPendingInvite");registrationStep(4,"Cuenta activada. Entrando a KLK…");window.location.reload();
@@ -2737,7 +2857,7 @@ auth && auth.onAuthStateChanged(async user => {
     return;
    }
    if(auth.currentUser?.uid===user.uid)window.klkShareProfileReady=user.uid;
-    await profileRef.set({uid:user.uid,email:user.email || "",displayName:user.displayName || (user.email || "Miembro").split("@")[0],updatedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true}); const privateProfile=(await profileRef.get()).data()||{};
+    await profileRef.set({uid:user.uid,email:user.email || "",displayName:profileSnapshot.data().displayName || user.displayName || (user.email || "Miembro").split("@")[0],updatedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true}); const privateProfile=(await profileRef.get()).data()||{};
  const publicProfile={uid:user.uid,displayName:((privateProfile.displayName||user.displayName||(user.email||"").split("@")[0]||"").trim().length>=2?(privateProfile.displayName||user.displayName||(user.email||"").split("@")[0]).trim():"Miembro"),about:privateProfile.about||"",mood:privateProfile.mood||"",directoryVisible:privateProfile.directoryVisible!==false,updatedAt:firebase.firestore.FieldValue.serverTimestamp()};
  if(privateProfile.photoPath)publicProfile.photoPath=privateProfile.photoPath;
  await db.collection("publicProfiles").doc(user.uid).set(publicProfile,{merge:true});
@@ -5253,12 +5373,42 @@ function openAttachmentFilePicker(inputId){
  try{input.click();}
  catch(error){$("chatStatus").textContent="No se pudo abrir el explorador de archivos. Prueba desde Chrome.";console.error("No se pudo abrir el selector:",error);}
 }
-$("shareDocument").addEventListener("click",()=>{closeAttachmentPanel();openAttachmentFilePicker("documentInput");});$("documentInput").addEventListener("change",async event=>{const file=event.target.files&&event.target.files[0];event.target.value="";if(file)await klkSendPickedMedia(file,"file");});
+let klkNativeAttachmentBusy=false;
+async function klkPickAttachment(kind){
+ const inputId=kind==="audio"?"musicInput":"documentInput",cap=window.Capacitor;
+ if(!cap?.isNativePlatform?.()||cap.getPlatform?.()!=="android"){openAttachmentFilePicker(inputId);return;}
+ if(klkNativeAttachmentBusy)return;
+ const uid=auth?.currentUser?.uid,conversationId=activeConversationId,once=klkViewOnceForConversation;
+ if(!uid||!conversationId||sending)return;
+ const guard=()=>auth?.currentUser?.uid===uid&&activeConversationId===conversationId&&klkViewOnceForConversation===once&&getComputedStyle($("biometricLock")).display==="none";
+ const native=cap.registerPlugin?.("KlkShareReceiver")||cap.Plugins?.KlkShareReceiver;
+ if(!native?.pickAttachment){$("chatStatus").textContent="Actualiza KLK para abrir el explorador de archivos.";return;}
+ klkNativeAttachmentBusy=true;let selection=null;
+ try{
+  selection=await native.pickAttachment({kind});
+  if(selection?.cancelled)return;
+  if(!selection?.id||!guard())return;
+  const parts=[];let total=0;
+  for(;;){
+   if(!guard())return;
+   const chunk=await native.readPickedChunk({id:selection.id});
+   if(chunk.data){const raw=atob(chunk.data),bytes=new Uint8Array(raw.length);for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);total+=bytes.length;if(total>20*1024*1024)throw Error("El archivo supera 20 MB.");parts.push(bytes);}
+   if(chunk.done)break;
+  }
+  if(!total)throw Error("El archivo está vacío.");
+  const file=new File(parts,selection.name||"archivo",{type:selection.mime||"application/octet-stream"});
+  const mime=getMediaMimeType(file);
+  if(kind==="audio"&&!mime.startsWith("audio/"))throw Error("Selecciona un archivo de música o audio compatible.");
+  if(guard()&&!sending)await klkSendPickedMedia(file,kind==="audio"?"audio":"file");
+ }catch(error){if(guard())$("chatStatus").textContent=error?.message||"No se pudo abrir el archivo.";}
+ finally{if(selection?.id)await native.closePickedAttachment({id:selection.id}).catch(()=>{});klkNativeAttachmentBusy=false;}
+}
+$("shareDocument").addEventListener("click",()=>{closeAttachmentPanel();void klkPickAttachment("document");});$("documentInput").addEventListener("change",async event=>{const file=event.target.files&&event.target.files[0];event.target.value="";if(file)await klkSendPickedMedia(file,"file");});
 
 $("shareScanner").addEventListener("click",()=>{closeAttachmentPanel();if(typeof window.klkOpenDocumentScanner==="function")window.klkOpenDocumentScanner();else $("chatStatus").textContent="Actualiza KLK para abrir el escáner.";});
 $("shareGallery").addEventListener("click",()=>{closeAttachmentPanel();openAttachmentFilePicker("galleryInput");});
 $("shareCamera").addEventListener("click",()=>{closeAttachmentPanel();if(typeof window.klkOpenChatCamera==="function")window.klkOpenChatCamera();else $("chatStatus").textContent="La cámara KLK todavía no está lista. Recarga la página.";});
-$("shareMusic").addEventListener("click",()=>{closeAttachmentPanel();openAttachmentFilePicker("musicInput");});
+$("shareMusic").addEventListener("click",()=>{closeAttachmentPanel();void klkPickAttachment("audio");});
 $("musicInput").addEventListener("change",async event=>{const file=event.target.files&&event.target.files[0];event.target.value="";if(file)await klkSendPickedMedia(file,"audio");});
 function closeAttachmentPanel(){const panel=$("attachmentPanel");if(panel){panel.classList.remove("open");panel.setAttribute("aria-hidden","true");}if($("pickPhoto"))$("pickPhoto").setAttribute("aria-expanded","false");}
 
@@ -5575,14 +5725,14 @@ window.addEventListener("online",()=>{
    void load();
   }else if(item.type==="image"&&(item.storagePath||item.url)){
    const img=document.createElement("img"),feedback=document.createElement("p"),retry=document.createElement("button");
-   img.alt="Foto del estado";feedback.className="statusViewerText";feedback.textContent="Cargando foto…";retry.type="button";retry.textContent="Reintentar foto";retry.hidden=true;
-   stage.append(img,feedback,retry);let attempts=0,loading=false;const active=()=>viewerEpoch===klkViewerEpoch&&img.isConnected;
-   function failed(){if(!active())return;klkVideoWaiting=true;klkStopAdvance();feedback.textContent="No se pudo abrir la foto.";feedback.hidden=false;retry.hidden=false;}
-   async function load(force=false){if(loading||!active())return;loading=true;attempts++;klkVideoWaiting=true;klkStopAdvance();retry.hidden=true;feedback.hidden=false;feedback.textContent="Cargando foto…";
+   stage.classList.add("klkStoryPhoto");img.alt="Foto del estado";img.hidden=true;feedback.className="statusViewerText";feedback.textContent="Cargando foto…";retry.type="button";retry.textContent="Reintentar foto";retry.hidden=true;
+   stage.append(img,feedback,retry);let attempts=0,loading=false,photoTimeout=null;const active=()=>viewerEpoch===klkViewerEpoch&&img.isConnected;
+   function failed(){if(!active())return;clearTimeout(photoTimeout);img.hidden=true;klkVideoWaiting=true;klkStopAdvance();feedback.textContent="No se pudo abrir la foto.";feedback.hidden=false;retry.hidden=false;}
+   async function load(force=false){if(loading||!active())return;loading=true;attempts++;clearTimeout(photoTimeout);img.hidden=true;klkVideoWaiting=true;klkStopAdvance();retry.hidden=true;feedback.hidden=false;feedback.textContent="Cargando foto…";photoTimeout=setTimeout(failed,18000);
     try{const url=item.storagePath?await getMediaUrl(item.storagePath,null,item.id,force):item.url;if(!active())return;if(!url)throw Error("Foto no disponible");item.url=url;img.src=url;}catch(e){failed();}finally{loading=false;}
    }
-   img.onload=()=>{if(!active())return;feedback.hidden=true;retry.hidden=true;klkVideoWaiting=false;klkScheduleAdvance();};
-   img.onerror=()=>{if(!active())return;if(attempts<2&&item.storagePath)void load(true);else failed();};
+   img.onload=()=>{if(!active())return;clearTimeout(photoTimeout);img.hidden=false;feedback.hidden=true;retry.hidden=true;klkVideoWaiting=false;klkScheduleAdvance();};
+   img.onerror=()=>{if(!active())return;clearTimeout(photoTimeout);img.hidden=true;if(attempts<2&&item.storagePath)void load(true);else failed();};
    retry.onclick=()=>{attempts=0;void load(true);};void load();
   }else{klkVideoWaiting=false;const p=document.createElement("p");p.className="statusViewerText";p.textContent=item.text||"Estado";stage.appendChild(p);}
   const progress=document.createElement("div");progress.className="klkStatusProgress";progress.setAttribute("aria-label","Progreso de los estados");const ownerIndex=ownerStatuses.findIndex(s=>s.id===item.id);ownerStatuses.forEach((_,i)=>{const segment=document.createElement("span");segment.className=i<ownerIndex?"done":i===ownerIndex?"active":"";progress.appendChild(segment)});$("statusViewerMeta").prepend(progress);
@@ -5769,7 +5919,7 @@ function klkConfirmDeleteStatus(){
 })();
 </script>
 
-<script src="./chat-camera.js?v=245"></script>
+<script src="./chat-camera.js?v=246"></script>
 <script src="./calls.js?v=245"></script>
 <script src="./group-calls.js?v=198" defer></script>
 <script>
@@ -6056,13 +6206,88 @@ window.$ = id => document.getElementById(id);
 window.$("inviteMember").addEventListener("click",()=>{ setHomeTab("tools"); const panel=window.$("invitePanel"); panel.style.display="block"; window.$("inviteStatus").textContent=""; panel.scrollIntoView({behavior:"smooth",block:"nearest"}); });
 window.$("closeInvitePanel").addEventListener("click",()=>{window.$("invitePanel").style.display="none";});
 let latestInviteCode = "";
+let klkInviteListCursor=null,klkInviteHistoryCursor=null,klkInviteViewEpoch=0;
+const klkInviteAdminUid="BMJ63X7P9oSvv9NuxtNogZ20FIH2";
+const inviteElement=id=>window.$(id);
+function klkInviteLimitControl(){
+ const select=inviteElement("inviteMaxUses"),admin=auth?.currentUser?.uid===klkInviteAdminUid;
+ const unlimited=select.querySelector('option[value="0"]');
+ if(admin&&!unlimited){const o=document.createElement("option");o.value="0";o.textContent="Ilimitada (administrador)";select.append(o);}
+ if(!admin&&unlimited){if(select.value==="0")select.value="1";unlimited.remove();}
+ inviteElement("inviteCustomUses").hidden=select.value!=="custom";
+}
+inviteElement("inviteMaxUses").addEventListener("change",klkInviteLimitControl);
+auth?.onAuthStateChanged(()=>{
+ ++klkInviteViewEpoch;latestInviteCode="";klkInviteListCursor=null;klkInviteHistoryCursor=null;
+ for(const id of ["myInvitesList","inviteHistoryList","inviteQr","inviteCodeDisplay"])inviteElement(id).replaceChildren();
+ inviteElement("inviteQr").style.display="none";inviteElement("inviteCodeDisplay").parentElement.hidden=true;
+ for(const id of ["shareInvite","revokeInvite","inviteHistory","moreInvites","moreInviteHistory"])inviteElement(id).hidden=true;
+ klkInviteLimitControl();
+});
+function klkInviteDescription(data){
+ if(data.revoked)return "Cancelada";
+ if(!Object.prototype.hasOwnProperty.call(data,"maxUses"))return klkInvitationAvailable(data)?"Anterior · 1 uso":"Anterior · agotada o vencida";
+ return data.uses+" / "+(data.maxUses===0?"sin límite":data.maxUses)+" registros · "+(klkInvitationAvailable(data)?"Sin vencimiento":"Agotada");
+}
+function klkShowInvite(code,data){
+ ++klkInviteViewEpoch;latestInviteCode=code;klkInviteHistoryCursor=null;
+ inviteElement("inviteHistoryList").replaceChildren();inviteElement("moreInviteHistory").hidden=true;
+ inviteElement("inviteCodeDisplay").textContent=code;inviteElement("inviteCodeDisplay").parentElement.hidden=false;
+ const active=klkInvitationAvailable(data),qrBox=inviteElement("inviteQr");qrBox.replaceChildren();qrBox.style.display=active?"block":"none";
+ if(active&&window.QRCode){const url="https://cedanoconan-coder.github.io/klk-android/?invite="+encodeURIComponent(code);new QRCode(qrBox,{text:url,width:180,height:180,colorDark:"#10201c",colorLight:"#ffffff",correctLevel:QRCode.CorrectLevel.M});}
+ inviteElement("inviteQrHint").textContent=active?"Comparte el código o QR con las personas que deseas invitar.":"Esta invitación ya no admite registros.";
+ inviteElement("shareInvite").hidden=!active;inviteElement("revokeInvite").hidden=!!data.revoked||!active;
+ inviteElement("inviteHistory").hidden=!Object.prototype.hasOwnProperty.call(data,"maxUses");
+ inviteElement("inviteStatus").textContent=klkInviteDescription(data);
+ if(inviteElement("inviteHistory").open&&!inviteElement("inviteHistory").hidden)void klkLoadInviteHistory(true);
+}
+async function klkLoadInvites(reset){
+ const uid=auth?.currentUser?.uid;if(!uid)return;
+ const list=inviteElement("myInvitesList");if(reset){klkInviteListCursor=null;list.replaceChildren();}
+ const more=inviteElement("moreInvites");more.disabled=true;
+ try{
+  let query=db.collection("invitations").where("createdBy","==",uid).orderBy(firebase.firestore.FieldPath.documentId()).limit(50);
+  if(klkInviteListCursor)query=query.startAfter(klkInviteListCursor);
+  const snap=await query.get({source:"server"});if(auth.currentUser?.uid!==uid)return;
+  for(const doc of snap.docs){const row=document.createElement("button");row.type="button";row.className="secondary";row.textContent=doc.id+" · "+klkInviteDescription(doc.data());row.addEventListener("click",()=>klkShowInvite(doc.id,doc.data()));list.append(row);}
+  if(snap.docs.length)klkInviteListCursor=snap.docs[snap.docs.length-1];more.hidden=snap.size<50;
+  if(reset&&snap.empty)list.textContent="Todavía no tienes invitaciones.";
+ }catch(e){list.textContent="No se pudieron consultar las invitaciones. Comprueba la conexión y las reglas.";}
+ finally{more.disabled=false;}
+}
+async function klkLoadInviteHistory(reset){
+ const code=latestInviteCode,epoch=klkInviteViewEpoch,uid=auth?.currentUser?.uid;if(!code||!uid)return;
+ const list=inviteElement("inviteHistoryList"),more=inviteElement("moreInviteHistory");if(reset){klkInviteHistoryCursor=null;list.replaceChildren();}
+ more.disabled=true;
+ try{
+  let q=db.collection("invitations").doc(code).collection("registrations").orderBy("registeredAt","desc").limit(50);
+  if(klkInviteHistoryCursor)q=q.startAfter(klkInviteHistoryCursor);
+  const snap=await q.get({source:"server"});if(epoch!==klkInviteViewEpoch||auth.currentUser?.uid!==uid)return;
+  for(const doc of snap.docs){const p=document.createElement("p");const data=doc.data();p.textContent=data.displayName+" · "+(data.registeredAt?.toDate?.().toLocaleString()||"");list.append(p);}
+  if(snap.docs.length)klkInviteHistoryCursor=snap.docs[snap.docs.length-1];more.hidden=snap.size<50;
+  if(reset&&snap.empty)list.textContent="Aún no hay registros.";
+ }catch(e){if(epoch===klkInviteViewEpoch)list.textContent="No se pudo consultar el historial.";}
+ finally{more.disabled=false;}
+}
+inviteElement("myInvites").addEventListener("toggle",()=>{if(inviteElement("myInvites").open)void klkLoadInvites(true);});
+inviteElement("refreshInvites").addEventListener("click",()=>void klkLoadInvites(true));
+inviteElement("moreInvites").addEventListener("click",()=>void klkLoadInvites(false));
+inviteElement("inviteHistory").addEventListener("toggle",()=>{if(inviteElement("inviteHistory").open)void klkLoadInviteHistory(true);});
+inviteElement("refreshInviteHistory").addEventListener("click",()=>void klkLoadInviteHistory(true));
+inviteElement("moreInviteHistory").addEventListener("click",()=>void klkLoadInviteHistory(false));
+inviteElement("revokeInvite").addEventListener("click",async()=>{
+ const code=latestInviteCode,uid=auth?.currentUser?.uid;if(!code||!uid||!confirm("¿Cancelar esta invitación? No admitirá más registros."))return;
+ const button=inviteElement("revokeInvite");button.disabled=true;
+ try{const ref=db.collection("invitations").doc(code);await ref.update({revoked:true});const snap=await ref.get({source:"server"});if(auth.currentUser?.uid===uid&&latestInviteCode===code)klkShowInvite(code,snap.data());if(inviteElement("myInvites").open)void klkLoadInvites(true);}
+ catch(e){inviteElement("inviteStatus").textContent="No se pudo cancelar la invitación.";}finally{button.disabled=false;}
+});
 window.$("copyInviteCode").addEventListener("click",async()=>{
  const code=window.$("inviteCodeDisplay").textContent.trim();
  if(!code)return;
  try{
   if(navigator.clipboard?.writeText){await navigator.clipboard.writeText(code);}
   else{const input=document.createElement("textarea");input.value=code;input.style.position="fixed";input.style.opacity="0";document.body.append(input);try{input.select();if(!document.execCommand("copy"))throw Error("copy failed");}finally{input.remove();}}
-  window.$("inviteStatus").textContent="Código copiado. Compártelo solo con la persona que deseas invitar.";
+  window.$("inviteStatus").textContent="Código copiado. Compártelo con las personas que deseas invitar.";
  }catch(error){window.$("inviteStatus").textContent="No se pudo copiar automáticamente. Código: "+code;}
 });
 window.$("createInvite").addEventListener("click",async()=>{
@@ -6075,16 +6300,13 @@ window.$("createInvite").addEventListener("click",async()=>{
   const bytes=new Uint8Array(10);
   window.crypto.getRandomValues(bytes);
   const newInviteCode=Array.from(bytes,b=>alphabet[b%alphabet.length]).join("");
-  const expiresAt=firebase.firestore.Timestamp.fromDate(new Date(Date.now()+7*24*60*60*1000));
-  await db.collection("invitations").doc(newInviteCode).set({createdBy:user.uid,createdAt:firebase.firestore.FieldValue.serverTimestamp(),expiresAt,redeemedBy:null,redeemedAt:null});
-  latestInviteCode=newInviteCode;
-  window.$("inviteCodeDisplay").textContent=latestInviteCode;
-  window.$("inviteCodeDisplay").parentElement.hidden=false;
-  const inviteUrl="https://cedanoconan-coder.github.io/klk-android/?invite="+encodeURIComponent(latestInviteCode);
-  const qrBox=window.$("inviteQr");qrBox.replaceChildren();qrBox.style.display="block";
-  if(window.QRCode){new QRCode(qrBox,{text:inviteUrl,width:180,height:180,colorDark:"#10201c",colorLight:"#ffffff",correctLevel:QRCode.CorrectLevel.M});window.$("inviteQrHint").textContent="Escanea el QR con la cámara del teléfono para abrir Klk y usar este código.";}else{window.$("inviteQrHint").textContent="No se pudo cargar el generador QR. Comparte el código manualmente."}
-  window.$("shareInvite").hidden=false;
-  window.$("inviteStatus").textContent="Código creado. Solo puede utilizarse una vez y caduca en 7 días.";
+  const selected=inviteElement("inviteMaxUses").value,raw=selected==="custom"?inviteElement("inviteCustomUses").value:selected;
+  if(!raw.trim())throw Error("Indica la cantidad de personas.");
+  const maxUses=Number(raw);
+  if(!Number.isInteger(maxUses)||!((maxUses>=1&&maxUses<=1000)||(maxUses===0&&selected==="0"&&user.uid===klkInviteAdminUid)))throw Error("Selecciona una cantidad entre 1 y 1000.");
+  const payload={createdBy:user.uid,createdAt:firebase.firestore.FieldValue.serverTimestamp(),maxUses,uses:0,revoked:false};
+  await db.collection("invitations").doc(newInviteCode).set(payload);
+  if(auth.currentUser?.uid===user.uid){klkShowInvite(newInviteCode,payload);if(inviteElement("myInvites").open)void klkLoadInvites(true);}
  }catch(error){showError("inviteStatus",error);}
  finally{window.$("createInvite").disabled=false;}
 });
@@ -7759,6 +7981,18 @@ button:focus-visible,a:focus-visible,[role="slider"]:focus-visible,summary:focus
 #statusViewer:not(.klkViewsDesign) #closeStatusViewer{position:absolute!important;top:calc(18px + env(safe-area-inset-top,0px));right:12px;z-index:6;width:40px!important;height:40px!important;min-height:40px!important;padding:0!important;margin:0!important;border-radius:50%!important;background:#ffffff15!important;color:#fff!important;font-size:0!important;display:grid;place-items:center}
 #statusViewer:not(.klkViewsDesign) #closeStatusViewer::after{content:"×";font-size:26px;line-height:1}
 #statusViewer [hidden]{display:none!important}
+#statusViewer.visible:not(.klkViewsDesign){box-sizing:border-box!important;inset:0!important;width:100%!important;max-width:100%!important;min-width:0!important}
+#statusViewer:not(.klkViewsDesign) #statusViewerContent,#statusViewer .klkStoryStage{box-sizing:border-box;min-width:0!important;max-width:100%!important}
+#statusViewer .klkStoryStage>img,#statusViewer .klkStoryStage>video{position:absolute!important;inset:0!important;width:100%!important;height:100%!important;object-fit:contain!important}
+#statusViewer .klkStoryPhoto>p:not([hidden]){position:absolute;left:12px;right:12px;top:50%;transform:translateY(-50%);max-width:calc(100% - 24px);margin:0!important;padding:8px!important;text-align:center;font-size:15px!important;box-sizing:border-box;overflow-wrap:anywhere}
+#statusViewer .klkStoryPhoto>button:not([hidden]){position:absolute;left:50%;top:calc(50% + 48px);transform:translateX(-50%);max-width:90%;margin:0}
+#statusViewer .klkStoryStage:not(.klkStoryVideo):not(.klkStoryPhoto)>p{width:100%;min-width:0;box-sizing:border-box;max-height:100%;overflow:auto}
+#statusViewer .klkStoryActions{box-sizing:border-box;width:100%;min-width:0;justify-content:center}
+#statusViewer .klkStoryActions .statusLikeBar{min-width:0;max-width:100%;flex:0 1 auto;flex-wrap:wrap}
+#statusViewer .klkStoryActions .statusLikeBar span{overflow-wrap:anywhere;min-width:0}
+#statusViewer .klkStoryActions .klkStatusDeleteBar{flex:0 1 auto}
+#statusViewer .klkStoryActions button{max-width:100%;white-space:normal}
+
 </style>
 <style id="klk-status-privacy-v1">
 #statusComposer .klkStatusPrivacyButton{width:auto!important;margin:0!important;background:#eee5f8!important;color:#592b8b!important;border:0!important;border-radius:20px!important;padding:9px 13px!important;font-size:13px!important;min-height:40px}

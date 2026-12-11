@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: ["main"]
   push:
-    branches: ["main", "market-readiness", "integrar-supabase-storage", "features/notificaciones-ajustes", "build/klk-ajustes-apk", "feature/complete-interface-settings", "feature/invitation-only-registration", "fix/integral-klk-reliability", "fix/remove-klk-puente", "fix/android-back-button", "fix/call-captions-remote-audio", "fix/three-session-presence-chat-adjustments-20261209"]
+    branches: ["main", "market-readiness", "integrar-supabase-storage", "features/notificaciones-ajustes", "build/klk-ajustes-apk", "feature/complete-interface-settings", "feature/invitation-only-registration", "fix/integral-klk-reliability", "fix/remove-klk-puente", "fix/android-back-button", "fix/call-captions-remote-audio", "fix/three-session-presence-chat-adjustments-20261209", "klk/google-auth-no-sms"]
   workflow_dispatch:
 
 permissions:
@@ -257,6 +257,9 @@ jobs:
       - name: Registrar receptor de contenido compartido de Android
         run: python3 scripts/inject-share-receiver.py
 
+      - name: Registrar acceso nativo con Google
+        run: python3 scripts/inject-google-credential.py
+
       - name: Preparar firma persistente de publicación
         if: github.event_name != 'pull_request'
         env:
@@ -291,6 +294,25 @@ jobs:
           echo "KLK_STORE_PASSWORD=$STORE_PASSWORD" >> "$GITHUB_ENV"
           echo "KLK_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
           echo "KLK_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
+
+      - name: Comprobar huella pública de firma antes de compilar Google
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/klk/google-auth-no-sms'
+        run: |
+          set -euo pipefail
+          keytool -exportcert -keystore android/klk-release.jks -storepass:env KLK_STORE_PASSWORD -alias "$KLK_KEY_ALIAS" -file /tmp/klk-public-cert.der
+          python3 - <<'PY'
+          import hashlib,json
+          from pathlib import Path
+          cert=Path('/tmp/klk-public-cert.der').read_bytes()
+          sha1=hashlib.sha1(cert).hexdigest()
+          sha256=hashlib.sha256(cert).hexdigest()
+          print('Huella SHA-1 pública de la firma permanente: '+':'.join(sha1[i:i+2] for i in range(0,len(sha1),2)).upper())
+          print('Huella SHA-256 pública de la firma permanente: '+':'.join(sha256[i:i+2] for i in range(0,len(sha256),2)).upper())
+          data=json.loads(Path('google-services.json').read_text())
+          registered={o['android_info']['certificate_hash'].replace(':','').lower() for c in data['client'] for o in c.get('oauth_client',[]) if o.get('client_type')==1 and o['android_info']['package_name']=='com.klk.familia'}
+          if sha1 not in registered:
+              raise SystemExit('Registrar la huella SHA-1 pública anterior en Firebase y actualizar google-services.json sin cambiar la firma.')
+          PY
 
       - name: Validar compilación Android en PR (no distribuible)
         if: github.event_name == 'pull_request'
@@ -335,11 +357,54 @@ jobs:
           PY
           ls -lh android/app/build/outputs/apk/release/app-release.apk
 
+      - name: Verificar certificado OAuth en APK de prueba Google
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/klk/google-auth-no-sms'
+        run: |
+          set -euo pipefail
+          signer="$(find "${ANDROID_HOME:?}/build-tools" -name apksigner -type f | sort -V | tail -n 1)"
+          test -n "$signer"
+          "$signer" verify --verbose --print-certs android/app/build/outputs/apk/release/app-release.apk
+          jar="$(dirname "$signer")/lib/apksigner.jar"
+          test -s "$jar"
+          cat > /tmp/KlkVerifySigner.java <<'JAVA'
+          import com.android.apksig.ApkVerifier;
+          import java.io.File;
+          import java.nio.file.Files;
+          import java.nio.file.Path;
+          import java.security.MessageDigest;
+          import java.util.Arrays;
+          import java.util.HexFormat;
+          class KlkVerifySigner {
+              public static void main(String[] args) throws Exception {
+                  var result = new ApkVerifier.Builder(new File(args[0])).build().verify();
+                  if (!result.isVerified()) throw new IllegalStateException("APK signature verification failed: " + result.getErrors());
+                  byte[] expected = Files.readAllBytes(Path.of(args[1]));
+                  var signers = result.getSignerCertificates();
+                  if (signers.isEmpty()) throw new IllegalStateException("No APK signing certificate found");
+                  for (var signer : signers) {
+                      byte[] encoded = signer.getEncoded();
+                      System.out.println("APK SHA-1: " + HexFormat.of().formatHex(MessageDigest.getInstance("SHA-1").digest(encoded)));
+                      System.out.println("APK SHA-256: " + HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(encoded)));
+                      if (!Arrays.equals(encoded, expected)) throw new IllegalStateException("APK signer differs from the permanent signing certificate");
+                  }
+                  System.out.println("APK signature matches the permanent certificate registered in Firebase.");
+              }
+          }
+          JAVA
+          java --class-path "$jar" /tmp/KlkVerifySigner.java android/app/build/outputs/apk/release/app-release.apk /tmp/klk-public-cert.der
+          python3 - <<'PY'
+          import json,zipfile
+          with zipfile.ZipFile('android/app/build/outputs/apk/release/app-release.apk') as z:
+              plugins=json.loads(z.read('assets/capacitor.plugins.json'))
+              assert any(p.get('classpath')=='com.klk.familia.KlkGoogleCredentialPlugin' for p in plugins), 'Plugin Google ausente'
+              assert any(b'Lcom/klk/familia/KlkGoogleCredentialPlugin;' in z.read(n) for n in z.namelist() if n.endswith('.dex')), 'Clase Google ausente'
+          PY
+
       - name: Guardar APK instalable con firma persistente
         if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
         with:
-          name: klk-familia-android-firmada
+          name: ${{ github.ref == 'refs/heads/klk/google-auth-no-sms' && 'klk-familia-google-prueba-firmada' || 'klk-familia-android-firmada' }}
           path: android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 30
