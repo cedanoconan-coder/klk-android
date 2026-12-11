@@ -4916,7 +4916,7 @@ function klkDrainEncryptedRecovery(){
 async function klkGetMediaRecoveryController(){
  if(!klkMediaRecoveryPreview||!navigator.locks?.request||!window.indexedDB)return null;
  if(!klkRecoveryControllerPromise)klkRecoveryControllerPromise=import("./encrypted-media-firebase-adapter.mjs").then(({createKlkMediaRecovery})=>createKlkMediaRecovery({
-  session:klkRecoverySession,auth,db,serverTimestamp:()=>firebase.firestore.FieldValue.serverTimestamp(),
+  session:klkRecoverySession,auth,db,serverTimestamp:()=>firebase.firestore.FieldValue.serverTimestamp(),timestampFromMillis:ms=>firebase.firestore.Timestamp.fromMillis(ms),
   supabaseClient:getSupabaseClient,mediaUrl:SUPABASE_URL+"/functions/v1/media",publishableKey:SUPABASE_PUBLISHABLE_KEY,
   onConfirmed:r=>klkDropPendingMedia(r.messageId),
   onPublished:r=>{if(auth?.currentUser?.uid===r.uid)void sendKlkPushForMessage(r.conversationId,r.messageId);},
@@ -4994,7 +4994,9 @@ async function uploadMedia(file, type, durationSeconds = null, options = {}) {
    voiceDraft.attempted=true;
   }
   if(pending)await new Promise(resolve=>{const timer=setTimeout(resolve,50);requestAnimationFrame(()=>{clearTimeout(timer);setTimeout(resolve,0);});});
-  let [uploadFile,{security,engine},idToken] = await Promise.all([type === "image" && !isSticker && !options.documentScan ? compressImage(normalizedFile) : normalizedFile,klkPrepareDmE2EE(conversationId,{syncInbox:false}),user.getIdToken()]);
+  const settingsRef=disappearingSettingsRef(conversationId);
+  let [uploadFile,{security,engine},idToken,expiry,settingsSnapshot] = await Promise.all([type === "image" && !isSticker && !options.documentScan ? compressImage(normalizedFile) : normalizedFile,klkPrepareDmE2EE(conversationId,{syncInbox:false}),user.getIdToken(),import("./encrypted-media-expiry.mjs"),settingsRef.get({source:"server"})]);
+  const initialHours=expiry.mediaDisappearingDuration(settingsSnapshot);
   const maxBytes = type === "image" ? 10 * 1024 * 1024 : 20 * 1024 * 1024;
   if (uploadFile.size > maxBytes) throw new Error(type === "image" ? "La foto pesa más de 10 MB incluso después de optimizarla." : type === "file" ? (isVideo?"El video no puede superar 20 MB.":"El archivo no puede superar 20 MB.") : "El audio no puede superar 20 MB.");
   if(!sameSession())throw new Error("La sesión cambió durante el envío.");
@@ -5008,7 +5010,7 @@ async function uploadMedia(file, type, durationSeconds = null, options = {}) {
   if(uploadFile.size>20*1024*1024)throw new Error("El archivo cifrado supera el límite de 20 MB.");
   mimeType="application/octet-stream";
   if(!sameSession())throw new Error("La sesión cambió durante el envío.");
-  if(klkMediaRecoveryPreview&&!viewOnce&&!isSticker){
+  if(klkMediaRecoveryPreview&&!viewOnce&&!isSticker&&initialHours===0){
    const initial=klkRecoverySession(),controller=await klkGetMediaRecoveryController();
    if(controller){
     if(!sameSession()||!klkRecoverySame(initial,klkRecoverySession())||initial.deviceId!==engine.deviceId||initial.uid!==user.uid||initial.conversationId!==conversationId)throw Error("El chat o la sesión cambió antes de guardar el envío.");
@@ -5042,7 +5044,11 @@ async function uploadMedia(file, type, durationSeconds = null, options = {}) {
   if (uploadError) throw uploadError;
   klkRecordDataUsage("uploads",uploadFile.size);klkRecordDataUsage("files",1);
   if(!sameSession())throw new Error("La sesión cambió durante el envío.");
-  await messageRef.set({type:"encrypted",uid:user.uid,encryptionVersion:1,encryptedContent:encryptedAttachment.encryptedContent,deviceId:engine.deviceId,attachmentStoragePath:signed.path,createdAt:firebase.firestore.FieldValue.serverTimestamp()});
+  const created=await expiry.publishEncryptedMedia({db,messageRef,settingsRef,initialHours,
+   fields:{type:"encrypted",uid:user.uid,encryptionVersion:1,encryptedContent:encryptedAttachment.encryptedContent,deviceId:engine.deviceId,attachmentStoragePath:signed.path},
+   check:()=>{if(!sameSession())throw Error("La sesión cambió durante el envío.");},
+   serverTimestamp:()=>firebase.firestore.FieldValue.serverTimestamp(),timestampFromMillis:ms=>firebase.firestore.Timestamp.fromMillis(ms)});
+  if(!created){throw Error("El identificador de este archivo ya existe. No se sobrescribió el mensaje.");}
   if(!sameSession())return messageRef.id;
   if(pending){pending.tick.textContent="✓";pending.tick.setAttribute("aria-label","Enviado");}
   if(type==="audio")void playVoiceFeedbackSound("sent");
