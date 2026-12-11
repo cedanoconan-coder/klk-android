@@ -38,7 +38,7 @@ public class KlkGoogleCredentialPlugin extends Plugin {
                 GetCredentialRequest request=new GetCredentialRequest.Builder().addCredentialOption(option).build();
                 CancellationSignal signal=new CancellationSignal();
                 pending=signal;
-                CredentialManager.create(activity).getCredentialAsync(activity,request,signal,activity.getMainExecutor(),
+                CredentialManager.create(activity).getCredentialAsync(activity,request,signal,activity::runOnUiThread,
                     new CredentialManagerCallback<GetCredentialResponse,GetCredentialException>(){
                         @Override public void onResult(GetCredentialResponse response){
                             if(pending!=signal)return;
