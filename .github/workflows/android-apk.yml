@@ -363,17 +363,35 @@ jobs:
           set -euo pipefail
           signer="$(find "${ANDROID_HOME:?}/build-tools" -name apksigner -type f | sort -V | tail -n 1)"
           test -n "$signer"
-          "$signer" verify --print-certs android/app/build/outputs/apk/release/app-release.apk > /tmp/klk-apk-certs.txt
-          python3 - <<'PY'
-          import json,re
-          from pathlib import Path
-          data=json.loads(Path('google-services.json').read_text())
-          expected={o['android_info']['certificate_hash'].lower() for c in data['client'] for o in c.get('oauth_client',[]) if o.get('client_type')==1 and o['android_info']['package_name']=='com.klk.familia'}
-          actual=set(re.findall(r'Signer #\d+ certificate SHA-1 digest: ([a-fA-F0-9]+)',Path('/tmp/klk-apk-certs.txt').read_text()))
-          if not actual or not {s.lower() for s in actual}.issubset(expected):
-              raise SystemExit('La firma de la APK no coincide con el cliente OAuth Android de Firebase.')
-          print('Firma APK coincide con OAuth Android.')
-          PY
+          "$signer" verify --verbose --print-certs android/app/build/outputs/apk/release/app-release.apk
+          jar="$(dirname "$signer")/lib/apksigner.jar"
+          test -s "$jar"
+          cat > /tmp/KlkVerifySigner.java <<'JAVA'
+          import com.android.apksig.ApkVerifier;
+          import java.io.File;
+          import java.nio.file.Files;
+          import java.nio.file.Path;
+          import java.security.MessageDigest;
+          import java.util.Arrays;
+          import java.util.HexFormat;
+          class KlkVerifySigner {
+              public static void main(String[] args) throws Exception {
+                  var result = new ApkVerifier.Builder(new File(args[0])).build().verify();
+                  if (!result.isVerified()) throw new IllegalStateException("APK signature verification failed: " + result.getErrors());
+                  byte[] expected = Files.readAllBytes(Path.of(args[1]));
+                  var signers = result.getSignerCertificates();
+                  if (signers.isEmpty()) throw new IllegalStateException("No APK signing certificate found");
+                  for (var signer : signers) {
+                      byte[] encoded = signer.getEncoded();
+                      System.out.println("APK SHA-1: " + HexFormat.of().formatHex(MessageDigest.getInstance("SHA-1").digest(encoded)));
+                      System.out.println("APK SHA-256: " + HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(encoded)));
+                      if (!Arrays.equals(encoded, expected)) throw new IllegalStateException("APK signer differs from the permanent signing certificate");
+                  }
+                  System.out.println("APK signature matches the permanent certificate registered in Firebase.");
+              }
+          }
+          JAVA
+          java --class-path "$jar" /tmp/KlkVerifySigner.java android/app/build/outputs/apk/release/app-release.apk /tmp/klk-public-cert.der
           python3 - <<'PY'
           import json,zipfile
           with zipfile.ZipFile('android/app/build/outputs/apk/release/app-release.apk') as z:
