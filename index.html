@@ -4166,7 +4166,20 @@ function klkShowPendingMedia(id,conversationId,uid,file,type,duration){
  if(type==="file"&&file.type.startsWith("video/")){node.classList.add("photoMessage","klkCleanVideoMessage");node.appendChild(window.klkCreateChatVideo(url));}
  else if(type==="file"){node.classList.add("klkFileMessage");node.appendChild(klkCreateFileCard({fileName:file.name,mimeType:file.type,size:file.size},null));}
  else if(type==="audio")node.appendChild(klkCreateVoicePlayer(url,uid,conversationId,duration,file.name));
- else{node.classList.add("photoMessage");const media=document.createElement("img");media.src=url;media.alt="Foto compartida";media.style.maxWidth="100%";node.appendChild(media);}
+ else{
+  // Only preview browser-generated local blob URLs in a dedicated image element.
+  // Never interpret file names, file contents or DOM text as HTML.
+  const previewUrl=new URL(url);
+  const rasterMime=/^image\/(?:jpeg|png|gif|webp|avif|heic|heif|bmp|x-ms-bmp|tiff|x-icon|vnd\.microsoft\.icon)$/i;
+  if(previewUrl.protocol==="blob:"&&previewUrl.origin===location.origin&&rasterMime.test(file.type)){
+   node.classList.add("photoMessage");
+   const media=new Image();media.alt="Foto compartida";media.style.maxWidth="100%";
+   media.src=previewUrl.href;node.appendChild(media);
+  }else{
+   node.classList.add("klkFileMessage");
+   node.appendChild(klkCreateFileCard({fileName:file.name,mimeType:file.type,size:file.size},null));
+  }
+ }
  const meta=document.createElement("div");meta.className="messageMeta";
  const time=document.createElement("time");time.textContent=formatMessageTime(new Date());
  const tick=document.createElement("span");tick.className="messageTick";tick.textContent="◷";tick.setAttribute("aria-label","Pendiente");
