@@ -15,6 +15,7 @@ import {
   getDocs,
   setDoc,
   deleteDoc,
+  writeBatch,
   Timestamp,
   serverTimestamp
 } from "firebase/firestore";
@@ -573,4 +574,48 @@ test("el teléfono declarado es privado, opcional y no es una credencial", async
   await assertFails(setDoc(doc(owner,path),{number:"+18091234567",verified:true,updatedAt:serverTimestamp()}));
   await assertFails(setDoc(doc(stranger,"users/member-2/privateData/declaredPhone"),{number:"+18091234567",updatedAt:serverTimestamp()}));
   await assertSucceeds(deleteDoc(doc(owner,path)));
+});
+
+test("Google sin perfil KLK no puede usar el directorio ni publicar perfiles", async () => {
+  await seedPublicProfile("existing");
+  const google = testEnv.authenticatedContext("new-google", {
+    email:"new@example.com",email_verified:true,
+    firebase:{sign_in_provider:"google.com",identities:{}}
+  }).firestore();
+  await assertSucceeds(getDoc(doc(google,"users/new-google")));
+  await assertFails(getDoc(doc(google,"publicProfiles/existing")));
+  await assertFails(getDocs(query(collection(google,"publicProfiles"),where("directoryVisible","==",true))));
+  await assertFails(setDoc(doc(google,"publicProfiles/new-google"),{
+    uid:"new-google",displayName:"Nuevo",directoryVisible:true,updatedAt:serverTimestamp()
+  }));
+  await assertFails(setDoc(doc(google,"invitations/NEWCODE123"),{
+    createdBy:"new-google",createdAt:serverTimestamp(),expiresAt:Timestamp.fromMillis(Date.now()+3600000),
+    redeemedBy:null,redeemedAt:null
+  }));
+});
+
+test("Google con invitación válida puede activar perfil y número privado atómicamente", async () => {
+  const uid="new-google",code="VALIDCODE123";
+  await testEnv.withSecurityRulesDisabled(async context=>{
+    await setDoc(doc(context.firestore(),"invitations/"+code),{
+      createdBy:"existing",createdAt:Timestamp.now(),expiresAt:Timestamp.fromMillis(Date.now()+3600000),
+      redeemedBy:null,redeemedAt:null
+    });
+  });
+  await seedPublicProfile("existing");
+  const google=testEnv.authenticatedContext(uid,{
+    email:"new@example.com",email_verified:true,
+    firebase:{sign_in_provider:"google.com",identities:{}}
+  }).firestore();
+  await assertFails(setDoc(doc(google,"invitations/"+code),{redeemedBy:uid,redeemedAt:serverTimestamp()},{merge:true}));
+  const batch=writeBatch(google);
+  batch.update(doc(google,"invitations/"+code),{redeemedBy:uid,redeemedAt:serverTimestamp()});
+  batch.set(doc(google,"users/"+uid),{
+    uid,email:"new@example.com",displayName:"Nuevo",directoryVisible:true,
+    inviteCode:code,invitedBy:"existing",updatedAt:serverTimestamp()
+  });
+  batch.set(doc(google,"users/"+uid+"/privateData/declaredPhone"),{number:"+18091234567",updatedAt:serverTimestamp()});
+  await assertSucceeds(batch.commit());
+  await assertSucceeds(getDoc(doc(google,"publicProfiles/existing")));
+  await assertSucceeds(getDoc(doc(google,"users/"+uid+"/privateData/declaredPhone")));
 });
