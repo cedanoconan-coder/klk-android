@@ -2082,6 +2082,8 @@ const firebaseConfig = {
  measurementId: "G-DXX2PHDNN0"
 };
 const $ = id => document.getElementById(id);
+const klkMediaRecoveryPreview=new URLSearchParams(location.search).get("klkRecoveryPreview")==="1";
+let klkRecoveryEpoch=0,klkRecoveryControllerPromise=null,klkRecoveryRunning=false,klkRecoveryTimer=null,klkRecoveryRenderGeneration=0;
 const SUPABASE_URL = "https://nrnqzzhhvjramxkahkqs.supabase.co";
 const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_mV8KjGyjKOd6rDLTtNUBnQ_dvUIHItV";
 let supabaseClient = null;
@@ -2140,6 +2142,7 @@ window.klkCreateE2EECryptoEngine = async function({storePassphrase, deviceId} = 
   }
   if(window.klkE2EECryptoEngine&&window.klkE2EECryptoEngine!==engine)window.klkE2EECryptoEngine.close();
   window.klkE2EECryptoEngine=engine;
+  if(klkMediaRecoveryPreview)klkMediaRecoveryScopeChanged(true);
   return engine;
  }catch(error){
   if(engine&&window.klkE2EECryptoEngine!==engine)engine.close();
@@ -4881,8 +4884,7 @@ async function klkOpenViewOnce(doc,raw,conversationId,button){
  }
 }
 // Experimental recovery is opt-in in this draft; the default production route is unchanged.
-const klkMediaRecoveryPreview=new URLSearchParams(location.search).get("klkRecoveryPreview")==="1";
-let klkRecoveryEpoch=0,klkRecoveryControllerPromise=null,klkRecoveryRunning=false,klkRecoveryTimer=null,klkRecoveryRenderGeneration=0;
+
 function klkRecoverySession(){
  const uid=auth?.currentUser?.uid,engine=window.klkE2EECryptoEngine;
  const matrixUid=uid?"@klk_"+Array.from(new TextEncoder().encode(uid),b=>b.toString(16).padStart(2,"0")).join("")+":klk.local":null;
@@ -4902,7 +4904,9 @@ async function klkGetMediaRecoveryController(){
  if(!klkRecoveryControllerPromise)klkRecoveryControllerPromise=import("./encrypted-media-firebase-adapter.mjs").then(({createKlkMediaRecovery})=>createKlkMediaRecovery({
   session:klkRecoverySession,auth,db,serverTimestamp:()=>firebase.firestore.FieldValue.serverTimestamp(),
   supabaseClient:getSupabaseClient,mediaUrl:SUPABASE_URL+"/functions/v1/media",publishableKey:SUPABASE_PUBLISHABLE_KEY,
-  onConfirmed:r=>{if(klkRecoverySame({...klkRecoverySession(),uid:r.uid,conversationId:r.conversationId,deviceId:r.deviceId},klkRecoverySession()))klkDropPendingMedia(r.messageId);}
+  onConfirmed:r=>klkDropPendingMedia(r.messageId),
+  onPublished:r=>{if(auth?.currentUser?.uid===r.uid)void sendKlkPushForMessage(r.conversationId,r.messageId);},
+  onUploaded:r=>{if(auth?.currentUser?.uid===r.uid){klkRecordDataUsage("uploads",r.blob.size);klkRecordDataUsage("files",1);}}
  })).catch(error=>{klkRecoveryControllerPromise=null;throw error;});
  return klkRecoveryControllerPromise;
 }
