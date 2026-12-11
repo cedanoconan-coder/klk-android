@@ -10,7 +10,38 @@ let scannerStream=null,scannerTimer=null,scannerBusy=false;
 function notify(message){$("qrContactNotice").textContent=message;}
 function stopScanner(){if(scannerTimer){clearInterval(scannerTimer);scannerTimer=null;}if(scannerStream){scannerStream.getTracks().forEach(t=>t.stop());scannerStream=null;}const video=$("qrScannerVideo");if(video){video.pause();video.srcObject=null;}const area=$("qrScannerArea");if(area)area.hidden=true;scannerBusy=false;}
 function close(){stopScanner(); $("qrContactOverlay").hidden=true;unsubs.forEach(fn=>fn());unsubs=[];opening=false;}
-function qrLink(uid){return new URL("./?contact="+encodeURIComponent(uid),location.href).href;}
+const PUBLIC_CONTACT_URL="https://cedanoconan-coder.github.io/klk-android/";
+const validUid=uid=>typeof uid==="string"&&/^[a-zA-Z0-9_-]{6,128}$/.test(uid);
+function qrLink(uid){const url=new URL(PUBLIC_CONTACT_URL);url.searchParams.set("contact",uid);return url.href;}
+async function ensureMember(owner,other){
+ if(current()?.uid!==owner)throw new Error("Sesión cambiada");
+ const ref=db.collection("qrContacts").doc(owner).collection("members").doc(other);
+ // Existing membership is immutable by design; a repeat must not issue an update.
+ return db.runTransaction(async tx=>{
+  const existing=await tx.get(ref);
+  if(!existing.exists)tx.set(ref,{uid:other,addedAt:serverTime()});
+ });
+}
+let approvalUnsub=null,approvalOwner=null;
+const syncedApprovals=new Set();
+function watchApproved(user){
+ if(approvalUnsub)approvalUnsub();
+ approvalUnsub=null;approvalOwner=user?.uid||null;syncedApprovals.clear();
+ if(!approvalOwner||!store())return;
+ const owner=approvalOwner;
+ // Listen for sender-side approval, even after the QR panel closes.
+ approvalUnsub=db.collection("qrContactRequests").where("from","==",owner).onSnapshot(snapshot=>{
+  for(const request of snapshot.docs){
+   const data=request.data();
+   if(data.status!=="approved"||!validUid(data.to)||data.to===owner||syncedApprovals.has(request.id))continue;
+   syncedApprovals.add(request.id);
+   void ensureMember(owner,data.to).catch(error=>{
+    if(approvalOwner===owner)syncedApprovals.delete(request.id);
+    console.warn("KLK contact approval sync",error.code||error.message);
+   });
+  }
+ },error=>console.warn("KLK contact approval listener",error.code||error.message));
+}
 async function open(){
  if(!current()||!store()||opening)return;
  opening=true;
@@ -33,7 +64,7 @@ async function open(){
    const row=document.createElement("div");row.style.cssText="padding:10px;border-bottom:1px solid #ddd";
    const label=document.createElement("span");label.textContent="Solicitud de contacto: "+d.data().from.slice(0,12)+"… ";
    const accept=document.createElement("button");accept.textContent="Aceptar";accept.style.width="auto";
-   accept.onclick=async()=>{try{await d.ref.update({status:"approved",updatedAt:serverTime()});await db.collection("qrContacts").doc(uid).collection("members").doc(d.data().from).set({uid:d.data().from,addedAt:serverTime()});notify("Solicitud aceptada. El contacto queda autorizado.");}catch(e){notify(e.message);}};
+   accept.onclick=async()=>{try{await d.ref.update({status:"approved",updatedAt:serverTime()});await ensureMember(uid,d.data().from);notify("Solicitud aceptada. El contacto queda autorizado.");}catch(e){notify(e.message);}};
    const reject=document.createElement("button");reject.textContent="Rechazar";reject.style.width="auto";reject.className="secondary";
    reject.onclick=async()=>{try{await d.ref.update({status:"rejected",updatedAt:serverTime()});}catch(e){notify(e.message);}};
    row.append(label,accept,reject);list.append(row);
@@ -42,21 +73,25 @@ async function open(){
 }
 async function add(uid){
  if(!current())return notify("Inicia sesión para agregar contactos");
- if(!/^[a-zA-Z0-9_-]{6,128}$/.test(uid)||uid===current().uid)return notify("Código de contacto no válido");
+ if(!validUid(uid)||uid===current().uid)return notify("Código de contacto no válido");
  try{
+  const owner=current().uid;
+  const member=db.collection("qrContacts").doc(owner).collection("members").doc(uid);
+  if((await member.get()).exists){notify("Este contacto ya está agregado");return "added";}
   const privacy=await db.collection("contactPrivacy").doc(uid).get();
   const direct=privacy.exists&&privacy.data().mode==="direct";
   if(direct){
-   await db.collection("qrContacts").doc(current().uid).collection("members").doc(uid).set({uid,addedAt:serverTime()});
+   await ensureMember(owner,uid);
    notify("Contacto agregado correctamente");
    return "added";
   }else{
-   const id=current().uid+"_"+uid;
+   if(current()?.uid!==owner)throw new Error("Sesión cambiada");
+   const id=owner+"_"+uid;
    const ref=db.collection("qrContactRequests").doc(id);
    // Do not read a nonexistent request: the get rule depends on resource.data
    // and Firebase rejects that lookup before the first request exists.
    try{
-    await ref.set({from:current().uid,to:uid,status:"pending",createdAt:serverTime(),updatedAt:serverTime()});
+    await ref.set({from:owner,to:uid,status:"pending",createdAt:serverTime(),updatedAt:serverTime()});
     notify("Solicitud enviada. Espera su aprobación.");
     return "pending";
    }catch(writeError){
@@ -66,9 +101,7 @@ async function add(uid){
     try{existing=await ref.get();}catch(readError){}
     if(existing?.exists){
      if(existing.data().status==="approved"){
-      const member=db.collection("qrContacts").doc(current().uid).collection("members").doc(uid);
-      const linked=await member.get();
-      if(!linked.exists)await member.set({uid,addedAt:serverTime()});
+      await ensureMember(owner,uid);
       notify("Contacto agregado");
       return "added";
      }
@@ -78,15 +111,19 @@ async function add(uid){
     throw writeError;
    }
   }
- }catch(e){notify("No se pudo agregar: "+e.message);}
+ }catch(e){console.warn("KLK contact add",e.code||e.message);notify(e.code==="permission-denied"?"No se pudo agregar. Comprueba que el contacto permita solicitudes y que ninguno haya bloqueado al otro.": "No se pudo agregar: "+e.message);}
 }
 function parseContact(raw){
  try{
   const u=new URL(raw);
   const normalize=path=>path.endsWith("/")?path.slice(0,-1):path;
-  if(u.origin!==location.origin||normalize(u.pathname)!==normalize(location.pathname))return null;
-  return u.searchParams.get("contact");
- }catch(e){return /^[a-zA-Z0-9_-]{6,128}$/.test(raw)?raw:null;}
+  const canonical=new URL(PUBLIC_CONTACT_URL);
+  const publicMatch=u.origin===canonical.origin&&normalize(u.pathname)===normalize(canonical.pathname);
+  // Accept legacy APK QR codes as identifiers only, never navigate to localhost.
+  const legacyMatch=u.origin==="https://localhost"&&normalize(u.pathname)==="";
+  if(u.username||u.password||(!publicMatch&&!legacyMatch))return null;
+  const uid=u.searchParams.get("contact");return validUid(uid)?uid:null;
+ }catch(e){return validUid(raw)?raw:null;}
 }
 async function scanContact(raw){
  const uid=parseContact(raw);if(!uid){notify("Este QR no pertenece a un contacto KLK válido");return;}
@@ -125,6 +162,7 @@ function init(){
  $("qrContactClose").onclick=close;
  $("qrScanStart").onclick=startScanner;$("qrScanStop").onclick=stopScanner;
  addChatsEntry();
+ if(typeof auth!=="undefined"&&auth?.onAuthStateChanged)auth.onAuthStateChanged(watchApproved);
  $("qrContactSave").onclick=async()=>{try{await db.collection("contactPrivacy").doc(current().uid).set({mode:$("qrContactMode").value,updatedAt:serverTime()});notify("Privacidad guardada");}catch(e){notify(e.message);}};
  $("qrContactShare").onclick=async()=>{const url=$("qrContactLink").value;try{if(navigator.share)await navigator.share({title:"Mi contacto KLK",url});else{await navigator.clipboard.writeText(url);notify("Enlace copiado");}}catch(e){notify("Comparte este enlace manualmente");}};
  $("qrContactAdd").onclick=()=>{let val=$("qrContactTarget").value.trim();try{val=parseContact(val)||"";}catch(e){}void add(val);};
