@@ -3496,7 +3496,7 @@ function renderConversations() {
   if(group.key!==previousGroup){fragment.append(klkDateHeading(group));previousGroup=group.key;}
   const row=document.createElement("button");row.type="button";row.className="chatRow";
   const avatar=document.createElement("img");avatar.className="personAvatar";avatar.alt="Foto de "+item.name;avatar.loading="lazy";avatar.decoding="async";avatar.src=item.photoUrl||"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='32' fill='%23edf2ef'/%3E%3Ctext x='32' y='43' text-anchor='middle' font-size='32'%3E%F0%9F%91%A4%3C/text%3E%3C/svg%3E";
-  klkRetryProfileImage(avatar,peopleCache.get(item.uid)?.photoPath,url=>{item.photoUrl=url;});
+  klkRetryProfileImage(avatar,item.profilePhotoPath,url=>{if([...conversationCache.values()].includes(item))item.photoUrl=url;});
   const info=document.createElement("span");info.className="chatRowInfo";
   const name=document.createElement("strong");name.textContent=item.name;
   const preview=document.createElement("small");preview.textContent=item.preview||"Conversación privada";
@@ -3514,26 +3514,54 @@ function renderConversations() {
  }
  list.append(fragment);klkApplyChatDateSearch();
 }
-function refreshConversationProfilesFromPeople(){
- for(const [conversationId,cached] of conversationCache){
-  const profile=peopleCache.get(cached.uid);
-  if(!profile)continue;
-  cached.name=profile.displayName||profile.email||"Contacto";
-  const directPhoto=profile.photoURL||profile.photoUrl||profile.avatarUrl||profile.profilePhotoURL||profile.profilePhoto||"";
-  const directUrl=typeof directPhoto==="string"&&/^https?:\/\//i.test(directPhoto)?directPhoto:null;
-  if(!profile.photoPath)cached.photoUrl=directUrl;
-  else if(cached.profilePhotoPath!==profile.photoPath)cached.photoUrl=directUrl;
-  cached.profilePhotoPath=profile.photoPath||"";
-  if(profile.photoPath){
-   const cacheEntry=cached;
-   resolveContactPhoto(profile).then(url=>{
-    if(conversationCache.get(conversationId)===cacheEntry&&url&&cacheEntry.photoUrl!==url){
-     cacheEntry.photoUrl=url;
-     scheduleConversationRender();
-    }
-   }).catch(()=>{});
-  }
+// Chat identity is independent of the QR address book. Firestore still decides access.
+function klkChatProfile(entry,uid){
+ return entry?.profile===undefined?(peopleCache.get(uid)||null):entry.profile;
+}
+function klkApplyConversationProfile(id,cached,profile){
+ const owner=auth?.currentUser?.uid;
+ const generation=(cached.profileGeneration||0)+1;cached.profileGeneration=generation;
+ cached.name=profile?.displayName||"Contacto";
+ const path=profile?.photoPath||"";
+ const direct=profile&&(profile.photoURL||profile.photoUrl||profile.avatarUrl||profile.profilePhotoURL||profile.profilePhoto);
+ const directUrl=typeof direct==="string"&&/^https?:\/\//i.test(direct)?direct:null;
+ if(!path||cached.profilePhotoPath!==path)cached.photoUrl=directUrl;
+ cached.profilePhotoPath=path;
+ if(path){
+  resolveContactPhoto(profile).then(url=>{
+   if(auth?.currentUser?.uid===owner&&conversationCache.get(id)===cached&&cached.profileGeneration===generation&&url&&cached.photoUrl!==url){
+    cached.photoUrl=url;scheduleConversationRender();
+   }
+  }).catch(()=>{});
  }
+}
+function refreshConversationProfilesFromPeople(){
+ for(const [id,cached] of conversationCache){
+  klkApplyConversationProfile(id,cached,klkChatProfile(conversationSubscriptions.get(id),cached.uid));
+ }
+}
+function klkWatchChatProfile(id,uid,entry,owner){
+ const current=()=>auth?.currentUser?.uid===owner&&conversationSubscriptions.get(id)===entry;
+ const apply=profile=>{
+  if(!current())return;
+  entry.profile=profile;
+  const cached=conversationCache.get(id);
+  if(cached){klkApplyConversationProfile(id,cached,profile);scheduleConversationRender();}
+  if(activeConversationId===id&&activeConversationPeerUid===uid){
+   activeConversationName=profile?.displayName||"Contacto";
+   $("chatTitle").textContent=activeConversationName;
+   void updateRoomAvatar(uid);
+  }
+ };
+ return db.collection("publicProfiles").doc(uid).onSnapshot({includeMetadataChanges:true},snapshot=>{
+  if(!current()||snapshot.metadata.fromCache)return;
+  apply(snapshot.exists?snapshot.data():null);
+ },error=>{
+  if(!current())return;
+  // A revoked or denied profile must not be recovered from the address-book cache.
+  if(error?.code==="permission-denied"||error?.code==="unauthenticated")apply(null);
+  else console.warn("KLK: perfil de chat temporalmente no disponible");
+ });
 }
 let conversationListenersOwnerUid = null;
 function syncConversationListeners(){
@@ -3560,9 +3588,9 @@ function syncConversationListeners(){
    const members=conversationDoc.data().members||[];
    const uid=members.find(member=>member!==user.uid);
    if(!uid)continue;
-   const person=peopleCache.get(uid)||{displayName:"Contacto"};
    let entry=conversationSubscriptions.get(id);
-   if(!entry){entry={conversation:null,messages:null,lastMessageId:null,messagesInitialized:false};conversationSubscriptions.set(id,entry);}
+   if(!entry){entry={conversation:null,messages:null,lastMessageId:null,messagesInitialized:false,profile:undefined};conversationSubscriptions.set(id,entry);}
+   if(!entry.conversation)entry.conversation=klkWatchChatProfile(id,uid,entry,user.uid);
    if(entry.messages)continue;
    entry.messages=db.collection("conversations").doc(id).collection("messages").orderBy("createdAt","desc").limit(20).onSnapshot(messages=>{
     if(auth?.currentUser?.uid!==user.uid||conversationSubscriptions.get(id)!==entry)return;
@@ -3573,14 +3601,14 @@ function syncConversationListeners(){
     }
     if(entry.messagesInitialized&&messages.docChanges().some(c=>c.type==="removed"||(c.type==="modified"&&(c.doc.data().deletedFor?.length||c.doc.data().expiresAt))))klkRoomViews.delete(id);
     entry.messagesInitialized=true;entry.lastMessageId=lastDoc?lastDoc.id:null;
-    const latestPerson=peopleCache.get(uid)||person;
+    const latestPerson=klkChatProfile(entry,uid)||{};
     const unreadCount=messages.docs.reduce((count,doc)=>{const message=doc.data();return count+(message.uid!==user.uid&&(!Array.isArray(message.readBy)||!message.readBy.includes(user.uid))?1:0);},0);
-     const directPhoto=latestPerson.photoURL||latestPerson.photoUrl||latestPerson.avatarUrl||latestPerson.profilePhotoURL||latestPerson.profilePhoto||"";const cached={unreadCount,uid,name:latestPerson.displayName||latestPerson.email||"Contacto",photoUrl:/^https?:\/\//i.test(directPhoto)?directPhoto:null,preview:last?(last.type==="image"?"📷 Foto":last.type==="audio"?"🎙️ Nota de voz":last.type==="file"?"📎 Documento":last.text||"Mensaje"):"Todavía no hay mensajes",time:last?formatConversationTime(last.createdAt):"",sortTime:last&&last.createdAt&&last.createdAt.toMillis?last.createdAt.toMillis():0};
+     const directPhoto=latestPerson.photoURL||latestPerson.photoUrl||latestPerson.avatarUrl||latestPerson.profilePhotoURL||latestPerson.profilePhoto||"";const cached={unreadCount,uid,name:latestPerson.displayName||"Contacto",photoUrl:/^https?:\/\//i.test(directPhoto)?directPhoto:null,preview:last?(last.type==="image"?"📷 Foto":last.type==="audio"?"🎙️ Nota de voz":last.type==="file"?"📎 Documento":last.text||"Mensaje"):"Todavía no hay mensajes",time:last?formatConversationTime(last.createdAt):"",sortTime:last&&last.createdAt&&last.createdAt.toMillis?last.createdAt.toMillis():0};
     const prior=conversationCache.get(id);
     cached.profilePhotoPath=latestPerson.photoPath||"";
     if(cached.profilePhotoPath&&prior?.profilePhotoPath===cached.profilePhotoPath&&prior.photoUrl)cached.photoUrl=prior.photoUrl;
     conversationCache.set(id,cached);
-    if(latestPerson.photoPath)resolveContactPhoto(latestPerson).then(url=>{if(conversationCache.get(id)===cached && url && cached.photoUrl!==url){cached.photoUrl=url;scheduleConversationRender();}}).catch(()=>{});
+    klkApplyConversationProfile(id,cached,latestPerson);
     scheduleConversationRender();
    },error=>showError("chatStatus",error));
   }
@@ -3654,9 +3682,10 @@ async function updateRoomAvatar(otherUid) {
  const avatar=$("roomAvatar"); if(!avatar)return;
  const fallback="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 64 64%27%3E%3Crect width=%2764%27 height=%2764%27 rx=%2732%27 fill=%27%23e8efec%27/%3E%3Ctext x=%2732%27 y=%2743%27 text-anchor=%27middle%27 font-size=%2732%27%3E%F0%9F%91%A4%3C/text%3E%3C/svg%3E";
  avatar.src=fallback; avatar.alt="Foto de perfil del contacto";
- const person=peopleCache.get(otherUid);
- if(!person || !person.photoPath)return;
- try { const url=await klkGetProfileImage(person.photoPath); if(url && activeConversationPeerUid===otherUid)avatar.src=url; }
+ const owner=auth?.currentUser?.uid,room=activeConversationId,entry=conversationSubscriptions.get(room);
+ const person=klkChatProfile(entry,otherUid);
+ if(!person)return;
+ try { const url=await resolveContactPhoto(person); if(url&&auth?.currentUser?.uid===owner&&activeConversationId===room&&activeConversationPeerUid===otherUid&&klkChatProfile(conversationSubscriptions.get(room),otherUid)===person)avatar.src=url; }
  catch(error){console.warn("No se pudo cargar la foto del contacto:",error);}
 }
 const roomWallpaperChoices={
