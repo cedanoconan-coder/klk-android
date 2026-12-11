@@ -42,3 +42,30 @@ test("contacto directo nuevo se crea una sola vez mediante transacción",async()
  assert.equal(writes[0].uid,"other123");
  assert.equal(writes[0].addedAt,"server-time");
 });
+
+test("chat resolves authorized profiles outside the QR list and clears denied ones",async()=>{
+ const html=readFileSync("index.html","utf8");
+ const start=html.indexOf("function klkChatProfile("),end=html.indexOf("let conversationListenersOwnerUid",start);
+ assert.ok(start>=0&&end>start);
+ const entry={},cached={uid:"peer",name:"Contacto",photoUrl:null};
+ const peopleCache=new Map(),conversationSubscriptions=new Map([["chat",entry]]),conversationCache=new Map([["chat",cached]]);
+ let receive,deny,renders=0,finishPhoto;
+ const db={collection(name){assert.equal(name,"publicProfiles");return{doc(uid){assert.equal(uid,"peer");return{onSnapshot(options,success,error){assert.equal(options.includeMetadataChanges,true);receive=success;deny=error;return()=>{};}};}};}};
+ const context={peopleCache,conversationSubscriptions,conversationCache,db,auth:{currentUser:{uid:"owner"}},activeConversationId:null,activeConversationPeerUid:null,console,scheduleConversationRender(){renders++;},resolveContactPhoto(){return new Promise(resolve=>{finishPhoto=resolve;});}};
+ vm.createContext(context);vm.runInContext(html.slice(start,end),context);
+ context.klkWatchChatProfile("chat","peer",entry,"owner");
+ receive({metadata:{fromCache:true},exists:true,data:()=>({displayName:"Cached private"})});
+ assert.equal(cached.name,"Contacto");
+ receive({metadata:{fromCache:false},exists:true,data:()=>({displayName:"Nombre autorizado",photoPath:"avatars/peer/photo"})});
+ assert.equal(cached.name,"Nombre autorizado");assert.equal(peopleCache.size,0);
+ peopleCache.set("peer",{displayName:"Nombre antiguo"});
+ deny({code:"permission-denied"});
+ context.refreshConversationProfilesFromPeople();
+ assert.equal(cached.name,"Contacto");assert.equal(cached.photoUrl,null);
+ finishPhoto("blob:obsolete");await Promise.resolve();await Promise.resolve();
+ assert.equal(cached.photoUrl,null);
+ assert.ok(renders>=2);
+ context.auth.currentUser.uid="other";
+ receive({metadata:{fromCache:false},exists:true,data:()=>({displayName:"No pertenece a otra cuenta"})});
+ assert.equal(cached.name,"Contacto");
+});
