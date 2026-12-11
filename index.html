@@ -5695,14 +5695,14 @@ window.addEventListener("online",()=>{
    void load();
   }else if(item.type==="image"&&(item.storagePath||item.url)){
    const img=document.createElement("img"),feedback=document.createElement("p"),retry=document.createElement("button");
-   img.alt="Foto del estado";feedback.className="statusViewerText";feedback.textContent="Cargando foto…";retry.type="button";retry.textContent="Reintentar foto";retry.hidden=true;
-   stage.append(img,feedback,retry);let attempts=0,loading=false;const active=()=>viewerEpoch===klkViewerEpoch&&img.isConnected;
-   function failed(){if(!active())return;klkVideoWaiting=true;klkStopAdvance();feedback.textContent="No se pudo abrir la foto.";feedback.hidden=false;retry.hidden=false;}
-   async function load(force=false){if(loading||!active())return;loading=true;attempts++;klkVideoWaiting=true;klkStopAdvance();retry.hidden=true;feedback.hidden=false;feedback.textContent="Cargando foto…";
+   stage.classList.add("klkStoryPhoto");img.alt="Foto del estado";img.hidden=true;feedback.className="statusViewerText";feedback.textContent="Cargando foto…";retry.type="button";retry.textContent="Reintentar foto";retry.hidden=true;
+   stage.append(img,feedback,retry);let attempts=0,loading=false,photoTimeout=null;const active=()=>viewerEpoch===klkViewerEpoch&&img.isConnected;
+   function failed(){if(!active())return;clearTimeout(photoTimeout);img.hidden=true;klkVideoWaiting=true;klkStopAdvance();feedback.textContent="No se pudo abrir la foto.";feedback.hidden=false;retry.hidden=false;}
+   async function load(force=false){if(loading||!active())return;loading=true;attempts++;clearTimeout(photoTimeout);img.hidden=true;klkVideoWaiting=true;klkStopAdvance();retry.hidden=true;feedback.hidden=false;feedback.textContent="Cargando foto…";photoTimeout=setTimeout(failed,18000);
     try{const url=item.storagePath?await getMediaUrl(item.storagePath,null,item.id,force):item.url;if(!active())return;if(!url)throw Error("Foto no disponible");item.url=url;img.src=url;}catch(e){failed();}finally{loading=false;}
    }
-   img.onload=()=>{if(!active())return;feedback.hidden=true;retry.hidden=true;klkVideoWaiting=false;klkScheduleAdvance();};
-   img.onerror=()=>{if(!active())return;if(attempts<2&&item.storagePath)void load(true);else failed();};
+   img.onload=()=>{if(!active())return;clearTimeout(photoTimeout);img.hidden=false;feedback.hidden=true;retry.hidden=true;klkVideoWaiting=false;klkScheduleAdvance();};
+   img.onerror=()=>{if(!active())return;clearTimeout(photoTimeout);img.hidden=true;if(attempts<2&&item.storagePath)void load(true);else failed();};
    retry.onclick=()=>{attempts=0;void load(true);};void load();
   }else{klkVideoWaiting=false;const p=document.createElement("p");p.className="statusViewerText";p.textContent=item.text||"Estado";stage.appendChild(p);}
   const progress=document.createElement("div");progress.className="klkStatusProgress";progress.setAttribute("aria-label","Progreso de los estados");const ownerIndex=ownerStatuses.findIndex(s=>s.id===item.id);ownerStatuses.forEach((_,i)=>{const segment=document.createElement("span");segment.className=i<ownerIndex?"done":i===ownerIndex?"active":"";progress.appendChild(segment)});$("statusViewerMeta").prepend(progress);
@@ -5889,7 +5889,7 @@ function klkConfirmDeleteStatus(){
 })();
 </script>
 
-<script src="./chat-camera.js?v=245"></script>
+<script src="./chat-camera.js?v=246"></script>
 <script src="./calls.js?v=245"></script>
 <script src="./group-calls.js?v=198" defer></script>
 <script>
@@ -7951,6 +7951,18 @@ button:focus-visible,a:focus-visible,[role="slider"]:focus-visible,summary:focus
 #statusViewer:not(.klkViewsDesign) #closeStatusViewer{position:absolute!important;top:calc(18px + env(safe-area-inset-top,0px));right:12px;z-index:6;width:40px!important;height:40px!important;min-height:40px!important;padding:0!important;margin:0!important;border-radius:50%!important;background:#ffffff15!important;color:#fff!important;font-size:0!important;display:grid;place-items:center}
 #statusViewer:not(.klkViewsDesign) #closeStatusViewer::after{content:"×";font-size:26px;line-height:1}
 #statusViewer [hidden]{display:none!important}
+#statusViewer.visible:not(.klkViewsDesign){box-sizing:border-box!important;inset:0!important;width:100%!important;max-width:100%!important;min-width:0!important}
+#statusViewer:not(.klkViewsDesign) #statusViewerContent,#statusViewer .klkStoryStage{box-sizing:border-box;min-width:0!important;max-width:100%!important}
+#statusViewer .klkStoryStage>img,#statusViewer .klkStoryStage>video{position:absolute!important;inset:0!important;width:100%!important;height:100%!important;object-fit:contain!important}
+#statusViewer .klkStoryPhoto>p:not([hidden]){position:absolute;left:12px;right:12px;top:50%;transform:translateY(-50%);max-width:calc(100% - 24px);margin:0!important;padding:8px!important;text-align:center;font-size:15px!important;box-sizing:border-box;overflow-wrap:anywhere}
+#statusViewer .klkStoryPhoto>button:not([hidden]){position:absolute;left:50%;top:calc(50% + 48px);transform:translateX(-50%);max-width:90%;margin:0}
+#statusViewer .klkStoryStage:not(.klkStoryVideo):not(.klkStoryPhoto)>p{width:100%;min-width:0;box-sizing:border-box;max-height:100%;overflow:auto}
+#statusViewer .klkStoryActions{box-sizing:border-box;width:100%;min-width:0;justify-content:center}
+#statusViewer .klkStoryActions .statusLikeBar{min-width:0;max-width:100%;flex:0 1 auto;flex-wrap:wrap}
+#statusViewer .klkStoryActions .statusLikeBar span{overflow-wrap:anywhere;min-width:0}
+#statusViewer .klkStoryActions .klkStatusDeleteBar{flex:0 1 auto}
+#statusViewer .klkStoryActions button{max-width:100%;white-space:normal}
+
 </style>
 <style id="klk-status-privacy-v1">
 #statusComposer .klkStatusPrivacyButton{width:auto!important;margin:0!important;background:#eee5f8!important;color:#592b8b!important;border:0!important;border-radius:20px!important;padding:9px 13px!important;font-size:13px!important;min-height:40px}
