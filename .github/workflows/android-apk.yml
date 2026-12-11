@@ -400,6 +400,18 @@ jobs:
               assert any(b'Lcom/klk/familia/KlkGoogleCredentialPlugin;' in z.read(n) for n in z.namelist() if n.endswith('.dex')), 'Clase Google ausente'
           PY
 
+      - name: Verificar firma del APK 2350 e integridad de la actualización
+        if: github.event_name != 'pull_request'
+        run: |
+          set -euo pipefail
+          apk=android/app/build/outputs/apk/release/app-release.apk
+          signer="$(find "${ANDROID_HOME:?}/build-tools" -name apksigner -type f | sort -V | tail -n 1)"
+          test -n "$signer"
+          "$signer" verify --verbose --print-certs "$apk" | tee /tmp/klk-signature.txt
+          grep -Fi 'b9299b70f60e308bcf7048807ff08c44837250f323e0609ae1ead2562ce4e6a3' /tmp/klk-signature.txt
+          unzip -tq "$apk"
+          sha256sum "$apk"
+
       - name: Guardar APK instalable con firma persistente
         if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
