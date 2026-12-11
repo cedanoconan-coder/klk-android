@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: ["main"]
   push:
-    branches: ["main", "market-readiness", "integrar-supabase-storage", "features/notificaciones-ajustes", "build/klk-ajustes-apk", "feature/complete-interface-settings", "feature/invitation-only-registration", "fix/integral-klk-reliability", "fix/remove-klk-puente", "fix/android-back-button", "fix/call-captions-remote-audio", "fix/three-session-presence-chat-adjustments-20261209"]
+    branches: ["main", "market-readiness", "integrar-supabase-storage", "features/notificaciones-ajustes", "build/klk-ajustes-apk", "feature/complete-interface-settings", "feature/invitation-only-registration", "fix/integral-klk-reliability", "fix/remove-klk-puente", "fix/android-back-button", "fix/call-captions-remote-audio", "fix/three-session-presence-chat-adjustments-20261209", "klk/google-auth-no-sms"]
   workflow_dispatch:
 
 permissions:
@@ -338,11 +338,36 @@ jobs:
           PY
           ls -lh android/app/build/outputs/apk/release/app-release.apk
 
+      - name: Verificar certificado OAuth en APK de prueba Google
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/klk/google-auth-no-sms'
+        run: |
+          set -euo pipefail
+          signer="$(find "${ANDROID_HOME:?}/build-tools" -name apksigner -type f | sort -V | tail -n 1)"
+          test -n "$signer"
+          "$signer" verify --print-certs android/app/build/outputs/apk/release/app-release.apk > /tmp/klk-apk-certs.txt
+          python3 - <<'PY'
+          import json,re
+          from pathlib import Path
+          data=json.loads(Path('google-services.json').read_text())
+          expected={o['android_info']['certificate_hash'].lower() for c in data['client'] for o in c.get('oauth_client',[]) if o.get('client_type')==1 and o['android_info']['package_name']=='com.klk.familia'}
+          actual=set(re.findall(r'Signer #\d+ certificate SHA-1 digest: ([a-fA-F0-9]+)',Path('/tmp/klk-apk-certs.txt').read_text()))
+          if not actual or not {s.lower() for s in actual}.issubset(expected):
+              raise SystemExit('La firma de la APK no coincide con el cliente OAuth Android de Firebase.')
+          print('Firma APK coincide con OAuth Android.')
+          PY
+          python3 - <<'PY'
+          import json,zipfile
+          with zipfile.ZipFile('android/app/build/outputs/apk/release/app-release.apk') as z:
+              plugins=json.loads(z.read('assets/capacitor.plugins.json'))
+              assert any(p.get('classpath')=='com.klk.familia.KlkGoogleCredentialPlugin' for p in plugins), 'Plugin Google ausente'
+              assert any(b'Lcom/klk/familia/KlkGoogleCredentialPlugin;' in z.read(n) for n in z.namelist() if n.endswith('.dex')), 'Clase Google ausente'
+          PY
+
       - name: Guardar APK instalable con firma persistente
         if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
         with:
-          name: klk-familia-android-firmada
+          name: ${{ github.ref == 'refs/heads/klk/google-auth-no-sms' && 'klk-familia-google-prueba-firmada' || 'klk-familia-android-firmada' }}
           path: android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 30
