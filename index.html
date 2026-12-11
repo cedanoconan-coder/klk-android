@@ -1604,7 +1604,7 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
 <details class="klkHelpTopic"><summary>🌐 Subtítulos y traducción</summary><p>Durante una llamada compatible, activa los subtítulos, selecciona manualmente el idioma y confirma el consentimiento si se solicita. Idiomas disponibles: español, inglés, francés, polaco, alemán e italiano. En Android, el reconocimiento se procesa en el dispositivo; la primera descarga del modelo requiere Internet y espacio.</p></details>
 <details class="klkHelpTopic"><summary>✨ Estados y Novedades</summary><p>En <strong>Novedades</strong>, crea un estado de texto, foto o video. Puedes preparar el contenido con las opciones del editor y añadir música desde el selector disponible. Toca Publicar cuando esté listo. Para ver estados, toca a la derecha para avanzar, a la izquierda para retroceder y mantén pulsado para pausar.</p></details>
 <details class="klkHelpTopic"><summary>🔏 Privacidad de estados</summary><p>Antes de publicar, toca el selector de privacidad. Elige <strong>Mis contactos</strong>, <strong>Mis contactos, excepto…</strong>, <strong>Solo compartir con…</strong> o <strong>Una persona</strong>. Selecciona los contactos correspondientes y pulsa Listo. La elección se aplica a ese estado. Si no se puede validar la privacidad, la publicación restringida se bloquea.</p></details>
-<details class="klkHelpTopic"><summary>🎨 Stickers</summary><p>Abre el selector desde un chat para enviar los diseños de KLK. En <strong>Crear</strong> puedes diseñar un sticker y en <strong>Importar</strong>, añadir imágenes compatibles. Tus stickers personales se guardan en ese dispositivo. En Mis stickers, toca × para quitar uno o Vaciar este paquete para eliminar los del paquete seleccionado.</p></details>
+<details class="klkHelpTopic"><summary>🎨 Stickers</summary><p>Abre el selector desde un chat para enviar los diseños de KLK. En <strong>Crear</strong> puedes diseñar un sticker y en <strong>Importar</strong>, añadir imágenes compatibles. Tus stickers personales se guardan en ese dispositivo. Mantén presionado un sticker del chat y pulsa Añadir a favoritos; abre la estrella del selector para volver a enviarlo o quitarlo. Los favoritos son locales por cuenta y no se sincronizan entre dispositivos. En Mis stickers, toca × para quitar uno o Vaciar este paquete para eliminar los del paquete seleccionado.</p></details>
 <details class="klkHelpTopic"><summary>👤 Perfil y apariencia</summary><p>Abre tu perfil desde el menú principal para cambiar la foto y tus datos. En Herramientas → Apariencia puedes personalizar el tema y el atenuador de pantalla. Desde las opciones de un chat puedes cambiar el fondo de la conversación.</p></details>
 <details class="klkHelpTopic"><summary>👥 Contactos e invitaciones</summary><p>En <strong>Herramientas → Contactos e invitaciones</strong>, genera un código o QR de un solo uso. El código vence a los 7 días. En Chats puedes usar Escanear QR para agregar contactos, de acuerdo con sus preferencias de privacidad.</p></details>
 <details class="klkHelpTopic"><summary>🔒 Seguridad y privacidad</summary><p>KLK incluye cifrado de extremo a extremo en las rutas de chat compatibles. Conserva tus claves y los datos de recuperación; no los compartas. Puedes verificar la identidad del contacto cuando sea necesario. En las opciones de la conversación puedes configurar mensajes temporales; en el perfil del contacto puedes bloquearlo o denunciarlo. No todas las funciones de KLK tienen la misma cobertura de cifrado.</p></details>
@@ -4747,14 +4747,135 @@ $("message").addEventListener("keydown",event=>{
 const stickersToggle=$("stickersToggle"),stickersPanel=$("stickersPanel");
 const stickerSearch=$("stickerSearch"),stickerModeTabs=[...stickersPanel.querySelectorAll("[data-sticker-mode]")],stickerCategoryButtons=[...stickersPanel.querySelectorAll("[data-sticker-category]")],stickerEmojiGrid=stickersPanel.querySelector(".emojiGrid"),stickerItemsGrid=stickersPanel.querySelector(".stickersGrid"),stickerGifEmpty=stickersPanel.querySelector(".stickerGifEmpty"),stickerCategoryBar=stickersPanel.querySelector(".stickerCategoryBar"),stickerPackBar=stickersPanel.querySelector(".stickerPackBar"),stickerPackButtons=[...stickersPanel.querySelectorAll("[data-klk-pack]")];
 let activeStickerMode="sticker",activeStickerCategory="recent",activeStickerPack="all";
+
+ // Favoritos privados por cuenta y dispositivo. Los archivos guardados son copias locales explícitas.
+ const favoriteGrid=document.createElement("div");
+ favoriteGrid.className="stickersGrid klkFavoriteGrid";favoriteGrid.hidden=true;
+ favoriteGrid.setAttribute("aria-label","Stickers favoritos");stickerItemsGrid.after(favoriteGrid);
+ let favoriteItems=[],favoriteOwner="",favoriteEpoch=0,favoriteDbPromise=null,favoriteUrls=[],favoriteSaving=false;
+ const favoriteMime=/^image\/(png|jpeg|webp|gif)$/i;
+ const favoriteStyle=document.createElement("style");
+ favoriteStyle.textContent="#stickersPanel .klkFavoriteGrid[hidden]{display:none!important}#stickersPanel .klkFavoriteCard{position:relative;min-width:0;padding:0 0 26px}#stickersPanel .klkFavoriteRemove{position:absolute;bottom:0;right:2px;width:32px;height:28px;margin:0;padding:0;color:#743bb0;background:#f1e4fc;border-radius:10px;font-size:19px;line-height:1}#stickersPanel .klkFavoriteCard img{width:100%;height:auto;aspect-ratio:1;object-fit:contain}#stickersPanel [data-sticker-category=favorites].active{background:#f1e4fc;color:#743bb0}.klkMessageSelectionBar:has([data-action=favorite]:not([hidden])){flex-wrap:wrap}.klkMessageSelectionBar [data-action=favorite]{background:#eee0fc;color:#62299a}.klkMessageSelectionBar [data-action=favorite][hidden]{display:none!important}";
+ document.head.append(favoriteStyle);
+ function favoriteDb(){
+  if(!favoriteDbPromise)favoriteDbPromise=new Promise((resolve,reject)=>{
+   const req=indexedDB.open("klk-sticker-favorites",1);
+   req.onupgradeneeded=()=>{const store=req.result.createObjectStore("favorites",{keyPath:["uid","key"]});store.createIndex("owner","uid");};
+   req.onsuccess=()=>{const db=req.result;db.onversionchange=()=>{db.close();favoriteDbPromise=null;};resolve(db);};
+   req.onerror=()=>reject(req.error||Error("No se pudo abrir el almacenamiento local."));
+   req.onblocked=()=>reject(Error("Cierra otras versiones de KLK y vuelve a intentar."));
+  }).catch(error=>{favoriteDbPromise=null;throw error;});
+  return favoriteDbPromise;
+ }
+ function favoriteSession(uid,conversationId){return !!uid&&auth?.currentUser?.uid===uid&&(!conversationId||activeConversationId===conversationId);}
+ async function readFavoriteItems(uid){
+  const db=await favoriteDb();return new Promise((resolve,reject)=>{
+   const req=db.transaction("favorites","readonly").objectStore("favorites").index("owner").getAll(uid);
+   req.onsuccess=()=>resolve(req.result.sort((a,b)=>b.created-a.created));req.onerror=()=>reject(req.error);
+  });
+ }
+ async function writeFavorite(uid,entry,remove=false){
+  const db=await favoriteDb();if(!favoriteSession(uid))throw Error("La sesión cambió.");
+  return new Promise((resolve,reject)=>{
+   const tx=db.transaction("favorites","readwrite"),store=tx.objectStore("favorites");
+   let failure=null;const req=store.index("owner").getAll(uid);
+   req.onsuccess=()=>{
+    try{
+     if(!favoriteSession(uid))throw Error("La sesión cambió.");
+     const items=req.result,existing=items.some(x=>x.key===entry.key);
+     if(remove){store.delete([uid,entry.key]);return;}
+     if(existing)return;
+     if(items.length>=100)throw Error("Tienes 100 favoritos. Quita uno antes de añadir otro.");
+     if(items.reduce((sum,x)=>sum+(x.blob?.size||0),0)+(entry.blob?.size||0)>30*1024*1024)throw Error("Almacenamiento de favoritos lleno.");
+     store.put({...entry,uid,created:Date.now()});
+    }catch(error){failure=error;tx.abort();}
+   };
+   tx.oncomplete=resolve;tx.onabort=()=>reject(failure||tx.error||Error("No se pudo guardar el favorito."));tx.onerror=()=>reject(tx.error);
+  });
+ }
+ async function loadFavoriteItems(){
+  const uid=auth?.currentUser?.uid||"",epoch=++favoriteEpoch;
+  if(favoriteOwner!==uid){favoriteOwner=uid;favoriteItems=[];renderFavoriteGrid("");}
+  if(!uid)return;
+  try{const entries=await readFavoriteItems(uid);if(epoch!==favoriteEpoch||!favoriteSession(uid))return;favoriteItems=entries;if(activeStickerCategory==="favorites")updateStickerPicker();}
+  catch(error){if(epoch===favoriteEpoch&&activeStickerCategory==="favorites")$("chatStatus").textContent="No se pudieron abrir los favoritos.";}
+ }
+ function favoriteDescriptor(record){
+  const d=record?.data;
+  if(!d||record.conversationId!==activeConversationId||d.expiresAt||d.viewOnce||d.viewOnceOpenedAt)return null;
+  if(d.type==="sticker"&&typeof d.text==="string"&&!/^KLK:A0[1-4]$/.test(d.text)&&Array.from(stickerItemsGrid.querySelectorAll("[data-sticker]")).some(b=>b.dataset.sticker===d.text))return {key:"catalog:"+d.text,value:d.text};
+  if((d.type==="image"||d.type==="file")&&(d.isSticker===true||/^sticker-klk(?:\.|-)/i.test(d.fileName||""))&&favoriteMime.test(d.mimeType||"")&&typeof d.localMediaUrl==="string"&&d.localMediaUrl.startsWith("blob:"))return {url:d.localMediaUrl};
+  return null;
+ }
+ window.klkFavoriteActionLabel=record=>{
+  const desc=favoriteDescriptor(record);if(!desc)return "";
+  return desc.key&&favoriteOwner===auth?.currentUser?.uid&&favoriteItems.some(x=>x.key===desc.key)?"Quitar de favoritos":"Añadir a favoritos";
+ };
+ window.klkToggleMessageFavorite=async record=>{
+  const uid=auth?.currentUser?.uid,conversationId=record?.conversationId,desc=favoriteDescriptor(record);
+  if(!desc||!favoriteSession(uid,conversationId)||favoriteSaving)return false;
+  favoriteSaving=true;
+  try{
+   let entry=desc;
+   if(desc.url){
+    const response=await fetch(desc.url);if(!response.ok)throw Error("No se pudo abrir el sticker.");
+    const blob=await response.blob();
+    if(!favoriteMime.test(blob.type)||!blob.size||blob.size>5*1024*1024)throw Error("Este sticker no se puede guardar (máximo 5 MB).");
+    const digest=await crypto.subtle.digest("SHA-256",await blob.arrayBuffer());
+    entry={key:"media:"+Array.from(new Uint8Array(digest),x=>x.toString(16).padStart(2,"0")).join(""),blob};
+   }
+   if(!favoriteSession(uid,conversationId))return false;
+   const existing=(await readFavoriteItems(uid)).some(x=>x.key===entry.key);
+   if(!favoriteSession(uid,conversationId))return false;
+   const remove=!!desc.key&&existing;
+   await writeFavorite(uid,entry,remove);
+   await loadFavoriteItems();
+   if(favoriteSession(uid,conversationId))$("chatStatus").textContent=remove?"Sticker quitado de favoritos.":existing?"El sticker ya está en favoritos.":"Sticker añadido a favoritos.";
+   return favoriteSession(uid,conversationId);
+  }catch(error){if(favoriteSession(uid,conversationId))$("chatStatus").textContent=error.message||"No se pudo guardar el sticker.";return false;}
+  finally{favoriteSaving=false;}
+ };
+ function renderFavoriteGrid(query){
+  for(const url of favoriteUrls)URL.revokeObjectURL(url);favoriteUrls=[];
+  favoriteGrid.replaceChildren();
+  const uid=auth?.currentUser?.uid;
+  if(activeStickerCategory!=="favorites"||activeStickerMode!=="sticker"||!uid||uid!==favoriteOwner){favoriteGrid.hidden=true;return 0;}
+  favoriteGrid.hidden=false;
+  const catalog=Array.from(stickerItemsGrid.querySelectorAll("[data-sticker]"));
+  let count=0;
+  for(const entry of favoriteItems){
+   const original=entry.value&&catalog.find(b=>b.dataset.sticker===entry.value);
+   if(!original&&!entry.blob)continue;
+   const label=original?(original.title||original.getAttribute("aria-label")||entry.value):"Sticker guardado";
+   if(query&&!((label+" "+(entry.value||"")).toLocaleLowerCase().includes(query)))continue;
+   const card=document.createElement("div");card.className="klkFavoriteCard";
+   let button;
+   if(original){button=original.cloneNode(true);button.hidden=false;button.disabled=false;}
+   else{
+    button=document.createElement("button");button.type="button";button.className="stickerChoice";button.setAttribute("aria-label",label);
+    const img=document.createElement("img"),url=URL.createObjectURL(entry.blob);favoriteUrls.push(url);img.src=url;img.alt=label;button.append(img);
+    button.onclick=async event=>{event.stopPropagation();const conversationId=activeConversationId;if(!conversationId||!favoriteSession(uid,conversationId)||sending||button.disabled)return;button.disabled=true;try{
+      const ext=entry.blob.type.split("/")[1].replace("jpeg","jpg");
+      await uploadMedia(new File([entry.blob],"sticker-klk."+ext,{type:entry.blob.type}),"image",null,{isSticker:true});
+      if(favoriteSession(uid,conversationId))closeStickersPanel();
+     }catch(error){if(favoriteSession(uid,conversationId))$("chatStatus").textContent=error.message||"No se pudo enviar el sticker.";}finally{button.disabled=false;}};
+   }
+   const remove=document.createElement("button");remove.type="button";remove.className="klkFavoriteRemove";remove.textContent="★";remove.title="Quitar de favoritos";remove.setAttribute("aria-label","Quitar de favoritos: "+label);
+   remove.onclick=async event=>{event.stopPropagation();if(!favoriteSession(uid)||remove.disabled)return;remove.disabled=true;try{await writeFavorite(uid,entry,true);await loadFavoriteItems();}catch(error){if(favoriteSession(uid))$("chatStatus").textContent=error.message||"No se pudo quitar el sticker.";}finally{remove.disabled=false;}};
+   card.append(button,remove);favoriteGrid.append(card);count++;
+  }
+  return count;
+ }
+
 function classifySticker(value){if(value.startsWith("KLK:"))return"recent";if(["❤️","💔","💕","💞","💓","💗","💖","💘","💝"].includes(value))return"hearts";if(["👍","👎","👏","🙏","🤝","👋","🙌"].includes(value))return"gestures";if(["🔥","💯","🎉"].includes(value))return"other";return"faces";}
 function updateStickerPicker(){
  const query=(stickerSearch?.value||"").trim().toLocaleLowerCase();
  stickerModeTabs.forEach(tab=>{const active=tab.dataset.stickerMode===activeStickerMode;tab.classList.toggle("active",active);tab.setAttribute("aria-selected",String(active));});
  stickerEmojiGrid.hidden=activeStickerMode!=="emoji";
- stickerItemsGrid.hidden=activeStickerMode!=="sticker"&&activeStickerMode!=="gif";
+ const favoritesActive=activeStickerMode==="sticker"&&activeStickerCategory==="favorites";
+ stickerItemsGrid.hidden=favoritesActive||(activeStickerMode!=="sticker"&&activeStickerMode!=="gif");
  stickerCategoryBar.hidden=activeStickerMode!=="sticker";
- stickerPackBar.hidden=activeStickerMode!=="sticker";
+ stickerPackBar.hidden=activeStickerMode!=="sticker"||favoritesActive;
  stickerPackButtons.forEach(button=>button.classList.toggle("active",button.dataset.klkPack===activeStickerPack));
  stickerGifEmpty.hidden=true;
  stickerCategoryButtons.forEach(button=>button.classList.toggle("active",button.dataset.stickerCategory===activeStickerCategory));
@@ -4764,17 +4885,20 @@ function updateStickerPicker(){
  let shown=0;
  stickerItemsGrid.classList.toggle("klkBasicStickerPack",activeStickerMode==="sticker"&&activeStickerPack==="basicos");
  stickerItemsGrid.querySelectorAll("[data-sticker]").forEach(button=>{const value=button.dataset.sticker;const isAnimated=value.startsWith("KLK:A")||value.startsWith("KLK:B");const matchesCategory=activeStickerCategory==="recent"||classifySticker(value)===activeStickerCategory;const matchesPack=activeStickerPack==="all"||activeStickerPack==="basicos"&&!value.startsWith("KLK:")||activeStickerPack==="animados"&&isAnimated||button.dataset.klkStickerPack===activeStickerPack;const matchesQuery=!query||value.toLocaleLowerCase().includes(query)||button.title.toLocaleLowerCase().includes(query);button.hidden=/^KLK:A0[1-4]$/.test(value)||(activeStickerMode==="gif"?!isAnimated||!matchesQuery:activeStickerMode!=="sticker"||!matchesCategory||!matchesPack||!matchesQuery);if(!button.hidden)shown++;});
+ if(favoritesActive)shown=renderFavoriteGrid(query);else renderFavoriteGrid("");
  let empty=stickersPanel.querySelector(".stickerNoResults");
- if(!empty){empty=document.createElement("p");empty.className="stickerNoResults";empty.textContent="No hay stickers en esta categoría.";stickerItemsGrid.after(empty);}
+ if(!empty){empty=document.createElement("p");empty.className="stickerNoResults";empty.textContent="No hay stickers en esta categoría.";favoriteGrid.after(empty);}
  empty.hidden=(activeStickerMode!=="sticker"&&activeStickerMode!=="gif")||shown>0;
  if(activeStickerCategory==="favorites"&&!query)empty.textContent="Todavía no tienes stickers favoritos.";
  else empty.textContent="No se encontraron stickers.";
 }
 stickerModeTabs.forEach(tab=>tab.addEventListener("click",()=>{activeStickerMode=tab.dataset.stickerMode;updateStickerPicker();}));
-stickerCategoryButtons.forEach(button=>button.addEventListener("click",()=>{activeStickerPack="all";activeStickerCategory=button.dataset.stickerCategory;updateStickerPicker();}));
+stickerCategoryButtons.forEach(button=>button.addEventListener("click",()=>{activeStickerPack="all";activeStickerCategory=button.dataset.stickerCategory;updateStickerPicker();if(activeStickerCategory==="favorites")void loadFavoriteItems();}));
 stickerPackButtons.forEach(button=>button.addEventListener("click",()=>{activeStickerPack=button.dataset.klkPack;activeStickerCategory="recent";updateStickerPicker();}));
 stickerSearch?.addEventListener("input",updateStickerPicker);
 updateStickerPicker();
+auth?.onAuthStateChanged(()=>{favoriteItems=[];favoriteOwner="";renderFavoriteGrid("");void loadFavoriteItems();});
+new MutationObserver(()=>{if(activeStickerCategory==="favorites")updateStickerPicker();}).observe(stickerItemsGrid,{childList:true});
 
 function closeStickersPanel(){if(!stickersPanel||!stickersToggle)return;stickersPanel.classList.remove("open");stickersPanel.setAttribute("aria-hidden","true");stickersToggle.setAttribute("aria-expanded","false");}
 stickersToggle.addEventListener("click",()=>{closeAttachmentPanel();const opening=!stickersPanel.classList.contains("open");if(opening){activeStickerMode="sticker";activeStickerCategory="recent";activeStickerPack="all";if(stickerSearch)stickerSearch.value="";updateStickerPicker();stickersPanel.classList.add("open");stickersPanel.setAttribute("aria-hidden","false");stickersToggle.setAttribute("aria-expanded","true");$("message").blur();}else closeStickersPanel();});
@@ -6443,12 +6567,14 @@ async function klkForwardEncrypted(items,status,onSuccess,options={}){
  box.parentNode.insertBefore(bar,box);
  const count=bar.querySelector(".klkMessageSelectionCount");
  const replyButton=document.createElement("button");replyButton.type="button";replyButton.textContent="↩ Responder";replyButton.dataset.action="reply";replyButton.setAttribute("aria-label","Responder al mensaje seleccionado");bar.insertBefore(replyButton,bar.querySelector('[data-action="copy"]'));
+ const favoriteButton=document.createElement("button");favoriteButton.type="button";favoriteButton.dataset.action="favorite";favoriteButton.hidden=true;bar.insertBefore(favoriteButton,bar.querySelector('[data-action="cancel"]'));
  const selected=new Set();
  let pressTimer=null,pressStart=null,suppressClickUntil=0;
  const messageNode=id=>[...box.querySelectorAll(".msg[data-message-id]")].find(el=>el.dataset.messageId===id);
  function refresh(){
   bar.hidden=selected.size===0;
   replyButton.disabled=selected.size!==1;
+  const favoriteLabel=selected.size===1?window.klkFavoriteActionLabel?.(records().get([...selected][0])):"";favoriteButton.hidden=!favoriteLabel;favoriteButton.textContent=favoriteLabel?"★ "+favoriteLabel:"";
   replyButton.title=selected.size===1?"Responder al mensaje seleccionado":"Selecciona un solo mensaje para responder";
   count.textContent=selected.size+" seleccionado"+(selected.size===1?"":"s");
   box.querySelectorAll(".msg[data-message-id]").forEach(el=>{
@@ -6553,6 +6679,7 @@ async function klkForwardEncrypted(items,status,onSuccess,options={}){
   const button=event.target.closest("button[data-action]");if(!button)return;
   const action=button.dataset.action;
   if(action==="reply"){const items=ordered();if(items.length===1&&window.klkSetReply){window.klkSetReply(items[0]);cancel();document.getElementById("chatStatus").textContent="Respondiendo al mensaje seleccionado.";}else document.getElementById("chatStatus").textContent="Selecciona un solo mensaje para responder.";}
+  else if(action==="favorite"){const items=ordered();if(items.length===1&&window.klkToggleMessageFavorite){button.disabled=true;void window.klkToggleMessageFavorite(items[0]).then(ok=>{if(ok)cancel();}).finally(()=>{button.disabled=false;});}}
   else if(action==="cancel")cancel();
   else if(action==="copy")copySelected();
   else if(action==="delete")deleteSelected();
