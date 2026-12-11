@@ -4381,10 +4381,10 @@ function loadMessages(retryAttempt=0) {
       if(decrypted.senderDevice&&String(decrypted.senderDevice)!==data.deviceId)throw new Error("La identidad del dispositivo no coincide.");
       const mimeType=decrypted.metadata.mimeType||"application/octet-stream";
       if(!current())return;
-      const attachmentUrl=URL.createObjectURL(decrypted.blob);
-      klkEncryptedMediaObjectUrls.add(attachmentUrl);
       const isSticker=klkIsStickerMedia({mimeType,fileName:decrypted.metadata.name})||await klkIsAnimatedWebp(decrypted.blob);
       if(!current())return;
+      const attachmentUrl=URL.createObjectURL(decrypted.blob);
+      klkEncryptedMediaObjectUrls.add(attachmentUrl);
       const type=mimeType.startsWith("image/")?"image":mimeType.startsWith("audio/")?"audio":"file";
       data={...data,type,isSticker,storagePath:path,conversationId,mimeType,fileName:decrypted.metadata.name,size:decrypted.metadata.size,...(decrypted.metadata.duration===undefined?{}:{duration:decrypted.metadata.duration}),localMediaUrl:attachmentUrl};
      }else throw new Error("Tipo de evento cifrado no admitido.");
@@ -5250,9 +5250,9 @@ async function uploadMedia(file, type, durationSeconds = null, options = {}) {
  const sameSession=()=>auth?.currentUser?.uid===user.uid&&(!voiceDraft||klkVoiceScopeValid(voiceDraft,false));
  const sameChat=()=>sameSession()&&activeConversationId===conversationId;
  const fail=message=>{if(sameChat())$("chatStatus").textContent=message;throw new Error(message);};
- const isSticker=options?.isSticker===true||klkIsStickerMedia({mimeType:getMediaMimeType(file),fileName:file.name});
+ let isSticker=options?.isSticker===true||klkIsStickerMedia({mimeType:getMediaMimeType(file),fileName:file.name});
  if(voiceDraft&&(!klkVoiceScopeValid(voiceDraft,true)||type!=="audio"||!voiceDraft.id))fail("La nota de voz pertenece a otra conversación.");
- const viewOnce=!isSticker&&(voiceDraft?voiceDraft.viewOnce:klkViewOnceForConversation===conversationId);if(!voiceDraft)klkSetViewOnce(false);
+ const viewOnce=options?.isSticker!==true&&(voiceDraft?voiceDraft.viewOnce:klkViewOnceForConversation===conversationId);if(!voiceDraft)klkSetViewOnce(false);
  const detectedMime=getMediaMimeType(file);
  if(viewOnce&&!/^(image|audio|video)\//i.test(detectedMime)){const message="La vista única admite fotos, videos y audio. Envía otros documentos en modo normal."; $("chatStatus").textContent=message;throw new Error(message);}
  if(viewOnce){try{const ready=await klkViewOnceRequest(user,{action:"view-once-capability"});const data=await ready.json().catch(()=>({}));if(!ready.ok||data.viewOnce!==true)throw Error("La vista única aún no está disponible en el servidor. No se envió el archivo.");if(auth.currentUser?.uid!==user.uid||activeConversationId!==conversationId||sending)throw Error("El chat cambió o hay otro envío en curso.");}catch(error){fail(error.message||"No se pudo comprobar la vista única.");}}
@@ -5274,6 +5274,10 @@ async function uploadMedia(file, type, durationSeconds = null, options = {}) {
    voiceDraft.attempted=true;
   }
   if(pending)await new Promise(resolve=>{const timer=setTimeout(resolve,50);requestAnimationFrame(()=>{clearTimeout(timer);setTimeout(resolve,0);});});
+  if(!isSticker&&await klkIsAnimatedWebp(normalizedFile)){
+   isSticker=true;
+   const img=pending?.node.querySelector("img");if(img){pending.node.classList.remove("photoMessage");pending.node.classList.add("stickerMedia");img.classList.add("messageStickerImage");img.alt="Sticker compartido";}
+  }
   const settingsRef=disappearingSettingsRef(conversationId);
   let [uploadFile,{security,engine},idToken,expiry,settingsSnapshot] = await Promise.all([type === "image" && !isSticker && !options.documentScan ? compressImage(normalizedFile) : normalizedFile,klkPrepareDmE2EE(conversationId,{syncInbox:false}),user.getIdToken(),import("./encrypted-media-expiry.mjs"),settingsRef.get({source:"server"})]);
   const initialHours=expiry.mediaDisappearingDuration(settingsSnapshot);
