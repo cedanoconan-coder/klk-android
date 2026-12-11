@@ -1458,6 +1458,7 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
 <button id="enter" type="submit">Iniciar sesión</button>
 </form>
 <input id="invitationCode" type="text" autocomplete="one-time-code" autocapitalize="characters" placeholder="Código de invitación para crear cuenta">
+<button id="klkGoogleLogin" class="secondary" type="button" style="border:1px solid #ddc8ef;background:#fff;color:#65338c">Continuar con Google</button><p id="klkGoogleHint" class="hint">Sin SMS ni costo de verificación. Para una cuenta nueva necesitas invitación. Si ya tienes cuenta KLK, entra con tu contraseña y vincula Google desde Configuración.</p>
 <button id="register" class="secondary" type="button">Crear cuenta con invitación</button><button id="verifyInviteEmail" class="secondary" type="button">Ya confirmé mi correo · Activar invitación</button><button id="resendInviteEmail" class="secondary" type="button">Reenviar correo de confirmación</button>
 <p class="hint">El registro está cerrado: necesitas un código de invitación de un miembro de klk.</p>
 <button id="forgot" class="secondary" type="button">Olvidé mi contraseña</button>
@@ -1817,7 +1818,7 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
 <input id="documentInput" class="filePickerInput" type="file" aria-label="Seleccionar cualquier archivo">
 <input id="musicInput" class="filePickerInput" type="file" accept="audio/*,.mp3,.m4a,.wav,.ogg" aria-label="Seleccionar audio">
 <p id="recordStatus" class="hint" role="status" aria-live="polite"></p>
-<section id="settingsPanel" aria-label="Configuración de klk"><details id="klkPhoneSecurity" style="margin:14px 0;padding:14px;border:1px solid #b9c9c5;border-radius:16px"><summary style="font-weight:700;cursor:pointer">🪪 Mi identidad KLK · invitación QR</summary><p class="hint">Tu identidad y tus conversaciones se conservan en la cuenta con la que ya iniciaste sesión. Para invitar a alguien, utiliza un código o QR de KLK. No necesitas SMS.</p><button id="klkIdentityInvite" type="button">Crear mi invitación QR</button><p class="hint">Para recuperar el acceso, usa el correo y contraseña de tu cuenta actual. No cierres sesión hasta comprobar tu método de acceso.</p><div hidden aria-hidden="true"><p class="hint">Primero inicia sesión con tu cuenta actual. Verificaremos tu número sin crear otra cuenta ni cambiar tus conversaciones.</p><label for="klkPhoneNumber">Número internacional</label><input id="klkPhoneNumber" type="tel" inputmode="tel" autocomplete="tel" placeholder="+18091234567"><div id="klkPhoneRecaptcha" style="margin:10px 0"></div><button id="klkPhoneSend" type="button">Enviar código SMS</button><label for="klkPhoneCode">Código recibido</label><input id="klkPhoneCode" inputmode="numeric" autocomplete="one-time-code" placeholder="6 dígitos"><button id="klkPhoneVerify" type="button" disabled>Verificar y vincular</button><p id="klkPhoneStatus" role="status" aria-live="polite"></p></div></details>
+<section id="settingsPanel" aria-label="Configuración de klk"><details id="klkPhoneSecurity" style="margin:14px 0;padding:14px;border:1px solid #b9c9c5;border-radius:16px"><summary style="font-weight:700;cursor:pointer">🪪 Mi identidad KLK · invitación QR</summary><p class="hint">Tu identidad y tus conversaciones se conservan en la cuenta con la que ya iniciaste sesión. Para invitar a alguien, utiliza un código o QR de KLK. No necesitas SMS.</p><button id="klkIdentityInvite" type="button">Crear mi invitación QR</button><hr><strong>Acceso con Google</strong><p class="hint">Vincula Google a esta cuenta sin cambiar tu identificador ni tus conversaciones.</p><button id="klkGoogleLink" type="button" class="secondary">Vincular Google</button><p id="klkGoogleLinkStatus" class="hint" role="status"></p><hr><label for="klkDeclaredPhone">Número de teléfono privado (opcional, sin verificar)</label><input id="klkDeclaredPhone" type="tel" autocomplete="tel" inputmode="tel" maxlength="25" placeholder="+18091234567"><p class="hint">No se usa para iniciar sesión, buscar contactos ni recuperar la cuenta. Solo tú puedes consultar este dato. No se envía SMS.</p><button id="klkSaveDeclaredPhone" type="button" class="secondary">Guardar número privado</button><button id="klkDeleteDeclaredPhone" type="button" class="secondary">Quitar número</button><p id="klkDeclaredPhoneStatus" class="hint" role="status"></p><p class="hint">Para recuperar el acceso, usa el correo y contraseña de tu cuenta actual. No cierres sesión hasta comprobar tu método de acceso.</p><div hidden aria-hidden="true"><p class="hint">Primero inicia sesión con tu cuenta actual. Verificaremos tu número sin crear otra cuenta ni cambiar tus conversaciones.</p><label for="klkPhoneNumber">Número internacional</label><input id="klkPhoneNumber" type="tel" inputmode="tel" autocomplete="tel" placeholder="+18091234567"><div id="klkPhoneRecaptcha" style="margin:10px 0"></div><button id="klkPhoneSend" type="button">Enviar código SMS</button><label for="klkPhoneCode">Código recibido</label><input id="klkPhoneCode" inputmode="numeric" autocomplete="one-time-code" placeholder="6 dígitos"><button id="klkPhoneVerify" type="button" disabled>Verificar y vincular</button><p id="klkPhoneStatus" role="status" aria-live="polite"></p></div></details>
  <div class="settingsHeader"><div><h2>Configuración</h2><p>Todo organizado para que encuentres rápido lo que necesitas.</p></div><button id="closeSettings" class="settingsClose" type="button" aria-label="Cerrar ajustes">×</button></div>
  <section id="klkDataPanel" class="card" hidden style="margin:12px 16px;padding:16px;border-radius:18px" aria-label="Panel privado de consumo de datos"><h3>📊 Control de datos · Desarrollador</h3><p class="hint">Estadísticas locales de este dispositivo, no el consumo total ni la cuota oficial de Supabase.</p><div style="display:grid;grid-template-columns:1fr 1fr;gap:12px"><p>Subidas confirmadas<br><strong id="klkDataUploads">0 MB</strong></p><p>Fotos descargadas<br><strong id="klkDataDownloads">0 MB</strong></p><p>Fotos desde caché<br><strong id="klkDataCacheHits">0</strong></p><p>Archivos subidos<br><strong id="klkDataFiles">0</strong></p></div><p id="klkDataPeriod" class="hint"></p>
 <div style="margin:14px 0;padding:14px;border:1px solid #b9ccc5;border-radius:14px">
@@ -2468,6 +2469,7 @@ $("authForm").addEventListener("submit", async event => {
  finally { setBusy(false); }
 });
 let invitationActivationInProgress = false;
+let klkGoogleBusy=false;
 const inviteParams = new URLSearchParams(window.location.search);
 const inviteFromUrl = inviteParams.get("invite") || new URLSearchParams((window.location.hash || "").replace(/^#/,"")).get("invite");
 const registrationLabels=["Validando invitación","Creando o recuperando cuenta","Confirmando correo","Activando perfil","Entrando a KLK"];
@@ -2552,6 +2554,92 @@ $("register").addEventListener("click", async () => {
   $("status").textContent = error.code === "auth/too-many-requests" ? "Firebase bloqueó temporalmente los intentos. Espera antes de volver a registrarte." : (error.message || "No se pudo completar el registro. Revisa el código e inténtalo de nuevo.");
  } finally { setBusy(false); }
 });
+
+ // Google OAuth is deliberately restricted to a supported standalone browser.
+ const klkNativeGoogleUnavailable=!!(window.Capacitor?.isNativePlatform?.())||/; wv\)/i.test(navigator.userAgent);
+ function klkGoogleProvider(){const provider=new firebase.auth.GoogleAuthProvider();provider.setCustomParameters({prompt:"select_account"});return provider;}
+ function klkGoogleMessage(error){return error?.code==="auth/operation-not-allowed"?"El acceso con Google aún no está habilitado en Firebase. Usa tu correo y contraseña.":error?.code==="auth/unauthorized-domain"?"Este dominio aún no está autorizado para Google. Usa tu correo y contraseña.":error?.code==="auth/account-exists-with-different-credential"||error?.code==="auth/credential-already-in-use"||error?.code==="auth/email-already-in-use"?"Este correo o Google ya corresponde a otra cuenta. Inicia sesión en tu cuenta KLK habitual; no se fusionarán cuentas automáticamente.":error?.code==="auth/popup-closed-by-user"?"Acceso cancelado.":error?.code==="auth/popup-blocked"?"Permite ventanas emergentes para KLK en tu navegador.":error?.message||"No se pudo continuar con Google.";}
+ async function klkValidateGoogleInvite(code){
+  if(!/^[A-Z0-9]{8,16}$/.test(code))throw Error("Necesitas una invitación válida para crear una cuenta nueva.");
+  const ref=db.collection("invitations").doc(code),snap=await ref.get({source:"server"});
+  if(!snap.exists||snap.data().redeemedBy||!snap.data().expiresAt||snap.data().expiresAt.toMillis()<=Date.now())throw Error("La invitación no está disponible.");
+  return ref;
+ }
+ $("klkGoogleLogin").addEventListener("click",async()=>{
+  if(klkNativeGoogleUnavailable){$("status").textContent="Google todavía requiere configuración nativa en la APK. Puedes usar el acceso por correo aquí o Google en Chrome.";return;}
+  if(klkGoogleBusy||$("register").disabled||!auth||!db)return;
+  if(auth.currentUser){$("status").textContent="Ya existe una sesión. Activa tu invitación pendiente o cierra sesión antes de elegir otra cuenta.";return;}
+  const code=$("invitationCode").value.trim().toUpperCase();
+  klkGoogleBusy=true;invitationActivationInProgress=true;setBusy(true);$("klkGoogleLogin").disabled=true;
+  let user=null,active=false;
+  try{
+   await authPersistenceReady;
+   const credential=await auth.signInWithPopup(klkGoogleProvider());user=credential.user;
+   if(!user||!user.emailVerified||!user.email||auth.currentUser?.uid!==user.uid)throw Error("Google no confirmó una cuenta válida.");
+   const profileRef=db.collection("users").doc(user.uid);
+   const profile=await profileRef.get({source:"server"});
+   if(!profile.exists){
+    const inviteRef=await klkValidateGoogleInvite(code);
+    await user.getIdToken(true);
+    await db.runTransaction(async tx=>{
+     const invitation=await tx.get(inviteRef),existing=await tx.get(profileRef);
+     if(auth.currentUser?.uid!==user.uid)throw Error("La sesión cambió.");
+     if(existing.exists)return;
+     if(!invitation.exists||invitation.data().redeemedBy||!invitation.data().expiresAt||invitation.data().expiresAt.toMillis()<=Date.now())throw Error("La invitación ya no está disponible.");
+     const name=String(user.displayName||user.email.split("@")[0]).trim().slice(0,100)||"Miembro";
+     tx.update(inviteRef,{redeemedBy:user.uid,redeemedAt:firebase.firestore.FieldValue.serverTimestamp()});
+     tx.set(profileRef,{uid:user.uid,email:user.email,displayName:name,inviteCode:code,invitedBy:invitation.data().createdBy,directoryVisible:true,updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
+    });
+   }
+   active=true;
+   sessionStorage.removeItem("klkPendingInvite");localStorage.removeItem("klkPendingInvite");
+   registrationStep(4,"Cuenta Google confirmada. Entrando a KLK…");
+   history.replaceState({},document.title,location.pathname);location.reload();
+  }catch(error){
+   if(!active&&user&&auth.currentUser?.uid===user.uid)await auth.signOut().catch(()=>{});
+   $("status").textContent=klkGoogleMessage(error);
+  }finally{invitationActivationInProgress=false;klkGoogleBusy=false;setBusy(false);$("klkGoogleLogin").disabled=false;}
+ });
+ $("klkGoogleLink").addEventListener("click",async()=>{
+  const status=$("klkGoogleLinkStatus"),user=auth?.currentUser;
+  if(klkNativeGoogleUnavailable){status.textContent="Vinculación con Google disponible desde Chrome; la APK requiere configuración nativa.";return;}
+  if(!user||klkGoogleBusy)return;
+  if(user.providerData.some(p=>p.providerId==="google.com")){status.textContent="Google ya está vinculado a esta cuenta.";return;}
+  klkGoogleBusy=true;$("klkGoogleLink").disabled=true;
+  try{
+   const profile=await db.collection("users").doc(user.uid).get({source:"server"});
+   if(!profile.exists||auth.currentUser?.uid!==user.uid)throw Error("Activa tu perfil KLK primero.");
+   const result=await user.linkWithPopup(klkGoogleProvider());
+   if(result.user.uid!==user.uid)throw Error("La identidad de la cuenta cambió.");
+   status.textContent="Google vinculado. Tu cuenta y conversaciones se conservan.";
+  }catch(error){status.textContent=klkGoogleMessage(error);}
+  finally{klkGoogleBusy=false;$("klkGoogleLink").disabled=false;}
+ });
+ if(klkNativeGoogleUnavailable)$("klkGoogleHint").textContent="La APK aún no admite acceso nativo con Google. Usa correo y contraseña o abre KLK en Chrome.";
+ function klkPhonePrivateRef(uid){return db.collection("users").doc(uid).collection("privateData").doc("declaredPhone");}
+ async function klkReadDeclaredPhone(){
+  const user=auth?.currentUser,input=$("klkDeclaredPhone"),status=$("klkDeclaredPhoneStatus");
+  input.value="";status.textContent="";if(!user)return;
+  try{const snap=await klkPhonePrivateRef(user.uid).get({source:"server"});if(auth.currentUser?.uid===user.uid)input.value=snap.exists?snap.data().number:"";}
+  catch(error){if(auth.currentUser?.uid===user.uid)status.textContent="No se pudo consultar el número privado.";}
+ }
+ $("klkPhoneSecurity").addEventListener("toggle",()=>{if($("klkPhoneSecurity").open)void klkReadDeclaredPhone();});
+ $("klkSaveDeclaredPhone").addEventListener("click",async()=>{
+  const user=auth?.currentUser,status=$("klkDeclaredPhoneStatus"),input=$("klkDeclaredPhone"),number=input.value.replace(/[\s().-]/g,"");
+  if(!user)return;
+  if(!/^\+[1-9]\d{7,14}$/.test(number)){status.textContent="Escribe el número internacional, por ejemplo +18091234567.";return;}
+  $("klkSaveDeclaredPhone").disabled=true;
+  try{await klkPhonePrivateRef(user.uid).set({number,updatedAt:firebase.firestore.FieldValue.serverTimestamp()});if(auth.currentUser?.uid===user.uid){input.value=number;status.textContent="Guardado como número privado sin verificar.";}}
+  catch(error){if(auth.currentUser?.uid===user.uid)status.textContent="No se pudo guardar. Comprueba la conexión y que las reglas estén publicadas.";}
+  finally{$("klkSaveDeclaredPhone").disabled=false;}
+ });
+ $("klkDeleteDeclaredPhone").addEventListener("click",async()=>{
+  const user=auth?.currentUser;if(!user)return;
+  try{await klkPhonePrivateRef(user.uid).delete();if(auth.currentUser?.uid===user.uid){$("klkDeclaredPhone").value="";$("klkDeclaredPhoneStatus").textContent="Número eliminado.";}}
+  catch(error){if(auth.currentUser?.uid===user.uid)$("klkDeclaredPhoneStatus").textContent="No se pudo quitar el número.";}
+ });
+ auth?.onAuthStateChanged(()=>{$("klkDeclaredPhone").value="";$("klkDeclaredPhoneStatus").textContent="";$("klkGoogleLinkStatus").textContent="";});
+
 let klkInviteVerificationBusy = false;
 async function klkAutoActivateVerifiedInvite(user) {
  if (!user || invitationActivationInProgress || klkInviteVerificationBusy) return false;
@@ -2737,7 +2825,7 @@ auth && auth.onAuthStateChanged(async user => {
     return;
    }
    if(auth.currentUser?.uid===user.uid)window.klkShareProfileReady=user.uid;
-    await profileRef.set({uid:user.uid,email:user.email || "",displayName:user.displayName || (user.email || "Miembro").split("@")[0],updatedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true}); const privateProfile=(await profileRef.get()).data()||{};
+    await profileRef.set({uid:user.uid,email:user.email || "",displayName:profileSnapshot.data().displayName || user.displayName || (user.email || "Miembro").split("@")[0],updatedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true}); const privateProfile=(await profileRef.get()).data()||{};
  const publicProfile={uid:user.uid,displayName:((privateProfile.displayName||user.displayName||(user.email||"").split("@")[0]||"").trim().length>=2?(privateProfile.displayName||user.displayName||(user.email||"").split("@")[0]).trim():"Miembro"),about:privateProfile.about||"",mood:privateProfile.mood||"",directoryVisible:privateProfile.directoryVisible!==false,updatedAt:firebase.firestore.FieldValue.serverTimestamp()};
  if(privateProfile.photoPath)publicProfile.photoPath=privateProfile.photoPath;
  await db.collection("publicProfiles").doc(user.uid).set(publicProfile,{merge:true});
