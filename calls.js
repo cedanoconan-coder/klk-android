@@ -576,9 +576,23 @@
  }
  // Mirror toggle intentionally hidden; both call views stay mirrored.
  function klkResetVideoLayout(){const stage=$("callVideoStage");if(stage)stage.classList.remove("klkCallSwapped")}
+ // Unlock audio inside the original tap, before camera permission and network awaits.
  let klkRingContext=null,klkRingInterval=null;
- function klkStopOutgoingRing(){if(klkRingInterval){clearInterval(klkRingInterval);klkRingInterval=null}if(klkRingContext){klkRingContext.close().catch(()=>{});klkRingContext=null}}
- function klkStartOutgoingRing(){klkStopOutgoingRing();try{const AudioCtx=window.AudioContext||window.webkitAudioContext;if(!AudioCtx)return;klkRingContext=new AudioCtx();const play=()=>{if(!klkRingContext||klkRingContext.state!=="running")return;const t=klkRingContext.currentTime;for(const offset of [0,.28]){const osc=klkRingContext.createOscillator(),gain=klkRingContext.createGain();osc.type="sine";osc.frequency.value=440;gain.gain.setValueAtTime(0,t+offset);gain.gain.linearRampToValueAtTime(.055,t+offset+.025);gain.gain.setValueAtTime(.055,t+offset+.18);gain.gain.linearRampToValueAtTime(0,t+offset+.24);osc.connect(gain);gain.connect(klkRingContext.destination);osc.start(t+offset);osc.stop(t+offset+.25)}};klkRingContext.resume().then(play).catch(()=>{});klkRingInterval=setInterval(play,3000)}catch(e){console.warn("Tono de llamada saliente no disponible",e)}}
+ function klkPrepareOutgoingRing(){
+  klkStopOutgoingRing();
+  try{const AudioCtx=window.AudioContext||window.webkitAudioContext;if(!AudioCtx)return;const context=new AudioCtx();klkRingContext=context;void context.resume().catch(()=>{});}catch(e){console.warn("Audio de llamada no disponible",e)}
+ }
+ function klkStopOutgoingRing(){if(klkRingInterval!==null){clearInterval(klkRingInterval);klkRingInterval=null;}const context=klkRingContext;klkRingContext=null;if(context&&context.state!=="closed")void context.close().catch(()=>{});}
+ function klkStartOutgoingRing(){
+  if(!klkRingContext||klkRingInterval!==null||ending||callRole!=="caller")return;
+  const context=klkRingContext;
+  const play=()=>{if(klkRingContext!==context||context.state!=="running"||ending||callRole!=="caller"||(callState&&callState!=="ringing"))return;try{
+   const t=context.currentTime;for(const offset of [0,.42]){const osc=context.createOscillator(),gain=context.createGain();osc.type="sine";osc.frequency.value=440;gain.gain.setValueAtTime(0,t+offset);gain.gain.linearRampToValueAtTime(.18,t+offset+.035);gain.gain.setValueAtTime(.18,t+offset+.27);gain.gain.linearRampToValueAtTime(0,t+offset+.34);osc.connect(gain);gain.connect(context.destination);osc.onended=()=>{osc.disconnect();gain.disconnect();};osc.start(t+offset);osc.stop(t+offset+.35);}
+  }catch(e){console.warn("Tono de espera no disponible",e)}};
+  klkRingInterval=setInterval(play,2800);
+  if(context.state==="running")play();else void context.resume().then(play).catch(()=>{});
+ }
+
  function klkSetIncomingSwipe(visible){
   const panel=$("klkIncomingSwipe"),handle=$("klkSwipeHandle");
   if(panel)panel.hidden=!visible;
@@ -864,6 +878,7 @@
   if(callRef||callStarting||window.klkGroupCallActive){setStatus("Ya tienes una llamada en curso o preparándose.");return;}
   if(!window.auth||!window.auth.currentUser||!isCallContactAccepted(uid)){setStatus("Solo puedes llamar a miembros visibles en el directorio de klk.");return;}
   callStarting=true;
+  klkPrepareOutgoingRing();
   try{
    callMode=mode;callRole="caller";klkPeerUid=uid;showOverlay(name,mode==="video"?"Solicitando cámara y micrófono...":"Solicitando micrófono...");
    const requestedStream=await getLocalMedia(mode);if(!callStarting){requestedStream.getTracks().forEach(track=>track.stop());return;}localStream=requestedStream;createPeer();
@@ -880,7 +895,7 @@
    $("callStatus").textContent=mode==="video"?"Videollamada · Llamando...":"Llamada de voz · Llamando...";klkStartOutgoingRing();
    $("endCall").hidden=false;watchCallDocument();watchRemoteCandidates();
    ringTimeout=window.setTimeout(()=>{if(callRef&&callRole==="caller"&&(callState==="ringing"||!callState)){ $("callStatus").textContent="No hubo respuesta.";endCall();}},45000);
-  }catch(error){console.error("No se pudo iniciar la llamada:",error);$("callStatus").textContent=permissionMessage(error);setTimeoutSafeCleanup();}
+  }catch(error){klkStopOutgoingRing();console.error("No se pudo iniciar la llamada:",error);$("callStatus").textContent=permissionMessage(error);setTimeoutSafeCleanup();}
   finally{callStarting=false;}
  }
  function permissionMessage(error){
@@ -920,7 +935,7 @@
   cleanup();
  }
  async function endCall(){
-  if(ending)return;ending=true;
+  if(ending)return;ending=true;klkStopOutgoingRing();
   const ref=callRef;
   try{if(ref)await ref.update({status:"ended",endedAt:firebase.firestore.FieldValue.serverTimestamp(),updatedAt:firebase.firestore.FieldValue.serverTimestamp()});}
   catch(error){console.warn("No se pudo actualizar el estado de la llamada:",error);}
