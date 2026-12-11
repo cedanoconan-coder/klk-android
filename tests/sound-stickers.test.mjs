@@ -50,3 +50,23 @@ test("sound sticker restores its media after a cached chat is detached and reope
  assert.equal(sticker.children.length,2);assert.equal(urls.length,4);
  sticker.onclick({stopPropagation(){}});assert.equal(audios[1].paused,false);
 });
+
+test("sticker studio initializes and opens an existing GIF in real Chromium",async()=>{
+ const {mkdtemp,writeFile,rm}=await import("node:fs/promises");
+ const {tmpdir}=await import("node:os");
+ const {join}=await import("node:path");
+ const {pathToFileURL}=await import("node:url");
+ const {spawnSync}=await import("node:child_process");
+ const chrome=[process.env.KLK_CHROME,"google-chrome","chromium","chromium-browser"].filter(Boolean).find(bin=>spawnSync(bin,["--version"],{encoding:"utf8"}).status===0);
+ assert.ok(chrome,"Chromium is required for the sticker studio integration test");
+ const dir=await mkdtemp(join(tmpdir(),"klk-studio-test-"));
+ try{
+  const file=join(dir,"test.html");
+  const sources=["klk-sound-stickers.js","sticker-studio.js"].map(name=>readFileSync(new URL("../"+name,import.meta.url),"utf8"));
+  const fixture='<!doctype html><meta charset="utf-8"><div id="stickersPanel"><div class="stickerContentArea"></div></div><output id="result">PENDING</output><script>window.klkStickerScope=()=>({uid:"owner",chat:"chat"});window.addEventListener("error",e=>document.getElementById("result").textContent="ERROR "+e.message);</script>'+sources.map(s=>"<script>"+s+"</"+"script>").join("")+'<script>(async()=>{try{const check=(ok,message)=>{if(!ok)throw Error(message)};check(typeof window.klkOpenStickerEditor==="function","editor entry point missing");check(document.querySelector("#klkStudio .klkSoundEditor [data-record]"),"audio controls missing");document.querySelector(".stickerContentArea button").click();check(document.querySelector("#klkStudio").classList.contains("open"),"create failed");document.getElementById("klkClose").click();const gif=new Blob([Uint8Array.from(atob("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"),c=>c.charCodeAt(0))],{type:"image/gif"});await window.klkOpenStickerEditor(gif,window.klkStickerScope());check(document.querySelector("#klkStudio").classList.contains("open"),"edit failed");check(document.getElementById("klkStickerNotice").textContent.includes("listo"),"GIF not ready");document.getElementById("result").textContent="KLK_STUDIO_PASS";}catch(e){document.getElementById("result").textContent="FAIL "+e.message}})();</script>';
+  await writeFile(file,fixture);
+  const result=spawnSync(chrome,["--headless","--no-sandbox","--disable-dev-shm-usage","--no-first-run","--user-data-dir="+join(dir,"profile"),"--virtual-time-budget=10000","--dump-dom",pathToFileURL(file).href],{encoding:"utf8",timeout:45000,maxBuffer:4*1024*1024});
+  assert.equal(result.status,0,result.error?.message||result.stderr);
+  assert.match(result.stdout,/<output id="result">KLK_STUDIO_PASS<\/output>/,result.stdout.match(/<output id="result">[^<]*/)?.[0]||"No browser result");
+ }finally{await rm(dir,{recursive:true,force:true,maxRetries:3,retryDelay:200});}
+});
