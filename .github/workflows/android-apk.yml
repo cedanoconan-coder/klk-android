@@ -71,8 +71,10 @@ jobs:
           # Matrix Rust Crypto carga este binario en tiempo de ejecución para abrir el almacén E2EE.
           cp ./*.wasm www/
           if [ -d assets ]; then cp -R assets www/; fi
-          mkdir -p www/e2ee-prototype
-          cp -R e2ee-prototype/. www/e2ee-prototype/
+          # Solo el runtime E2EE de producción; no incluir el prototipo ni su copia del motor.
+          rm -rf www/e2ee-prototype
+          test -s www/e2ee-crypto-wasm-index.js
+          test -s www/e2ee-crypto-wasm-bindings.js
           # Evitar generar una APK incompleta si falta un recurso esencial.
           test -s www/group-calls.js
           test -s www/chat-camera.js
