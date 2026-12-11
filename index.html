@@ -4163,7 +4163,7 @@ function klkCreateFileCard(data,url){
 function klkIsStickerMedia(data){
  const mime=String(data?.mimeType||data?.type||"").toLowerCase();
  const name=String(data?.fileName||data?.name||"");
- return /^image\/(?:png|jpeg|webp|gif)$/.test(mime)&&(data?.isSticker===true||mime==="image/gif"||/^(?:sticker(?:[-_. ]|$)|stk[-_. ]|wa[-_]?sticker)/i.test(name));
+ return mime==="application/vnd.klk.sound-sticker"||/^image\/(?:png|jpeg|webp|gif)$/.test(mime)&&(data?.isSticker===true||mime==="image/gif"||/^(?:sticker(?:[-_. ]|$)|stk[-_. ]|wa[-_]?sticker)/i.test(name));
 }
 async function klkIsAnimatedWebp(blob){
  if(!blob||blob.type!=="image/webp"||blob.size<21)return false;
@@ -4173,7 +4173,8 @@ async function klkIsAnimatedWebp(blob){
 function klkShowPendingMedia(id,conversationId,uid,file,type,duration,isSticker=false){
  if(!["audio","image","file"].includes(type))return null;
  const url=URL.createObjectURL(file),node=document.createElement("div");node.className="msg mine";node.dataset.localPendingMessage="true";
- if(type==="file"&&file.type.startsWith("video/")){node.classList.add("photoMessage","klkCleanVideoMessage");node.appendChild(window.klkCreateChatVideo(url));}
+ if(file.type==="application/vnd.klk.sound-sticker"&&window.klkSoundStickers){node.classList.add("stickerMedia");node.appendChild(window.klkSoundStickers.render(file));}
+ else if(type==="file"&&file.type.startsWith("video/")){node.classList.add("photoMessage","klkCleanVideoMessage");node.appendChild(window.klkCreateChatVideo(url));}
  else if(type==="file"&&!isSticker){node.classList.add("klkFileMessage");node.appendChild(klkCreateFileCard({fileName:file.name,mimeType:file.type,size:file.size},null));}
  else if(type==="audio")node.appendChild(klkCreateVoicePlayer(url,uid,conversationId,duration,file.name));
  else{
@@ -4428,8 +4429,10 @@ function loadMessages(retryAttempt=0) {
     const placeholder = document.createElement("p"); placeholder.textContent = item.classList.contains("photoMessage")?"":"Cargando archivo..."; item.appendChild(placeholder); renderedMessages.appendChild(item);
     try {
      const mediaConversationId = data.storagePath && data.storagePath.startsWith("dm/") ? (data.conversationId || activeConversationId) : null;
-      const isPhoto = isStickerMedia||(data.type === "image" && !(data.mimeType||"").startsWith("video/"));
-      if(isPhoto){
+      const isSound=data.mimeType==="application/vnd.klk.sound-sticker";
+      const isPhoto = !isSound&&(isStickerMedia||(data.type === "image" && !(data.mimeType||"").startsWith("video/")));
+      if(isSound&&data.localMediaUrl&&window.klkSoundStickers){placeholder.remove();item.appendChild(window.klkSoundStickers.render(data.localMediaUrl));}
+      else if(isPhoto){
        placeholder.remove();
        const img=document.createElement("img");img.alt=isStickerMedia?"Sticker compartido":"Foto compartida";img.loading="lazy";img.decoding="async";if(isStickerMedia)img.className="messageStickerImage";else{img.style.minHeight="80px";img.style.setProperty("margin-top","0","important");}item.appendChild(img);
        const photoPath=data.storagePath,legacyUrl=data.mediaUrl,localMediaUrl=data.localMediaUrl,conversationAtRender=activeConversationId;
@@ -4901,7 +4904,7 @@ let activeStickerMode="sticker",activeStickerCategory="recent",activeStickerPack
  favoriteGrid.className="stickersGrid klkFavoriteGrid";favoriteGrid.hidden=true;
  favoriteGrid.setAttribute("aria-label","Stickers favoritos");stickerItemsGrid.after(favoriteGrid);
  let favoriteItems=[],favoriteOwner="",favoriteEpoch=0,favoriteDbPromise=null,favoriteUrls=[],favoriteSaving=false;
- const favoriteMime=/^image\/(png|jpeg|webp|gif)$/i;
+ const favoriteMime=/^(?:image\/(png|jpeg|webp|gif)|application\/vnd\.klk\.sound-sticker)$/i;
  const favoriteStyle=document.createElement("style");
  favoriteStyle.textContent="#stickersPanel .klkFavoriteGrid[hidden]{display:none!important}#stickersPanel .klkFavoriteCard{position:relative;min-width:0;padding:0 0 26px}#stickersPanel .klkFavoriteRemove{position:absolute;bottom:0;right:2px;width:32px;height:28px;margin:0;padding:0;color:#743bb0;background:#f1e4fc;border-radius:10px;font-size:19px;line-height:1}#stickersPanel .klkFavoriteCard img{width:100%;height:auto;aspect-ratio:1;object-fit:contain}#stickersPanel [data-sticker-category=favorites].active{background:#f1e4fc;color:#743bb0}.klkMessageSelectionBar:has([data-action=favorite]:not([hidden])){flex-wrap:wrap}.klkMessageSelectionBar [data-action=favorite]{background:#eee0fc;color:#62299a}.klkMessageSelectionBar [data-action=favorite][hidden]{display:none!important}";
  document.head.append(favoriteStyle);
@@ -4945,9 +4948,13 @@ let activeStickerMode="sticker",activeStickerCategory="recent",activeStickerPack
   const uid=auth?.currentUser?.uid||"",epoch=++favoriteEpoch;
   if(favoriteOwner!==uid){favoriteOwner=uid;favoriteItems=[];renderFavoriteGrid("");}
   if(!uid)return;
-  try{const entries=await readFavoriteItems(uid);if(epoch!==favoriteEpoch||!favoriteSession(uid))return;favoriteItems=entries;if(activeStickerCategory==="favorites")updateStickerPicker();}
+  try{const entries=await readFavoriteItems(uid);if(epoch!==favoriteEpoch||!favoriteSession(uid))return;favoriteItems=entries.filter(x=>!x.soundPack);if(activeStickerCategory==="favorites")updateStickerPicker();}
   catch(error){if(epoch===favoriteEpoch&&activeStickerCategory==="favorites")$("chatStatus").textContent="No se pudieron abrir los favoritos.";}
  }
+ window.klkStickerScope=()=>({uid:auth?.currentUser?.uid||"",chat:activeConversationId||""});
+ window.klkSoundPackList=async name=>{const uid=auth?.currentUser?.uid;if(!uid)return [];const items=await readFavoriteItems(uid);return favoriteSession(uid)?items.filter(x=>x.soundPack===name):[];};
+ window.klkSoundPackSave=async(name,blob,scope)=>{if(!favoriteSession(scope?.uid,scope?.chat)||!scope.chat)throw Error("La sesión o el chat cambió.");await window.klkSoundStickers.unpack(blob);const digest=await crypto.subtle.digest("SHA-256",await blob.arrayBuffer());if(!favoriteSession(scope.uid,scope.chat))throw Error("La sesión cambió.");await writeFavorite(scope.uid,{key:"pack:"+name+":"+Array.from(new Uint8Array(digest),x=>x.toString(16).padStart(2,"0")).join(""),soundPack:name,blob});};
+ window.klkSoundPackRemove=async(entry,scope)=>{if(!favoriteSession(scope?.uid,scope?.chat)||!entry.soundPack)throw Error("La sesión cambió.");await writeFavorite(scope.uid,entry,true);};
  function favoriteDescriptor(record){
   const d=record?.data;
   if(!d||record.conversationId!==activeConversationId||d.expiresAt||d.viewOnce||d.viewOnceOpenedAt)return null;
@@ -4955,6 +4962,8 @@ let activeStickerMode="sticker",activeStickerCategory="recent",activeStickerPack
   if((d.type==="image"||d.type==="file")&&klkIsStickerMedia(d)&&favoriteMime.test(d.mimeType||"")&&typeof d.localMediaUrl==="string"&&d.localMediaUrl.startsWith("blob:"))return {url:d.localMediaUrl};
   return null;
  }
+ window.klkCanEditSticker=record=>!!favoriteDescriptor(record)?.url;
+ window.klkEditMessageSticker=async record=>{const desc=favoriteDescriptor(record),scope=window.klkStickerScope();if(!desc?.url||!scope.uid||!scope.chat||!window.klkOpenStickerEditor)return false;try{const response=await fetch(desc.url);if(!response.ok)throw Error("No se pudo abrir el sticker.");const blob=await response.blob();if(!favoriteSession(scope.uid,scope.chat))return false;await window.klkOpenStickerEditor(blob,scope);return favoriteSession(scope.uid,scope.chat);}catch(e){if(favoriteSession(scope.uid,scope.chat))$("chatStatus").textContent=e.message||"No se pudo editar el sticker.";return false;}};
  window.klkFavoriteActionLabel=record=>{
   const desc=favoriteDescriptor(record);if(!desc)return "";
   return desc.key&&favoriteOwner===auth?.currentUser?.uid&&favoriteItems.some(x=>x.key===desc.key)?"Quitar de favoritos":"Añadir a favoritos";
@@ -5001,10 +5010,10 @@ let activeStickerMode="sticker",activeStickerCategory="recent",activeStickerPack
    if(original){button=original.cloneNode(true);button.hidden=false;button.disabled=false;}
    else{
     button=document.createElement("button");button.type="button";button.className="stickerChoice";button.setAttribute("aria-label",label);
-    const img=document.createElement("img"),url=URL.createObjectURL(entry.blob);favoriteUrls.push(url);img.src=url;img.alt=label;button.append(img);
+    if(entry.blob.type==="application/vnd.klk.sound-sticker"&&window.klkSoundStickers){button.append(window.klkSoundStickers.render(entry.blob,true));}else{const img=document.createElement("img"),url=URL.createObjectURL(entry.blob);favoriteUrls.push(url);img.src=url;img.alt=label;button.append(img);}
     button.onclick=async event=>{event.stopPropagation();const conversationId=activeConversationId;if(!conversationId||!favoriteSession(uid,conversationId)||sending||button.disabled)return;button.disabled=true;try{
       const ext=entry.blob.type.split("/")[1].replace("jpeg","jpg");
-      await uploadMedia(new File([entry.blob],"sticker-klk."+ext,{type:entry.blob.type}),"image",null,{isSticker:true});
+      const sound=entry.blob.type==="application/vnd.klk.sound-sticker";await uploadMedia(new File([entry.blob],sound?"sticker-klk-sound.klks":"sticker-klk."+ext,{type:entry.blob.type}),sound?"file":"image",null,{isSticker:true});
       if(favoriteSession(uid,conversationId))closeStickersPanel();
      }catch(error){if(favoriteSession(uid,conversationId))$("chatStatus").textContent=error.message||"No se pudo enviar el sticker.";}finally{button.disabled=false;}};
    }
@@ -6829,13 +6838,14 @@ async function klkForwardEncrypted(items,status,onSuccess,options={}){
  const count=bar.querySelector(".klkMessageSelectionCount");
  const replyButton=document.createElement("button");replyButton.type="button";replyButton.textContent="↩ Responder";replyButton.dataset.action="reply";replyButton.setAttribute("aria-label","Responder al mensaje seleccionado");bar.insertBefore(replyButton,bar.querySelector('[data-action="copy"]'));
  const favoriteButton=document.createElement("button");favoriteButton.type="button";favoriteButton.dataset.action="favorite";favoriteButton.hidden=true;bar.insertBefore(favoriteButton,bar.querySelector('[data-action="cancel"]'));
+ const editStickerButton=document.createElement("button");editStickerButton.type="button";editStickerButton.dataset.action="edit-sticker";editStickerButton.textContent="♪ Editar sticker";editStickerButton.hidden=true;bar.insertBefore(editStickerButton,favoriteButton);
  const selected=new Set();
  let pressTimer=null,pressStart=null,suppressClickUntil=0;
  const messageNode=id=>[...box.querySelectorAll(".msg[data-message-id]")].find(el=>el.dataset.messageId===id);
  function refresh(){
   bar.hidden=selected.size===0;
   replyButton.disabled=selected.size!==1;
-  const favoriteLabel=selected.size===1?window.klkFavoriteActionLabel?.(records().get([...selected][0])):"";favoriteButton.hidden=!favoriteLabel;favoriteButton.textContent=favoriteLabel?"★ "+favoriteLabel:"";
+  const favoriteLabel=selected.size===1?window.klkFavoriteActionLabel?.(records().get([...selected][0])):"";favoriteButton.hidden=!favoriteLabel;favoriteButton.textContent=favoriteLabel?"★ "+favoriteLabel:"";editStickerButton.hidden=!(selected.size===1&&window.klkCanEditSticker?.(records().get([...selected][0])));
   replyButton.title=selected.size===1?"Responder al mensaje seleccionado":"Selecciona un solo mensaje para responder";
   count.textContent=selected.size+" seleccionado"+(selected.size===1?"":"s");
   box.querySelectorAll(".msg[data-message-id]").forEach(el=>{
@@ -6940,6 +6950,7 @@ async function klkForwardEncrypted(items,status,onSuccess,options={}){
   const button=event.target.closest("button[data-action]");if(!button)return;
   const action=button.dataset.action;
   if(action==="reply"){const items=ordered();if(items.length===1&&window.klkSetReply){window.klkSetReply(items[0]);cancel();document.getElementById("chatStatus").textContent="Respondiendo al mensaje seleccionado.";}else document.getElementById("chatStatus").textContent="Selecciona un solo mensaje para responder.";}
+  else if(action==="edit-sticker"){const items=ordered();if(items.length===1&&window.klkEditMessageSticker){button.disabled=true;void window.klkEditMessageSticker(items[0]).then(ok=>{if(ok)cancel();}).finally(()=>{button.disabled=false;});}}
   else if(action==="favorite"){const items=ordered();if(items.length===1&&window.klkToggleMessageFavorite){button.disabled=true;void window.klkToggleMessageFavorite(items[0]).then(ok=>{if(ok)cancel();}).finally(()=>{button.disabled=false;});}}
   else if(action==="cancel")cancel();
   else if(action==="copy")copySelected();
@@ -7870,7 +7881,7 @@ html body #chat.room-open .chatTop .muted,html body #chat.room-open .chatTop .kl
 <style>.klkQuotedMessage{cursor:pointer}.klk-reply-highlight{outline:2px solid #9854c9;outline-offset:3px;transition:outline .2s}</style>
 <style>#callsPanel .klk-group-join-slot{position:static!important;margin:12px 0 18px;z-index:auto}#callsPanel .klk-group-join-slot button{position:static!important;inset:auto!important;transform:none!important;max-width:100%;box-shadow:0 3px 12px #0002}#homeView:not([data-klk-tab="calls"]) .klk-group-join-slot{display:none!important}</style>
 <script>(()=>{const calls=document.getElementById('callsPanel');if(!calls)return;const slot=document.createElement('div');slot.className='klk-group-join-slot';slot.hidden=true;(calls.querySelector('.klkCallsHeading')||calls).insertAdjacentElement('afterend',slot);function relocate(){for(const el of document.querySelectorAll('button,[role="button"]')){if(slot.contains(el)||el.closest('#callsPanel'))continue;const label=(el.textContent||'').replace(/\s+/g,' ').trim().toLowerCase();if(!label.includes('unirse a video grupal'))continue;slot.appendChild(el);slot.hidden=false;}}relocate();new MutationObserver(relocate).observe(document.body,{childList:true,subtree:true});})();</script>
-<script>window.klkSendCustomSticker=(file,type)=>uploadMedia(file,type,null,{isSticker:true});</script><script src="./sticker-studio.js?v=3"></script>
+<script>window.klkSendCustomSticker=(file,type)=>uploadMedia(file,type,null,{isSticker:true});</script><script src="./klk-sound-stickers.js?v=2"></script><script src="./sticker-studio.js?v=5"></script>
 <link rel="stylesheet" href="./ui-cleanup-v432.css?v=432">
 <link rel="stylesheet" href="./status-photo-editor-v433.css?v=433">
 <link rel="stylesheet" href="./status-preview-design.css?v=442">
