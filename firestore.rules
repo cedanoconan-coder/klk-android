@@ -94,35 +94,93 @@ service cloud.firestore {
         && (!request.resource.data.keys().hasAny(['mood']) || (request.resource.data.mood is string && request.resource.data.mood.size() <= 40))
         && (!request.resource.data.keys().hasAny(['directoryVisible']) || request.resource.data.directoryVisible is bool);
     }
+    function invitationAvailable(data) {
+      return !data.get('revoked', false)
+        && ((data.keys().hasAny(['maxUses']) && (data.maxUses == 0 || data.uses < data.maxUses))
+          || (!data.keys().hasAny(['maxUses']) && data.redeemedBy == null && data.expiresAt > request.time));
+    }
+    function invitationOwner(data) {
+      return authenticated() && request.auth.uid == data.createdBy;
+    }
     function validInvitationForProfile() {
-      return request.resource.data.inviteCode is string
-        && existsAfter(/databases/$(database)/documents/invitations/$(request.resource.data.inviteCode))
-        && getAfter(/databases/$(database)/documents/invitations/$(request.resource.data.inviteCode)).data.redeemedBy == request.auth.uid;
+      let code = request.resource.data.inviteCode;
+      let path = /databases/$(database)/documents/invitations/$(code);
+      return code is string && exists(path) && existsAfter(path)
+        && request.resource.data.invitedBy == get(path).data.createdBy
+        && invitationAvailable(get(path).data)
+        && ((get(path).data.keys().hasAny(['maxUses'])
+          && getAfter(path).data.uses == get(path).data.uses + 1
+          && existsAfter(/databases/$(database)/documents/invitations/$(code)/registrations/$(request.auth.uid)))
+          || (!get(path).data.keys().hasAny(['maxUses'])
+            && getAfter(path).data.redeemedBy == request.auth.uid));
     }
 
     match /invitations/{code} {
-      // Solo se permite consultar un código concreto; no se puede listar invitaciones.
-      allow get: if resource.data.redeemedBy == null;
-      allow list: if false;
-      allow create: if signedIn()
-        && request.resource.data.keys().hasOnly(['createdBy','createdAt','expiresAt','redeemedBy','redeemedAt'])
-        && request.resource.data.keys().hasAll(['createdBy','createdAt','expiresAt','redeemedBy','redeemedAt'])
+      function permanent() { return resource.data.keys().hasAny(['maxUses']); }
+      function newPermanent() {
+        return request.resource.data.keys().hasOnly(['createdBy','createdAt','maxUses','uses','revoked'])
+          && request.resource.data.keys().hasAll(['createdBy','createdAt','maxUses','uses','revoked'])
+          && request.resource.data.maxUses is int
+          && ((request.resource.data.maxUses >= 1 && request.resource.data.maxUses <= 1000)
+            || (request.resource.data.maxUses == 0 && request.auth.uid == 'BMJ63X7P9oSvv9NuxtNogZ20FIH2'))
+          && request.resource.data.uses == 0 && request.resource.data.revoked == false;
+      }
+      function newLegacy() {
+        return request.resource.data.keys().hasOnly(['createdBy','createdAt','expiresAt','redeemedBy','redeemedAt'])
+          && request.resource.data.keys().hasAll(['createdBy','createdAt','expiresAt','redeemedBy','redeemedAt'])
+          && request.resource.data.expiresAt is timestamp
+          && request.resource.data.expiresAt > request.time
+          && request.resource.data.expiresAt <= request.time + duration.value(8, 'd')
+          && request.resource.data.redeemedBy == null && request.resource.data.redeemedAt == null;
+      }
+      function newRegistrant() {
+        let profile = /databases/$(database)/documents/users/$(request.auth.uid);
+        return authenticated() && request.auth.token.get('email_verified', false) == true
+          && !exists(profile) && existsAfter(profile)
+          && getAfter(profile).data.inviteCode == code
+          && getAfter(profile).data.invitedBy == resource.data.createdBy;
+      }
+      // Public lookup by exact secret code; only the creator may list their invitations.
+      allow get: if invitationOwner(resource.data) || invitationAvailable(resource.data);
+      allow list: if invitationOwner(resource.data);
+      allow create: if signedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && code.matches('[A-Z0-9]{8,16}')
         && request.resource.data.createdBy == request.auth.uid
         && request.resource.data.createdAt == request.time
-        && request.resource.data.expiresAt is timestamp
-        && request.resource.data.expiresAt > request.time
-        && request.resource.data.expiresAt <= request.time + duration.value(8, 'd')
-        && request.resource.data.redeemedBy == null
-        && request.resource.data.redeemedAt == null;
-      allow update: if authenticated()
-        && (!googleSession() || (request.auth.token.get('email_verified', false) == true
-          && existsAfter(/databases/$(database)/documents/users/$(request.auth.uid))))
-        && resource.data.redeemedBy == null
-        && resource.data.expiresAt > request.time
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['redeemedBy','redeemedAt'])
-        && request.resource.data.redeemedBy == request.auth.uid
-        && request.resource.data.redeemedAt == request.time;
+        && (newPermanent() || newLegacy());
+      allow update: if (invitationOwner(resource.data)
+          && !resource.data.get('revoked', false)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['revoked'])
+          && request.resource.data.revoked == true)
+        || (authenticated() && invitationAvailable(resource.data) && newRegistrant()
+          && ((permanent()
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['uses'])
+            && request.resource.data.uses == resource.data.uses + 1
+            && existsAfter(/databases/$(database)/documents/invitations/$(code)/registrations/$(request.auth.uid)))
+          || (!permanent()
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['redeemedBy','redeemedAt'])
+            && request.resource.data.redeemedBy == request.auth.uid
+            && request.resource.data.redeemedAt == request.time)));
       allow delete: if false;
+
+      match /registrations/{uid} {
+        function invitePath() { return /databases/$(database)/documents/invitations/$(code); }
+        function profilePath() { return /databases/$(database)/documents/users/$(uid); }
+        allow get, list: if invitationOwner(get(invitePath()).data);
+        allow create: if authenticated() && request.auth.uid == uid
+          && request.auth.token.get('email_verified', false) == true
+          && !exists(profilePath()) && existsAfter(profilePath())
+          && getAfter(profilePath()).data.inviteCode == code
+          && getAfter(profilePath()).data.invitedBy == get(invitePath()).data.createdBy
+          && invitationAvailable(get(invitePath()).data)
+          && get(invitePath()).data.keys().hasAny(['maxUses'])
+          && getAfter(invitePath()).data.uses == get(invitePath()).data.uses + 1
+          && request.resource.data.keys().hasOnly(['displayName','registeredAt'])
+          && request.resource.data.keys().hasAll(['displayName','registeredAt'])
+          && request.resource.data.displayName == getAfter(profilePath()).data.displayName
+          && request.resource.data.registeredAt == request.time;
+        allow update, delete: if false;
+      }
     }
 
     match /users/{userId} {
