@@ -4160,11 +4160,21 @@ function klkCreateFileCard(data,url){
  }else{const pending=document.createElement("span");pending.className="klkFilePending";pending.textContent="◷";pending.setAttribute("aria-label","Archivo pendiente");actions.append(pending);}
  card.append(icon,details,actions);return card;
 }
-function klkShowPendingMedia(id,conversationId,uid,file,type,duration){
+function klkIsStickerMedia(data){
+ const mime=String(data?.mimeType||data?.type||"").toLowerCase();
+ const name=String(data?.fileName||data?.name||"");
+ return /^image\/(?:png|jpeg|webp|gif)$/.test(mime)&&(data?.isSticker===true||mime==="image/gif"||/^(?:sticker(?:[-_. ]|$)|stk[-_. ]|wa[-_]?sticker)/i.test(name));
+}
+async function klkIsAnimatedWebp(blob){
+ if(!blob||blob.type!=="image/webp"||blob.size<21)return false;
+ try{const b=new Uint8Array(await blob.slice(0,21).arrayBuffer());
+ return String.fromCharCode(...b.slice(0,4))==="RIFF"&&String.fromCharCode(...b.slice(8,16))==="WEBPVP8X"&&(b[20]&2)!==0;}catch{return false;}
+}
+function klkShowPendingMedia(id,conversationId,uid,file,type,duration,isSticker=false){
  if(!["audio","image","file"].includes(type))return null;
  const url=URL.createObjectURL(file),node=document.createElement("div");node.className="msg mine";node.dataset.localPendingMessage="true";
  if(type==="file"&&file.type.startsWith("video/")){node.classList.add("photoMessage","klkCleanVideoMessage");node.appendChild(window.klkCreateChatVideo(url));}
- else if(type==="file"){node.classList.add("klkFileMessage");node.appendChild(klkCreateFileCard({fileName:file.name,mimeType:file.type,size:file.size},null));}
+ else if(type==="file"&&!isSticker){node.classList.add("klkFileMessage");node.appendChild(klkCreateFileCard({fileName:file.name,mimeType:file.type,size:file.size},null));}
  else if(type==="audio")node.appendChild(klkCreateVoicePlayer(url,uid,conversationId,duration,file.name));
  else{
   // Only preview browser-generated local blob URLs in a dedicated image element.
@@ -4172,8 +4182,8 @@ function klkShowPendingMedia(id,conversationId,uid,file,type,duration){
   const previewUrl=new URL(url);
   const rasterMime=/^image\/(?:jpeg|png|gif|webp|avif|heic|heif|bmp|x-ms-bmp|tiff|x-icon|vnd\.microsoft\.icon)$/i;
   if(previewUrl.protocol==="blob:"&&previewUrl.origin===location.origin&&rasterMime.test(file.type)){
-   node.classList.add("photoMessage");
-   const media=new Image();media.alt="Foto compartida";media.style.maxWidth="100%";
+   node.classList.add(isSticker?"stickerMedia":"photoMessage");
+   const media=new Image();media.alt=isSticker?"Sticker compartido":"Foto compartida";if(isSticker)media.className="messageStickerImage";media.style.maxWidth="100%";
    media.src=previewUrl.href;node.appendChild(media);
   }else{
    node.classList.add("klkFileMessage");
@@ -4371,10 +4381,12 @@ function loadMessages(retryAttempt=0) {
       if(decrypted.senderDevice&&String(decrypted.senderDevice)!==data.deviceId)throw new Error("La identidad del dispositivo no coincide.");
       const mimeType=decrypted.metadata.mimeType||"application/octet-stream";
       if(!current())return;
+      const isSticker=klkIsStickerMedia({mimeType,fileName:decrypted.metadata.name})||await klkIsAnimatedWebp(decrypted.blob);
+      if(!current())return;
       const attachmentUrl=URL.createObjectURL(decrypted.blob);
       klkEncryptedMediaObjectUrls.add(attachmentUrl);
-      const type=mimeType.startsWith("image/")&&!mimeType.startsWith("image/gif")?"image":mimeType.startsWith("audio/")?"audio":"file";
-      data={...data,type,storagePath:path,conversationId,mimeType,fileName:decrypted.metadata.name,size:decrypted.metadata.size,...(decrypted.metadata.duration===undefined?{}:{duration:decrypted.metadata.duration}),localMediaUrl:attachmentUrl};
+      const type=mimeType.startsWith("image/")?"image":mimeType.startsWith("audio/")?"audio":"file";
+      data={...data,type,isSticker,storagePath:path,conversationId,mimeType,fileName:decrypted.metadata.name,size:decrypted.metadata.size,...(decrypted.metadata.duration===undefined?{}:{duration:decrypted.metadata.duration}),localMediaUrl:attachmentUrl};
      }else throw new Error("Tipo de evento cifrado no admitido.");
     }catch(error){
      const detail=(error&&error.message?String(error.message):"Error interno del motor criptográfico").slice(0,180);
@@ -4398,7 +4410,7 @@ function loadMessages(retryAttempt=0) {
    if (data.expiresAt && typeof data.expiresAt.toDate === "function" && data.expiresAt.toDate().getTime() <= Date.now()) continue;
    if (Array.isArray(data.deletedFor) && auth.currentUser && data.deletedFor.includes(auth.currentUser.uid)) continue;
    item.className = "msg" + (auth.currentUser && data.uid === auth.currentUser.uid ? " mine" : "");
-   const isStickerMedia=data.type==="image"&&(data.isSticker===true||/^sticker-klk(?:\.|-)/i.test(data.fileName||""));
+   const isStickerMedia=["image","file"].includes(data.type)&&klkIsStickerMedia(data);
    if(isStickerMedia)item.classList.add("stickerMedia");
    else if(data.type==="image"||(data.type==="file"&&(data.mimeType||"").startsWith("video/"))){
     item.classList.add("photoMessage");if((data.mimeType||"").startsWith("video/"))item.classList.add("klkCleanVideoMessage");
@@ -4416,7 +4428,7 @@ function loadMessages(retryAttempt=0) {
     const placeholder = document.createElement("p"); placeholder.textContent = item.classList.contains("photoMessage")?"":"Cargando archivo..."; item.appendChild(placeholder); renderedMessages.appendChild(item);
     try {
      const mediaConversationId = data.storagePath && data.storagePath.startsWith("dm/") ? (data.conversationId || activeConversationId) : null;
-      const isPhoto = data.type === "image" && !(data.mimeType||"").startsWith("video/");
+      const isPhoto = isStickerMedia||(data.type === "image" && !(data.mimeType||"").startsWith("video/"));
       if(isPhoto){
        placeholder.remove();
        const img=document.createElement("img");img.alt=isStickerMedia?"Sticker compartido":"Foto compartida";img.loading="lazy";img.decoding="async";if(isStickerMedia)img.className="messageStickerImage";else{img.style.minHeight="80px";img.style.setProperty("margin-top","0","important");}item.appendChild(img);
@@ -4940,7 +4952,7 @@ let activeStickerMode="sticker",activeStickerCategory="recent",activeStickerPack
   const d=record?.data;
   if(!d||record.conversationId!==activeConversationId||d.expiresAt||d.viewOnce||d.viewOnceOpenedAt)return null;
   if(d.type==="sticker"&&typeof d.text==="string"&&!/^KLK:A0[1-4]$/.test(d.text)&&Array.from(stickerItemsGrid.querySelectorAll("[data-sticker]")).some(b=>b.dataset.sticker===d.text))return {key:"catalog:"+d.text,value:d.text};
-  if((d.type==="image"||d.type==="file")&&(d.isSticker===true||/^sticker-klk(?:\.|-)/i.test(d.fileName||""))&&favoriteMime.test(d.mimeType||"")&&typeof d.localMediaUrl==="string"&&d.localMediaUrl.startsWith("blob:"))return {url:d.localMediaUrl};
+  if((d.type==="image"||d.type==="file")&&klkIsStickerMedia(d)&&favoriteMime.test(d.mimeType||"")&&typeof d.localMediaUrl==="string"&&d.localMediaUrl.startsWith("blob:"))return {url:d.localMediaUrl};
   return null;
  }
  window.klkFavoriteActionLabel=record=>{
@@ -5041,7 +5053,7 @@ stickersToggle.addEventListener("click",()=>{closeAttachmentPanel();const openin
 stickersPanel.addEventListener("click",async event=>{const emoji=event.target.closest("[data-emoji]");if(emoji){const input=$("message"),value=emoji.dataset.emoji,start=input.selectionStart??input.value.length,end=input.selectionEnd??input.value.length;input.value=input.value.slice(0,start)+value+input.value.slice(end);const cursor=start+value.length;input.setSelectionRange(cursor,cursor);input.dispatchEvent(new Event("input",{bubbles:true}));closeStickersPanel();input.focus({preventScroll:true});return;}const choice=event.target.closest("[data-sticker]");if(!choice)return;const sticker=choice.dataset.sticker,user=auth&&auth.currentUser;if(/^KLK:A0[1-4]$/.test(sticker))return;if(!user||!activeConversationId){$("chatStatus").textContent="Abre una conversación para enviar stickers.";return;}if(sending)return;const conversationId=activeConversationId;sending=true;stickersPanel.querySelectorAll("button").forEach(button=>button.disabled=true);$("chatStatus").textContent="";try{const stickerPayload={type:"sticker",text:sticker};const encrypted=await klkEncryptDmMessage(conversationId,stickerPayload);if(!encrypted||encrypted.type!=="encrypted")throw new Error("El cifrado no preparó el sticker; no se envió texto claro.");const sent=await messagesCollection().add({...encrypted,createdAt:firebase.firestore.FieldValue.serverTimestamp()});void sendKlkPushForMessage(conversationId,sent.id);$("chatStatus").textContent="";closeStickersPanel();}catch(error){showError("chatStatus",error);}finally{sending=false;stickersPanel.querySelectorAll("button").forEach(button=>button.disabled=false);syncComposerMode();}});
 $("message").addEventListener("focus",()=>{closeStickersPanel();closeAttachmentPanel();});
 async function compressImage(file) {
- if (!file || !file.type.startsWith("image/") || file.type === "image/gif" || file.size < 350 * 1024) return file;
+ if (!file || !file.type.startsWith("image/") || klkIsStickerMedia(file) || await klkIsAnimatedWebp(file) || file.size < 350 * 1024) return file;
  let bitmap, objectUrl;
  try {
   if ("createImageBitmap" in window) bitmap = await createImageBitmap(file);
@@ -5238,9 +5250,9 @@ async function uploadMedia(file, type, durationSeconds = null, options = {}) {
  const sameSession=()=>auth?.currentUser?.uid===user.uid&&(!voiceDraft||klkVoiceScopeValid(voiceDraft,false));
  const sameChat=()=>sameSession()&&activeConversationId===conversationId;
  const fail=message=>{if(sameChat())$("chatStatus").textContent=message;throw new Error(message);};
- const isSticker=options&&options.isSticker===true;
+ let isSticker=options?.isSticker===true||klkIsStickerMedia({mimeType:getMediaMimeType(file),fileName:file.name});
  if(voiceDraft&&(!klkVoiceScopeValid(voiceDraft,true)||type!=="audio"||!voiceDraft.id))fail("La nota de voz pertenece a otra conversación.");
- const viewOnce=!isSticker&&(voiceDraft?voiceDraft.viewOnce:klkViewOnceForConversation===conversationId);if(!voiceDraft)klkSetViewOnce(false);
+ const viewOnce=options?.isSticker!==true&&(voiceDraft?voiceDraft.viewOnce:klkViewOnceForConversation===conversationId);if(!voiceDraft)klkSetViewOnce(false);
  const detectedMime=getMediaMimeType(file);
  if(viewOnce&&!/^(image|audio|video)\//i.test(detectedMime)){const message="La vista única admite fotos, videos y audio. Envía otros documentos en modo normal."; $("chatStatus").textContent=message;throw new Error(message);}
  if(viewOnce){try{const ready=await klkViewOnceRequest(user,{action:"view-once-capability"});const data=await ready.json().catch(()=>({}));if(!ready.ok||data.viewOnce!==true)throw Error("La vista única aún no está disponible en el servidor. No se envió el archivo.");if(auth.currentUser?.uid!==user.uid||activeConversationId!==conversationId||sending)throw Error("El chat cambió o hay otro envío en curso.");}catch(error){fail(error.message||"No se pudo comprobar la vista única.");}}
@@ -5251,7 +5263,7 @@ async function uploadMedia(file, type, durationSeconds = null, options = {}) {
  if(type==="file" && file.size>20*1024*1024){fail("El documento no puede superar 20 MB.");}
  const messageCollection=db.collection("conversations").doc(conversationId).collection("messages");
  const messageRef=voiceDraft?messageCollection.doc(voiceDraft.id):messageCollection.doc();
- const pending=viewOnce?null:klkShowPendingMedia(messageRef.id,conversationId,user.uid,normalizedFile,type,durationSeconds);
+ const pending=viewOnce?null:klkShowPendingMedia(messageRef.id,conversationId,user.uid,normalizedFile,type,durationSeconds,isSticker);
  sending = true;
  $("chatStatus").textContent = "";
  syncComposerMode(); $("pickPhoto").disabled = true; $("takePhoto").disabled = true; $("recordAudio").disabled = true; $("sendAudio").disabled = true;
@@ -5262,6 +5274,10 @@ async function uploadMedia(file, type, durationSeconds = null, options = {}) {
    voiceDraft.attempted=true;
   }
   if(pending)await new Promise(resolve=>{const timer=setTimeout(resolve,50);requestAnimationFrame(()=>{clearTimeout(timer);setTimeout(resolve,0);});});
+  if(!isSticker&&await klkIsAnimatedWebp(normalizedFile)){
+   isSticker=true;
+   const img=pending?.node.querySelector("img");if(img){pending.node.classList.remove("photoMessage");pending.node.classList.add("stickerMedia");img.classList.add("messageStickerImage");img.alt="Sticker compartido";}
+  }
   const settingsRef=disappearingSettingsRef(conversationId);
   let [uploadFile,{security,engine},idToken,expiry,settingsSnapshot] = await Promise.all([type === "image" && !isSticker && !options.documentScan ? compressImage(normalizedFile) : normalizedFile,klkPrepareDmE2EE(conversationId,{syncInbox:false}),user.getIdToken(),import("./encrypted-media-expiry.mjs"),settingsRef.get({source:"server"})]);
   const initialHours=expiry.mediaDisappearingDuration(settingsSnapshot);
@@ -5272,7 +5288,7 @@ async function uploadMedia(file, type, durationSeconds = null, options = {}) {
   let mimeType = uploadFile.type || (type === "image" ? "image/jpeg" : type === "file" ? "application/octet-stream" : "audio/webm");
   const encryptedAttachment=await engine.encryptAttachment({
    scope:attachmentScope,memberUids:security.members,file:uploadFile,
-   metadata:{name:uploadFile.name||"archivo",mimeType,duration:durationSeconds}
+   metadata:{name:isSticker&& !/^sticker-klk[.-]/i.test(uploadFile.name||"")?"sticker-klk-"+(uploadFile.name||"archivo"):uploadFile.name||"archivo",mimeType,duration:durationSeconds}
   });
   uploadFile=encryptedAttachment.blob;
   if(uploadFile.size>20*1024*1024)throw new Error("El archivo cifrado supera el límite de 20 MB.");
@@ -6662,7 +6678,10 @@ async function klkForwardEncrypted(items,status,onSuccess,options={}){
    for(const entry of prepared){
     ensureSession();let encrypted;
     if(entry.file||entry.readExternalFile){
-     let file=entry.file||await entry.readExternalFile();ensureSession();if(options.external&&file.type.startsWith('image/'))file=await compressImage(file);
+     let file=entry.file||await entry.readExternalFile();ensureSession();
+     const sticker=klkIsStickerMedia(file)||await klkIsAnimatedWebp(file);ensureSession();
+     if(sticker&&!/^sticker-klk[.-]/i.test(file.name))file=new File([file],"sticker-klk-"+file.name,{type:file.type,lastModified:file.lastModified});
+     if(options.external&&file.type.startsWith('image/')&&!sticker)file=await compressImage(file);
      const {engine,security}=await klkPrepareDmE2EE(conversationId);
      const attachment=await engine.encryptAttachment({scope:{scopeType:"dm",scopeId:conversationId},memberUids:security.members,file,metadata:{name:file.name,mimeType:file.type,duration:entry.duration}});
      const blob=attachment.blob;if(blob.size>20*1024*1024)throw Error("El archivo cifrado supera 20 MB.");
@@ -8541,5 +8560,10 @@ html[data-theme="dark"] #chat.room-open #messages>.klkChatEncryptionNote{backgro
 #chat.room-open #messages .msg.klkCleanVideoMessage>.klkChatVideoFrame{max-width:100%!important;margin:0!important}
 #statusViewer .klkStoryStage>video::-webkit-media-controls,#statusViewer .klkStoryStage>video::-webkit-media-controls-enclosure,#statusViewer .klkStoryStage>video::-webkit-media-controls-overlay-play-button{display:none!important}
 #statusViewer .klkStoryStage>[hidden]{display:none!important}
+</style>
+<style id="klk-external-stickers-compact-dec11">
+#chat.room-open #messages>.msg.stickerMedia{--klk-sticker-size:clamp(96px,34vw,132px);width:fit-content!important;max-width:var(--klk-sticker-size)!important;background:transparent!important;border:0!important;border-radius:0!important;box-shadow:none!important;padding:0!important;min-height:0!important}
+#chat.room-open #messages>.msg.stickerMedia::before,#chat.room-open #messages>.msg.stickerMedia::after{display:none!important}
+#chat.room-open #messages>.msg.stickerMedia>img.messageStickerImage{display:block!important;width:var(--klk-sticker-size)!important;height:var(--klk-sticker-size)!important;max-width:var(--klk-sticker-size)!important;max-height:var(--klk-sticker-size)!important;min-height:0!important;object-fit:contain!important;margin:0!important;border-radius:0!important;background:transparent!important}
 </style>
 </body></html>
