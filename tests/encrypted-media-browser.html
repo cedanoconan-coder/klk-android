@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><title>KLK — prueba de persistencia cifrada</title></head>
+<body><pre id="result">Ejecutando…</pre><script type="module">
+import {createEncryptedMediaOutbox} from "../encrypted-media-outbox.mjs";
+import {createMediaRecoveryController} from "../encrypted-media-recovery-controller.mjs";
+const phase=new URLSearchParams(location.search).get("phase");
+const assert=(ok,message)=>{if(!ok)throw Error(message);};
+const reject=async(fn,message)=>{let failed=false;try{await fn();}catch{failed=true;}assert(failed,message);};
+const path="dm/a__b/a/12345678-1234-1234-1234-123456789abc.octetstr";
+const ids=["a","a__b","m1","d1"];
+const input=(overrides={})=>({uid:"a",conversationId:"a__b",messageId:"m1",deviceId:"d1",blob:new Blob([new Uint8Array(32).fill(37)],{type:"application/octet-stream"}),encryptedContent:{protocol:"klk-e2ee-v1",room_id:"!test:klk",event_type:"m.room.encrypted",content:{algorithm:"m.megolm.v1.aes-sha2",ciphertext:"test-ciphertext",sender_key:"test-sender",session_id:"test-session"}},createdAt:1,...overrides});
+const store=createEncryptedMediaOutbox();
+const finish=async(ok,message)=>{document.getElementById("result").textContent=message;await fetch("/__result",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({phase,ok,message})});};
+try{
+ assert(window.isSecureContext&&!!indexedDB&&!!navigator.locks,"IndexedDB/Web Locks no disponibles");
+ if(phase==="write"){
+  await store.put(input());
+  await store.put(input({uid:"b",conversationId:"b__c",messageId:"m2",deviceId:"d2"}));
+  await reject(()=>store.put(input()),"Se reemplazó un ciphertext existente");
+  assert((await store.list("a","a__b","d1")).length===1,"La cola mezcla cuentas");
+  assert((await store.list("a","a__b","d2")).length===0,"La cola mezcla dispositivos");
+  assert(await store.markUploaded(...ids,path),"No se guardó la ruta");
+  assert(await store.markPublishing(...ids),"No se guardó la marca de publicación");
+  assert(!(await store.markPublishing(...ids)),"La publicación se reservó dos veces");
+  await store.put(input({messageId:"m3",createdAt:2}));
+  await finish(true,"Persistencia inicial, aislamiento y reserva verificados.");
+ }else if(phase==="read"){
+  const recovered=await store.get(...ids);
+  assert(recovered?.publishing&&recovered.uploadedPath===path,"El estado no sobrevivió al cierre real");
+  assert(recovered.blob instanceof Blob&&recovered.blob.size===32&&new Uint8Array(await recovered.blob.arrayBuffer()).every(n=>n===37),"El adjunto no se conservó");
+  assert(recovered.encryptedContent.content.ciphertext==="test-ciphertext","El sobre cifrado cambió");
+  const calls=[],session=()=>({uid:"a",conversationId:"a__b",deviceId:"d1",unlocked:true,visible:true,online:true,epoch:1});
+  const controller=createMediaRecoveryController({store,session,readMessage:async()=>null,upload:async()=>{calls.push("upload");return path;},publish:async()=>{calls.push("publish");}});
+  const result=await controller.retryOne(...ids);
+  assert(result.status==="needs-review"&&calls.length===0,"Se republicó un mensaje ambiguo");
+  assert(await controller.discard(...ids),"No se pudo descartar el pendiente local");
+  assert((await store.get(...ids))===null,"El descarte no persistió");
+  assert((await store.list("b","b__c","d2")).length===1,"El descarte afectó otra cuenta");
+  // A real second browsing context must wait on the same Web Lock.
+  const key="klk-browser-test-exclusive";
+  let release,entered=false;
+  const hold=navigator.locks.request(key,async()=>{entered=true;await new Promise(r=>release=r);});
+  while(!entered)await new Promise(r=>setTimeout(r,10));
+  const child=window.open("about:blank","klkRecoveryLockTest");
+  assert(child&&child.navigator.locks,"No se abrió el segundo contexto");
+  try{
+   const other=await child.navigator.locks.request(key,{ifAvailable:true},lock=>!!lock);
+   assert(!other,"El segundo contexto obtuvo el bloqueo simultáneamente");
+   release();await hold;
+   const acquired=await child.navigator.locks.request(key,{ifAvailable:true},lock=>!!lock);
+   assert(acquired,"El bloqueo no se liberó");
+  }finally{if(release)release();child.close();}
+  const nextIds=["a","a__b","m3","d1"];
+  const saved=await store.get(...nextIds);
+  assert(saved&&!saved.publishing&&!saved.uploadedPath,"No se recuperó el envío sin publicar");
+  let network=false,remote=null,uploads=0,publications=0;
+  const opts={
+   session:()=>({...session(),online:network}),
+   readMessage:async()=>remote,
+   upload:async r=>{
+    uploads++;
+    assert(r.messageId==="m3"&&r.blob.type==="application/octet-stream","Adjunto incorrecto");
+    assert(new Uint8Array(await r.blob.arrayBuffer()).every(n=>n===37),"El ciphertext cambió");
+    await new Promise(r=>setTimeout(r,25));return path;
+   },
+   publish:async r=>{
+    publications++;
+    const persisted=await store.get(...nextIds);
+    assert(persisted?.publishing&&persisted.uploadedPath===path,"Publicación sin reserva persistente");
+    remote={uid:r.uid,type:"encrypted",encryptionVersion:1,deviceId:r.deviceId,attachmentStoragePath:r.uploadedPath,encryptedContent:r.encryptedContent};
+   }
+  };
+  const first=createMediaRecoveryController(opts),second=createMediaRecoveryController(opts);
+  assert((await first.retryCurrent()).length===0,"Se intentó subir sin conexión");
+  network=true;
+  const attempts=(await Promise.all([first.retryCurrent(),second.retryCurrent()])).flat();
+  assert(uploads===1&&publications===1,"Se duplicó la recuperación concurrente");
+  assert(attempts.some(r=>r.status==="confirmed"),"No se confirmó la recuperación");
+  assert(await store.get(...nextIds)===null,"El envío confirmado sigue en la cola");
+  assert((await store.list("b","b__c","d2")).length===1,"Se alteró la cola de otra cuenta");
+  await finish(true,"Reapertura real, reconexión simulada con IndexedDB/Web Locks reales, publicación única y aislamiento verificados.");
+ }else throw Error("Fase desconocida");
+}catch(error){await finish(false,error.stack||String(error));}
+</script></body></html>

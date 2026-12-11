@@ -37,6 +37,18 @@ jobs:
       - name: Probar cola de operaciones E2EE
         run: npm run test:e2ee
 
+      - name: Probar persistencia cifrada con Chromium real
+        run: |
+          if command -v google-chrome >/dev/null; then
+            export KLK_CHROME=google-chrome
+          elif command -v chromium >/dev/null; then
+            export KLK_CHROME=chromium
+          else
+            echo "::error::No se encontró Chromium para la prueba de persistencia"
+            exit 1
+          fi
+          node tests/run-encrypted-media-browser.mjs
+
       - name: Probar exportación de documentos escaneados
         run: node --test tests/document-scan.test.mjs tests/document-edges.test.mjs
       - name: Probar archivo de chat cifrado

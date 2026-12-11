@@ -1740,6 +1740,12 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
 <div id="messages" aria-live="polite"></div>
 <div class="composer">
  <p id="chatStatus" class="hint chatStatusInline" role="status" aria-live="polite"></p>
+ <details id="klkEncryptedPendingPanel" hidden style="margin:4px 8px;padding:8px;border:1px solid #c8b9e8;border-radius:12px">
+  <summary id="klkEncryptedPendingSummary">Archivos pendientes</summary>
+  <p id="klkEncryptedPendingStatus" class="hint" role="status" aria-live="polite"></p>
+  <div id="klkEncryptedPendingList"></div>
+  <button type="button" id="klkEncryptedPendingRetry">Reintentar pendientes</button>
+ </details>
  <button id="stickersToggle" class="stickersToggle" type="button" aria-label="Abrir emojis y stickers" aria-expanded="false" title="Emojis y stickers">😊</button>
  <div class="messageInputShell">
   <input id="message" maxlength="2000" placeholder="Mensaje" autocomplete="off" aria-label="Escribe un mensaje">
@@ -2076,6 +2082,8 @@ const firebaseConfig = {
  measurementId: "G-DXX2PHDNN0"
 };
 const $ = id => document.getElementById(id);
+const klkMediaRecoveryPreview=new URLSearchParams(location.search).get("klkRecoveryPreview")==="1";
+let klkRecoveryEpoch=0,klkRecoveryControllerPromise=null,klkRecoveryRunning=false,klkRecoveryTimer=null,klkRecoveryRenderGeneration=0,klkRecoveryRequestedEpoch=null;
 const SUPABASE_URL = "https://nrnqzzhhvjramxkahkqs.supabase.co";
 const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_mV8KjGyjKOd6rDLTtNUBnQ_dvUIHItV";
 let supabaseClient = null;
@@ -2134,6 +2142,7 @@ window.klkCreateE2EECryptoEngine = async function({storePassphrase, deviceId} = 
   }
   if(window.klkE2EECryptoEngine&&window.klkE2EECryptoEngine!==engine)window.klkE2EECryptoEngine.close();
   window.klkE2EECryptoEngine=engine;
+  if(klkMediaRecoveryPreview)klkMediaRecoveryScopeChanged(true);
   return engine;
  }catch(error){
   if(engine&&window.klkE2EECryptoEngine!==engine)engine.close();
@@ -2344,7 +2353,7 @@ async function setContactBlocked(uid,shouldBlock){
   if(shouldBlock&&activeConversationPeerUid===uid){
    if(unsubscribe){unsubscribe();unsubscribe=null;}
    if(disappearingSettingsUnsubscribe){disappearingSettingsUnsubscribe();disappearingSettingsUnsubscribe=null;}
-   klkStopRoomPresence();activeConversationId=null;activeConversationPeerUid=null;
+   klkStopRoomPresence();activeConversationId=null;activeConversationPeerUid=null;klkMediaRecoveryScopeChanged();
    $("chat").classList.remove("room-open");
    $("messages").innerHTML="";
    $("contactProfileStatus").textContent="Has bloqueado a este contacto.";
@@ -2648,8 +2657,8 @@ const KLK_BIOMETRIC_KEY="klk-biometric-credential-v1";
 const klkRandomBytes=n=>{const b=new Uint8Array(n);crypto.getRandomValues(b);return b;};
 const klkB64url=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
 const klkFromB64url=s=>{const clean=String(s||"").replace(/-/g,"+").replace(/_/g,"/").replace(/[^A-Za-z0-9+/=]/g,"");const rem=clean.length%4;if(rem===1)throw new Error("La credencial biométrica guardada está dañada. Desactiva y vuelve a activar la huella.");const padded=clean.replace(/=+$/,"")+(rem===2?"==":rem===3?"=":"");return Uint8Array.from(atob(padded),c=>c.charCodeAt(0));};
-function showKlkBiometricLock(){const el=$("biometricLock");if(el)el.style.display="flex";}
-function hideKlkBiometricLock(){const el=$("biometricLock");if(el)el.style.display="none";}
+function showKlkBiometricLock(){const el=$("biometricLock");if(el)el.style.display="flex";klkMediaRecoveryScopeChanged();}
+function hideKlkBiometricLock(){const el=$("biometricLock");if(el)el.style.display="none";klkMediaRecoveryScopeChanged(true);}
 async function enableKlkBiometric(){
  const status=$("biometricStatus");
  try{
@@ -2679,6 +2688,7 @@ $("unlockBiometric").addEventListener("click",unlockKlkBiometric);
 try{const savedBiometric=JSON.parse(localStorage.getItem(KLK_BIOMETRIC_KEY)||"null");if(savedBiometric)$("enableBiometric").textContent="Activada";}catch(e){}
 auth && auth.onAuthStateChanged(async user => {
  window.klkShareProfileReady=null;
+ klkMediaRecoveryScopeChanged();
  window.__klkBootComplete=true;
  clearTimeout(window.__klkBootFallbackTimer);
  $("klkSessionLoading").style.display="none";
@@ -3573,7 +3583,7 @@ async function openPrivateConversation(otherUid, otherName) {
   }
   if (auth.currentUser?.uid !== user.uid) return;
   if(activeConversationId!==conversationId)klkRememberRoomView();
-  activeConversationId = conversationId; activeConversationName = otherName; activeConversationPeerUid = otherUid; klkWatchActivity(); klkStartPresence(); watchDisappearingSettings(); $("disappearingPanel").hidden=true;
+  activeConversationId = conversationId; activeConversationName = otherName; activeConversationPeerUid = otherUid;klkMediaRecoveryScopeChanged(true); klkWatchActivity(); klkStartPresence(); watchDisappearingSettings(); $("disappearingPanel").hidden=true;
   klkPushView("conversation");$("chat").classList.add("room-open"); const chatFooter=$("chat").querySelector(".chatFoot"); if(chatFooter){chatFooter.hidden=false;chatFooter.style.display="block";} $("chatTitle").textContent = otherName; updateRoomAvatar(otherUid);
   $("dmPanel").style.display = "none"; $("messages").style.display = "block";
   const composer=document.querySelector(".composer"); if(composer) composer.style.display="flex"; const recordStatus=$("recordStatus"); if(recordStatus) recordStatus.style.display="block";
@@ -4873,11 +4883,89 @@ async function klkOpenViewOnce(doc,raw,conversationId,button){
   }
  }
 }
+// Experimental recovery is opt-in in this draft; the default production route is unchanged.
+
+function klkRecoverySession(){
+ const uid=auth?.currentUser?.uid,engine=window.klkE2EECryptoEngine;
+ const matrixUid=uid?"@klk_"+Array.from(new TextEncoder().encode(uid),b=>b.toString(16).padStart(2,"0")).join("")+":klk.local":null;
+ if(!uid||!activeConversationId||!engine||engine.userId!==matrixUid||window.klkShareProfileReady!==uid)return null;
+ return {uid,conversationId:activeConversationId,deviceId:engine.deviceId,epoch:klkRecoveryEpoch,online:navigator.onLine===true,visible:!document.hidden,unlocked:getComputedStyle($("biometricLock")).display==="none"&&getComputedStyle($("chat")).display!=="none"};
+}
+function klkRecoverySame(a,b){return !!a&&!!b&&a.uid===b.uid&&a.conversationId===b.conversationId&&a.deviceId===b.deviceId&&a.epoch===b.epoch&&b.visible&&b.unlocked;}
+function klkMediaRecoveryScopeChanged(retry=false){
+ if(!klkMediaRecoveryPreview)return;
+ ++klkRecoveryEpoch;++klkRecoveryRenderGeneration;
+ clearTimeout(klkRecoveryTimer);klkRecoveryTimer=null;klkRecoveryRequestedEpoch=null;
+ const panel=$("klkEncryptedPendingPanel");if(panel){panel.hidden=true;panel.open=false;$("klkEncryptedPendingList").replaceChildren();$("klkEncryptedPendingStatus").textContent="";}
+ if(retry)klkRequestEncryptedRecovery();
+}
+function klkRequestEncryptedRecovery(){
+ if(!klkMediaRecoveryPreview)return;
+ klkRecoveryRequestedEpoch=klkRecoveryEpoch;
+ klkDrainEncryptedRecovery();
+}
+function klkDrainEncryptedRecovery(){
+ if(!klkMediaRecoveryPreview||klkRecoveryRequestedEpoch!==klkRecoveryEpoch||klkRecoveryRunning||sending||klkRecoveryTimer!==null)return;
+ klkRecoveryTimer=setTimeout(()=>{
+  klkRecoveryTimer=null;
+  if(klkRecoveryRequestedEpoch!==klkRecoveryEpoch||klkRecoveryRunning||sending)return;
+  klkRecoveryRequestedEpoch=null;
+  void klkRunEncryptedRecovery();
+ },350);
+}
+async function klkGetMediaRecoveryController(){
+ if(!klkMediaRecoveryPreview||!navigator.locks?.request||!window.indexedDB)return null;
+ if(!klkRecoveryControllerPromise)klkRecoveryControllerPromise=import("./encrypted-media-firebase-adapter.mjs").then(({createKlkMediaRecovery})=>createKlkMediaRecovery({
+  session:klkRecoverySession,auth,db,serverTimestamp:()=>firebase.firestore.FieldValue.serverTimestamp(),timestampFromMillis:ms=>firebase.firestore.Timestamp.fromMillis(ms),
+  supabaseClient:getSupabaseClient,mediaUrl:SUPABASE_URL+"/functions/v1/media",publishableKey:SUPABASE_PUBLISHABLE_KEY,
+  onConfirmed:r=>klkDropPendingMedia(r.messageId),
+  onPublished:r=>{if(auth?.currentUser?.uid===r.uid)void sendKlkPushForMessage(r.conversationId,r.messageId);},
+  onUploaded:r=>{if(auth?.currentUser?.uid===r.uid){klkRecordDataUsage("uploads",r.blob.size);klkRecordDataUsage("files",1);}}
+ })).catch(error=>{klkRecoveryControllerPromise=null;throw error;});
+ return klkRecoveryControllerPromise;
+}
+async function klkRefreshEncryptedPending(message=""){
+ if(!klkMediaRecoveryPreview)return;
+ const generation=++klkRecoveryRenderGeneration,initial=klkRecoverySession(),panel=$("klkEncryptedPendingPanel");
+ if(!initial||!initial.visible||!initial.unlocked){panel.hidden=true;return;}
+ try{
+  const controller=await klkGetMediaRecoveryController();if(!controller)return;
+  const rows=await controller.listCurrent();
+  if(generation!==klkRecoveryRenderGeneration||!klkRecoverySame(initial,klkRecoverySession()))return;
+  const list=$("klkEncryptedPendingList");list.replaceChildren();
+  panel.hidden=!rows.length;
+  $("klkEncryptedPendingSummary").textContent=rows.length===1?"1 archivo pendiente":rows.length+" archivos pendientes";
+  $("klkEncryptedPendingStatus").textContent=message||"Los archivos cifrados se conservan en este dispositivo.";
+  $("klkEncryptedPendingRetry").disabled=klkRecoveryRunning||sending||!initial.online;
+  for(const row of rows){
+   const line=document.createElement("div");line.style.cssText="display:flex;align-items:center;gap:8px;padding:6px 0";
+   const label=document.createElement("span");label.style.flex="1";label.textContent=(row.publishing?"Confirmación pendiente":"Archivo cifrado pendiente")+" · "+new Date(row.createdAt).toLocaleString("es");
+   const discard=document.createElement("button");discard.type="button";discard.textContent="Descartar";discard.disabled=klkRecoveryRunning||sending;
+   discard.onclick=async()=>{if(!klkRecoverySame(initial,klkRecoverySession())||sending||klkRecoveryRunning)return;if(!window.confirm("¿Descartar solo este archivo pendiente del dispositivo? No se borrará ningún mensaje enviado."))return;try{await controller.discard(row.uid,row.conversationId,row.messageId,row.deviceId);await klkRefreshEncryptedPending();}catch(error){await klkRefreshEncryptedPending("No se pudo descartar el archivo.");}};
+   line.append(label,discard);list.append(line);
+  }
+ }catch(error){if(generation===klkRecoveryRenderGeneration&&klkRecoverySame(initial,klkRecoverySession())){panel.hidden=false;$("klkEncryptedPendingStatus").textContent="No se pudo consultar la cola cifrada.";}}
+}
+async function klkRunEncryptedRecovery(){
+ if(!klkMediaRecoveryPreview||klkRecoveryRunning||sending)return;
+ const initial=klkRecoverySession();if(!initial?.visible||!initial?.unlocked)return;
+ klkRecoveryRunning=true;
+ let message="";
+ try{
+  const controller=await klkGetMediaRecoveryController();if(!controller||!klkRecoverySame(initial,klkRecoverySession()))return;
+  if(initial.online){const results=await controller.retryCurrent();if(results.some(r=>r.status==="needs-review"))message="Un archivo necesita revisión. No se volverá a publicar automáticamente.";else if(results.some(r=>r.status==="pending"))message="Hay archivos pendientes. Reintenta con una conexión estable.";}
+ }catch(error){message="No se pudo recuperar el envío cifrado.";}
+ finally{klkRecoveryRunning=false;if(klkRecoverySame(initial,klkRecoverySession()))void klkRefreshEncryptedPending(message);klkDrainEncryptedRecovery();}
+}
+$("klkEncryptedPendingRetry").onclick=()=>klkRequestEncryptedRecovery();
+window.addEventListener("online",()=>klkRequestEncryptedRecovery());
+window.addEventListener("offline",()=>{if(klkMediaRecoveryPreview)void klkRefreshEncryptedPending();});
+document.addEventListener("visibilitychange",()=>{if(klkMediaRecoveryPreview)klkMediaRecoveryScopeChanged(!document.hidden);});
 async function uploadMedia(file, type, durationSeconds = null, options = {}) {
  const user = auth && auth.currentUser;
  if (!user || !activeConversationId) { throw new Error("Abre una conversación privada antes de compartir archivos."); }
  if (!file) throw new Error("Selecciona un archivo para enviar.");
- if (sending) throw new Error("Espera a que termine el envío anterior.");
+ if (sending||klkRecoveryRunning) throw new Error("Espera a que termine el envío anterior.");
  const conversationId=activeConversationId;
  const voiceDraft=options.voiceDraft||null;
  const sameSession=()=>auth?.currentUser?.uid===user.uid&&(!voiceDraft||klkVoiceScopeValid(voiceDraft,false));
@@ -4922,6 +5010,26 @@ async function uploadMedia(file, type, durationSeconds = null, options = {}) {
   if(uploadFile.size>20*1024*1024)throw new Error("El archivo cifrado supera el límite de 20 MB.");
   mimeType="application/octet-stream";
   if(!sameSession())throw new Error("La sesión cambió durante el envío.");
+  if(klkMediaRecoveryPreview&&!viewOnce&&!isSticker&&initialHours===0){
+   const initial=klkRecoverySession(),controller=await klkGetMediaRecoveryController();
+   if(controller){
+    if(!sameSession()||!klkRecoverySame(initial,klkRecoverySession())||initial.deviceId!==engine.deviceId||initial.uid!==user.uid||initial.conversationId!==conversationId)throw Error("El chat o la sesión cambió antes de guardar el envío.");
+    await controller.enqueue({uid:user.uid,conversationId,messageId:messageRef.id,deviceId:engine.deviceId,blob:uploadFile,encryptedContent:encryptedAttachment.encryptedContent,createdAt:Date.now()});
+    // From this point the ciphertext belongs to the durable queue. Do not throw a
+    // retryable raw-file error if upload fails: callers must not create another ID.
+    klkDropPendingMedia(messageRef.id);
+    let message="Archivo cifrado pendiente de envío.";
+    try{
+     if(klkRecoverySame(initial,klkRecoverySession())&&navigator.onLine){
+      const result=await controller.retryOne(user.uid,conversationId,messageRef.id,engine.deviceId);
+      if(result.status==="confirmed"){message="";if(type==="audio"&&sameChat())void playVoiceFeedbackSound("sent");}
+      else if(result.status==="needs-review")message="Confirmación pendiente. No se reenviará automáticamente.";
+     }
+    }catch(error){console.warn("KLK: envío cifrado guardado para recuperación.",error);}
+    if(sameChat()){$("chatStatus").textContent=message;void klkRefreshEncryptedPending(message);}
+    return messageRef.id;
+   }
+  }
   const response = await fetch(SUPABASE_URL + "/functions/v1/media", {
    method: "POST",
    headers: { "Content-Type": "application/json", "apikey": SUPABASE_PUBLISHABLE_KEY, "Authorization": "Bearer " + idToken },
@@ -4953,7 +5061,7 @@ async function uploadMedia(file, type, durationSeconds = null, options = {}) {
   if(sameChat())$("chatStatus").textContent = "No se pudo enviar el archivo: " + (error.message || "Error desconocido");
   throw error;
  } finally {
-  sending = false; syncComposerMode(); $("pickPhoto").disabled = false; $("takePhoto").disabled = false; $("recordAudio").disabled = false; klkRefreshVoiceRetry();
+  sending = false; syncComposerMode(); $("pickPhoto").disabled = false; $("takePhoto").disabled = false; $("recordAudio").disabled = false; klkRefreshVoiceRetry();if(klkMediaRecoveryPreview){void klkRefreshEncryptedPending();klkDrainEncryptedRecovery();}
  }
 }
 $("pickPhoto").onclick = () => { const panel=$("attachmentPanel"); const opening=!panel.classList.contains("open"); if(opening)klkSetViewOnce(false);panel.classList.toggle("open",opening); panel.setAttribute("aria-hidden",String(!opening)); $("pickPhoto").setAttribute("aria-expanded",String(opening)); closeStickersPanel(); };
@@ -5895,7 +6003,7 @@ window.$("homeMenu").addEventListener("click",toggleKlkSettings);
 window.$("backToChats").addEventListener("click",()=>{
  klkRememberRoomView();++klkMessagesLoadEpoch;++messagesRenderGeneration;renderedMessagesConversationId=null;
  if(unsubscribe){unsubscribe();unsubscribe=null;}
- if(disappearingSettingsUnsubscribe){disappearingSettingsUnsubscribe();disappearingSettingsUnsubscribe=null;} klkStopRoomPresence();activeConversationId=null;activeConversationName=null;activeConversationPeerUid=null;klkRefreshVoiceRetry(true);
+ if(disappearingSettingsUnsubscribe){disappearingSettingsUnsubscribe();disappearingSettingsUnsubscribe=null;} klkStopRoomPresence();activeConversationId=null;activeConversationName=null;activeConversationPeerUid=null;klkRefreshVoiceRetry(true);klkMediaRecoveryScopeChanged();
  window.$("chat").classList.remove("room-open");
  const chatFooter=window.$("chat").querySelector(".chatFoot"); if(chatFooter) chatFooter.style.display="";
  window.$("messages").innerHTML="";
