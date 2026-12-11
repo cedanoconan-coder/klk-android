@@ -1822,8 +1822,8 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
 </section>
 <input id="galleryInput" class="filePickerInput" type="file" accept="image/*,video/*" multiple aria-label="Seleccionar fotos o videos">
 <input id="cameraInput" class="filePickerInput" type="file" accept="image/*,video/*" capture="environment" aria-label="Tomar una foto o grabar un video">
-<input id="documentInput" class="filePickerInput" type="file" aria-label="Seleccionar cualquier archivo">
-<input id="musicInput" class="filePickerInput" type="file" accept="audio/*,.mp3,.m4a,.wav,.ogg" aria-label="Seleccionar audio">
+<input id="documentInput" class="filePickerInput" type="file" accept="application/*,text/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip,.rar,.7z,.odt,.ods,.odp" aria-label="Seleccionar documentos">
+<input id="musicInput" class="filePickerInput" type="file" accept="audio/*" aria-label="Seleccionar música o audio">
 <p id="recordStatus" class="hint" role="status" aria-live="polite"></p>
 <section id="settingsPanel" aria-label="Configuración de klk"><details id="klkPhoneSecurity" style="margin:14px 0;padding:14px;border:1px solid #b9c9c5;border-radius:16px"><summary style="font-weight:700;cursor:pointer">🪪 Mi identidad KLK · invitación QR</summary><p class="hint">Tu identidad y tus conversaciones se conservan en la cuenta con la que ya iniciaste sesión. Para invitar a alguien, utiliza un código o QR de KLK. No necesitas SMS.</p><button id="klkIdentityInvite" type="button">Crear mi invitación QR</button><hr><strong>Acceso con Google</strong><p class="hint">Vincula Google a esta cuenta sin cambiar tu identificador ni tus conversaciones.</p><button id="klkGoogleLink" type="button" class="secondary">Vincular Google</button><p id="klkGoogleLinkStatus" class="hint" role="status"></p><hr><label for="klkDeclaredPhone">Número de teléfono privado (opcional, sin verificar)</label><input id="klkDeclaredPhone" type="tel" autocomplete="tel" inputmode="tel" maxlength="25" placeholder="+18091234567"><p class="hint">No se usa para iniciar sesión, buscar contactos ni recuperar la cuenta. Solo tú puedes consultar este dato. No se envía SMS.</p><button id="klkSaveDeclaredPhone" type="button" class="secondary">Guardar número privado</button><button id="klkDeleteDeclaredPhone" type="button" class="secondary">Quitar número</button><p id="klkDeclaredPhoneStatus" class="hint" role="status"></p><p class="hint">Para recuperar el acceso, usa el correo y contraseña de tu cuenta actual. No cierres sesión hasta comprobar tu método de acceso.</p><div hidden aria-hidden="true"><p class="hint">Primero inicia sesión con tu cuenta actual. Verificaremos tu número sin crear otra cuenta ni cambiar tus conversaciones.</p><label for="klkPhoneNumber">Número internacional</label><input id="klkPhoneNumber" type="tel" inputmode="tel" autocomplete="tel" placeholder="+18091234567"><div id="klkPhoneRecaptcha" style="margin:10px 0"></div><button id="klkPhoneSend" type="button">Enviar código SMS</button><label for="klkPhoneCode">Código recibido</label><input id="klkPhoneCode" inputmode="numeric" autocomplete="one-time-code" placeholder="6 dígitos"><button id="klkPhoneVerify" type="button" disabled>Verificar y vincular</button><p id="klkPhoneStatus" role="status" aria-live="polite"></p></div></details>
  <div class="settingsHeader"><div><h2>Configuración</h2><p>Todo organizado para que encuentres rápido lo que necesitas.</p></div><button id="closeSettings" class="settingsClose" type="button" aria-label="Cerrar ajustes">×</button></div>
@@ -5373,12 +5373,42 @@ function openAttachmentFilePicker(inputId){
  try{input.click();}
  catch(error){$("chatStatus").textContent="No se pudo abrir el explorador de archivos. Prueba desde Chrome.";console.error("No se pudo abrir el selector:",error);}
 }
-$("shareDocument").addEventListener("click",()=>{closeAttachmentPanel();openAttachmentFilePicker("documentInput");});$("documentInput").addEventListener("change",async event=>{const file=event.target.files&&event.target.files[0];event.target.value="";if(file)await klkSendPickedMedia(file,"file");});
+let klkNativeAttachmentBusy=false;
+async function klkPickAttachment(kind){
+ const inputId=kind==="audio"?"musicInput":"documentInput",cap=window.Capacitor;
+ if(!cap?.isNativePlatform?.()||cap.getPlatform?.()!=="android"){openAttachmentFilePicker(inputId);return;}
+ if(klkNativeAttachmentBusy)return;
+ const uid=auth?.currentUser?.uid,conversationId=activeConversationId,once=klkViewOnceForConversation;
+ if(!uid||!conversationId||sending)return;
+ const guard=()=>auth?.currentUser?.uid===uid&&activeConversationId===conversationId&&klkViewOnceForConversation===once&&getComputedStyle($("biometricLock")).display==="none";
+ const native=cap.registerPlugin?.("KlkShareReceiver")||cap.Plugins?.KlkShareReceiver;
+ if(!native?.pickAttachment){$("chatStatus").textContent="Actualiza KLK para abrir el explorador de archivos.";return;}
+ klkNativeAttachmentBusy=true;let selection=null;
+ try{
+  selection=await native.pickAttachment({kind});
+  if(selection?.cancelled)return;
+  if(!selection?.id||!guard())return;
+  const parts=[];let total=0;
+  for(;;){
+   if(!guard())return;
+   const chunk=await native.readPickedChunk({id:selection.id});
+   if(chunk.data){const raw=atob(chunk.data),bytes=new Uint8Array(raw.length);for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);total+=bytes.length;if(total>20*1024*1024)throw Error("El archivo supera 20 MB.");parts.push(bytes);}
+   if(chunk.done)break;
+  }
+  if(!total)throw Error("El archivo está vacío.");
+  const file=new File(parts,selection.name||"archivo",{type:selection.mime||"application/octet-stream"});
+  const mime=getMediaMimeType(file);
+  if(kind==="audio"&&!mime.startsWith("audio/"))throw Error("Selecciona un archivo de música o audio compatible.");
+  if(guard()&&!sending)await klkSendPickedMedia(file,kind==="audio"?"audio":"file");
+ }catch(error){if(guard())$("chatStatus").textContent=error?.message||"No se pudo abrir el archivo.";}
+ finally{if(selection?.id)await native.closePickedAttachment({id:selection.id}).catch(()=>{});klkNativeAttachmentBusy=false;}
+}
+$("shareDocument").addEventListener("click",()=>{closeAttachmentPanel();void klkPickAttachment("document");});$("documentInput").addEventListener("change",async event=>{const file=event.target.files&&event.target.files[0];event.target.value="";if(file)await klkSendPickedMedia(file,"file");});
 
 $("shareScanner").addEventListener("click",()=>{closeAttachmentPanel();if(typeof window.klkOpenDocumentScanner==="function")window.klkOpenDocumentScanner();else $("chatStatus").textContent="Actualiza KLK para abrir el escáner.";});
 $("shareGallery").addEventListener("click",()=>{closeAttachmentPanel();openAttachmentFilePicker("galleryInput");});
 $("shareCamera").addEventListener("click",()=>{closeAttachmentPanel();if(typeof window.klkOpenChatCamera==="function")window.klkOpenChatCamera();else $("chatStatus").textContent="La cámara KLK todavía no está lista. Recarga la página.";});
-$("shareMusic").addEventListener("click",()=>{closeAttachmentPanel();openAttachmentFilePicker("musicInput");});
+$("shareMusic").addEventListener("click",()=>{closeAttachmentPanel();void klkPickAttachment("audio");});
 $("musicInput").addEventListener("change",async event=>{const file=event.target.files&&event.target.files[0];event.target.value="";if(file)await klkSendPickedMedia(file,"audio");});
 function closeAttachmentPanel(){const panel=$("attachmentPanel");if(panel){panel.classList.remove("open");panel.setAttribute("aria-hidden","true");}if($("pickPhoto"))$("pickPhoto").setAttribute("aria-expanded","false");}
 
