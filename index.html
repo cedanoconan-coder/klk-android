@@ -4163,10 +4163,10 @@ function klkCreateFileCard(data,url){
 function klkShowPendingMedia(id,conversationId,uid,file,type,duration){
  if(!["audio","image","file"].includes(type))return null;
  const url=URL.createObjectURL(file),node=document.createElement("div");node.className="msg mine";node.dataset.localPendingMessage="true";
- if(type==="file"&&file.type.startsWith("video/")){node.appendChild(window.klkCreateChatVideo(url));}
+ if(type==="file"&&file.type.startsWith("video/")){node.classList.add("photoMessage","klkCleanVideoMessage");node.appendChild(window.klkCreateChatVideo(url));}
  else if(type==="file"){node.classList.add("klkFileMessage");node.appendChild(klkCreateFileCard({fileName:file.name,mimeType:file.type,size:file.size},null));}
  else if(type==="audio")node.appendChild(klkCreateVoicePlayer(url,uid,conversationId,duration,file.name));
- else{const media=document.createElement("img");media.src=url;media.alt="Foto compartida";media.style.maxWidth="100%";node.appendChild(media);}
+ else{node.classList.add("photoMessage");const media=document.createElement("img");media.src=url;media.alt="Foto compartida";media.style.maxWidth="100%";node.appendChild(media);}
  const meta=document.createElement("div");meta.className="messageMeta";
  const time=document.createElement("time");time.textContent=formatMessageTime(new Date());
  const tick=document.createElement("span");tick.className="messageTick";tick.textContent="◷";tick.setAttribute("aria-label","Pendiente");
@@ -4387,8 +4387,8 @@ function loadMessages(retryAttempt=0) {
    item.className = "msg" + (auth.currentUser && data.uid === auth.currentUser.uid ? " mine" : "");
    const isStickerMedia=data.type==="image"&&(data.isSticker===true||/^sticker-klk(?:\.|-)/i.test(data.fileName||""));
    if(isStickerMedia)item.classList.add("stickerMedia");
-   else if(data.type==="image"){
-    item.classList.add("photoMessage");
+   else if(data.type==="image"||(data.type==="file"&&(data.mimeType||"").startsWith("video/"))){
+    item.classList.add("photoMessage");if((data.mimeType||"").startsWith("video/"))item.classList.add("klkCleanVideoMessage");
     item.style.setProperty("background","transparent","important");
     item.style.setProperty("box-shadow","none","important");
     item.style.setProperty("padding","0","important");
@@ -4400,7 +4400,7 @@ function loadMessages(retryAttempt=0) {
    if(data.replyTo&&data.replyTo.text){const quote=document.createElement("div");quote.className="klkQuotedMessage";const who=document.createElement("strong");who.textContent=data.replyTo.name||"Mensaje";const excerpt=document.createElement("span");excerpt.textContent=data.replyTo.text;quote.append(who,excerpt);item.appendChild(quote);}
 
    if ((data.type === "image" || data.type === "audio" || data.type === "file") && (data.storagePath || data.mediaUrl)) {
-    const placeholder = document.createElement("p"); placeholder.textContent = "Cargando archivo..."; item.appendChild(placeholder); renderedMessages.appendChild(item);
+    const placeholder = document.createElement("p"); placeholder.textContent = item.classList.contains("photoMessage")?"":"Cargando archivo..."; item.appendChild(placeholder); renderedMessages.appendChild(item);
     try {
      const mediaConversationId = data.storagePath && data.storagePath.startsWith("dm/") ? (data.conversationId || activeConversationId) : null;
       const isPhoto = data.type === "image" && !(data.mimeType||"").startsWith("video/");
@@ -5242,6 +5242,7 @@ async function uploadMedia(file, type, durationSeconds = null, options = {}) {
  sending = true;
  $("chatStatus").textContent = "";
  syncComposerMode(); $("pickPhoto").disabled = true; $("takePhoto").disabled = true; $("recordAudio").disabled = true; $("sendAudio").disabled = true;
+ if(pending&&typeof options.onLocalPreview==="function"){try{options.onLocalPreview();}catch(error){console.warn("KLK: vista local",error);}}
  try {
   if(voiceDraft){
    if(voiceDraft.attempted){const existing=await messageRef.get({source:"server"});if(!sameSession())throw Error("La sesión cambió durante el envío.");if(existing.exists){const value=existing.data();if(value.uid!==user.uid||value.type!=="encrypted")throw Error("No se pudo verificar la nota pendiente.");klkDropPendingMedia(messageRef.id);return messageRef.id;}}
@@ -5729,10 +5730,10 @@ window.addEventListener("online",()=>{
    void load();
   }else if(item.type==="image"&&(item.storagePath||item.url)){
    const img=document.createElement("img"),feedback=document.createElement("p"),retry=document.createElement("button");
-   stage.classList.add("klkStoryPhoto");img.alt="Foto del estado";img.hidden=true;feedback.className="statusViewerText";feedback.textContent="Cargando foto…";retry.type="button";retry.textContent="Reintentar foto";retry.hidden=true;
+   stage.classList.add("klkStoryPhoto");img.alt="Foto del estado";img.hidden=true;feedback.className="statusViewerText";feedback.hidden=true;retry.type="button";retry.textContent="Reintentar foto";retry.hidden=true;
    stage.append(img,feedback,retry);let attempts=0,loading=false,photoTimeout=null;const active=()=>viewerEpoch===klkViewerEpoch&&img.isConnected;
    function failed(){if(!active())return;clearTimeout(photoTimeout);img.hidden=true;klkVideoWaiting=true;klkStopAdvance();feedback.textContent="No se pudo abrir la foto.";feedback.hidden=false;retry.hidden=false;}
-   async function load(force=false){if(loading||!active())return;loading=true;attempts++;clearTimeout(photoTimeout);img.hidden=true;klkVideoWaiting=true;klkStopAdvance();retry.hidden=true;feedback.hidden=false;feedback.textContent="Cargando foto…";photoTimeout=setTimeout(failed,18000);
+   async function load(force=false){if(loading||!active())return;loading=true;attempts++;clearTimeout(photoTimeout);img.hidden=true;klkVideoWaiting=true;klkStopAdvance();retry.hidden=true;feedback.hidden=true;photoTimeout=setTimeout(failed,18000);
     try{const url=item.storagePath?await getMediaUrl(item.storagePath,null,item.id,force):item.url;if(!active())return;if(!url)throw Error("Foto no disponible");item.url=url;img.src=url;}catch(e){failed();}finally{loading=false;}
    }
    img.onload=()=>{if(!active())return;clearTimeout(photoTimeout);img.hidden=false;feedback.hidden=true;retry.hidden=true;klkVideoWaiting=false;klkScheduleAdvance();};
@@ -5778,7 +5779,7 @@ function klkConfirmDeleteStatus(){
   }
   const likeBar=document.createElement("div");likeBar.className="statusLikeBar";likeBar.style.cssText="display:flex;align-items:center;justify-content:center;gap:12px;padding:10px 0;color:#fff";
   const likeButton=document.createElement("button");likeButton.type="button";likeButton.className="statusLikeButton";likeButton.textContent="❤️ Me gusta";likeButton.style.cssText="border:1px solid #ffffff66;border-radius:24px;padding:10px 18px;background:#ffffff18;color:#fff;font-size:15px;width:auto";
-  const likeCount=document.createElement("span");likeCount.textContent="Cargando...";
+  const likeCount=document.createElement("span");likeCount.textContent="";
   likeBar.append(likeButton,likeCount);actions.appendChild(likeBar);if(item.type!=="text"&&item.text){const caption=document.createElement("p");caption.className="klkStoryCaption";caption.textContent=item.text;box.appendChild(caption);}box.appendChild(actions);
   function viewerUid(){return window.auth&&window.auth.currentUser?window.auth.currentUser.uid:"";}
   async function loadLikes(){try{const likesSnap=await statusCollection(item).doc(item.id).collection("likes").get();const liked=likesSnap.docs.some(d=>d.id===viewerUid());likeCount.textContent="❤️ "+likesSnap.size+" me gusta";likeButton.textContent=liked?"❤️ Te gusta":"🤍 Me gusta";likeButton.setAttribute("aria-pressed",liked?"true":"false");likeButton.disabled=false;}catch(error){likeCount.textContent="No se pudieron cargar los me gusta";likeButton.disabled=true;console.warn("No se pudieron cargar los me gusta:",error);}}
@@ -5787,6 +5788,8 @@ function klkConfirmDeleteStatus(){
 
   $("statusViewer").classList.add("visible");
   klkScheduleAdvance();
+  // Warm the next authorized status URL without delaying the current story.
+  const next=currentStatuses[index+1];if(next?.storagePath&&["image","video"].includes(next.type)&&!navigator.connection?.saveData){void getMediaUrl(next.storagePath,null,next.id).catch(()=>{});}
   const viewer=window.auth&&window.auth.currentUser;if(viewer&&viewer.uid!==item.uid){try{const profile=peopleCache.get(viewer.uid)||{};await statusCollection(item).doc(item.id).collection("views").doc(viewer.uid).set({uid:viewer.uid,displayName:profile.displayName||viewer.displayName||(viewer.email||"Contacto").split("@")[0],viewedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true});}catch(error){console.warn("No se pudo registrar la vista del estado:",error);}}
  }
  async function view(item){currentStatuses=klkStatusFeedItems.filter(s=>s.expiresAt?.toMillis?.()>Date.now());if(!currentStatuses.some(s=>s.id===item.id))currentStatuses=[item,...currentStatuses];const index=currentStatuses.findIndex(x=>x.id===item.id);await renderViewerAt(Math.max(0,index));}
@@ -5923,7 +5926,7 @@ function klkConfirmDeleteStatus(){
 })();
 </script>
 
-<script src="./chat-camera.js?v=247"></script>
+<script src="./chat-camera.js?v=248"></script>
 <script src="./calls.js?v=245"></script>
 <script src="./group-calls.js?v=198" defer></script>
 <script>
@@ -8517,4 +8520,13 @@ html[data-theme="dark"] #chat.room-open #messages>.klkChatEncryptionNote{backgro
  item.addEventListener("toggle",()=>{if(!item.open)clear();});
 })();
 </script>
+
+<style id="klk-clean-chat-media-dec11">
+#chat.room-open #messages .msg.photoMessage{background:transparent!important;border:0!important;box-shadow:none!important;padding:0!important;border-radius:0!important;width:fit-content!important;max-width:86%!important}
+#chat.room-open #messages .msg.photoMessage::before,#chat.room-open #messages .msg.photoMessage::after{display:none!important}
+#chat.room-open #messages .msg.photoMessage>.messageMeta{background:transparent!important;margin:0!important;padding:2px 3px!important}
+#chat.room-open #messages .msg.klkCleanVideoMessage>.klkChatVideoFrame{max-width:100%!important;margin:0!important}
+#statusViewer .klkStoryStage>video::-webkit-media-controls,#statusViewer .klkStoryStage>video::-webkit-media-controls-enclosure,#statusViewer .klkStoryStage>video::-webkit-media-controls-overlay-play-button{display:none!important}
+#statusViewer .klkStoryStage>[hidden]{display:none!important}
+</style>
 </body></html>
