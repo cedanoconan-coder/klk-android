@@ -295,6 +295,25 @@ jobs:
           echo "KLK_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
           echo "KLK_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
 
+      - name: Comprobar huella pública de firma antes de compilar Google
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/klk/google-auth-no-sms'
+        run: |
+          set -euo pipefail
+          keytool -exportcert -keystore android/klk-release.jks -storepass:env KLK_STORE_PASSWORD -alias "$KLK_KEY_ALIAS" -file /tmp/klk-public-cert.der
+          python3 - <<'PY'
+          import hashlib,json
+          from pathlib import Path
+          cert=Path('/tmp/klk-public-cert.der').read_bytes()
+          sha1=hashlib.sha1(cert).hexdigest()
+          sha256=hashlib.sha256(cert).hexdigest()
+          print('Huella SHA-1 pública de la firma permanente: '+':'.join(sha1[i:i+2] for i in range(0,len(sha1),2)).upper())
+          print('Huella SHA-256 pública de la firma permanente: '+':'.join(sha256[i:i+2] for i in range(0,len(sha256),2)).upper())
+          data=json.loads(Path('google-services.json').read_text())
+          registered={o['android_info']['certificate_hash'].replace(':','').lower() for c in data['client'] for o in c.get('oauth_client',[]) if o.get('client_type')==1 and o['android_info']['package_name']=='com.klk.familia'}
+          if sha1 not in registered:
+              raise SystemExit('Registrar la huella SHA-1 pública anterior en Firebase y actualizar google-services.json sin cambiar la firma.')
+          PY
+
       - name: Validar compilación Android en PR (no distribuible)
         if: github.event_name == 'pull_request'
         working-directory: android
