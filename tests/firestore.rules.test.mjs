@@ -619,3 +619,77 @@ test("Google con invitación válida puede activar perfil y número privado ató
   await assertSucceeds(getDoc(doc(google,"publicProfiles/existing")));
   await assertSucceeds(getDoc(doc(google,"users/"+uid+"/privateData/declaredPhone")));
 });
+
+const permanentInviteAdmin="BMJ63X7P9oSvv9NuxtNogZ20FIH2";
+function verifiedInviteUser(uid,provider="password"){
+  return testEnv.authenticatedContext(uid,{email:uid+"@example.com",email_verified:true,firebase:{sign_in_provider:provider,identities:{}}}).firestore();
+}
+async function seedInviteOwner(uid){
+  await testEnv.withSecurityRulesDisabled(async ctx=>{
+    await setDoc(doc(ctx.firestore(),"users/"+uid),{uid,email:uid+"@example.com",displayName:"Owner",updatedAt:Timestamp.now()});
+  });
+}
+function permanentInvite(owner,maxUses){
+  return {createdBy:owner,createdAt:serverTimestamp(),maxUses,uses:0,revoked:false};
+}
+function inviteRedemption(db,uid,code,owner,uses){
+  const batch=writeBatch(db);
+  batch.update(doc(db,"invitations/"+code),{uses});
+  batch.set(doc(db,"users/"+uid),{uid,email:uid+"@example.com",displayName:uid,inviteCode:code,invitedBy:owner,updatedAt:serverTimestamp()});
+  batch.set(doc(db,"invitations/"+code+"/registrations/"+uid),{displayName:uid,registeredAt:serverTimestamp()});
+  return batch.commit();
+}
+test("permanent invitations enforce limits and allow both Google and email registrations",async()=>{
+  const owner="invite-owner",code="PERMANENT12";
+  await seedInviteOwner(owner);
+  const creator=verifiedInviteUser(owner);
+  await assertSucceeds(setDoc(doc(creator,"invitations/"+code),permanentInvite(owner,2)));
+  const first=verifiedInviteUser("first","google.com"),second=verifiedInviteUser("second"),third=verifiedInviteUser("third");
+  await assertSucceeds(getDoc(doc(testEnv.unauthenticatedContext().firestore(),"invitations/"+code)));
+  await assertFails(setDoc(doc(first,"invitations/"+code),{uses:1},{merge:true}));
+  await assertFails(inviteRedemption(first,"first",code,owner,2));
+  await assertSucceeds(inviteRedemption(first,"first",code,owner,1));
+  await assertFails(inviteRedemption(first,"first",code,owner,2));
+  await assertSucceeds(inviteRedemption(second,"second",code,owner,2));
+  await assertFails(inviteRedemption(third,"third",code,owner,3));
+  await assertFails(getDoc(doc(third,"invitations/"+code)));
+  await assertSucceeds(getDocs(query(collection(creator,"invitations"),where("createdBy","==",owner))));
+  await assertSucceeds(getDocs(collection(creator,"invitations/"+code+"/registrations")));
+  await assertFails(getDocs(collection(first,"invitations/"+code+"/registrations")));
+  await assertFails(getDocs(collection(first,"invitations")));
+  const result=await getDoc(doc(creator,"invitations/"+code));
+  assert.equal(result.data().uses,2);
+  assert.equal("expiresAt" in result.data(),false);
+});
+test("only the activated administrator can issue unlimited invitations, owner may revoke but cannot restore",async()=>{
+  const owner="ordinary",code="ADMINCODE123";
+  await seedInviteOwner(owner);await seedInviteOwner(permanentInviteAdmin);
+  const ordinary=verifiedInviteUser(owner),admin=verifiedInviteUser(permanentInviteAdmin);
+  const unactivated=verifiedInviteUser("unactivated");
+  await assertFails(setDoc(doc(ordinary,"invitations/INVALIDZERO"),permanentInvite(owner,0)));
+  await assertFails(setDoc(doc(ordinary,"invitations/INVALIDLIMIT"),permanentInvite(owner,1001)));
+  await assertFails(setDoc(doc(unactivated,"invitations/NOTMEMBER1"),permanentInvite("unactivated",1)));
+  await assertSucceeds(setDoc(doc(admin,"invitations/"+code),permanentInvite(permanentInviteAdmin,0)));
+  await assertFails(inviteRedemption(ordinary,owner,code,permanentInviteAdmin,1));
+  await assertFails(setDoc(doc(ordinary,"invitations/"+code),{revoked:true},{merge:true}));
+  const first=verifiedInviteUser("newone"),second=verifiedInviteUser("newtwo");
+  await assertSucceeds(inviteRedemption(first,"newone",code,permanentInviteAdmin,1));
+  await assertSucceeds(inviteRedemption(second,"newtwo",code,permanentInviteAdmin,2));
+  await assertSucceeds(setDoc(doc(admin,"invitations/"+code),{revoked:true},{merge:true}));
+  await assertFails(setDoc(doc(admin,"invitations/"+code),{revoked:false},{merge:true}));
+  await assertFails(inviteRedemption(verifiedInviteUser("newthree"),"newthree",code,permanentInviteAdmin,3));
+});
+test("new invitation redemption requires verified identity, correct owner and private history receipt",async()=>{
+  const owner="owner",code="INVITEONCE1";await seedInviteOwner(owner);
+  const creator=verifiedInviteUser(owner);
+  await assertSucceeds(setDoc(doc(creator,"invitations/"+code),permanentInvite(owner,1)));
+  const unverified=testEnv.authenticatedContext("unverified",{email_verified:false}).firestore();
+  await assertFails(inviteRedemption(unverified,"unverified",code,owner,1));
+  const db=verifiedInviteUser("newperson");
+  await assertFails(inviteRedemption(db,"newperson",code,"wrong-owner",1));
+  const batch=writeBatch(db);
+  batch.update(doc(db,"invitations/"+code),{uses:1});
+  batch.set(doc(db,"users/newperson"),{uid:"newperson",email:"newperson@example.com",displayName:"newperson",inviteCode:code,invitedBy:owner,updatedAt:serverTimestamp()});
+  await assertFails(batch.commit());
+  await assertSucceeds(inviteRedemption(db,"newperson",code,owner,1));
+});
