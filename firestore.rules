@@ -1,7 +1,16 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    function signedIn() { return request.auth != null; }
+    function authenticated() { return request.auth != null; }
+    function googleSession() {
+      return request.auth.token.get('firebase', {}).get('sign_in_provider', '') == 'google.com';
+    }
+    // Google can create an Auth identity before a KLK invitation is redeemed.
+    // Require an activated KLK profile for member resources, but permit onboarding.
+    function signedIn() {
+      return authenticated() && (!googleSession()
+        || exists(/databases/$(database)/documents/users/$(request.auth.uid)));
+    }
     function isConversationE2EE(conversationId) {
       let members = get(/databases/$(database)/documents/conversations/$(conversationId)).data.members;
       return members is list && members.size() == 2
@@ -68,7 +77,7 @@ service cloud.firestore {
         && isConversationMemberData(get(/databases/$(database)/documents/conversations/$(conversationId)).data.members);
     }
     function validUserProfile(userId) {
-      return signedIn()
+      return authenticated()
         && request.auth.uid == userId
         && request.resource.data.uid == request.auth.uid
         // El correo es metadato privado editable por el propietario; la identidad
@@ -105,7 +114,9 @@ service cloud.firestore {
         && request.resource.data.expiresAt <= request.time + duration.value(8, 'd')
         && request.resource.data.redeemedBy == null
         && request.resource.data.redeemedAt == null;
-      allow update: if signedIn()
+      allow update: if authenticated()
+        && (!googleSession() || (request.auth.token.get('email_verified', false) == true
+          && existsAfter(/databases/$(database)/documents/users/$(request.auth.uid))))
         && resource.data.redeemedBy == null
         && resource.data.expiresAt > request.time
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['redeemedBy','redeemedAt'])
@@ -116,10 +127,11 @@ service cloud.firestore {
 
     match /users/{userId} {
       // Datos privados: solo el propietario puede leer su propio documento.
-      allow read: if signedIn() && (request.auth.uid == userId || request.auth.uid == 'BMJ63X7P9oSvv9NuxtNogZ20FIH2');
+      allow read: if authenticated() && (request.auth.uid == userId || (signedIn() && request.auth.uid == 'BMJ63X7P9oSvv9NuxtNogZ20FIH2'));
 
       // New profiles may contain only fields managed by klk.
       allow create: if validUserProfile(userId)
+        && (!googleSession() || request.auth.token.get('email_verified', false) == true)
         && validInvitationForProfile()
         && request.resource.data.keys().hasOnly(['uid','email','displayName','photoPath','coverPath','about','mood','directoryVisible','updatedAt','inviteCode','invitedBy'])
         && request.resource.data.keys().hasAll(['uid','email','displayName','updatedAt','inviteCode','invitedBy'])
@@ -143,7 +155,7 @@ service cloud.firestore {
       }
       allow get, delete: if ownerWithProfile();
       allow list: if false;
-      allow create, update: if signedIn() && request.auth.uid == userId
+      allow create, update: if authenticated() && request.auth.uid == userId
         && existsAfter(/databases/$(database)/documents/users/$(userId))
         && request.resource.data.keys().hasOnly(['number','updatedAt'])
         && request.resource.data.keys().hasAll(['number','updatedAt'])
