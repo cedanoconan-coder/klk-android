@@ -222,6 +222,51 @@ service cloud.firestore {
         && request.resource.data.updatedAt == request.time;
     }
 
+    // Avatar policy is private; a separate permission-only marker is read by the media service.
+    match /avatarPrivacy/{ownerUid} {
+      allow get: if signedIn() && request.auth.uid == ownerUid;
+      allow create, update: if signedIn() && request.auth.uid == ownerUid
+        && request.resource.data.keys().hasOnly(['mode','excluded','updatedAt'])
+        && request.resource.data.keys().hasAll(['mode','excluded','updatedAt'])
+        && request.resource.data.mode in ['all','contacts','except','none']
+        && request.resource.data.excluded is list
+        && request.resource.data.excluded.size() <= 500
+        && (request.resource.data.mode == 'except' || request.resource.data.excluded.size() == 0)
+        && request.resource.data.updatedAt == request.time;
+      allow list, delete: if false;
+    }
+    match /avatarPrivacyAccess/{ownerUid} {
+      function policyPath() {
+        return /databases/$(database)/documents/avatarPrivacy/$(ownerUid);
+      }
+      function isOwnerContact() {
+        return exists(/databases/$(database)/documents/qrContacts/$(ownerUid)/members/$(request.auth.uid));
+      }
+      function notBlocked() {
+        return !exists(/databases/$(database)/documents/userBlocks/$(ownerUid)/blocked/$(request.auth.uid))
+          && !exists(/databases/$(database)/documents/userBlocks/$(request.auth.uid)/blocked/$(ownerUid));
+      }
+      function legacyVisible() {
+        return exists(/databases/$(database)/documents/publicProfiles/$(ownerUid))
+          && get(/databases/$(database)/documents/publicProfiles/$(ownerUid)).data.directoryVisible == true;
+      }
+      function permitsPhoto() {
+        let p = get(policyPath()).data;
+        return p.mode == 'all'
+          || (p.mode == 'contacts' && isOwnerContact())
+          || (p.mode == 'except' && isOwnerContact() && !(request.auth.uid in p.excluded));
+      }
+      allow get: if signedIn() && (request.auth.uid == ownerUid
+        || (notBlocked() && ((exists(policyPath()) && permitsPhoto())
+          || (!exists(policyPath()) && legacyVisible()))));
+      allow create, update: if signedIn() && request.auth.uid == ownerUid
+        && existsAfter(policyPath())
+        && request.resource.data.keys().hasOnly(['updatedAt'])
+        && request.resource.data.keys().hasAll(['updatedAt'])
+        && request.resource.data.updatedAt == request.time;
+      allow list, delete: if false;
+    }
+
     match /publicProfiles/{userId} {
       function validPublicProfile() {
         return signedIn()
