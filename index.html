@@ -2083,7 +2083,7 @@ const firebaseConfig = {
 };
 const $ = id => document.getElementById(id);
 const klkMediaRecoveryPreview=new URLSearchParams(location.search).get("klkRecoveryPreview")==="1";
-let klkRecoveryEpoch=0,klkRecoveryControllerPromise=null,klkRecoveryRunning=false,klkRecoveryTimer=null,klkRecoveryRenderGeneration=0;
+let klkRecoveryEpoch=0,klkRecoveryControllerPromise=null,klkRecoveryRunning=false,klkRecoveryTimer=null,klkRecoveryRenderGeneration=0,klkRecoveryRequestedEpoch=null;
 const SUPABASE_URL = "https://nrnqzzhhvjramxkahkqs.supabase.co";
 const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_mV8KjGyjKOd6rDLTtNUBnQ_dvUIHItV";
 let supabaseClient = null;
@@ -4895,9 +4895,23 @@ function klkRecoverySame(a,b){return !!a&&!!b&&a.uid===b.uid&&a.conversationId==
 function klkMediaRecoveryScopeChanged(retry=false){
  if(!klkMediaRecoveryPreview)return;
  ++klkRecoveryEpoch;++klkRecoveryRenderGeneration;
- clearTimeout(klkRecoveryTimer);
+ clearTimeout(klkRecoveryTimer);klkRecoveryTimer=null;klkRecoveryRequestedEpoch=null;
  const panel=$("klkEncryptedPendingPanel");if(panel){panel.hidden=true;panel.open=false;$("klkEncryptedPendingList").replaceChildren();$("klkEncryptedPendingStatus").textContent="";}
- if(retry)klkRecoveryTimer=setTimeout(()=>{void klkRunEncryptedRecovery();},350);
+ if(retry)klkRequestEncryptedRecovery();
+}
+function klkRequestEncryptedRecovery(){
+ if(!klkMediaRecoveryPreview)return;
+ klkRecoveryRequestedEpoch=klkRecoveryEpoch;
+ klkDrainEncryptedRecovery();
+}
+function klkDrainEncryptedRecovery(){
+ if(!klkMediaRecoveryPreview||klkRecoveryRequestedEpoch!==klkRecoveryEpoch||klkRecoveryRunning||sending||klkRecoveryTimer!==null)return;
+ klkRecoveryTimer=setTimeout(()=>{
+  klkRecoveryTimer=null;
+  if(klkRecoveryRequestedEpoch!==klkRecoveryEpoch||klkRecoveryRunning||sending)return;
+  klkRecoveryRequestedEpoch=null;
+  void klkRunEncryptedRecovery();
+ },350);
 }
 async function klkGetMediaRecoveryController(){
  if(!klkMediaRecoveryPreview||!navigator.locks?.request||!window.indexedDB)return null;
@@ -4941,10 +4955,10 @@ async function klkRunEncryptedRecovery(){
   const controller=await klkGetMediaRecoveryController();if(!controller||!klkRecoverySame(initial,klkRecoverySession()))return;
   if(initial.online){const results=await controller.retryCurrent();if(results.some(r=>r.status==="needs-review"))message="Un archivo necesita revisión. No se volverá a publicar automáticamente.";else if(results.some(r=>r.status==="pending"))message="Hay archivos pendientes. Reintenta con una conexión estable.";}
  }catch(error){message="No se pudo recuperar el envío cifrado.";}
- finally{klkRecoveryRunning=false;if(klkRecoverySame(initial,klkRecoverySession()))void klkRefreshEncryptedPending(message);}
+ finally{klkRecoveryRunning=false;if(klkRecoverySame(initial,klkRecoverySession()))void klkRefreshEncryptedPending(message);klkDrainEncryptedRecovery();}
 }
-$("klkEncryptedPendingRetry").onclick=()=>void klkRunEncryptedRecovery();
-window.addEventListener("online",()=>{if(klkMediaRecoveryPreview)void klkRunEncryptedRecovery();});
+$("klkEncryptedPendingRetry").onclick=()=>klkRequestEncryptedRecovery();
+window.addEventListener("online",()=>klkRequestEncryptedRecovery());
 window.addEventListener("offline",()=>{if(klkMediaRecoveryPreview)void klkRefreshEncryptedPending();});
 document.addEventListener("visibilitychange",()=>{if(klkMediaRecoveryPreview)klkMediaRecoveryScopeChanged(!document.hidden);});
 async function uploadMedia(file, type, durationSeconds = null, options = {}) {
@@ -5041,7 +5055,7 @@ async function uploadMedia(file, type, durationSeconds = null, options = {}) {
   if(sameChat())$("chatStatus").textContent = "No se pudo enviar el archivo: " + (error.message || "Error desconocido");
   throw error;
  } finally {
-  sending = false; syncComposerMode(); $("pickPhoto").disabled = false; $("takePhoto").disabled = false; $("recordAudio").disabled = false; klkRefreshVoiceRetry();if(klkMediaRecoveryPreview)void klkRefreshEncryptedPending();
+  sending = false; syncComposerMode(); $("pickPhoto").disabled = false; $("takePhoto").disabled = false; $("recordAudio").disabled = false; klkRefreshVoiceRetry();if(klkMediaRecoveryPreview){void klkRefreshEncryptedPending();klkDrainEncryptedRecovery();}
  }
 }
 $("pickPhoto").onclick = () => { const panel=$("attachmentPanel"); const opening=!panel.classList.contains("open"); if(opening)klkSetViewOnce(false);panel.classList.toggle("open",opening); panel.setAttribute("aria-hidden",String(!opening)); $("pickPhoto").setAttribute("aria-expanded",String(opening)); closeStickersPanel(); };
