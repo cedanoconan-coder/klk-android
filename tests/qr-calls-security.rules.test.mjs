@@ -12,7 +12,7 @@ before(async () => {
   });
 });
 after(async () => { await env.cleanup(); });
-beforeEach(async () => { await env.clearFirestore(); });
+beforeEach(async () => { await env.clearFirestore(); await env.withSecurityRulesDisabled(async c=>{for(const uid of ["alice","bob","charlie"])await setDoc(doc(c.firestore(),"users/"+uid),{uid});}); });
 
 async function seed(path, data) {
   await env.withSecurityRulesDisabled(async context => {
