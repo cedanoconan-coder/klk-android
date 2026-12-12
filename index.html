@@ -1967,7 +1967,7 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
  <p id="klkArchiveStatus" class="hint" role="status" aria-live="polite"></p>
  <div id="klkArchiveView" hidden></div>
  </details>
- </div></details><p id="settingsStatus" class="hint" role="status" aria-live="polite">Los cambios se guardan automáticamente en este teléfono.</p>
+ </div></details><details class="settingsGroup" id="klkUpdateSettings" hidden><summary><span class="settingsGroupIcon">↻</span><span><strong>Actualizaciones de KLK</strong><small>Consulta la última versión oficial</small></span><b>⌄</b></summary><div class="settingsGroupBody"><p id="klkInstalledVersion" class="hint"></p><button id="klkCheckUpdate" type="button">Buscar actualizaciones</button><p id="klkUpdateResult" class="hint" role="status" aria-live="polite"></p><a id="klkUpdateDownload" hidden style="display:none;text-align:center;padding:12px;border-radius:12px;background:#793bb1;color:white;text-decoration:none;font-weight:700">Descargar y actualizar</a><p class="hint">Instala sobre la versión actual, sin desinstalar KLK.</p></div></details><p id="settingsStatus" class="hint" role="status" aria-live="polite">Los cambios se guardan automáticamente en este teléfono.</p>
  <button id="resetSettings" class="secondary" type="button">Restablecer ajustes</button>
  
 </section>
@@ -7880,7 +7880,11 @@ if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",
  const requestedVersion=Number(new URLSearchParams(location.search).get('klkUpdate'))||0;
  const effectiveInstalledVersion=Math.max(installedVersion,requestedVersion);
  const android=!!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform());
- let pendingVersion=0, checking=false, notice=null, pendingAndroid=null, lastAndroidCheck=0, dismissedUntil=0;
+ let pendingVersion=0, checking=false, notice=null, pendingAndroid=null, lastAndroidCheck=0, dismissedUntil=0, androidRequest=null;
+ const updateSettings=document.getElementById("klkUpdateSettings");
+ const updateButton=document.getElementById("klkCheckUpdate"), updateResult=document.getElementById("klkUpdateResult"), updateDownload=document.getElementById("klkUpdateDownload");
+ function updateSettingsResult(message,info=null){if(!updateResult||!updateDownload)return;updateResult.textContent=message;updateDownload.hidden=!info;updateDownload.style.display=info?"block":"none";if(info)updateDownload.href=info.url;else updateDownload.removeAttribute("href");}
+ if(android&&updateSettings){updateSettings.hidden=false;document.getElementById("klkInstalledVersion").textContent="Versión instalada: "+installedVersion;updateButton.addEventListener("click",async()=>{updateButton.disabled=true;updateSettingsResult("Buscando actualizaciones…");try{await check(true);}finally{updateButton.disabled=false;}});}
  function busy(){
   const callSelectors=['#callOverlay','#klkGroupOverlay'];
   const visible=el=>el&&getComputedStyle(el).display!=='none'&&getComputedStyle(el).visibility!=='hidden';
@@ -7915,27 +7919,41 @@ if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",
   target.searchParams.set('klkUpdate',String(pendingVersion));
   location.replace(target.href);
  }
- async function check(){
-  if(checking||!navigator.onLine)return;
-  checking=true;
-  try{
-   if(android){
-    // Native APK updates must not depend on a bundled web version.json.
-    if(Date.now()-lastAndroidCheck<300000){applyIfSafe();return;}
-    lastAndroidCheck=Date.now();
-    const releaseResponse=await fetch('https://api.github.com/repos/cedanoconan-coder/klk-android/releases/latest',{cache:'no-store',headers:{Accept:'application/vnd.github+json'}});
-    if(!releaseResponse.ok)return;
+ async function checkAndroid(force=false){
+  if(androidRequest)return androidRequest;
+  if(!navigator.onLine){updateSettingsResult("Sin conexión. Conéctate a internet e inténtalo de nuevo.");return;}
+  const interval=force?15000:300000;
+  if(Date.now()-lastAndroidCheck<interval&&!force){applyIfSafe();return;}
+  // Explicit checks may bypass the normal five-minute throttle.
+  if(force&&Date.now()-lastAndroidCheck<15000&&pendingAndroid){updateSettingsResult("Nueva versión disponible: "+pendingAndroid.code,pendingAndroid);applyIfSafe();return;}
+  const controller=new AbortController();
+  const timeout=setTimeout(()=>controller.abort(),10000);
+  androidRequest=(async()=>{
+   try{
+    const releaseResponse=await fetch('https://api.github.com/repos/cedanoconan-coder/klk-android/releases/latest',{cache:'no-store',headers:{Accept:'application/vnd.github+json'},signal:controller.signal});
+    if(!releaseResponse.ok)throw Error("HTTP "+releaseResponse.status);
     const release=await releaseResponse.json();
     const match=String(release.body||'').match(/KLK_VERSION_CODE=(\d+)/);
     const apk=(release.assets||[]).find(a=>a.name==='klk-manin.apk');
-    const code=Number(match?.[1]);
-    const url=apk?.browser_download_url;
-    if(!Number.isSafeInteger(code)||code<=installedVersion||release.draft||release.prerelease||typeof url!=='string')return;
+    const code=Number(match?.[1]),url=apk?.browser_download_url;
+    if(!Number.isSafeInteger(code)||code<=0||release.draft||release.prerelease||typeof url!=='string')throw Error("Publicación inválida");
     const parsed=new URL(url);
-    if(parsed.origin!=='https://github.com'||!/^\/cedanoconan-coder\/klk-android\/releases\/download\/[^/]+\/klk-manin\.apk$/.test(parsed.pathname)||parsed.search||parsed.hash)return;
+    if(parsed.origin!=='https://github.com'||!/^\/cedanoconan-coder\/klk-android\/releases\/download\/[^/]+\/klk-manin\.apk$/.test(parsed.pathname)||parsed.search||parsed.hash)throw Error("Enlace inválido");
+    lastAndroidCheck=Date.now();
+    if(code<=installedVersion){pendingAndroid=null;notice?.remove();notice=null;updateSettingsResult("Tienes la última versión disponible.");return;}
     if(pendingAndroid?.code!==code){dismissedUntil=0;notice?.remove();notice=null;}
-    pendingAndroid={code,url:parsed.href};applyIfSafe();return;
-   }
+    pendingAndroid={code,url:parsed.href};
+    updateSettingsResult("Nueva versión disponible: "+code,pendingAndroid);applyIfSafe();
+   }catch(error){lastAndroidCheck=Date.now();updateSettingsResult("No se pudo comprobar la versión oficial. Inténtalo de nuevo.");console.warn("KLK actualización Android:",error);}
+   finally{clearTimeout(timeout);}
+  })();
+  try{await androidRequest;}finally{androidRequest=null;}
+ }
+ async function check(force=false){
+  if(android)return checkAndroid(force===true);
+  if(checking||!navigator.onLine)return;
+  checking=true;
+  try{
    const response=await fetch('./version.json?t='+Date.now(),{cache:'no-store'});
    if(!response.ok)return;
    const info=await response.json();
@@ -7950,11 +7968,15 @@ if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",
   }catch(error){console.warn('KLK actualización:',error);}
   finally{checking=false;}
  }
- window.addEventListener('load',check,{once:true});
- window.addEventListener('online',check);
- document.addEventListener('visibilitychange',()=>{if(!document.hidden){check().then(applyIfSafe);}});
- window.addEventListener('focus',()=>{check().then(applyIfSafe);});
- if(android)window.setInterval(()=>{if(!document.hidden)check().then(applyIfSafe);},300000);
+ const foreground=()=>{if(!document.hidden){check(android&&Date.now()-lastAndroidCheck>=15000).then(applyIfSafe);}};
+ if(document.readyState==='complete')foreground();else window.addEventListener('load',foreground,{once:true});
+ window.addEventListener('online',()=>{lastAndroidCheck=0;foreground();});
+ document.addEventListener('visibilitychange',foreground);
+ window.addEventListener('focus',foreground);
+ if(android){
+  window.Capacitor?.Plugins?.App?.addListener?.('appStateChange',state=>{if(state.isActive)foreground();})?.catch?.(()=>{});
+  window.setInterval(()=>{if(!document.hidden)check().then(applyIfSafe);},300000);
+ }
 })();
 ;
 </script>
