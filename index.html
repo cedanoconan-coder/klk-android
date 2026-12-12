@@ -2951,7 +2951,7 @@ auth && auth.onAuthStateChanged(async user => {
   conversationListenersOwnerUid = null;
   for (const entry of conversationSubscriptions.values()) { if (entry.messages) entry.messages(); if (entry.conversation) entry.conversation(); }
   conversationSubscriptions.clear(); conversationCache.clear();window.klkCallConversationPeers=new Map();window.klkCallConversationOwner=null;
-  incomingRequests.clear(); outgoingRequests.clear(); peopleCache.clear();klkStopRoomPresence();klkClearAvatarCache();klkClearPhotoCache();peopleListenerOwner=null;klkProfileReads.clear();mediaUrlCache.clear();mediaUrlRetryAfter.clear();klkMediaQuotaUntil=0;
+  incomingRequests.clear(); outgoingRequests.clear(); peopleCache.clear();klkStopRoomPresence();klkClearAvatarCache();klkClearPhotoCache();klkClearCipherCache();peopleListenerOwner=null;klkProfileReads.clear();mediaUrlCache.clear();mediaUrlRetryAfter.clear();klkMediaQuotaUntil=0;
   for(const id of klkPendingMedia.keys())klkDropPendingMedia(id);
   klkRoomViews.clear();klkClearEncryptedMediaObjectUrls();window.klkDecryptedMessageCache?.clear();++klkMessagesLoadEpoch;++messagesRenderGeneration;renderedMessagesConversationId=null;
   activeConversationId = null; $("messages").innerHTML = "";
@@ -3913,7 +3913,6 @@ let klkPhotoCacheOwner = "";
 function klkClearPhotoCache(){
  for(const entry of klkPhotoCache.values()) URL.revokeObjectURL(entry.url);
  klkPhotoCache.clear(); klkPhotoPending.clear(); klkPhotoCacheBytes = 0; ++klkPhotoCacheEpoch;
- klkClearCipherCache();
 }
 async function klkCachedPhotoUrl(path, conversationId, fallbackUrl){
  const user=auth?.currentUser,owner=user?.uid||"";
