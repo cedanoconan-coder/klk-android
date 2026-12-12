@@ -1793,7 +1793,7 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
  <p id="disappearingStatus" role="status" aria-live="polite"></p>
 </section>
 <div id="disappearingNotice" class="disappearingNotice" hidden>◷ <span id="disappearingNoticeText"></span></div>
-<section id="roomWallpaperPanel" hidden aria-label="Fondos de esta conversación"><div class="roomWallpaperHead"><strong>Fondo de este chat</strong><button id="closeRoomWallpapers" type="button" aria-label="Cerrar">×</button></div><p>Elige un diseño. Solo cambiará esta conversación.</p><div class="roomWallpaperGrid">
+<section id="roomWallpaperPanel" hidden aria-label="Fondos de esta conversación"><div class="roomWallpaperHead"><strong>Fondo de este chat</strong><button id="closeRoomWallpapers" type="button" aria-label="Cerrar">×</button></div><p>Personaliza solo esta conversación.</p><button id="roomWallpaperGallery" type="button"><span class="klkWallpaperGalleryIcon" aria-hidden="true">▧</span><span><strong>Elegir una foto</strong><small>Desde la galería del teléfono</small></span><span aria-hidden="true">›</span></button><input id="roomWallpaperInput" type="file" accept="image/*" hidden aria-label="Elegir foto de fondo"><div id="roomWallpaperPreview" hidden><img id="roomWallpaperPreviewImage" alt="Vista previa del fondo"><div><button id="roomWallpaperCancel" type="button">Cancelar</button><button id="roomWallpaperSave" type="button">Usar foto</button></div></div><div class="roomWallpaperGrid">
 <button type="button" data-room-wallpaper="default"><span class="wallpaperPreview wp-default"></span><small>Original</small></button>
 <button type="button" data-room-wallpaper="lilac"><span class="wallpaperPreview wp-lilac"></span><small>Lila</small></button>
 <button type="button" data-room-wallpaper="ocean"><span class="wallpaperPreview wp-ocean"></span><small>Océano</small></button>
@@ -3827,13 +3827,13 @@ async function updateRoomAvatar(otherUid) {
 }
 const roomWallpaperChoices={
  default:{image:"radial-gradient(#d8d0c5 .7px,transparent .7px)",color:"#efeae2",size:"18px 18px"},
- lilac:{image:"linear-gradient(135deg,#eee5ff,#f9f4ff 55%,#e5dcfa)",color:"#f4effc",size:"cover"},
- ocean:{image:"linear-gradient(135deg,#d7f1ff,#e7f7f5 55%,#c9ddf6)",color:"#e8f5fa",size:"cover"},
- sunset:{image:"linear-gradient(135deg,#ffe0c8,#f4d9e9,#ffeebd)",color:"#fff1e8",size:"cover"},
+ lilac:{image:"radial-gradient(ellipse at 10% 15%,#e3cef7,transparent 55%),radial-gradient(ellipse at 90% 85%,#c9b3eb,transparent 48%),linear-gradient(145deg,#fbf7ff,#f2e9fc)",color:"#f4effc",size:"cover"},
+ ocean:{image:"radial-gradient(ellipse at 85% 15%,#a9dcef,transparent 55%),linear-gradient(150deg,#e8f7fb,#c8e3f4 60%,#e9f8f4)",color:"#e8f5fa",size:"cover"},
+ sunset:{image:"radial-gradient(ellipse at 75% 20%,#ffd4ad,transparent 55%),linear-gradient(145deg,#f7d9ed,#fdf1d7 60%,#e8d5f5)",color:"#fff1e8",size:"cover"},
  hearts:{image:"radial-gradient(circle at 25% 35%,#e9a9c2 0 5px,transparent 6px),radial-gradient(circle at 75% 70%,#e9a9c2 0 5px,transparent 6px)",color:"#fff2f6",size:"34px 34px"},
- nature:{image:"linear-gradient(135deg,#dcefdc,#f4f8e9 55%,#cde5d0)",color:"#eff7ed",size:"cover"},
- night:{image:"linear-gradient(135deg,#202b49,#455779)",color:"#293650",size:"cover"},
- minimal:{image:"linear-gradient(135deg,#f5f5f5,#e6e9ed)",color:"#eef0f2",size:"cover"},
+ nature:{image:"radial-gradient(ellipse at 85% 80%,#bbdbc6,transparent 52%),linear-gradient(140deg,#e9f5e8,#f6f8e7 60%,#d7eadc)",color:"#eff7ed",size:"cover"},
+ night:{image:"radial-gradient(ellipse at 85% 15%,#625487,transparent 55%),linear-gradient(145deg,#161d32,#374365)",color:"#293650",size:"cover"},
+ minimal:{image:"linear-gradient(145deg,#fafafa,#e8e7ee 65%,#f5f3f7)",color:"#eef0f2",size:"cover"},
  klk1:{image:"url(assets/klk-fondo-1.webp)",color:"#f4eafa",size:"cover"},
  klk2:{image:"url(assets/klk-fondo-2.webp)",color:"#f6ecfc",size:"cover"},
  klk3:{image:"url(assets/klk-fondo-3.webp)",color:"#efdaf9",size:"cover"}
@@ -5133,26 +5133,101 @@ $("send").onclick = async () => {
 
 // Fondos guardados por conversación en este teléfono; no modifican los mensajes.
 
-function readRoomWallpapers(){try{return JSON.parse(localStorage.getItem("klk-room-wallpapers")||"{}");}catch(e){return {};}}
-function applyRoomWallpaper(){
- const area=$("messages");if(!area)return;
- const key=activeConversationId||"",choiceId=readRoomWallpapers()[key]||"default",choice=roomWallpaperChoices[choiceId]||roomWallpaperChoices.default;
+function readRoomWallpapers(){try{const data=JSON.parse(localStorage.getItem("klk-room-wallpapers")||"{}");return data&&typeof data==="object"?data:{};}catch(e){return {};}}
+const klkWallpaperScope=()=>auth?.currentUser?.uid&&activeConversationId?JSON.stringify([auth.currentUser.uid,activeConversationId]):"";
+let klkWallpaperEpoch=0,klkWallpaperAppliedUrl="",klkWallpaperPreviewUrl="",klkWallpaperDraft=null,klkWallpaperPickScope="",klkWallpaperBusy=false,klkWallpaperPickEpoch=0;
+function klkWallpaperDatabase(){
+ return new Promise((resolve,reject)=>{
+  const request=indexedDB.open("klk-room-wallpaper-photos",1);
+  request.onupgradeneeded=()=>{if(!request.result.objectStoreNames.contains("photos"))request.result.createObjectStore("photos");};
+  request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);
+ });
+}
+async function klkWallpaperPhoto(scope,action,blob){
+ const database=await klkWallpaperDatabase();
+ try{return await new Promise((resolve,reject)=>{
+  const tx=database.transaction("photos",action==="get"?"readonly":"readwrite"),store=tx.objectStore("photos");
+  const req=action==="get"?store.get(scope):action==="put"?store.put(blob,scope):store.delete(scope);
+  tx.oncomplete=()=>resolve(req.result);tx.onabort=tx.onerror=()=>reject(tx.error||new Error("No se pudo guardar la foto"));
+ });}finally{database.close();}
+}
+function klkWallpaperClearPreview(){
+ ++klkWallpaperPickEpoch;klkWallpaperDraft=null;klkWallpaperPickScope="";
+ $("roomWallpaperPreview").hidden=true;$("roomWallpaperPreviewImage").removeAttribute("src");
+ if(klkWallpaperPreviewUrl)URL.revokeObjectURL(klkWallpaperPreviewUrl);klkWallpaperPreviewUrl="";
+ $("roomWallpaperInput").value="";
+}
+document.querySelectorAll("[data-room-wallpaper]").forEach(button=>{const choice=roomWallpaperChoices[button.dataset.roomWallpaper],preview=button.querySelector(".wallpaperPreview");if(choice&&preview){preview.style.backgroundColor=choice.color;preview.style.backgroundImage=choice.image;preview.style.backgroundSize=choice.size;preview.style.backgroundPosition="center";}});
+function klkWallpaperPaint(choiceId,blob){
+ const area=$("messages"),choice=roomWallpaperChoices[choiceId]||roomWallpaperChoices.default;
+ if(klkWallpaperAppliedUrl)URL.revokeObjectURL(klkWallpaperAppliedUrl);klkWallpaperAppliedUrl="";
+ if(blob)klkWallpaperAppliedUrl=URL.createObjectURL(blob);
  area.style.setProperty("background-color",choice.color,"important");
- area.style.setProperty("background-image",choice.image,"important");
- area.style.setProperty("background-size",choice.size,"important");
- document.querySelectorAll("[data-room-wallpaper]").forEach(button=>{const selected=button.dataset.roomWallpaper===choiceId;button.setAttribute("aria-pressed",String(selected));button.style.borderColor=selected?"#8062b5":"#e3e6e5";});
+ area.style.setProperty("background-image",blob?'url("'+klkWallpaperAppliedUrl+'")':choice.image,"important");
+ area.style.setProperty("background-size",blob?"cover":choice.size,"important");
+ area.style.setProperty("background-repeat",blob||choice.size==="cover"?"no-repeat":"repeat","important");
+ if(blob)area.style.setProperty("animation","none","important");else area.style.removeProperty("animation");
+ document.querySelectorAll("[data-room-wallpaper]").forEach(button=>button.setAttribute("aria-pressed",String(!blob&&button.dataset.roomWallpaper===choiceId)));
+ $("roomWallpaperGallery").setAttribute("aria-pressed",String(!!blob));
+}
+async function applyRoomWallpaper(){
+ const scope=klkWallpaperScope(),epoch=++klkWallpaperEpoch,saved=readRoomWallpapers(),choiceId=saved[scope]||saved[activeConversationId]||"default";
+ if(klkWallpaperDraft&&klkWallpaperDraft.scope!==scope)klkWallpaperClearPreview();
+ klkWallpaperPaint(choiceId==="photo"?"default":choiceId);
+ if(!scope||choiceId!=="photo")return;
+ try{const blob=await klkWallpaperPhoto(scope,"get");if(epoch!==klkWallpaperEpoch||scope!==klkWallpaperScope())return;
+  if(blob instanceof Blob)klkWallpaperPaint("photo",blob);else $("roomWallpaperStatus").textContent="La foto ya no está disponible. Elige otra.";
+ }catch(_){if(epoch===klkWallpaperEpoch&&scope===klkWallpaperScope())$("roomWallpaperStatus").textContent="No se pudo recuperar la foto del fondo.";}
 }
 $("roomWallpaperToggle").addEventListener("click",()=>{
  if(!activeConversationId){$("chatStatus").textContent="Abre un chat para cambiar su fondo.";return;}
  const panel=$("roomWallpaperPanel");panel.hidden=!panel.hidden;
- if(!panel.hidden)applyRoomWallpaper();
+ if(!panel.hidden){$("roomWallpaperStatus").textContent="";void applyRoomWallpaper();}else klkWallpaperClearPreview();
 });
-$("closeRoomWallpapers").addEventListener("click",()=>{$("roomWallpaperPanel").hidden=true;});
+$("closeRoomWallpapers").addEventListener("click",()=>{$("roomWallpaperPanel").hidden=true;klkWallpaperClearPreview();});
+$("roomWallpaperGallery").addEventListener("click",()=>{
+ if(klkWallpaperBusy||!klkWallpaperScope())return;
+ klkWallpaperClearPreview();klkWallpaperPickScope=klkWallpaperScope();$("roomWallpaperStatus").textContent="";$("roomWallpaperInput").click();
+});
+$("roomWallpaperInput").addEventListener("change",async event=>{
+ const file=event.target.files?.[0],scope=klkWallpaperPickScope,epoch=++klkWallpaperPickEpoch;
+ event.target.value="";
+ const same=()=>epoch===klkWallpaperPickEpoch&&scope===klkWallpaperScope()&&!$("roomWallpaperPanel").hidden;
+ if(!file||!scope||!same())return;
+ if(!file.type.startsWith("image/")||file.size>30*1024*1024){$("roomWallpaperStatus").textContent="Elige una imagen de hasta 30 MB.";return;}
+ let url="";
+ try{
+  url=URL.createObjectURL(file);const image=new Image();
+  await new Promise((resolve,reject)=>{image.onload=resolve;image.onerror=reject;image.src=url;});
+  if(!same())return;
+  const scale=Math.min(1,1440/Math.max(image.naturalWidth,image.naturalHeight)),canvas=document.createElement("canvas");
+  canvas.width=Math.max(1,Math.round(image.naturalWidth*scale));canvas.height=Math.max(1,Math.round(image.naturalHeight*scale));
+  const ctx=canvas.getContext("2d");if(!ctx)throw Error("No se pudo preparar la imagen.");
+  ctx.fillStyle="#f4effc";ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(image,0,0,canvas.width,canvas.height);
+  const blob=await new Promise(resolve=>canvas.toBlob(resolve,"image/jpeg",.85));
+  if(!blob)throw Error("No se pudo preparar la imagen.");
+  if(!same())return;
+  klkWallpaperDraft={scope,blob};klkWallpaperPreviewUrl=URL.createObjectURL(blob);
+  $("roomWallpaperPreviewImage").src=klkWallpaperPreviewUrl;$("roomWallpaperPreview").hidden=false;
+ }catch(_){if(same())$("roomWallpaperStatus").textContent="No se pudo abrir esta imagen. Prueba con JPG o PNG.";}finally{if(url)URL.revokeObjectURL(url);}
+});
+$("roomWallpaperCancel").onclick=()=>klkWallpaperClearPreview();
+$("roomWallpaperSave").onclick=async()=>{
+ const draft=klkWallpaperDraft;if(klkWallpaperBusy||!draft||draft.scope!==klkWallpaperScope())return;
+ klkWallpaperBusy=true;$("roomWallpaperSave").disabled=true;
+ try{
+  await klkWallpaperPhoto(draft.scope,"put",draft.blob);
+  const saved=readRoomWallpapers();saved[draft.scope]="photo";localStorage.setItem("klk-room-wallpapers",JSON.stringify(saved));
+  if(draft.scope===klkWallpaperScope()){klkWallpaperClearPreview();++klkWallpaperEpoch;klkWallpaperPaint("photo",draft.blob);$("roomWallpaperPanel").hidden=true;}
+ }catch(_){if(draft.scope===klkWallpaperScope())$("roomWallpaperStatus").textContent="No se pudo guardar la foto en este teléfono.";}
+ finally{klkWallpaperBusy=false;$("roomWallpaperSave").disabled=false;}
+};
 $("roomWallpaperPanel").addEventListener("click",event=>{
- const button=event.target.closest("[data-room-wallpaper]");if(!button||!activeConversationId)return;
- try{const saved=readRoomWallpapers();saved[activeConversationId]=button.dataset.roomWallpaper;localStorage.setItem("klk-room-wallpapers",JSON.stringify(saved));applyRoomWallpaper();$("roomWallpaperStatus").textContent="Fondo guardado para este chat.";}
+ const button=event.target.closest("[data-room-wallpaper]"),scope=klkWallpaperScope();if(!button||!scope||klkWallpaperBusy)return;
+ try{const saved=readRoomWallpapers();saved[scope]=button.dataset.roomWallpaper;localStorage.setItem("klk-room-wallpapers",JSON.stringify(saved));klkWallpaperClearPreview();void applyRoomWallpaper();$("roomWallpaperStatus").textContent="";void klkWallpaperPhoto(scope,"delete").catch(()=>{});}
  catch(error){$("roomWallpaperStatus").textContent="No se pudo guardar el fondo en este teléfono.";}
 });
+auth?.onAuthStateChanged(()=>{++klkWallpaperEpoch;klkWallpaperClearPreview();klkWallpaperPaint("default");$("roomWallpaperPanel").hidden=true;});
 
 $("message").addEventListener("keydown",event=>{
  if(event.key==="Enter"&&!event.shiftKey){
@@ -9260,4 +9335,18 @@ render();check();
 })();
 </script>
 
-</body></html>
+<style id="klk-wallpaper-gallery-style">
+#chat #roomWallpaperPanel{background:var(--klk-surface,#fff)!important;color:var(--klk-text,#25212b)!important;padding:14px 14px 12px!important;flex:0 1 auto;max-height:48dvh;overflow:auto;overscroll-behavior:contain;border-bottom:1px solid #a98dc333!important;box-sizing:border-box}
+#roomWallpaperPanel .roomWallpaperHead strong{font-size:17px;font-weight:750}
+#roomWallpaperPanel .roomWallpaperHead button{background:#eee4fa!important;color:#6a369c!important;border:0!important;box-shadow:none!important;min-width:36px;width:36px;min-height:36px}
+#roomWallpaperPanel #roomWallpaperGallery{display:flex!important;align-items:center;gap:10px;width:100%;padding:9px 10px!important;margin:4px 0 12px!important;text-align:left;color:#4c2773!important;background:#f5edff!important;border:1px solid #e4d3f5!important;border-radius:16px!important;box-shadow:none!important}
+#roomWallpaperGallery .klkWallpaperGalleryIcon{display:grid;place-items:center;flex:0 0 40px;height:40px;border-radius:12px;background:#e3d1f8;color:#6e39a4;font-size:24px}
+#roomWallpaperGallery>span:nth-child(2){flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}#roomWallpaperGallery small{font-size:11px;color:#694c83}#roomWallpaperGallery[aria-pressed=true]{outline:2px solid #9255c8;outline-offset:1px}
+#roomWallpaperPanel .roomWallpaperGrid{grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
+#roomWallpaperPanel .roomWallpaperGrid button{position:relative;display:flex!important;align-items:stretch!important;gap:5px;padding:5px!important;background:var(--klk-surface,#fff)!important;color:var(--klk-text,#25212b)!important;border:1px solid #b9a6cd55!important;border-radius:14px!important;box-shadow:0 2px 6px #3c28520a!important;min-width:0;min-height:0!important}
+#roomWallpaperPanel .roomWallpaperGrid button[aria-pressed=true]{border:2px solid #9255c8!important;padding:4px!important;background:#f4ebff!important;color:#542b81!important}
+#roomWallpaperPanel .roomWallpaperGrid button[aria-pressed=true]::after{content:"✓";position:absolute;top:9px;right:9px;display:grid;place-items:center;background:#8244b9;color:#fff;border-radius:50%;width:21px;height:21px;font-size:13px;box-shadow:0 1px 4px #0003}
+#roomWallpaperPanel .roomWallpaperGrid .wallpaperPreview{height:clamp(48px,8dvh,74px)!important;border-radius:9px;box-sizing:border-box}#roomWallpaperPanel .roomWallpaperGrid small{font-size:12px;line-height:1.4;padding:1px 0 3px;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#roomWallpaperPanel #roomWallpaperPreview{display:flex;flex-direction:column;gap:8px;margin:0 0 12px}#roomWallpaperPanel #roomWallpaperPreview[hidden],#roomWallpaperPanel input[hidden],#roomWallpaperPanel #roomWallpaperStatus:empty{display:none!important}
+#roomWallpaperPreviewImage{display:block;width:100%;height:140px;object-fit:cover;border-radius:12px;background:#ede8f3}#roomWallpaperPreview>div{display:flex;gap:8px}#roomWallpaperPreview button{flex:1;margin:0!important;min-height:38px;border-radius:12px!important;background:#f1e8fa!important;color:#63318f!important;box-shadow:none!important}#roomWallpaperPreview #roomWallpaperSave{background:#8146bb!important;color:#fff!important}
+</style>\n</body></html>
