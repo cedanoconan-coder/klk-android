@@ -38,10 +38,22 @@ retry_sdk() {
   done
   return 1
 }
-if ! test -x "$sdk/emulator/emulator" || ! "$sdk/emulator/emulator" -version; then
+if ! ldconfig -p | grep 'libpulse.so.0' >/dev/null; then
+  echo "::error::Linux emulator dependency libpulse.so.0 missing; install libpulse0 before SDK setup."
+  exit 1
+fi
+if ! test -x "$sdk/emulator/emulator"; then
   retry_sdk emulator
 fi
-"$sdk/emulator/emulator" -version
+# Do not redownload an installed emulator simply because host runtime libraries are missing.
+if ! "$sdk/emulator/emulator" -version; then
+  echo "::error::Android emulator runtime failed; inspecting host dependencies"
+  qemu="$sdk/emulator/qemu/linux-x86_64/qemu-system-x86_64"
+  if test -f "$qemu"; then
+    LD_LIBRARY_PATH="$sdk/emulator/lib64:$sdk/emulator/lib64/qt/lib:${LD_LIBRARY_PATH:-}" ldd "$qemu" || true
+  fi
+  exit 1
+fi
 if ! test -s "$sdk/system-images/android-$api/google_apis/x86_64/system.img"; then
   retry_sdk "$image"
 fi
