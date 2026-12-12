@@ -119,6 +119,23 @@ async function verifyPublicProfileVisible(profileUid: string, token: string, req
   }
 }
 
+// The private policy and exclusion list are evaluated by Firestore Rules, not exposed to viewers.
+async function verifyAvatarVisible(profileUid: string, token: string, requesterUid: string): Promise<boolean> {
+  if (profileUid === requesterUid) return true;
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(profileUid)) return false;
+  const url = `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents/avatarPrivacyAccess/${encodeURIComponent(profileUid)}`;
+  try {
+    const response = await mediaFirestoreFetch(url, token);
+    if (response.ok) return true;
+    // A missing marker is only possible for legacy profiles; the marker and policy are written atomically.
+    if (response.status === 404) return await verifyPublicProfileVisible(profileUid, token, requesterUid);
+    return false;
+  } catch (error) {
+    if (error instanceof FirestoreQuotaError) throw error;
+    return false;
+  }
+}
+
 Deno.serve(async (request) => {
   if (request.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -144,6 +161,7 @@ Deno.serve(async (request) => {
   if (body.action === "status-privacy-capability") return reply(200, { restrictedStatuses: true, version: 1 });
 
   if (body.action === "view-once-capability") return reply(200, { viewOnce: true, version: 1 });
+  if (body.action === "avatar-privacy-capability") return reply(200, { avatarPrivacy: true, version: 1 });
 
   const admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, {
     auth: { persistSession: false, autoRefreshToken: false },
@@ -241,7 +259,7 @@ Deno.serve(async (request) => {
           !/^[A-Za-z0-9-]{16,64}\.[a-z0-9]{1,8}$/i.test(avatarParts[2])) {
         return reply(403, { error: "Ruta de foto de perfil no válida." });
       }
-      if (!(await verifyPublicProfileVisible(avatarParts[1], firebaseToken, uid))) {
+      if (!(await verifyAvatarVisible(avatarParts[1], firebaseToken, uid))) {
         return reply(403, { error: "Este perfil no está visible para otros miembros." });
       }
     } else if (path.startsWith("covers/")) {
@@ -260,7 +278,7 @@ Deno.serve(async (request) => {
     } else if (path.split("/")[0] !== uid || !/^[^/]{1,128}\/[A-Za-z0-9-]{16,64}\.[a-z0-9]{1,8}$/i.test(path)) {
       return reply(403, { error: "Ruta de archivo no válida o sin permiso." });
     }
-    const expiresIn = path.startsWith("statuses/") ? 5 * 60 : 60 * 60;
+    const expiresIn = path.startsWith("avatars/") ? 2 * 60 : path.startsWith("statuses/") ? 5 * 60 : 60 * 60;
     const { data, error } = await admin.storage.from(BUCKET).createSignedUrl(path, expiresIn);
     if (error || !data?.signedUrl) {
       console.error("No se pudo crear la URL de lectura:", error);
