@@ -38,8 +38,8 @@ public class KlkIncomingCallActivity extends Activity {
         layout.setPadding(32,48,32,48);layout.setBackgroundColor(Color.rgb(37,23,53));
         TextView brand=new TextView(this);brand.setText("KLK Familia");brand.setTextColor(Color.rgb(222,192,255));brand.setTextSize(20);layout.addView(brand);
         TextView title=new TextView(this);title.setText(p.getBoolean("video",false)?"Videollamada entrante":"Llamada entrante");title.setTextSize(28);title.setTextColor(Color.WHITE);title.setGravity(Gravity.CENTER);title.setPadding(0,40,0,20);layout.addView(title);
-        KeyguardManager keyguard=getSystemService(KeyguardManager.class);
-        TextView person=new TextView(this);person.setText(keyguard.isDeviceLocked()?"Contacto de KLK":p.getString("caller","Contacto"));person.setTextColor(Color.WHITE);person.setTextSize(22);layout.addView(person);
+        // The caller name is explicitly requested on the lock screen; no chats are exposed.
+        TextView person=new TextView(this);person.setText(p.getString("caller","Contacto de KLK"));person.setGravity(Gravity.CENTER);person.setMaxLines(2);person.setEllipsize(android.text.TextUtils.TruncateAt.END);person.setTextColor(Color.WHITE);person.setTextSize(22);layout.addView(person);
         LinearLayout buttons=new LinearLayout(this);buttons.setGravity(Gravity.CENTER);buttons.setPadding(0,60,0,0);
         Button reject=new Button(this);reject.setText("Rechazar");reject.setTextColor(Color.WHITE);reject.setBackgroundTintList(android.content.res.ColorStateList.valueOf(0xffb83249));reject.setOnClickListener(v->choose("reject"));
         Button answer=new Button(this);answer.setText("Responder");answer.setTextColor(Color.WHITE);answer.setBackgroundTintList(android.content.res.ColorStateList.valueOf(0xff168047));answer.setOnClickListener(v->choose("answer"));

@@ -73,19 +73,19 @@ public class KlkIncomingMessagingService extends MessagingService {
             NotificationChannel ch=new NotificationChannel(CHANNEL,"Llamadas entrantes",NotificationManager.IMPORTANCE_HIGH);
             ch.enableVibration(true);
             ch.setVibrationPattern(new long[]{0,500,250,500});
-            ch.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);
+            ch.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
             ch.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE),
                 new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).build());
             nm.createNotificationChannel(ch);
         }
         Notification.Builder b=Build.VERSION.SDK_INT>=26?new Notification.Builder(this,CHANNEL):new Notification.Builder(this);
         b.setSmallIcon(R.mipmap.ic_launcher).setContentTitle("KLK Familia")
-            .setContentText(video?"Videollamada entrante":"Llamada entrante")
+            .setContentText(name + (video?" · Videollamada entrante":" · Llamada entrante"))
             .setCategory(Notification.CATEGORY_CALL).setPriority(Notification.PRIORITY_MAX)
             .setVisibility(Notification.VISIBILITY_PUBLIC).setOngoing(true).setOnlyAlertOnce(true)
             .setContentIntent(action(this,id,"show")).setFullScreenIntent(action(this,id,"show"),true);
         if (Build.VERSION.SDK_INT>=31) {
-            b.setStyle(Notification.CallStyle.forIncomingCall(new Person.Builder().setName("Contacto de KLK").setImportant(true).build(),
+            b.setStyle(Notification.CallStyle.forIncomingCall(new Person.Builder().setName(name).setImportant(true).build(),
                 action(this,id,"reject"),action(this,id,"answer")));
         } else {
             b.addAction(new Notification.Action.Builder(android.R.drawable.ic_menu_close_clear_cancel,"Rechazar",action(this,id,"reject")).build());
