@@ -693,3 +693,58 @@ test("new invitation redemption requires verified identity, correct owner and pr
   await assertFails(batch.commit());
   await assertSucceeds(inviteRedemption(db,"newperson",code,owner,1));
 });
+
+test("avatar privacy enforces owner, contacts, exclusions, blocks and anonymous access", async () => {
+  const ownerId="avatar-owner";
+  await seedPublicProfile(ownerId,true);
+  await testEnv.withSecurityRulesDisabled(async context=>{
+    const db=context.firestore();
+    for(const uid of ["friend","excluded","blocked","reverse-blocked"]){
+      await setDoc(doc(db,"qrContacts/"+ownerId+"/members/"+uid),{uid});
+    }
+    await setDoc(doc(db,"userBlocks/"+ownerId+"/blocked/blocked"),{uid:"blocked"});
+    await setDoc(doc(db,"userBlocks/reverse-blocked/blocked/"+ownerId),{uid:ownerId});
+  });
+  const owner=testEnv.authenticatedContext(ownerId).firestore();
+  const access=uid=>doc(testEnv.authenticatedContext(uid).firestore(),"avatarPrivacyAccess/"+ownerId);
+  const policy=doc(owner,"avatarPrivacy/"+ownerId),marker=doc(owner,"avatarPrivacyAccess/"+ownerId);
+  const save=async(mode,excluded=[])=>{
+    const batch=writeBatch(owner);
+    batch.set(policy,{mode,excluded,updatedAt:serverTimestamp()});
+    batch.set(marker,{updatedAt:serverTimestamp()});
+    await assertSucceeds(batch.commit());
+  };
+  await save("all");
+  for(const uid of ["friend","excluded","outsider",ownerId])await assertSucceeds(getDoc(access(uid)));
+  for(const uid of ["blocked","reverse-blocked"])await assertFails(getDoc(access(uid)));
+  await assertFails(getDoc(doc(testEnv.unauthenticatedContext().firestore(),"avatarPrivacyAccess/"+ownerId)));
+  await save("contacts");
+  await assertSucceeds(getDoc(access("friend")));
+  await assertFails(getDoc(access("outsider")));
+  await save("except",["excluded"]);
+  await assertSucceeds(getDoc(access("friend")));
+  await assertFails(getDoc(access("excluded")));
+  await save("none");
+  await assertSucceeds(getDoc(marker));
+  for(const uid of ["friend","excluded","outsider","blocked","reverse-blocked"])await assertFails(getDoc(access(uid)));
+  const outsider=testEnv.authenticatedContext("outsider").firestore();
+  await assertFails(getDoc(doc(outsider,"avatarPrivacy/"+ownerId)));
+  await assertFails(setDoc(doc(outsider,"avatarPrivacy/"+ownerId),{mode:"all",excluded:[],updatedAt:serverTimestamp()}));
+  await assertFails(setDoc(access("outsider"),{updatedAt:serverTimestamp()}));
+  await assertFails(setDoc(policy,{mode:"all",excluded:["friend"],updatedAt:serverTimestamp()}));
+  await assertFails(setDoc(policy,{mode:"invalid",excluded:[],updatedAt:serverTimestamp()}));
+  await assertFails(deleteDoc(policy));
+  await assertFails(getDocs(collection(outsider,"avatarPrivacyAccess")));
+});
+test("legacy avatar authorization follows directory visibility and blocks",async()=>{
+  await seedPublicProfile("visible-avatar",true);
+  await seedPublicProfile("hidden-avatar",false);
+  const visitor=testEnv.authenticatedContext("visitor").firestore();
+  const allowed=await assertSucceeds(getDoc(doc(visitor,"avatarPrivacyAccess/visible-avatar")));
+  assert.equal(allowed.exists(),false);
+  await assertFails(getDoc(doc(visitor,"avatarPrivacyAccess/hidden-avatar")));
+  await testEnv.withSecurityRulesDisabled(async context=>{
+    await setDoc(doc(context.firestore(),"userBlocks/visible-avatar/blocked/visitor"),{uid:"visitor"});
+  });
+  await assertFails(getDoc(doc(visitor,"avatarPrivacyAccess/visible-avatar")));
+});
