@@ -81,6 +81,8 @@
     }
 
     if(closeTransientLayer())return;
+    if(visible("qrContactOverlay")){document.getElementById("qrContactClose")?.click();return;}
+    if(document.getElementById("usersOverlay")?.classList.contains("open")){document.getElementById("closeUsersOverlay")?.click();return;}
 
     const state=window.history.state;
     if(state&&state.klkView&&state.klkView!=="home"){
