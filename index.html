@@ -1880,7 +1880,7 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
 <p id="recordStatus" class="hint" role="status" aria-live="polite"></p>
 <section id="settingsPanel" aria-label="Configuración de klk"><details id="klkPhoneSecurity" style="margin:14px 0;padding:14px;border:1px solid #b9c9c5;border-radius:16px"><summary style="font-weight:700;cursor:pointer">🪪 Mi identidad KLK · invitación QR</summary><p class="hint">Tu identidad y tus conversaciones se conservan en la cuenta con la que ya iniciaste sesión. Para invitar a alguien, utiliza un código o QR de KLK. No necesitas SMS.</p><button id="klkIdentityInvite" type="button">Crear mi invitación QR</button><hr><strong>Acceso con Google</strong><p class="hint">Vincula Google a esta cuenta sin cambiar tu identificador ni tus conversaciones.</p><button id="klkGoogleLink" type="button" class="secondary">Vincular Google</button><p id="klkGoogleLinkStatus" class="hint" role="status"></p><hr><label for="klkDeclaredPhone">Número de teléfono privado (opcional, sin verificar)</label><input id="klkDeclaredPhone" type="tel" autocomplete="tel" inputmode="tel" maxlength="25" placeholder="+18091234567"><p class="hint">No se usa para iniciar sesión, buscar contactos ni recuperar la cuenta. Solo tú puedes consultar este dato. No se envía SMS.</p><button id="klkSaveDeclaredPhone" type="button" class="secondary">Guardar número privado</button><button id="klkDeleteDeclaredPhone" type="button" class="secondary">Quitar número</button><p id="klkDeclaredPhoneStatus" class="hint" role="status"></p><p class="hint">Para recuperar el acceso, usa el correo y contraseña de tu cuenta actual. No cierres sesión hasta comprobar tu método de acceso.</p><div hidden aria-hidden="true"><p class="hint">Primero inicia sesión con tu cuenta actual. Verificaremos tu número sin crear otra cuenta ni cambiar tus conversaciones.</p><label for="klkPhoneNumber">Número internacional</label><input id="klkPhoneNumber" type="tel" inputmode="tel" autocomplete="tel" placeholder="+18091234567"><div id="klkPhoneRecaptcha" style="margin:10px 0"></div><button id="klkPhoneSend" type="button">Enviar código SMS</button><label for="klkPhoneCode">Código recibido</label><input id="klkPhoneCode" inputmode="numeric" autocomplete="one-time-code" placeholder="6 dígitos"><button id="klkPhoneVerify" type="button" disabled>Verificar y vincular</button><p id="klkPhoneStatus" role="status" aria-live="polite"></p></div></details>
  <div class="settingsHeader"><div><h2>Configuración</h2><p>Todo organizado para que encuentres rápido lo que necesitas.</p></div><button id="closeSettings" class="settingsClose" type="button" aria-label="Cerrar ajustes">×</button></div>
- <section id="klkDataPanel" class="card" hidden style="margin:12px 16px;padding:16px;border-radius:18px" aria-label="Panel privado de consumo de datos"><h3>📊 Control de datos · Desarrollador</h3><p class="hint">Estadísticas locales de este dispositivo, no el consumo total ni la cuota oficial de Supabase.</p><div style="display:grid;grid-template-columns:1fr 1fr;gap:12px"><p>Subidas confirmadas<br><strong id="klkDataUploads">0 MB</strong></p><p>Fotos descargadas<br><strong id="klkDataDownloads">0 MB</strong></p><p>Fotos desde caché<br><strong id="klkDataCacheHits">0</strong></p><p>Archivos subidos<br><strong id="klkDataFiles">0</strong></p></div><p id="klkDataPeriod" class="hint"></p>
+ <section id="klkDataPanel" class="card" hidden style="margin:12px 16px;padding:16px;border-radius:18px" aria-label="Panel privado de consumo de datos"><h3>📊 Control de datos · Desarrollador</h3><p class="hint">Estadísticas locales de este dispositivo, no el consumo total ni la cuota oficial de Supabase.</p><div style="display:grid;grid-template-columns:1fr 1fr;gap:12px"><p>Subidas confirmadas<br><strong id="klkDataUploads">0 MB</strong></p><p>Descargas medidas<br><strong id="klkDataDownloads">0 MB</strong></p><p>Reutilizaciones de caché<br><strong id="klkDataCacheHits">0</strong></p><p>Archivos subidos<br><strong id="klkDataFiles">0</strong></p></div><p id="klkDataPeriod" class="hint"></p>
 <div style="margin:14px 0;padding:14px;border:1px solid #b9ccc5;border-radius:14px">
 <strong>🔎 ¿De dónde viene el consumo?</strong>
 <p class="hint">Desglose de transferencias medidas en este teléfono. No representa el tráfico global de Supabase ni permite identificar usuarios externos.</p>
@@ -3905,35 +3905,81 @@ const roomVideoCallButton=$("roomVideoCall");if(roomVideoCallButton)roomVideoCal
 const groupButton=$("roomGroupVideoCall");if(groupButton)groupButton.addEventListener("click",()=>{closeRoomCallOptions();if(!activeConversationPeerUid){$("chatStatus").textContent="Abre un contacto primero.";return;}if(typeof window.klkOpenNewGroupCall==="function")window.klkOpenNewGroupCall("video",[activeConversationPeerUid]);else $("chatStatus").textContent="El servicio de llamadas se está iniciando.";});
 $("showPeople").onclick = () => { $("chat").classList.remove("room-open"); $("chatSearch").focus(); $("chatStatus").textContent = "Selecciona un miembro para conversar en privado."; };
 // Keep downloaded chat photos in a bounded, per-account memory cache only.
-const klkPhotoCache = new Map();
+const klkPhotoCache = new Map(), klkPhotoPending = new Map();
+let klkPhotoCacheEpoch=0;
 let klkPhotoCacheBytes = 0;
 const KLK_PHOTO_CACHE_LIMIT = 20 * 1024 * 1024;
 let klkPhotoCacheOwner = "";
 function klkClearPhotoCache(){
  for(const entry of klkPhotoCache.values()) URL.revokeObjectURL(entry.url);
- klkPhotoCache.clear(); klkPhotoCacheBytes = 0;
+ klkPhotoCache.clear(); klkPhotoPending.clear(); klkPhotoCacheBytes = 0; ++klkPhotoCacheEpoch;
+ klkClearCipherCache();
 }
 async function klkCachedPhotoUrl(path, conversationId, fallbackUrl){
- const owner = (auth && auth.currentUser && auth.currentUser.uid) || "";
+ const user=auth?.currentUser,owner=user?.uid||"";
  if(klkPhotoCacheOwner !== owner){klkClearPhotoCache();klkPhotoCacheOwner=owner;}
  if(!owner || !path || !fallbackUrl) return fallbackUrl;
+ const epoch=klkPhotoCacheEpoch,valid=()=>auth?.currentUser===user&&epoch===klkPhotoCacheEpoch;
  const key=owner+"|"+(conversationId||"")+"|"+path;
  if(klkPhotoCache.has(key)){
   const entry=klkPhotoCache.get(key);klkPhotoCache.delete(key);klkPhotoCache.set(key,entry);klkRecordDataUsage("hits",1);return entry.url;
  }
- try{
-  const response=await fetch(fallbackUrl,{credentials:"omit"});
-  if(!response.ok || !response.headers.get("content-type")?.startsWith("image/")) return fallbackUrl;
-  const blob=await response.blob();
-  if(!blob.size || blob.size>5*1024*1024) return fallbackUrl;
-  const url=URL.createObjectURL(blob);
-  while(klkPhotoCacheBytes+blob.size>KLK_PHOTO_CACHE_LIMIT && klkPhotoCache.size){
-   const oldest=klkPhotoCache.keys().next().value,entry=klkPhotoCache.get(oldest);
-   klkPhotoCache.delete(oldest);klkPhotoCacheBytes-=entry.size;URL.revokeObjectURL(entry.url);
+ if(klkPhotoPending.has(key)){const url=await klkPhotoPending.get(key);if(valid()&&url&&url!==fallbackUrl)klkRecordDataUsage("hits",1);return valid()?url:"";}
+ const task=(async()=>{
+  try{
+   const response=await fetch(fallbackUrl,{credentials:"omit",signal:AbortSignal.timeout(15000)});
+   if(!response.ok || !response.headers.get("content-type")?.startsWith("image/")) return valid()?fallbackUrl:"";
+   const blob=await response.blob();
+   if(!valid())return "";
+   klkRecordDataUsage("downloads",blob.size);
+   if(!blob.size || blob.size>KLK_PHOTO_CACHE_LIMIT) return fallbackUrl;
+   const url=URL.createObjectURL(blob);
+   while(klkPhotoCacheBytes+blob.size>KLK_PHOTO_CACHE_LIMIT && klkPhotoCache.size){
+    const oldest=klkPhotoCache.keys().next().value,entry=klkPhotoCache.get(oldest);
+    klkPhotoCache.delete(oldest);klkPhotoCacheBytes-=entry.size;URL.revokeObjectURL(entry.url);
+   }
+   klkPhotoCache.set(key,{url,size:blob.size});klkPhotoCacheBytes+=blob.size;
+   return url;
+  }catch{return valid()?fallbackUrl:"";}
+ })();
+ klkPhotoPending.set(key,task);
+ try{return await task;}finally{if(klkPhotoPending.get(key)===task)klkPhotoPending.delete(key);}
+}
+// Only ciphertext, in bounded session memory. Every caller must first obtain an authorized URL.
+// One-view attachments use their separate non-cached download flow.
+const klkCipherCache=new Map(),klkCipherPending=new Map();
+const KLK_CIPHER_CACHE_LIMIT=32*1024*1024;
+let klkCipherBytes=0,klkCipherEpoch=0;
+function klkClearCipherCache(){klkCipherCache.clear();klkCipherPending.clear();klkCipherBytes=0;++klkCipherEpoch;}
+async function klkGetCipherBlob(path,conversationId,signedUrl){
+ const user=auth?.currentUser,epoch=klkCipherEpoch;
+ const valid=()=>auth?.currentUser===user&&epoch===klkCipherEpoch;
+ if(!user||!signedUrl||!path.startsWith("dm/"+conversationId+"/"))throw Error("Archivo no autorizado.");
+ const key=JSON.stringify([user.uid,conversationId,path]);
+ const previous=klkCipherCache.get(key);
+ if(previous){klkCipherCache.delete(key);klkCipherCache.set(key,previous);klkRecordDataUsage("cipherHits",1);return {blob:previous,downloaded:false};}
+ if(klkCipherPending.has(key)){const blob=await klkCipherPending.get(key);if(!valid())throw Error("La sesión cambió.");klkRecordDataUsage("cipherHits",1);return {blob,downloaded:false};}
+ const task=(async()=>{
+  const response=await fetch(signedUrl,{credentials:"omit",signal:AbortSignal.timeout(15000)});
+  if(!response.ok)throw Error("No se pudo descargar el archivo cifrado.");
+  const blob=await klkHistoryWithTimeout(response.blob(),15000);
+  if(!valid())throw Error("La sesión cambió.");
+  klkRecordDataUsage("cipherDownloads",blob.size);
+  if(blob.size&&blob.size<=KLK_CIPHER_CACHE_LIMIT){
+   while(klkCipherBytes+blob.size>KLK_CIPHER_CACHE_LIMIT&&klkCipherCache.size){
+    const oldest=klkCipherCache.keys().next().value;klkCipherBytes-=klkCipherCache.get(oldest).size;klkCipherCache.delete(oldest);
+   }
+   klkCipherCache.set(key,blob);klkCipherBytes+=blob.size;
   }
-  klkPhotoCache.set(key,{url,size:blob.size});klkPhotoCacheBytes+=blob.size;klkRecordDataUsage("downloads",blob.size);
-  return url;
- }catch(error){return fallbackUrl;} // Browsers may disallow CORS reads; regular image loading still works.
+  return blob;
+ })();
+ klkCipherPending.set(key,task);
+ try{const blob=await task;if(!valid())throw Error("La sesión cambió.");return {blob,downloaded:true};}
+ finally{if(klkCipherPending.get(key)===task)klkCipherPending.delete(key);}
+}
+function klkForgetCipherBlob(path,conversationId){
+ const key=JSON.stringify([auth?.currentUser?.uid,conversationId,path]),blob=klkCipherCache.get(key);
+ if(blob){klkCipherBytes-=blob.size;klkCipherCache.delete(key);}
 }
 // Profile images are cached only in this session, under the authenticated viewer.
 const klkAvatarBytes=new Map(),klkAvatarPending=new Map();
@@ -3987,14 +4033,15 @@ function klkGetQuotaActivity(){const day=new Date().toISOString().slice(0,10);if
 function klkCountQuotaActivity(field,count){if(auth?.currentUser?.uid!==KLK_DATA_OWNER||!klkQuotaFields.includes(field))return;const stats=klkGetQuotaActivity();stats[field]=(Number(stats[field])||0)+count;try{localStorage.setItem("klk-quota-activity-v1-"+KLK_DATA_OWNER,JSON.stringify(stats));}catch{}}
 function klkRenderQuotaActivity(){if(auth?.currentUser?.uid!==KLK_DATA_OWNER)return;const el=document.getElementById("klkQuotaActivity");if(!el)return;const d=klkGetQuotaActivity();el.textContent=`Fecha UTC ${d.day} · Consultas de perfiles: ${d.profileRequests||0} · Perfiles reutilizados: ${d.profileHits||0} · Aperturas de escucha de historial: ${d.historySubscriptions||0} · Cambios de mensajes recibidos: ${d.messageChanges||0} · Reintentos locales: ${d.localHistoryRetries||0} · Descargas de avatares: ${d.avatarDownloads||0} · Avatares reutilizados: ${d.avatarHits||0}.`; }
 function klkDataKey(){return "klk-owner-usage-v1-"+KLK_DATA_OWNER;}
-function klkReadDataUsage(){try{const d=JSON.parse(localStorage.getItem(klkDataKey())||"{}");return {uploads:Number(d.uploads)||0,downloads:Number(d.downloads)||0,hits:Number(d.hits)||0,files:Number(d.files)||0,since:d.since||new Date().toISOString()};}catch{return {uploads:0,downloads:0,hits:0,files:0,since:new Date().toISOString()};}}
-function klkRenderDataUsage(){if(auth?.currentUser?.uid!==KLK_DATA_OWNER)return;const d=klkReadDataUsage(),format=n=>(n/1048576).toFixed(2)+" MB";for(const [id,value] of Object.entries({klkDataUploads:format(d.uploads),klkDataDownloads:format(d.downloads),klkDataCacheHits:String(d.hits),klkDataFiles:String(d.files),klkDataPeriod:"Contador desde "+new Date(d.since).toLocaleDateString("es-DO")})){const el=document.getElementById(id);if(el)el.textContent=value;}}
-function klkRecordDataUsage(field,amount){if(auth?.currentUser?.uid!==KLK_DATA_OWNER||!["uploads","downloads","hits","files"].includes(field))return;try{const d=klkReadDataUsage();d[field]+=Math.max(0,Number(amount)||0);localStorage.setItem(klkDataKey(),JSON.stringify(d));klkRenderDataUsage();}catch{}}
+const klkUsageFields=["uploads","downloads","hits","files","cipherDownloads","cipherHits","cipherImages","cipherVideos","cipherAudio","cipherOther"];
+function klkReadDataUsage(){let d={};try{d=JSON.parse(localStorage.getItem(klkDataKey())||"{}")||{};}catch{}return {...Object.fromEntries(klkUsageFields.map(k=>[k,Math.max(0,Number(d[k])||0)])),since:d.since||new Date().toISOString()};}
+function klkRenderDataUsage(){if(auth?.currentUser?.uid!==KLK_DATA_OWNER)return;const d=klkReadDataUsage(),format=n=>(n/1048576).toFixed(2)+" MB";for(const [id,value] of Object.entries({klkDataUploads:format(d.uploads),klkDataDownloads:format(d.downloads+d.cipherDownloads),klkDataCacheHits:String(d.hits+d.cipherHits),klkDataFiles:String(d.files),klkDataPeriod:"Contador desde "+new Date(d.since).toLocaleDateString("es-DO")})){const el=document.getElementById(id);if(el)el.textContent=value;}}
+function klkRecordDataUsage(field,amount){if(auth?.currentUser?.uid!==KLK_DATA_OWNER||!klkUsageFields.includes(field)||!Number.isFinite(Number(amount)))return;try{const d=klkReadDataUsage();d[field]+=Math.max(0,Number(amount)||0);localStorage.setItem(klkDataKey(),JSON.stringify(d));klkRenderDataUsage();}catch{}}
 function klkRenderDataBreakdown(){
  if(auth?.currentUser?.uid!==KLK_DATA_OWNER)return;
  const d=klkReadDataUsage(),el=document.getElementById("klkDataBreakdown");
  if(!el)return;
- const items=[["Subidas confirmadas",d.uploads],["Fotos descargadas",d.downloads]];
+ const items=[["Subidas confirmadas",d.uploads],["Fotos y avatares (contador anterior)",d.downloads],["Adjuntos cifrados descargados",d.cipherDownloads]];
  const total=items.reduce((sum,item)=>sum+Math.max(0,Number(item[1])||0),0);
  const fmt=n=>(Math.max(0,Number(n)||0)/1048576).toFixed(2)+" MB";
  el.replaceChildren();
@@ -4006,7 +4053,8 @@ function klkRenderDataBreakdown(){
  }
  const note=document.createElement("p");
  note.className="hint";
- note.textContent="Archivos subidos: "+d.files+" · Fotos servidas desde caché: "+d.hits+". Videos, audios, documentos y otros usuarios: sin instrumentación; no se contabilizan como cero.";
+ note.textContent="Archivos subidos: "+d.files+" · Fotos reutilizadas: "+d.hits+" · Adjuntos cifrados reutilizados: "+d.cipherHits+". Desglose de descargas cifradas identificadas: imágenes "+fmt(d.cipherImages)+", videos "+fmt(d.cipherVideos)+", audios "+fmt(d.cipherAudio)+", otros "+fmt(d.cipherOther)+". Los bytes aún sin clasificar, las descargas directas, los estados y las de una sola vista pueden quedar fuera del desglose. No es la cuota global de Supabase.";
+ const threshold=document.createElement("p");threshold.className="hint";threshold.textContent="Aviso: consulta la cuota real en el panel oficial de Supabase. Los contadores locales no permiten saber si se alcanzará el límite.";el.appendChild(threshold);
  el.appendChild(note);
  const last=document.getElementById("klkDataLastCheck");
  if(last)last.textContent="Última actualización local: "+new Date().toLocaleString("es-DO")+" · cada 15 minutos mientras KLK esté abierto.";
@@ -4575,13 +4623,16 @@ function loadMessages(retryAttempt=0) {
       const path=data.attachmentStoragePath;
       if(typeof path!=="string"||!path.startsWith("dm/"+conversationId+"/"))throw new Error("Falta la ruta privada del archivo.");
       const signedUrl=await klkHistoryWithTimeout(getMediaUrl(path,conversationId),10000);
-      const response=await fetch(signedUrl,{credentials:"omit",signal:AbortSignal.timeout(15000)});
-      if(!response.ok)throw new Error("No se pudo descargar el archivo cifrado.");
-      const ciphertext=await klkHistoryWithTimeout(response.blob(),15000);
-      const decrypted=await engine.decryptAttachment({scope,senderUid:data.uid,encryptedContent:rawEncryptedContent,ciphertext,eventId:doc.id,originServerTs:data.createdAt&&typeof data.createdAt.toMillis==="function"?data.createdAt.toMillis():Date.now()});
+      if(!current())return;
+      const transfer=await klkGetCipherBlob(path,conversationId,signedUrl);
+      const ciphertext=transfer.blob;
+      let decrypted;
+      try{decrypted=await engine.decryptAttachment({scope,senderUid:data.uid,encryptedContent:rawEncryptedContent,ciphertext,eventId:doc.id,originServerTs:data.createdAt&&typeof data.createdAt.toMillis==="function"?data.createdAt.toMillis():Date.now()});}
+      catch(error){if(current())klkForgetCipherBlob(path,conversationId);throw error;}
       if(decrypted.senderDevice&&String(decrypted.senderDevice)!==data.deviceId)throw new Error("La identidad del dispositivo no coincide.");
       const mimeType=decrypted.metadata.mimeType||"application/octet-stream";
       if(!current())return;
+      if(transfer.downloaded)klkRecordDataUsage(mimeType.startsWith("image/")?"cipherImages":mimeType.startsWith("video/")?"cipherVideos":mimeType.startsWith("audio/")?"cipherAudio":"cipherOther",ciphertext.size);
       const isSticker=klkIsStickerMedia({mimeType,fileName:decrypted.metadata.name})||await klkIsAnimatedWebp(decrypted.blob);
       if(!current())return;
       const attachmentUrl=URL.createObjectURL(decrypted.blob);
@@ -4641,7 +4692,8 @@ function loadMessages(retryAttempt=0) {
         try{
          const signed=localMediaUrl||(photoPath?await getMediaUrl(photoPath,mediaConversationId):legacyUrl);
          if(!img.isConnected || activeConversationId!==conversationAtRender)return;
-         img.src=localMediaUrl||await klkCachedPhotoUrl(photoPath,mediaConversationId,signed);
+         const resolved=localMediaUrl||await klkCachedPhotoUrl(photoPath,mediaConversationId,signed);
+         if(resolved&&img.isConnected&&activeConversationId===conversationAtRender)img.src=resolved;
         }catch(error){img.alt="No se pudo cargar la foto";}
        });
       }else{
