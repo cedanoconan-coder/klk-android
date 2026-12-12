@@ -7868,7 +7868,7 @@ if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",
  const requestedVersion=Number(new URLSearchParams(location.search).get('klkUpdate'))||0;
  const effectiveInstalledVersion=Math.max(installedVersion,requestedVersion);
  const android=!!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform());
- let pendingVersion=0, checking=false, notice=null;
+ let pendingVersion=0, checking=false, notice=null, pendingAndroid=null, lastAndroidCheck=0, dismissedUntil=0;
  function busy(){
   const callSelectors=['#callOverlay','#klkGroupOverlay'];
   const visible=el=>el&&getComputedStyle(el).display!=='none'&&getComputedStyle(el).visibility!=='hidden';
@@ -7880,20 +7880,23 @@ if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",
   return false;
  }
  function androidNotice(info){
-  if(notice)return;
-  notice=document.createElement('div');notice.id='klkUpdateNotice';notice.setAttribute('role','status');
-  notice.style.cssText='position:fixed;bottom:76px;left:12px;right:12px;z-index:99999;background:#25154b;color:white;padding:14px;border:2px solid #a75cff;border-radius:16px;box-shadow:0 8px 28px #0008;font:15px system-ui';
-  const title=document.createElement('div');title.textContent='Nueva versión de KLK disponible';
-  const description=document.createElement('div');description.style.marginTop='8px';
-  const direct=typeof info.androidApkUrl==='string'&&/^https:\/\/github\.com\/cedanoconan-coder\/klk-android\/releases\/download\//.test(info.androidApkUrl)?info.androidApkUrl:null;
-  description.textContent=direct?'Descarga la nueva versión. Android te pedirá confirmar su instalación.':'La actualización Android todavía no tiene un archivo APK directo publicado. Puedes continuar usando KLK; no se abrirá GitHub.';
-  notice.append(title,description);
-  if(direct){const action=document.createElement('button');action.type='button';action.textContent='Actualizar KLK';action.style.marginTop='10px';action.onclick=()=>{window.location.href=direct;};notice.append(action);}
-  const dismiss=document.createElement('button');dismiss.type='button';dismiss.textContent='Más tarde';dismiss.style.marginTop='10px';dismiss.onclick=()=>{notice.remove();notice=null;};notice.append(dismiss);
-  document.body.appendChild(notice);
+  if(notice||document.hidden||busy()||Date.now()<dismissedUntil)return;
+  let saved=0;try{saved=Number(localStorage.getItem('klkUpdateLater:'+info.code))||0;}catch(_){}
+  if(Date.now()<saved)return;
+  notice=document.createElement('section');notice.id='klkUpdateNotice';notice.setAttribute('role','status');notice.setAttribute('aria-label','Actualización de KLK Familia');
+  notice.style.cssText='position:fixed;bottom:calc(76px + env(safe-area-inset-bottom,0px));left:12px;right:12px;margin:auto;max-width:400px;box-sizing:border-box;z-index:99999;background:#fff;color:#332348;padding:16px;border:1px solid #e1c9f6;border-radius:20px;box-shadow:0 8px 30px #36204d38;font:15px system-ui';
+  const title=document.createElement('strong');title.textContent='¡KLK Familia tiene novedades!';title.style.cssText='display:block;font-size:18px;color:#7135a5';
+  const description=document.createElement('p');description.style.cssText='margin:8px 0 12px;line-height:1.45';
+  description.textContent='Hay una nueva versión oficial. Descárgala e instálala sobre la actual para conservar tu cuenta y tus datos. Android te pedirá confirmar.';
+  const action=document.createElement('a');action.href=info.url;action.textContent='Descargar y actualizar';action.style.cssText='display:block;padding:13px;border-radius:12px;background:#793bb1;color:white;text-align:center;font-weight:700;text-decoration:none;touch-action:manipulation';
+  action.addEventListener('click',()=>{dismissedUntil=Date.now()+600000;notice?.remove();notice=null;});
+  const dismiss=document.createElement('button');dismiss.type='button';dismiss.textContent='Más tarde';dismiss.style.cssText='width:100%;margin:5px 0 0;padding:10px;border:0;background:transparent;color:#654780;border-radius:12px';
+  dismiss.onclick=()=>{dismissedUntil=Date.now()+86400000;try{localStorage.setItem('klkUpdateLater:'+info.code,String(dismissedUntil));}catch(_){}notice?.remove();notice=null;};
+  notice.append(title,description,action,dismiss);document.body.append(notice);
  }
  function applyIfSafe(){
-  if(android||!pendingVersion||document.hidden||busy())return;
+  if(android){if(pendingAndroid)androidNotice(pendingAndroid);return;}
+  if(!pendingVersion||document.hidden||busy())return;
   // El navegador obtiene el documento nuevo sin conservar la versión anterior.
   const target=new URL(location.href);
   if(Number(target.searchParams.get('klkUpdate'))===pendingVersion)return;
@@ -7904,19 +7907,26 @@ if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",
   if(checking||!navigator.onLine)return;
   checking=true;
   try{
-   const response=await fetch('./version.json?t='+Date.now(),{cache:'no-store'});
-   if(!response.ok)return;
-   const info=await response.json();
    if(android){
-    // La APK no se actualiza mediante el service worker: consultar la última release firmada.
+    // Native APK updates must not depend on a bundled web version.json.
+    if(Date.now()-lastAndroidCheck<300000){applyIfSafe();return;}
+    lastAndroidCheck=Date.now();
     const releaseResponse=await fetch('https://api.github.com/repos/cedanoconan-coder/klk-android/releases/latest',{cache:'no-store',headers:{Accept:'application/vnd.github+json'}});
     if(!releaseResponse.ok)return;
     const release=await releaseResponse.json();
     const match=String(release.body||'').match(/KLK_VERSION_CODE=(\d+)/);
     const apk=(release.assets||[]).find(a=>a.name==='klk-manin.apk');
-    if(!match||!apk||Number(match[1])<=installedVersion)return;
-    androidNotice({androidApkUrl:apk.browser_download_url});return;
+    const code=Number(match?.[1]);
+    const url=apk?.browser_download_url;
+    if(!Number.isSafeInteger(code)||code<=installedVersion||release.draft||release.prerelease||typeof url!=='string')return;
+    const parsed=new URL(url);
+    if(parsed.origin!=='https://github.com'||!/^\/cedanoconan-coder\/klk-android\/releases\/download\/[^/]+\/klk-manin\.apk$/.test(parsed.pathname)||parsed.search||parsed.hash)return;
+    if(pendingAndroid?.code!==code){dismissedUntil=0;notice?.remove();notice=null;}
+    pendingAndroid={code,url:parsed.href};applyIfSafe();return;
    }
+   const response=await fetch('./version.json?t='+Date.now(),{cache:'no-store'});
+   if(!response.ok)return;
+   const info=await response.json();
    if(Number(info.version)<=effectiveInstalledVersion)return;
    pendingVersion=Number(info.version);
    if('serviceWorker' in navigator){
@@ -7931,7 +7941,8 @@ if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",
  window.addEventListener('load',check,{once:true});
  window.addEventListener('online',check);
  document.addEventListener('visibilitychange',()=>{if(!document.hidden){check().then(applyIfSafe);}});
- window.addEventListener('focus',()=>{if(pendingVersion)applyIfSafe();});
+ window.addEventListener('focus',()=>{check().then(applyIfSafe);});
+ if(android)window.setInterval(()=>{if(!document.hidden)check().then(applyIfSafe);},300000);
 })();
 ;
 </script>
