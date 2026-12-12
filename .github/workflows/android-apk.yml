@@ -61,6 +61,9 @@ jobs:
       - name: Test QR contact registration
         run: node --check qr-contacts.js && node --test tests/qr-contacts-client.test.mjs
 
+      - name: Validar scripts de actualización Android
+        run: bash -n scripts/verify-upgrade-pair.sh && bash -n scripts/test-android-upgrade.sh
+
       - name: Probar reglas de seguridad de Firestore
         run: npm run test:rules
 
