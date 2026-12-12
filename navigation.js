@@ -8,14 +8,16 @@
     if (!tabs.includes(tab)) return;
     const get = id => document.getElementById(id);
     const home = get("homeView");
-    if (home) { home.style.display = "block"; home.dataset.klkTab = tab; }
+    if (home) { if (home.style.display !== "block") home.style.display = "block"; if (home.dataset.klkTab !== tab) home.dataset.klkTab = tab; }
 
+    const visiblePanel = { chats:"chatsPanel", contacts:"peopleList", calls:"callsPanel", updates:"updatesPanel", tools:"toolsPanel" }[tab];
     panelIds.forEach(id => {
       const panel = get(id);
-      if (panel) {
-        panel.hidden = false;
-        panel.style.display = "none";
-      }
+      if (!panel) return;
+      const show = id === visiblePanel;
+      const display = show ? "block" : "none";
+      if (show && panel.hidden) panel.hidden = false;
+      if (panel.style.getPropertyValue("display") !== display) panel.style.setProperty("display",display,panel.style.getPropertyPriority("display"));
     });
 
     const isChats = tab === "chats";
@@ -27,37 +29,22 @@
     if (status) status.style.display = isChats ? "block" : "none";
     if (filters) filters.style.display = isContacts ? "flex" : "none";
 
-    if (isChats) {
-      const chats = get("chatsPanel");
-      if (chats) chats.style.display = "block";
-      const requests = get("requestsPanel");
-      const people = get("peopleList");
-      if (requests) requests.style.display = "none";
-      if (people) people.style.display = "none";
-    } else if (isContacts) {
-      const requests = get("requestsPanel");
-      const people = get("peopleList");
-      if (requests) requests.style.display = "none";
-      if (people) people.style.display = "block";
+    if (isContacts) {
       const peopleFilter = document.querySelector('.homeFilters button[data-filter="people"]');
       if (peopleFilter) {
         document.querySelectorAll(".homeFilters button").forEach(button => {
-          button.classList.toggle("active", button === peopleFilter);
+          if (button.classList.contains("active") !== (button === peopleFilter)) button.classList.toggle("active", button === peopleFilter);
         });
       }
-    } else {
-      const panel = get(tab === "calls" ? "callsPanel" :
-        tab === "updates" ? "updatesPanel" : "toolsPanel");
-      if (panel) panel.style.display = "block";
     }
 
     document.querySelectorAll(".homeBottom button").forEach(button => {
       const active = button.dataset.tab === tab;
-      button.classList.toggle("active", active);
-      if (active) button.setAttribute("aria-current", "page");
-      else button.removeAttribute("aria-current");
+      if (button.classList.contains("active") !== active) button.classList.toggle("active", active);
+      if (active && button.getAttribute("aria-current") !== "page") button.setAttribute("aria-current", "page");
+      else if (!active && button.hasAttribute("aria-current")) button.removeAttribute("aria-current");
     });
-    if (tab !== "chats" && tab !== "contacts") window.scrollTo({ top: 0, behavior: "smooth" });
+    if (tab !== "chats" && tab !== "contacts") window.scrollTo({ top: 0, behavior: "instant" });
   }
 
   window.klkNavigateTab = navigate;

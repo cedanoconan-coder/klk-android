@@ -7261,10 +7261,10 @@ function install(){
  const nav=home.querySelector('.homeBottom');if(!nav)return;
  const ids={chats:'chatsPanel',calls:'callsPanel',updates:'updatesPanel',tools:'toolsPanel'};
  function sync(forced){
-  const active=forced||nav.querySelector('[data-tab].active')?.dataset.tab||'chats';
+  const active=forced||home.dataset.klkTab||nav.querySelector('[data-tab].active')?.dataset.tab||'chats';
   if(!ids[active])return;
-  home.dataset.klkTab=active;
-  Object.entries(ids).forEach(([tab,id])=>{const el=document.getElementById(id);if(!el)return;const visible=tab===active;el.hidden=!visible;el.style.setProperty('display',visible?'block':'none','important')});
+  if(home.dataset.klkTab!==active)home.dataset.klkTab=active;
+  Object.entries(ids).forEach(([tab,id])=>{const el=document.getElementById(id);if(!el)return;const visible=tab===active;const display=visible?'block':'none';if(el.hidden===visible)el.hidden=!visible;if(el.style.getPropertyValue('display')!==display||el.style.getPropertyPriority('display')!=='important')el.style.setProperty('display',display,'important')});
   if(active==='chats'){const assistant=document.getElementById('assistantPanel');if(assistant){assistant.hidden=true;assistant.style.setProperty('display','none','important')}}
  }
  nav.addEventListener('click',e=>{const b=e.target.closest('[data-tab]');if(b)sync(b.dataset.tab)},true);
@@ -7342,7 +7342,7 @@ const home=document.getElementById("homeView");if(!home)return;
 const nav=home.querySelector(".homeBottom");if(!nav)return;
 let tab=home.dataset.klkTab||"chats";
 if(!["chats","contacts","calls","updates","tools"].includes(tab))tab="chats";
-home.dataset.klkTab=tab;
+if(home.dataset.klkTab!==tab)home.dataset.klkTab=tab;
 for(const [key,id] of Object.entries({chats:"chatsPanel",calls:"callsPanel",updates:"updatesPanel",tools:"toolsPanel"})){
 const panel=document.getElementById(id);if(!panel)continue;
 const show=key===tab;
@@ -8877,5 +8877,12 @@ html[data-density="compact"] #chat:not(.room-open) #homeView #updatesPanel.klkUp
 #statusViewer .klkStoryReplyNote:empty{display:none}
 #statusViewer .klkStoryReplyNote{font-size:12px;overflow-wrap:anywhere}
 @media(max-width:380px){#statusViewer .klkStoryReplyForm button{padding-inline:5px!important}}
+</style>
+<style id="klk-instant-control-response">
+/* Preserve native click semantics, scrolling and long-press controls. */
+:where(button,[role="button"],summary,input[type="button"],input[type="submit"]):not(:disabled):not([aria-disabled="true"]):not(#recordAudio):not(#klkSwipeHandle):not(.klkShutter):not([style*="touch-action"]){touch-action:manipulation}
+:where(button,[role="button"],summary,input[type="button"],input[type="submit"]):not(:disabled):not([aria-disabled="true"]):active{transition-duration:0s!important;opacity:.78!important}
+#homeView .homeBottom button,#chat #toolsPanel .toolGrid button{transition-duration:0s!important}
+@media(prefers-reduced-motion:reduce){:where(button,[role="button"],summary):active{animation:none!important}}
 </style>
 </body></html>
