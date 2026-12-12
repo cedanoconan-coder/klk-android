@@ -714,3 +714,23 @@ test("activación obligatoria: identidad autenticada sin perfil no accede a recu
     await assertFails(setDoc(doc(db,"qrContactRequests/"+uid+"_existing"),{from:uid,to:"existing",status:"pending",createdAt:serverTimestamp(),updatedAt:serverTimestamp()}));
   }
 });
+
+test("invitation anti-spam: atomic guard, sixty-second cooldown and admin-only enforcement switch",async()=>{
+  const owner="rate-owner";
+  await seedInviteOwner(owner);
+  await testEnv.withSecurityRulesDisabled(async ctx=>setDoc(doc(ctx.firestore(),"securityConfig/antiAbuse"),{enforced:true}));
+  const db=verifiedInviteUser(owner),guard=doc(db,"abuseGuards/"+owner+"/actions/invite");
+  const create=(code,target=code)=>{
+    const batch=writeBatch(db);
+    batch.set(doc(db,"invitations/"+code),permanentInvite(owner,2));
+    batch.set(guard,{target,at:serverTimestamp()});
+    return batch.commit();
+  };
+  await assertFails(setDoc(doc(db,"invitations/RATECODE01"),permanentInvite(owner,2)));
+  await assertFails(create("RATECODE01","RATECODE02"));
+  await assertSucceeds(create("RATECODE01"));
+  await assertFails(create("RATECODE02"));
+  await assertFails(deleteDoc(guard));
+  await testEnv.withSecurityRulesDisabled(async ctx=>setDoc(doc(ctx.firestore(),"abuseGuards/"+owner+"/actions/invite"),{target:"RATECODE01",at:Timestamp.fromMillis(Date.now()-70000)}));
+  await assertSucceeds(create("RATECODE02"));
+});
