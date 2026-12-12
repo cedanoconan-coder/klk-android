@@ -69,3 +69,15 @@ test("chat resolves authorized profiles outside the QR list and clears denied on
  receive({metadata:{fromCache:false},exists:true,data:()=>({displayName:"No pertenece a otra cuenta"})});
  assert.equal(cached.name,"Contacto");
 });
+
+test("contact directory offers add contact independently of search, reuses QR and returns through Android back",()=>{
+ const html=readFileSync("index.html","utf8"),nav=readFileSync("android-back-navigation.js","utf8");
+ const directory=html.slice(html.indexOf('<div id="usersOverlay"'),html.indexOf('<div id="usersOverlayPeopleMount"'));
+ assert.match(directory,/id="usersOverlayAddContact"/);
+ assert.match(directory,/Agregar contacto/);
+ assert.match(directory,/Escanea un QR o pega un enlace/);
+ assert.match(source,/\$\("usersOverlayAddContact"\)\?\.addEventListener\("click",\(\)=>\{void open\(\{addFirst:true\}\)/);
+ assert.match(source,/if\(addFirst\)\{\$\("qrContactAddSection"\)\?\.scrollIntoView/);
+ assert.ok(nav.indexOf('if(visible("qrContactOverlay"))')<nav.indexOf('if(document.getElementById("usersOverlay")'));
+ assert.match(nav,/getElementById\("qrContactClose"\)\?\.click/);
+});
