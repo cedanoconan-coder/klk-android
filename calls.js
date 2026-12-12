@@ -945,8 +945,9 @@
  }
  function klkPresentIncoming(doc){
    const data=doc.data();incomingCall={ref:doc.ref,data};
-   incomingDocUnsub=doc.ref.onSnapshot(s=>{if(!s.exists||s.data().status!=="ringing"){if(incomingCall&&incomingCall.ref.id===doc.id){incomingCall=null;cleanup();}}},error=>{console.warn("No se pudo seguir la llamada entrante:",error);if(error.code==="permission-denied")cleanup();});
-   ringTimeout=window.setTimeout(async()=>{if(incomingCall&&incomingCall.ref.id===doc.id&&!callRef){try{await doc.ref.update({status:"ended",updatedAt:firebase.firestore.FieldValue.serverTimestamp()});}catch(error){console.warn("No se pudo cerrar la llamada sin respuesta:",error);}incomingCall=null;cleanup();}},45000);
+   if(document.visibilityState==="visible")klkClearNativeCall(doc.id);
+   incomingDocUnsub=doc.ref.onSnapshot(s=>{if(!s.exists||s.data().status!=="ringing"){if(incomingCall&&incomingCall.ref.id===doc.id){klkClearNativeCall(doc.id);incomingCall=null;cleanup();}}},error=>{console.warn("No se pudo seguir la llamada entrante:",error);if(error.code==="permission-denied")cleanup();});
+   ringTimeout=window.setTimeout(async()=>{if(incomingCall&&incomingCall.ref.id===doc.id&&!callRef){try{await doc.ref.update({status:"ended",updatedAt:firebase.firestore.FieldValue.serverTimestamp()});}catch(error){console.warn("No se pudo cerrar la llamada sin respuesta:",error);}klkClearNativeCall(doc.id);incomingCall=null;cleanup();}},Math.max(0,45000-(Date.now()-(data.createdAt?.toMillis?.()||Date.now()))));
    callMode=data.mode==="video"?"video":"audio";
    const person=callPeople.get(data.callerUid)||{};
    klkPeerUid=data.callerUid;showOverlay(person.displayName||person.email||"Llamada entrante",callMode==="video"?"Videollamada entrante":"Llamada de voz entrante");
@@ -1001,6 +1002,28 @@
   finally{klkNativeBusy=false;}
  }
  window.klkNativeCallFullScreenSettings=()=>klkNativeBridge()?.openFullScreenSettings();
+ function klkInstallNativeCallSettings(){
+  const native=klkNativeBridge(),reference=document.getElementById("enableNotifications");
+  if(!native||!reference||document.getElementById("klkNativeCallSettings"))return;
+  const item=document.createElement("div");item.id="klkNativeCallSettings";
+  item.style.cssText="display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:12px 0";
+  const label=document.createElement("span");label.textContent="Llamadas con pantalla apagada";label.style.flex="1";
+  const button=document.createElement("button");button.type="button";button.textContent="Configurar";
+  button.onclick=async()=>{
+   try{
+    const push=window.Capacitor.Plugins?.PushNotifications;
+    if(push){const perm=await push.requestPermissions();if(perm.receive!=="granted"){button.textContent="Permite notificaciones";return;}}
+    klkNativeRegisteredAt=0;await klkNativeCallSync();
+    const status=await native.fullScreenStatus();
+    if(!status.allowed)await native.openFullScreenSettings();
+    else button.textContent="Permiso de pantalla completa activo";
+   }catch(e){console.warn("Configuración de llamadas:",e);button.textContent="Reintentar";}
+  };
+  item.append(label,button);reference.parentElement.insertAdjacentElement("afterend",item);
+ }
+ if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",klkInstallNativeCallSettings,{once:true});
+ else klkInstallNativeCallSettings();
+
  document.addEventListener("visibilitychange",klkNativeCallSync);
  window.addEventListener("focus",klkNativeCallSync);
  if(klkNativeBridge())setInterval(klkNativeCallSync,1200);

@@ -271,7 +271,7 @@ service cloud.firestore {
         && request.resource.data.token is string
         && request.resource.data.token.size() > 50
         && request.resource.data.token.size() <= 4096
-        && request.resource.data.platform == 'web'
+        && request.resource.data.platform in ['web','android']
         && (!request.resource.data.keys().hasAny(['userAgent'])
           || (request.resource.data.userAgent is string && request.resource.data.userAgent.size() <= 300));
       allow read, delete: if false;
