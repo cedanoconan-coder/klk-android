@@ -15,6 +15,7 @@ after(async () => { await env.cleanup(); });
 beforeEach(async () => {
   await env.clearFirestore();
   await env.withSecurityRulesDisabled(async ctx => {
+    for(const uid of ["member-1","member-2","outsider"])await setDoc(doc(ctx.firestore(),"users/"+uid),{uid});
     await setDoc(doc(ctx.firestore(), "conversations/member-1__member-2"), {
       members: ["member-1", "member-2"], createdAt: Timestamp.now()
     });
