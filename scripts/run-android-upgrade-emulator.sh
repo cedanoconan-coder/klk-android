@@ -3,7 +3,25 @@
 set -euo pipefail
 api="${1:?Android API required}"
 [[ "$api" == 34 || "$api" == 35 ]]
-sdk="${ANDROID_HOME:?}"
+sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+[[ -n "$sdk" && -d "$sdk" ]] || { echo "::error::Android SDK root not found"; exit 1; }
+export ANDROID_HOME="$sdk" ANDROID_SDK_ROOT="$sdk"
+# Hosted runners do not always expose command-line tools in PATH.
+sdkmanager=""
+for candidate in "$sdk/cmdline-tools/latest/bin/sdkmanager" "$sdk"/cmdline-tools/*/bin/sdkmanager "$sdk/tools/bin/sdkmanager"; do
+  if [[ -x "$candidate" && -x "$(dirname "$candidate")/avdmanager" ]]; then sdkmanager="$candidate"; break; fi
+done
+if [[ -z "$sdkmanager" ]]; then
+  echo "::error::No SDK command-line tools found under $sdk/cmdline-tools or $sdk/tools"
+  exit 1
+fi
+avdmanager="$(dirname "$sdkmanager")/avdmanager"
+[[ -x "$sdk/platform-tools/adb" ]] || { echo "::error::Android platform-tools/adb missing"; exit 1; }
+export PATH="$(dirname "$sdkmanager"):$sdk/platform-tools:$sdk/emulator:$PATH"
+echo "Android SDK root: $sdk"
+echo "SDK manager: $sdkmanager"
+echo "AVD manager: $avdmanager"
+if [[ "${2:-}" == --check-tools ]]; then exit 0; fi
 image="system-images;android-$api;google_apis;x86_64"
 avd="klk-upgrade-$api"
 serial="emulator-5554"
@@ -12,7 +30,7 @@ export ANDROID_SERIAL="$serial"
 retry_sdk() {
   local attempt
   for attempt in 1 2 3; do
-    if sdkmanager --install "$@"; then return 0; fi
+    if "$sdkmanager" --sdk_root="$sdk" --install "$@"; then return 0; fi
     if (( attempt < 3 )); then
       echo "::warning::SDK download failed; retry $attempt/3"
       sleep "$((attempt*20))"
@@ -28,7 +46,7 @@ if ! test -s "$sdk/system-images/android-$api/google_apis/x86_64/system.img"; th
   retry_sdk "$image"
 fi
 test -s "$sdk/system-images/android-$api/google_apis/x86_64/system.img"
-printf 'no\n' | avdmanager create avd --force --name "$avd" --package "$image"
+printf 'no\n' | "$avdmanager" create avd --force --name "$avd" --package "$image"
 adb start-server
 pid=""
 cleanup() {
@@ -40,7 +58,7 @@ cleanup() {
     wait "$pid" 2>/dev/null || true
   fi
   if (( code != 0 )); then tail -n 100 "$log" 2>/dev/null || true; fi
-  avdmanager delete avd --name "$avd" >/dev/null 2>&1 || true
+  "$avdmanager" delete avd --name "$avd" >/dev/null 2>&1 || true
   exit "$code"
 }
 trap cleanup EXIT
