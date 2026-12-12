@@ -1796,6 +1796,7 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
 <section id="roomWallpaperPanel" hidden aria-label="Fondos de esta conversación"><div class="roomWallpaperHead"><strong>Fondo de este chat</strong><button id="closeRoomWallpapers" type="button" aria-label="Cerrar">×</button></div><p>Personaliza solo esta conversación.</p><button id="roomWallpaperGallery" type="button"><span class="klkWallpaperGalleryIcon" aria-hidden="true">▧</span><span><strong>Elegir una foto</strong><small>Desde la galería del teléfono</small></span><span aria-hidden="true">›</span></button><input id="roomWallpaperInput" type="file" accept="image/*" hidden aria-label="Elegir foto de fondo"><div id="roomWallpaperPreview" hidden><img id="roomWallpaperPreviewImage" alt="Vista previa del fondo"><div><button id="roomWallpaperCancel" type="button">Cancelar</button><button id="roomWallpaperSave" type="button">Usar foto</button></div></div><div class="roomWallpaperGrid">
 <button type="button" data-room-wallpaper="default"><span class="wallpaperPreview wp-default"></span><small>Original</small></button>
 <button type="button" data-room-wallpaper="lilac"><span class="wallpaperPreview wp-lilac"></span><small>Lila</small></button>
+<button type="button" data-room-wallpaper="depth"><span class="wallpaperPreview"></span><small>Órbita 3D</small></button>
 <button type="button" data-room-wallpaper="ocean"><span class="wallpaperPreview wp-ocean"></span><small>Océano</small></button>
 <button type="button" data-room-wallpaper="sunset"><span class="wallpaperPreview wp-sunset"></span><small>Atardecer</small></button>
 <button type="button" data-room-wallpaper="hearts"><span class="wallpaperPreview wp-hearts"></span><small>Corazones</small></button>
@@ -1929,6 +1930,7 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
  <div class="settingRow"><span>Color principal</span><select id="settingAccent"><option value="teal">Verde</option><option value="blue">Azul</option><option value="purple">Morado</option><option value="rose">Rosa</option><option value="orange">Naranja</option></select></div>
  <div class="settingRow"><span>Espaciado</span><select id="settingDensity"><option value="comfortable">Cómodo</option><option value="compact">Compacto</option></select></div>
  <div class="settingRow"><span>Fondo de conversaciones</span><select id="settingWallpaper"><option value="pattern">Puntos suaves</option><option value="plain">Liso</option><option value="gradient">Degradado verde</option><option value="blue">Azul cielo</option><option value="sunset">Atardecer</option><option value="hearts">Corazones</option><option value="nature">Naturaleza</option><option value="night">Noche</option></select></div>
+ <div class="settingRow"><span>KLK 3D Experience</span><select id="setting3DExperience" aria-label="Intensidad de efectos 3D"><option value="classic">Clásico</option><option value="fluid">Fluido</option><option value="future">Futurista</option><option value="battery">Ahorro de batería</option></select></div>
  <div class="settingRow"><span>Fondo animado del chat</span><select id="settingLiveWallpaper"><option value="off">Desactivado</option><option value="aurora">Aurora morada</option><option value="ocean">Ondas azules</option><option value="neon">Neón futurista</option></select></div>
  <div class="settingRow"><span>Estilo de burbujas</span><select id="settingBubbleStyle"><option value="classic">Clásico</option><option value="rounded">Redondeado</option><option value="square">Cuadrado</option></select></div>
  <div class="settingRow"><span>Color de mis mensajes</span><select id="settingOutgoingColor"><option value="green">Verde</option><option value="blue">Azul</option><option value="purple">Morado</option><option value="pink">Rosa</option><option value="gray">Gris</option></select></div>
@@ -3826,6 +3828,7 @@ async function updateRoomAvatar(otherUid) {
  catch(error){console.warn("No se pudo cargar la foto del contacto:",error);}
 }
 const roomWallpaperChoices={
+ depth:{image:"radial-gradient(ellipse at 14% 20%,#c6a4ef,transparent 47%),radial-gradient(ellipse at 82% 72%,#afc8fc,transparent 45%),linear-gradient(145deg,#f5ecff,#d9cdf4,#f8f3ff)",color:"#eee7fc",size:"160% 160%"},
  default:{image:"radial-gradient(#d8d0c5 .7px,transparent .7px)",color:"#efeae2",size:"18px 18px"},
  lilac:{image:"radial-gradient(ellipse at 10% 15%,#e3cef7,transparent 55%),radial-gradient(ellipse at 90% 85%,#c9b3eb,transparent 48%),linear-gradient(145deg,#fbf7ff,#f2e9fc)",color:"#f4effc",size:"cover"},
  ocean:{image:"radial-gradient(ellipse at 85% 15%,#a9dcef,transparent 55%),linear-gradient(150deg,#e8f7fb,#c8e3f4 60%,#e9f8f4)",color:"#e8f5fa",size:"cover"},
@@ -5160,6 +5163,7 @@ function klkWallpaperClearPreview(){
 document.querySelectorAll("[data-room-wallpaper]").forEach(button=>{const choice=roomWallpaperChoices[button.dataset.roomWallpaper],preview=button.querySelector(".wallpaperPreview");if(choice&&preview){preview.style.backgroundColor=choice.color;preview.style.backgroundImage=choice.image;preview.style.backgroundSize=choice.size;preview.style.backgroundPosition="center";}});
 function klkWallpaperPaint(choiceId,blob){
  const area=$("messages"),choice=roomWallpaperChoices[choiceId]||roomWallpaperChoices.default;
+ area.dataset.klkDepthWallpaper=String(!blob&&choiceId==="depth");
  if(klkWallpaperAppliedUrl)URL.revokeObjectURL(klkWallpaperAppliedUrl);klkWallpaperAppliedUrl="";
  if(blob)klkWallpaperAppliedUrl=URL.createObjectURL(blob);
  area.style.setProperty("background-color",choice.color,"important");
@@ -6109,7 +6113,9 @@ window.addEventListener("online",()=>{
   return overlay;
  }
  function klkFlowStoryTransition(stage,retained,direction){
-  const duration=280;
+  const mode=window.document?.documentElement?.dataset?.klk3d||"fluid";
+  if(mode==="classic"||mode==="battery"){retained?.remove();return;}
+  const duration=mode==="future"?320:280;
   const incoming=stage.querySelector("img:not([hidden]),video,p.statusViewerText:not([hidden])");
   if(!retained?.isConnected||!direction||!incoming||typeof incoming.animate!=="function"||typeof retained.animate!=="function"||window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches||Number(retained.dataset.klkExpiresAt)<=Date.now()+duration){retained?.remove();return;}
   const sign=direction>0?1:-1,edge=sign>0?"left center":"right center",opposite=sign>0?"right center":"left center";
@@ -6525,7 +6531,7 @@ if (window.matchMedia("(display-mode: standalone)").matches || window.navigator.
 <script>
 (function(){
  const $=id=>document.getElementById(id);
- const defaults={sound:true,vibration:true,preview:true,messageTone:"classic",callTone:"bell",textSize:"15",theme:"light",accent:"teal",density:"comfortable",wallpaper:"pattern",liveWallpaper:"off",language:"es",bubbleStyle:"classic",outgoingColor:"green",lastSeen:true,readReceipts:true,autoDownload:false,highContrast:false,reduceMotion:false};
+ const defaults={sound:true,vibration:true,preview:true,messageTone:"classic",callTone:"bell",textSize:"15",theme:"light",accent:"teal",density:"comfortable",wallpaper:"pattern",liveWallpaper:"off",language:"es",bubbleStyle:"classic",outgoingColor:"green",lastSeen:true,readReceipts:true,autoDownload:false,highContrast:false,reduceMotion:false,experience3D:"fluid"};
  let prefs={...defaults};
  try{prefs={...defaults,...JSON.parse(localStorage.getItem("klk-settings")||"{}")};}catch(e){}
 
@@ -6613,6 +6619,8 @@ if (window.matchMedia("(display-mode: standalone)").matches || window.navigator.
   $("settingTextSize").value=prefs.textSize;$("settingLanguage").value=prefs.language||"es";$("settingLiveWallpaper").value=prefs.liveWallpaper||"off";$("settingTheme").value=prefs.theme;$("settingAccent").value=prefs.accent;$("settingDensity").value=prefs.density;$("settingWallpaper").value=prefs.wallpaper;$("settingBubbleStyle").value=prefs.bubbleStyle||"classic";$("settingOutgoingColor").value=prefs.outgoingColor||"green";
   $("settingLastSeen").checked=!!prefs.lastSeen;$("settingReadReceipts").checked=!!prefs.readReceipts;$("settingAutoDownload").checked=!!prefs.autoDownload;
   $("settingHighContrast").checked=!!prefs.highContrast;$("settingReduceMotion").checked=!!prefs.reduceMotion;
+  const experience=["classic","fluid","future","battery"].includes(prefs.experience3D)?prefs.experience3D:"fluid";
+  $("setting3DExperience").value=experience;root.dataset.klk3d=prefs.reduceMotion?"classic":experience;
   root.dataset.contrast=prefs.highContrast?"high":"normal";
   let motionStyle=$("klkReduceMotionStyle");
   if(!motionStyle){motionStyle=document.createElement("style");motionStyle.id="klkReduceMotionStyle";document.head.appendChild(motionStyle);}
@@ -6622,7 +6630,7 @@ if (window.matchMedia("(display-mode: standalone)").matches || window.navigator.
  }
  function save(){try{localStorage.setItem("klk-settings",JSON.stringify(prefs));}catch(e){$("settingsStatus").textContent="No se pudieron guardar los cambios en este teléfono.";}apply();$("settingsStatus").textContent="Ajustes guardados automáticamente en este teléfono.";}
  [["settingSound","sound"],["settingVibration","vibration"],["settingPreview","preview"],["settingLastSeen","lastSeen"],["settingReadReceipts","readReceipts"],["settingAutoDownload","autoDownload"],["settingHighContrast","highContrast"],["settingReduceMotion","reduceMotion"]].forEach(([id,key])=>$(id).addEventListener("change",()=>{prefs[key]=$(id).checked;save();}));
- [["settingTextSize","textSize"],["settingLanguage","language"],["settingLiveWallpaper","liveWallpaper"],["settingTheme","theme"],["settingAccent","accent"],["settingDensity","density"],["settingWallpaper","wallpaper"],["settingBubbleStyle","bubbleStyle"],["settingOutgoingColor","outgoingColor"],["settingMessageTone","messageTone"],["settingCallTone","callTone"]].forEach(([id,key])=>$(id).addEventListener("change",e=>{prefs[key]=e.target.value;save();}));
+ [["settingTextSize","textSize"],["settingLanguage","language"],["settingLiveWallpaper","liveWallpaper"],["setting3DExperience","experience3D"],["settingTheme","theme"],["settingAccent","accent"],["settingDensity","density"],["settingWallpaper","wallpaper"],["settingBubbleStyle","bubbleStyle"],["settingOutgoingColor","outgoingColor"],["settingMessageTone","messageTone"],["settingCallTone","callTone"]].forEach(([id,key])=>$(id).addEventListener("change",e=>{prefs[key]=e.target.value;save();}));
   $("closeSettings").addEventListener("click",()=>{$("settingsPanel").style.display="none";});
   $("settingsDisappearingToggle").addEventListener("click",()=>{if(!activeConversationId){$("settingsStatus").textContent="Abre primero una conversación para configurar mensajes temporales.";return;} $("settingsPanel").style.display="none";const panel=$("disappearingPanel");panel.hidden=false;watchDisappearingSettings();});
  $("resetSettings").addEventListener("click",()=>{prefs={...defaults};save();$("settingsStatus").textContent="Se restauró la apariencia original de klk.";});
@@ -8236,24 +8244,27 @@ if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",
  const pointers=new Map();
  const render=()=>{photo.style.transform='translate('+x+'px,'+y+'px) scale('+scale+')'};
  const reset=()=>{scale=1;x=0;y=0;render()};
- let photoHistoryOpen=false;
- const hide=()=>{overlay.style.display='none';photo.removeAttribute('src');pointers.clear();reset();photoHistoryOpen=false};
+ let photoHistoryOpen=false,photoFlowAnimation=null,photoFlowPending=0;
+ const cancelPhotoFlow=()=>{photoFlowPending=0;photoFlowAnimation?.cancel();photoFlowAnimation=null;};
+ const playPhotoFlow=()=>{const step=photoFlowPending;photoFlowPending=0;const mode=document.documentElement.dataset.klk3d||"fluid";if(!step||scale!==1||pointers.size||overlay.style.display==="none"||!photo.naturalWidth||mode==="classic"||mode==="battery"||window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches||typeof photo.animate!=="function")return;try{const angle=mode==="future"?42:20;photoFlowAnimation=photo.animate([{transform:"perspective(900px) translateX("+step*25+"%) rotateY("+step*angle+"deg) scale(.94)",opacity:.45},{transform:"none",opacity:1}],{duration:mode==="future"?300:180,easing:"ease-out"});}catch(_){}};
+ photo.addEventListener("load",playPhotoFlow);photo.addEventListener("error",cancelPhotoFlow);
+ const hide=()=>{cancelPhotoFlow();overlay.style.display='none';photo.removeAttribute('src');pointers.clear();reset();photoHistoryOpen=false};
  // Cerrar por gesto sin disparar popstate: otros paneles usan ese evento para salir del chat.
  const requestClose=()=>{if(photoHistoryOpen){try{history.replaceState({klkPhotoViewerClosed:true},'',location.href)}catch(e){}}hide()};
  window.addEventListener('popstate',()=>{if(overlay.style.display!=='none')hide()});
  overlay.addEventListener('click',e=>{if(e.target===overlay)requestClose()});
  document.addEventListener('keydown',e=>{if(overlay.style.display==='none')return;if(e.key==='Escape'){e.preventDefault();requestClose()}else if(e.key==='ArrowLeft')showAdjacent(-1);else if(e.key==='ArrowRight')showAdjacent(1)});
  function getPhotos(){return [...document.querySelectorAll('#messages img, #roomMediaGrid img')].filter(img=>img.src&&!img.closest('button,.messageAvatar,.avatar,.profilePhoto')&&!img.classList.contains('avatar')&&img.getBoundingClientRect().width>35)}
- function showAdjacent(step){if(scale>1||photos.length<2)return;index=(index+step+photos.length)%photos.length;photo.src=photos[index].currentSrc||photos[index].src;reset()}
+ function showAdjacent(step){if(scale>1||photos.length<2)return;cancelPhotoFlow();index=(index+step+photos.length)%photos.length;photoFlowPending=step;photo.src=photos[index].currentSrc||photos[index].src;reset();if(photo.complete)playPhotoFlow()}
  document.addEventListener('click',e=>{
   const img=e.target.closest&&e.target.closest('#messages img, #roomMediaGrid img');
   if(!img||!img.src||img.closest('button')||img.classList.contains('avatar')||img.closest('.messageAvatar,.avatar,.profilePhoto'))return;
-  e.preventDefault();e.stopImmediatePropagation();photos=getPhotos();index=photos.indexOf(img);if(index<0){photos=[img];index=0}
+  e.preventDefault();e.stopImmediatePropagation();cancelPhotoFlow();photos=getPhotos();index=photos.indexOf(img);if(index<0){photos=[img];index=0}
   photo.src=img.currentSrc||img.src;reset();overlay.style.display='flex';history.pushState({klkPhotoViewer:true},'');photoHistoryOpen=true;
  },true);
  const distance=()=>{const p=[...pointers.values()];return Math.hypot(p[0].x-p[1].x,p[0].y-p[1].y)};
  photo.addEventListener('pointerdown',e=>{
-  e.preventDefault();photo.setPointerCapture(e.pointerId);pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  cancelPhotoFlow();e.preventDefault();photo.setPointerCapture(e.pointerId);pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
   if(pointers.size===2){startDistance=distance();startScale=scale;hadPinch=true;closePinch=false}
   else if(pointers.size===1){startX=e.clientX-x;startY=e.clientY-y;swipeX=e.clientX;swipeY=e.clientY;hadPinch=false}
  });
@@ -9401,5 +9412,20 @@ render();check();
 #roomWallpaperPanel .roomWallpaperGrid .wallpaperPreview{height:clamp(48px,8dvh,74px)!important;border-radius:9px;box-sizing:border-box}#roomWallpaperPanel .roomWallpaperGrid small{font-size:12px;line-height:1.4;padding:1px 0 3px;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #roomWallpaperPanel #roomWallpaperPreview{display:flex;flex-direction:column;gap:8px;margin:0 0 12px}#roomWallpaperPanel #roomWallpaperPreview[hidden],#roomWallpaperPanel input[hidden],#roomWallpaperPanel #roomWallpaperStatus:empty{display:none!important}
 #roomWallpaperPreviewImage{display:block;width:100%;height:140px;object-fit:cover;border-radius:12px;background:#ede8f3}#roomWallpaperPreview>div{display:flex;gap:8px}#roomWallpaperPreview button{flex:1;margin:0!important;min-height:38px;border-radius:12px!important;background:#f1e8fa!important;color:#63318f!important;box-shadow:none!important}#roomWallpaperPreview #roomWallpaperSave{background:#8146bb!important;color:#fff!important}
+</style>
+<style id="klk-3d-experience-phase1">
+/* Visual only: never transform call controls or chat scroll containers. */
+html:is([data-klk3d="fluid"],[data-klk3d="future"]) #callOverlay.visible.klkIncoming:not(.klkFloating) #callAvatar{box-shadow:0 0 0 9px #c9a1ff33,0 0 0 17px #a365ed22,0 16px 38px #0008,inset 0 3px 12px #f4d9ff55!important}
+html:is([data-klk3d="fluid"],[data-klk3d="future"]) #callOverlay.visible.klkIncoming:not(.klkFloating) #callAvatar img{animation:klkCallPortraitDepth .8s ease-out both}
+html[data-klk3d="future"] #callOverlay.visible.klkIncoming:not(.klkFloating) #callAvatar img{animation-duration:1.25s}
+@keyframes klkCallPortraitDepth{from{transform:perspective(700px) rotateY(-22deg) scale(.9)}to{transform:perspective(700px) rotateY(0) scale(1)}}
+html:is([data-klk3d="fluid"],[data-klk3d="future"]) #statusViewer .klkStoryReactionBurst{animation:klkReactionDepth .7s ease-out both}
+html[data-klk3d="future"] #statusViewer .klkStoryReactionBurst{filter:drop-shadow(0 8px 10px #7a43c888)}
+@keyframes klkReactionDepth{0%{opacity:0;transform:perspective(650px) translate(-50%,0) rotateY(-55deg) scale(.55)}30%{opacity:1;transform:perspective(650px) translate(-50%,-25%) rotateY(20deg) scale(1.18)}75%{opacity:1}100%{opacity:0;transform:perspective(650px) translate(-50%,-110%) rotateY(0) scale(.85)}}
+html[data-klk3d="fluid"] #chat.room-open #messages[data-klk-depth-wallpaper="true"]{animation:klkOrbitWallpaper 28s ease-in-out infinite alternate!important}
+html[data-klk3d="future"] #chat.room-open #messages[data-klk-depth-wallpaper="true"]{animation:klkOrbitWallpaper 16s ease-in-out infinite alternate!important}
+@keyframes klkOrbitWallpaper{from{background-position:0% 25%,100% 80%,30% 50%}to{background-position:100% 75%,0% 20%,70% 50%}}
+html:is([data-klk3d="classic"],[data-klk3d="battery"]) #chat.room-open #messages[data-klk-depth-wallpaper="true"],html:is([data-klk3d="classic"],[data-klk3d="battery"]) #callOverlay.visible.klkIncoming #callAvatar,html:is([data-klk3d="classic"],[data-klk3d="battery"]) #statusViewer .klkStoryReactionBurst{animation:none!important}
+@media(prefers-reduced-motion:reduce){html[data-klk3d] #callOverlay.visible.klkIncoming #callAvatar img,html[data-klk3d] #statusViewer .klkStoryReactionBurst,html[data-klk3d] #chat.room-open #messages[data-klk-depth-wallpaper="true"]{animation:none!important}}
 </style>
 </body></html>
