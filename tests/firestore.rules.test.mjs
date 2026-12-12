@@ -693,3 +693,18 @@ test("new invitation redemption requires verified identity, correct owner and pr
   await assertFails(batch.commit());
   await assertSucceeds(inviteRedemption(db,"newperson",code,owner,1));
 });
+
+test("push tokens: Android y web solo en la cuenta propia", async () => {
+  const owner=testEnv.authenticatedContext("member-1").firestore();
+  const other=testEnv.authenticatedContext("member-2").firestore();
+  const anonymous=testEnv.unauthenticatedContext().firestore();
+  const path="users/member-1/pushTokens/device-1";
+  const data={token:"t".repeat(120),platform:"android",updatedAt:serverTimestamp()};
+  await assertSucceeds(setDoc(doc(owner,path),data));
+  await assertSucceeds(setDoc(doc(owner,path),{...data,platform:"web"}));
+  await assertFails(setDoc(doc(owner,path),{...data,platform:"unknown"}));
+  await assertFails(setDoc(doc(other,path),data));
+  await assertFails(setDoc(doc(anonymous,path),data));
+  await assertFails(getDoc(doc(other,path)));
+  await assertFails(setDoc(doc(owner,path),{...data,token:"short"}));
+});

@@ -1439,6 +1439,27 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),textarea,se
 .klkSecurityTopic>p{padding:0 13px 15px}
 .klkSecurityTopic>summary:focus-visible{outline:2px solid #8958b5;outline-offset:2px}
 @media(prefers-reduced-motion:reduce){.klkSecurityArrow{transition:none}}
+</style><style id="klk-notification-settings-layout">
+#settingsPanel #klkNotificationSettings .klkNoticeBody{padding:10px;display:grid;gap:10px}
+#klkNotificationSettings .klkNoticeSection,#klkNotificationSettings .klkNoticeLibrary{min-width:0;border:1px solid var(--klk-line,#e6e1ed);border-radius:14px;padding:10px 12px;background:var(--klk-surface,#fff)}
+#settingsPanel #klkNotificationSettings h3{font-size:inherit;font-weight:750;margin:0 0 5px;color:var(--klk-text,#25212b)}
+#settingsPanel #klkNotificationSettings .settingRow{min-height:44px;padding:7px 0;gap:8px;flex-wrap:nowrap}
+#settingsPanel #klkNotificationSettings .settingRow>span{min-width:0;overflow-wrap:anywhere}
+#settingsPanel #klkNotificationSettings .settingRow:last-child{border-bottom:0}
+#klkNotificationSettings .klkNoticeTone{display:grid;gap:7px;padding:8px 0}
+#klkNotificationSettings .klkNoticeTone label{font-size:inherit;font-weight:500;margin:0}
+#klkNotificationSettings .klkNoticeActions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#settingsPanel #klkNotificationSettings .klkNoticeTone select{width:100%;min-width:0;max-width:100%;min-height:44px;margin:0;color:var(--klk-text,#17211e);background:var(--klk-surface,#fff);border:1px solid var(--klk-line,#ddd);border-radius:10px;padding:8px}
+#settingsPanel #klkNotificationSettings .klkNoticeActions select{flex:1 1 120px;width:auto}
+#settingsPanel #klkNotificationSettings button{min-height:44px;max-width:100%;white-space:normal;overflow-wrap:anywhere;border-radius:12px}
+#settingsPanel #klkNotificationSettings .hint{margin:6px 0 0;line-height:1.45}
+#settingsPanel #klkNotificationSettings .klkNoticeLibrary{padding:0}
+#settingsPanel #klkNotificationSettings .klkNoticeLibrary>summary{min-height:48px;padding:10px 12px;justify-content:space-between;font-weight:650}
+#settingsPanel #klkNotificationSettings .klkNoticeLibraryBody{padding:0 12px 12px}
+#settingsPanel #klkNotificationSettings .klkNoticeLibrary:not([open])>summary>b{transform:none}
+#settingsPanel #klkNotificationSettings #klkNativeCallSettings{border-bottom:1px solid var(--klk-line,#eee);padding:7px 0!important;flex-wrap:wrap!important;gap:8px!important}
+#settingsPanel #klkNotificationSettings #klkNativeCallSettings span{min-width:120px}
+#settingsPanel #klkNotificationSettings #klkNativeCallSettings button{width:auto;margin:0;padding:9px 12px}
 </style></head>
 <body>
 
@@ -1877,21 +1898,16 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
  <div class="settingRow"><span>Fondo animado del chat</span><select id="settingLiveWallpaper"><option value="off">Desactivado</option><option value="aurora">Aurora morada</option><option value="ocean">Ondas azules</option><option value="neon">Neón futurista</option></select></div>
  <div class="settingRow"><span>Estilo de burbujas</span><select id="settingBubbleStyle"><option value="classic">Clásico</option><option value="rounded">Redondeado</option><option value="square">Cuadrado</option></select></div>
  <div class="settingRow"><span>Color de mis mensajes</span><select id="settingOutgoingColor"><option value="green">Verde</option><option value="blue">Azul</option><option value="purple">Morado</option><option value="pink">Rosa</option><option value="gray">Gris</option></select></div>
- </div></details><details class="settingsGroup"><summary><span class="settingsGroupIcon">🔔</span><span><strong>Notificaciones y sonidos</strong><small>Vibración, tonos y avisos</small></span><b>⌄</b></summary><div class="settingsGroupBody"><div class="settingRow"><span>Vista previa de mensajes</span><input id="settingPreview" type="checkbox" checked></div><p class="hint">Para leer mensajes en la pantalla bloqueada, activa también las vistas previas en los ajustes de notificaciones de Android. El contenido depende de lo que envíe el servicio de notificaciones y de la privacidad del teléfono.</p>
- <div class="settingRow"><span>Vibración</span><input id="settingVibration" type="checkbox" checked></div>
- <div class="settingRow"><span>Sonidos de mensajes y llamadas</span><input id="settingSound" type="checkbox" checked></div>
- <div class="settingRow"><span>Tono de mensajes</span><select id="settingMessageTone"><option value="classic">Clásico</option><option value="bell">Campanita</option><option value="digital">Digital</option><option value="soft">Suave</option><option value="urgent">Alerta</option><option value="chime">Campanas</option><option value="pop">Pop</option><option value="marimba">Marimba</option><option value="pulse">Pulso</option></select></div>
- <div class="settingRow"><span>Sonido de llamadas</span><select id="settingCallTone"><option value="classic">Clásico</option><option value="bell">Campanita</option><option value="digital">Digital</option><option value="soft">Suave</option><option value="urgent">Alerta</option><option value="chime">Campanas</option><option value="pop">Pop</option><option value="marimba">Marimba</option><option value="pulse">Pulso</option></select></div>
- <div class="settingRow"><span>Agregar sonido desde el teléfono</span><button id="addCustomSound" type="button" style="width:auto;margin:0;padding:9px 12px">＋ Agregar</button></div>
- <input id="customSoundFile" type="file" accept="audio/*,.mp3,.wav,.ogg,.m4a" hidden>
- <div class="settingRow"><span>Mis sonidos agregados</span><select id="customSoundLibrary"><option value="">Selecciona un sonido</option></select></div>
- <div class="settingRow"><span>Probar sonido seleccionado</span><button id="previewCustomSound" type="button" style="width:auto;margin:0;padding:9px 12px">▶ Escuchar</button></div>
- <div class="settingRow"><span>Eliminar sonido seleccionado</span><button id="deleteCustomSound" type="button" class="secondary" style="width:auto;margin:0;padding:9px 12px">Eliminar</button></div>
- <p class="hint">Puedes importar archivos de audio de hasta 8 MB. Los sonidos se guardan en este teléfono.</p>
- <div class="settingRow"><span>Probar sonido de mensaje</span><button id="testNotificationSound" type="button" style="width:auto;margin:0;padding:9px 12px">▶ Probar</button></div>
- <div class="settingRow"><span>Probar sonido de llamada</span><button id="testCallSound" type="button" style="width:auto;margin:0;padding:9px 12px">▶ Probar</button></div>
- <div class="settingRow"><span>Notificaciones del teléfono</span><button id="enableNotifications" type="button" style="width:auto;margin:0;padding:9px 12px">Activar</button></div>
- </div></details><details class="settingsGroup"><summary><span class="settingsGroupIcon">🔐</span><span><strong>Seguridad y cuenta</strong><small>Bloqueo del teléfono y sesión</small></span><b>⌄</b></summary><div class="settingsGroupBody"><h3>🔐 Seguridad de la cuenta</h3>
+ </div></details><details class="settingsGroup" id="klkNotificationSettings"><summary><span class="settingsGroupIcon">🔔</span><span><strong>Notificaciones y sonidos</strong><small>Mensajes, llamadas y permisos</small></span><b>⌄</b></summary><div class="settingsGroupBody klkNoticeBody">
+<section class="klkNoticeSection"><h3>Preferencias generales</h3><div class="settingRow"><span>Sonidos de mensajes y llamadas</span><input id="settingSound" type="checkbox" checked></div><div class="settingRow"><span>Vibración</span><input id="settingVibration" type="checkbox" checked></div></section>
+<section class="klkNoticeSection"><h3>Mensajes</h3><div class="settingRow"><span>Vista previa de mensajes</span><input id="settingPreview" type="checkbox" checked></div><div class="klkNoticeTone"><label for="settingMessageTone">Tono de mensajes</label><div class="klkNoticeActions"><select id="settingMessageTone"><option value="classic">Clásico</option><option value="bell">Campanita</option><option value="digital">Digital</option><option value="soft">Suave</option><option value="urgent">Alerta</option><option value="chime">Campanas</option><option value="pop">Pop</option><option value="marimba">Marimba</option><option value="pulse">Pulso</option></select><button id="testNotificationSound" type="button" aria-label="Probar tono de mensajes" style="width:auto;margin:0;padding:9px 12px">▶ Probar</button></div></div><p class="hint">La vista previa en la pantalla bloqueada depende también de los permisos y la privacidad de Android.</p></section>
+<section class="klkNoticeSection"><h3>Llamadas</h3><div class="klkNoticeTone"><label for="settingCallTone">Sonido de llamadas</label><div class="klkNoticeActions"><select id="settingCallTone"><option value="classic">Clásico</option><option value="bell">Campanita</option><option value="digital">Digital</option><option value="soft">Suave</option><option value="urgent">Alerta</option><option value="chime">Campanas</option><option value="pop">Pop</option><option value="marimba">Marimba</option><option value="pulse">Pulso</option></select><button id="testCallSound" type="button" aria-label="Probar sonido de llamadas" style="width:auto;margin:0;padding:9px 12px">▶ Probar</button></div></div></section>
+<section class="klkNoticeSection"><h3>Permisos del teléfono</h3><div class="settingRow"><span>Notificaciones del teléfono</span><button id="enableNotifications" type="button" style="width:auto;margin:0;padding:9px 12px">Activar</button></div><p class="hint">Activa las notificaciones del dispositivo. En Android, configura también el acceso de llamadas a pantalla completa cuando esté disponible.</p></section>
+<details class="klkNoticeLibrary"><summary><span>Mis sonidos personalizados</span><b aria-hidden="true">⌄</b></summary><div class="klkNoticeLibraryBody">
+<div class="settingRow"><span>Agregar sonido desde el teléfono</span><button id="addCustomSound" type="button" style="width:auto;margin:0;padding:9px 12px">＋ Agregar</button></div><input id="customSoundFile" type="file" accept="audio/*,.mp3,.wav,.ogg,.m4a" hidden>
+<div class="klkNoticeTone"><label for="customSoundLibrary">Mis sonidos agregados</label><select id="customSoundLibrary"><option value="">Selecciona un sonido</option></select><div class="klkNoticeActions"><button id="previewCustomSound" type="button" style="width:auto;margin:0;padding:9px 12px">▶ Escuchar</button><button id="deleteCustomSound" type="button" class="secondary" style="width:auto;margin:0;padding:9px 12px">Eliminar</button></div></div>
+<p class="hint">Importa audios de hasta 8 MB. Se guardan en este teléfono.</p>
+</div></details></div></details><details class="settingsGroup"><summary><span class="settingsGroupIcon">🔐</span><span><strong>Seguridad y cuenta</strong><small>Bloqueo del teléfono y sesión</small></span><b>⌄</b></summary><div class="settingsGroupBody"><h3>🔐 Seguridad de la cuenta</h3>
  <div class="settingRow"><span>Huella digital / bloqueo del teléfono</span><button id="enableBiometric" type="button" style="width:auto;margin:0;padding:9px 12px">Activar</button></div>
  <p id="biometricStatus" class="hint" role="status" aria-live="polite">Usa la autenticación segura del dispositivo para bloquear el acceso local a Klk.</p>
  <div class="settingRow"><span>Cerrar sesión</span><button id="settingsLogout" class="secondary" type="button" style="width:auto;margin:0;padding:9px 12px">Salir de Klk</button></div>
