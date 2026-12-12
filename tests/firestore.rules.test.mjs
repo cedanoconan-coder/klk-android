@@ -33,8 +33,15 @@ after(async () => {
   await testEnv.cleanup();
 });
 
-beforeEach(async () => {
+beforeEach(async (t) => {
   await testEnv.clearFirestore();
+  // Existing member fixtures must model activated accounts; registration tests
+  // still create their own profiles by invitation.
+  if (/invitaci[oó]n válida|invitations|invitation redemption|sin perfil KLK|activación obligatoria|el teléfono declarado/i.test(t.name)) return;
+  const members=["member-1","member-2","visitor","outsider","owner","member","BMJ63X7P9oSvv9NuxtNogZ20FIH2","member-a","reporter-member","elegido","excluido","support-owner","support-other"];
+  await testEnv.withSecurityRulesDisabled(async ctx=>{
+    for(const uid of members)await setDoc(doc(ctx.firestore(),"users/"+uid),{uid,displayName:"Miembro "+uid});
+  });
 });
 
 async function seedPublicProfile(uid, directoryVisible = true) {
@@ -692,4 +699,18 @@ test("new invitation redemption requires verified identity, correct owner and pr
   batch.set(doc(db,"users/newperson"),{uid:"newperson",email:"newperson@example.com",displayName:"newperson",inviteCode:code,invitedBy:owner,updatedAt:serverTimestamp()});
   await assertFails(batch.commit());
   await assertSucceeds(inviteRedemption(db,"newperson",code,owner,1));
+});
+
+test("activación obligatoria: identidad autenticada sin perfil no accede a recursos de miembro",async()=>{
+  await seedPublicProfile("existing");
+  for(const provider of ["password","google.com","anonymous","custom"]){
+    const uid="pending-"+provider;
+    const db=testEnv.authenticatedContext(uid,{email_verified:true,firebase:{sign_in_provider:provider,identities:{}}}).firestore();
+    const own=await assertSucceeds(getDoc(doc(db,"users/"+uid)));
+    assert.equal(own.exists(),false);
+    await assertFails(getDoc(doc(db,"publicProfiles/existing")));
+    await assertFails(getDocs(query(collection(db,"publicProfiles"),where("directoryVisible","==",true))));
+    await assertFails(setDoc(doc(db,"publicProfiles/"+uid),{uid,displayName:"Pending",directoryVisible:true,updatedAt:serverTimestamp()}));
+    await assertFails(setDoc(doc(db,"qrContactRequests/"+uid+"_existing"),{from:uid,to:"existing",status:"pending",createdAt:serverTimestamp(),updatedAt:serverTimestamp()}));
+  }
 });
