@@ -5475,7 +5475,7 @@ async function uploadMedia(file, type, durationSeconds = null, options = {}) {
     try{
      if(klkRecoverySame(initial,klkRecoverySession())&&navigator.onLine){
       const result=await controller.retryOne(user.uid,conversationId,messageRef.id,engine.deviceId);
-      if(result.status==="confirmed"){message="";if(type==="audio"&&sameChat())void playVoiceFeedbackSound("sent");}
+      if(result.status==="confirmed"){message="";if(type==="audio"&&!options.voiceDraft&&sameChat())void playVoiceFeedbackSound("sent");}
       else if(result.status==="needs-review")message="Confirmación pendiente. No se reenviará automáticamente.";
      }
     }catch(error){console.warn("KLK: envío cifrado guardado para recuperación.",error);}
@@ -5504,7 +5504,7 @@ async function uploadMedia(file, type, durationSeconds = null, options = {}) {
   if(!created){throw Error("El identificador de este archivo ya existe. No se sobrescribió el mensaje.");}
   if(!sameSession())return messageRef.id;
   if(pending){pending.tick.textContent="✓";pending.tick.setAttribute("aria-label","Enviado");}
-  if(type==="audio")void playVoiceFeedbackSound("sent");
+  if(type==="audio"&&!options.voiceDraft)void playVoiceFeedbackSound("sent");
   void sendKlkPushForMessage(conversationId,messageRef.id);
   if(sameChat())$("chatStatus").textContent="";
   return messageRef.id;
@@ -5644,8 +5644,15 @@ let klkVoiceLocked=false,klkVoiceDiscard=false,klkVoiceStartY=0;
 let voiceStartPending = false;
 let voiceTimerInterval = null;
 let voiceFeedbackAudioContext=null;
+const klkVoiceReleaseFeedback=new WeakSet();
+function klkStopVoiceForSend(recorder,withFeedback=true){
+ if(!recorder||recorder.state!=="recording")return false;
+ if(withFeedback)klkVoiceReleaseFeedback.add(recorder);
+ try{recorder.stop();return true;}catch(error){klkVoiceReleaseFeedback.delete(recorder);throw error;}
+}
 async function playVoiceFeedbackSound(kind){
  try{
+  if(window.klkVoiceSoundsEnabled?.()===false)return;
   const AudioContextClass=window.AudioContext||window.webkitAudioContext;
   if(!AudioContextClass)return;
   if(!voiceFeedbackAudioContext)voiceFeedbackAudioContext=new AudioContextClass();
@@ -5653,14 +5660,14 @@ async function playVoiceFeedbackSound(kind){
   if(context.state==="suspended")await context.resume();
   const patterns={
    press:[{frequency:520,at:0,duration:.055}],
-   release:[{frequency:660,at:0,duration:.065}],
+   release:[{frequency:587.33,at:0,duration:.085},{frequency:880,at:.075,duration:.115},{frequency:1174.66,at:.15,duration:.075}],
    sent:[{frequency:740,at:0,duration:.065},{frequency:980,at:.085,duration:.075}]
   };
   (patterns[kind]||[]).forEach(tone=>{
    const oscillator=context.createOscillator(),gain=context.createGain();
    const start=context.currentTime+tone.at,end=start+tone.duration;
    oscillator.type="sine";oscillator.frequency.setValueAtTime(tone.frequency,start);
-   gain.gain.setValueAtTime(.0001,start);gain.gain.exponentialRampToValueAtTime(kind==="sent"?.075:.055,start+.012);gain.gain.exponentialRampToValueAtTime(.0001,end);
+   gain.gain.setValueAtTime(.0001,start);gain.gain.exponentialRampToValueAtTime(kind==="release"?(tone.frequency>1000?.026:.075):kind==="sent"?.075:.055,start+.012);gain.gain.exponentialRampToValueAtTime(.0001,end);
    oscillator.connect(gain);gain.connect(context.destination);
    oscillator.start(start);oscillator.stop(end+.015);
   });
@@ -5704,9 +5711,13 @@ async function startVoiceHold(scope) {
    stopVoiceTimer();audioStream=null;mediaRecorder=null;$("recordAudio").disabled=false;
    $("klkVoiceLockControls").hidden=true;klkVoiceLocked=false;
    const discarded=klkVoiceDiscard;klkVoiceDiscard=false;
+   const releaseFeedback=klkVoiceReleaseFeedback.delete(recorder);
    if(!klkVoiceScopeValid(scope,false)){klkRefreshVoiceRetry();return;}
    if(discarded){if(klkVoiceScopeValid(scope,true))$("recordStatus").textContent="Nota de voz cancelada.";return;}
    if(!blob.size){if(klkVoiceScopeValid(scope,true))$("recordStatus").textContent="No se capturó audio. Mantén presionado un poco más.";return;}
+   // Local cue only after the recorder is stopped and its microphone tracks released.
+   // It means recording accepted for sending, not server delivery.
+   if(releaseFeedback&&klkVoiceScopeValid(scope,true))void playVoiceFeedbackSound("release");
    const ext=type.includes("mp4")?"m4a":"webm";
    const file=new File([blob],"nota-de-voz."+ext,{type});
    const id=db.collection("conversations").doc(scope.conversationId).collection("messages").doc().id;
@@ -5746,8 +5757,8 @@ function stopVoiceHold(event){
  if(event?.cancelable)event.preventDefault();
  if(klkVoiceLocked)return;
  if(!voiceHoldActive&&!voiceStartPending)return;
- voiceHoldActive=false;void klkPublishActivity("idle");void playVoiceFeedbackSound("release");$("recordAudio").classList.remove("recording");
- if(mediaRecorder&&mediaRecorder.state==="recording")mediaRecorder.stop();
+ voiceHoldActive=false;void klkPublishActivity("idle");$("recordAudio").classList.remove("recording");
+ if(mediaRecorder&&mediaRecorder.state==="recording")klkStopVoiceForSend(mediaRecorder,event?.type==="pointerup");
  else if(!voiceStartPending)stopVoiceTimer();
 }
 const voiceButton=$("recordAudio");
@@ -5765,8 +5776,8 @@ voiceButton.addEventListener("pointerup",stopVoiceHold);
 $("klkVoiceSend").addEventListener("click",()=>{
  if(!klkVoiceLocked)return;
  klkVoiceLocked=false;voiceHoldActive=false;
- void klkPublishActivity("online");void playVoiceFeedbackSound("release");
- if(mediaRecorder?.state==="recording")mediaRecorder.stop();
+ void klkPublishActivity("online");
+ if(mediaRecorder?.state==="recording")klkStopVoiceForSend(mediaRecorder);
  else if(!voiceStartPending)$("klkVoiceLockControls").hidden=true;
 });
 $("klkVoiceCancel").addEventListener("click",()=>{
@@ -6525,6 +6536,7 @@ if (window.matchMedia("(display-mode: standalone)").matches || window.navigator.
  document.querySelectorAll(".homeBottom button[data-tab]").forEach(button=>button.addEventListener("click",stopSettingsSoundPreview));
  $("testNotificationSound").addEventListener("click",()=>{if(!prefs.sound){$("settingsStatus").textContent="Activa primero «Sonido de mensajes».";return;}void playSettingsSoundPreview(prefs.messageTone);});
  $("testCallSound").addEventListener("click",()=>{if(!prefs.sound){$("settingsStatus").textContent="Activa primero «Sonido de mensajes».";return;}void playSettingsSoundPreview(prefs.callTone);});
+ window.klkVoiceSoundsEnabled=()=>!!prefs.sound;
  window.klkPlayNotificationSound=playChime;
  window.klkStartIncomingCallSound=startCallRingtone;
  window.klkStopIncomingCallSound=stopCallRingtone;

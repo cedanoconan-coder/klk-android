@@ -26,3 +26,31 @@ test("in-flight voice retry cannot delete another chat draft or start twice",asy
  const p=ctx.send(a);assert.equal(a.busy,true);await ctx.send(a);assert.equal(calls,1);
  ctx.chat("b");resolve("stable");await p;assert.equal(ctx.drafts.get("b"),b);assert.equal(ctx.drafts.has("a"),false);
 });
+
+test("release signature is marked once only for a recording explicitly sent",()=>{
+ const start=html.indexOf("const klkVoiceReleaseFeedback=new WeakSet()");
+ const end=html.indexOf("async function playVoiceFeedbackSound",start);
+ assert.ok(start>=0&&end>start);
+ const f=new Function(html.slice(start,end)+";return {stop:klkStopVoiceForSend,feedback:klkVoiceReleaseFeedback};")();
+ const recorder={state:"recording",stop(){this.state="inactive";}};
+ assert.equal(f.stop(recorder),true);
+ assert.equal(f.stop(recorder),false);
+ assert.equal(f.feedback.delete(recorder),true);
+ assert.equal(f.feedback.delete(recorder),false);
+ const interrupted={state:"recording",stop(){this.state="inactive";}};
+ f.stop(interrupted,false);assert.equal(f.feedback.has(interrupted),false);
+ const failed={state:"recording",stop(){throw Error("stop failed");}};
+ assert.throws(()=>f.stop(failed));assert.equal(f.feedback.has(failed),false);
+ assert.equal(f.stop(null),false);
+});
+test("voice release cue follows microphone shutdown and valid audio checks",()=>{
+ const start=html.indexOf("recorder.onstop=async()=>");
+ const end=html.indexOf("recorder.start(250)",start);
+ const block=html.slice(start,end);
+ const cue=block.indexOf('void playVoiceFeedbackSound("release")');
+ assert.ok(cue>block.indexOf("track.stop()"));
+ assert.ok(cue>block.indexOf("if(discarded)"));
+ assert.ok(cue>block.indexOf("if(!blob.size)"));
+ assert.ok(block.indexOf("if(releaseFeedback&&klkVoiceScopeValid(scope,true))")>=0);
+ assert.ok(cue<block.indexOf("await klkSendVoiceDraft(draft)"));
+});
