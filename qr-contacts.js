@@ -46,8 +46,10 @@ async function open({addFirst=false}={}){
  if(!current()||!store()||opening)return;
  opening=true;
  $("qrContactOverlay").hidden=false;
- if(addFirst){$("qrContactAddSection")?.scrollIntoView({block:"start",behavior:"instant"});}
- else {$("qrContactOverlay").scrollTop=0;}
+ const addSection=$("qrContactAddSection"),pendingSection=$("qrContactPendingHeading");
+ if(addFirst)$("qrContactClose").after(addSection);
+ else pendingSection.before(addSection);
+ $("qrContactOverlay").scrollTop=0;
  unsubs.forEach(fn=>fn());unsubs=[];
  notify("");
  const uid=current().uid;
@@ -166,7 +168,7 @@ function addChatsEntry(){
 function init(){
  const style=document.createElement("style");style.textContent="#qrContactOverlay[hidden]{display:none!important}#qrContactOverlay{position:fixed;inset:0;z-index:10000;background:#fff;color:#17211e;overflow:auto;padding:22px;max-width:760px;margin:auto}#qrContactOverlay button{max-width:100%}#qrContactCode{width:200px;min-height:200px;margin:12px auto;padding:10px;background:white}";document.head.append(style);
  const panel=document.createElement("section");panel.id="qrContactOverlay";panel.hidden=true;
- panel.innerHTML='<button type="button" id="qrContactClose" class="secondary">← Volver</button><h2>Contactos KLK por QR</h2><p>Comparte tu QR personal con quien quieras agregar.</p><div id="qrContactCode"></div><input id="qrContactLink" readonly aria-label="Enlace de contacto"><button type="button" id="qrContactShare">Compartir enlace</button><h3>Privacidad</h3><label for="qrContactMode">Cuando escanean mi QR</label><select id="qrContactMode" style="width:100%;padding:12px"><option value="approval">Solicitar mi aprobación (predeterminado)</option><option value="direct">Agregar directamente</option></select><button type="button" id="qrContactSave">Guardar privacidad</button><h3 id="qrContactAddSection">Agregar contacto</h3><button type="button" id="qrScanStart">▦ Escanear código QR</button><div id="qrScannerArea" hidden><video id="qrScannerVideo" autoplay muted playsinline style="width:100%;max-height:55vh;background:#111;border-radius:14px"></video><button type="button" id="qrScanStop" class="secondary">Cerrar cámara</button></div><p>Pega el enlace o identificador recibido. También puedes escanear el QR con la cámara del teléfono para abrir el enlace.</p><input id="qrContactTarget" placeholder="Enlace o identificador KLK"><button type="button" id="qrContactAdd">Agregar contacto</button><h3>Solicitudes recibidas</h3><div id="qrContactPending"></div><p id="qrContactNotice" role="status"></p>';
+ panel.innerHTML='<button type="button" id="qrContactClose" class="secondary">← Volver</button><h2>Contactos KLK por QR</h2><p>Comparte tu QR personal con quien quieras agregar.</p><div id="qrContactCode"></div><input id="qrContactLink" readonly aria-label="Enlace de contacto"><button type="button" id="qrContactShare">Compartir enlace</button><h3>Privacidad</h3><label for="qrContactMode">Cuando escanean mi QR</label><select id="qrContactMode" style="width:100%;padding:12px"><option value="approval">Solicitar mi aprobación (predeterminado)</option><option value="direct">Agregar directamente</option></select><button type="button" id="qrContactSave">Guardar privacidad</button><section id="qrContactAddSection"><h3>Agregar contacto</h3><button type="button" id="qrScanStart">▦ Escanear código QR</button><div id="qrScannerArea" hidden><video id="qrScannerVideo" autoplay muted playsinline style="width:100%;max-height:55vh;background:#111;border-radius:14px"></video><button type="button" id="qrScanStop" class="secondary">Cerrar cámara</button></div><p>Pega el enlace o identificador recibido. También puedes escanear el QR con la cámara del teléfono para abrir el enlace.</p><input id="qrContactTarget" placeholder="Enlace o identificador KLK"><button type="button" id="qrContactAdd">Agregar contacto</button></section><h3 id="qrContactPendingHeading">Solicitudes recibidas</h3><div id="qrContactPending"></div><p id="qrContactNotice" role="status"></p>';
  document.body.append(panel);
  const entry=document.createElement("button");entry.type="button";entry.textContent="▦ Contactos por QR";entry.className="secondary";entry.id="qrContactEntry";entry.onclick=open;
  const target=$("homeProfilePanel")||$("homeView");if(target)target.prepend(entry);
