@@ -5,11 +5,11 @@ const serverTime=()=>firebase.firestore.FieldValue.serverTimestamp();
 const current=()=>typeof auth!=="undefined"&&auth?.currentUser;
 const store=()=>typeof db!=="undefined"&&db;
 let unsubs=[];
-let opening=false;
+let opening=false,openEpoch=0,scanEpoch=0;
 let scannerStream=null,scannerTimer=null,scannerBusy=false;
 function notify(message){$("qrContactNotice").textContent=message;}
-function stopScanner(){if(scannerTimer){clearInterval(scannerTimer);scannerTimer=null;}if(scannerStream){scannerStream.getTracks().forEach(t=>t.stop());scannerStream=null;}const video=$("qrScannerVideo");if(video){video.pause();video.srcObject=null;}const area=$("qrScannerArea");if(area)area.hidden=true;scannerBusy=false;}
-function close(){stopScanner(); $("qrContactOverlay").hidden=true;unsubs.forEach(fn=>fn());unsubs=[];opening=false;}
+function stopScanner(){++scanEpoch;if(scannerTimer){clearInterval(scannerTimer);scannerTimer=null;}if(scannerStream){scannerStream.getTracks().forEach(t=>t.stop());scannerStream=null;}const video=$("qrScannerVideo");if(video){video.pause();video.srcObject=null;}const area=$("qrScannerArea");if(area)area.hidden=true;scannerBusy=false;}
+function close(){++openEpoch;stopScanner(); $("qrContactOverlay").hidden=true;unsubs.forEach(fn=>fn());unsubs=[];opening=false;}
 const PUBLIC_CONTACT_URL="https://cedanoconan-coder.github.io/klk-android/";
 const validUid=uid=>typeof uid==="string"&&/^[a-zA-Z0-9_-]{6,128}$/.test(uid);
 function qrLink(uid){const url=new URL(PUBLIC_CONTACT_URL);url.searchParams.set("contact",uid);return url.href;}
@@ -42,13 +42,15 @@ function watchApproved(user){
   }
  },error=>console.warn("KLK contact approval listener",error.code||error.message));
 }
-async function open({addFirst=false}={}){
+async function open({addFirst=false,requestsFirst=false}={}){
  if(!current()||!store()||opening)return;
  opening=true;
+ const epoch=++openEpoch;
  $("qrContactOverlay").hidden=false;
- const addSection=$("qrContactAddSection"),pendingSection=$("qrContactPendingHeading");
- if(addFirst)$("qrContactClose").after(addSection);
- else pendingSection.before(addSection);
+ const addSection=$("qrContactAddSection"),pendingSection=$("qrContactRequestsSection"),anchor=$("qrContactSectionsEnd");
+ anchor.before(addSection,pendingSection);
+ if(addFirst)$("qrContactNotice").after(addSection);
+ if(requestsFirst)$("qrContactNotice").after(pendingSection);
  $("qrContactOverlay").scrollTop=0;
  unsubs.forEach(fn=>fn());unsubs=[];
  notify("");
@@ -60,11 +62,18 @@ async function open({addFirst=false}={}){
  else box.textContent="Comparte el enlace de tu perfil";
  try{
   const doc=await db.collection("contactPrivacy").doc(uid).get();
+  if(epoch!==openEpoch||current()?.uid!==uid)return;
   $("qrContactMode").value=doc.exists&&doc.data().mode==="direct"?"direct":"approval";
- }catch(e){notify("No se pudo consultar la privacidad: "+e.message);}
+ }catch(e){if(epoch!==openEpoch||current()?.uid!==uid)return;notify("No se pudo consultar la privacidad: "+e.message);}
+ if(epoch!==openEpoch||current()?.uid!==uid)return;
+ $("qrContactPending").textContent="Consultando solicitudes…";
+ $("qrContactOutgoing").textContent="Consultando solicitudes…";
  unsubs.push(db.collection("qrContactRequests").where("to","==",uid).onSnapshot(snapshot=>{
+  if(epoch!==openEpoch||current()?.uid!==uid)return;
   const list=$("qrContactPending");list.replaceChildren();
-  snapshot.docs.filter(d=>d.data().status==="pending").forEach(d=>{
+  const pending=snapshot.docs.filter(d=>d.data().status==="pending");
+  if(!pending.length)list.textContent="No tienes solicitudes recibidas pendientes.";
+  pending.forEach(d=>{
    const row=document.createElement("div");row.style.cssText="padding:10px;border-bottom:1px solid #ddd";
    const label=document.createElement("span");label.textContent="Solicitud de contacto: "+d.data().from.slice(0,12)+"… ";
    const accept=document.createElement("button");accept.textContent="Aceptar";accept.style.width="auto";
@@ -73,7 +82,14 @@ async function open({addFirst=false}={}){
    reject.onclick=async()=>{try{await d.ref.update({status:"rejected",updatedAt:serverTime()});}catch(e){notify(e.message);}};
    row.append(label,accept,reject);list.append(row);
   });
- },e=>notify("Solicitudes: "+e.message)));
+ },e=>{if(epoch===openEpoch)$("qrContactPending").textContent="No se pudieron consultar las solicitudes recibidas.";}));
+ unsubs.push(db.collection("qrContactRequests").where("from","==",uid).onSnapshot(snapshot=>{
+  if(epoch!==openEpoch||current()?.uid!==uid)return;
+  const list=$("qrContactOutgoing");list.replaceChildren();
+  const pending=snapshot.docs.filter(d=>d.data().status==="pending");
+  if(!pending.length)list.textContent="No tienes solicitudes enviadas pendientes.";
+  for(const request of pending){const row=document.createElement("p");row.textContent="Contacto "+request.data().to.slice(0,12)+"… · Esperando aprobación";list.append(row);}
+ },e=>{if(epoch===openEpoch)$("qrContactOutgoing").textContent="No se pudieron consultar las solicitudes enviadas.";}));
 }
 async function add(uid){
  if(!current())return notify("Inicia sesión para agregar contactos");
@@ -147,17 +163,20 @@ async function startScanner(){
  if(!current())return notify("Inicia sesión para escanear contactos");
  if(!navigator.mediaDevices?.getUserMedia)return notify("La cámara no está disponible en este dispositivo");
  if(!("BarcodeDetector" in window))return notify("Este dispositivo no admite lectura QR integrada. Puedes abrir el QR con la cámara del teléfono o pegar el enlace.");
- stopScanner();const area=$("qrScannerArea");area.hidden=false;notify("Apunta la cámara al código QR de KLK");
+ stopScanner();const epoch=scanEpoch,uid=current().uid;const area=$("qrScannerArea");area.hidden=false;notify("Apunta la cámara al código QR de KLK");
  try{
-  scannerStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:"environment"}},audio:false});
+  const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:"environment"}},audio:false});
+  if(epoch!==scanEpoch||current()?.uid!==uid||$("qrContactOverlay").hidden){stream.getTracks().forEach(t=>t.stop());return;}
+  scannerStream=stream;
   const video=$("qrScannerVideo");video.srcObject=scannerStream;await video.play();
+  if(epoch!==scanEpoch)return;
   const detector=new BarcodeDetector({formats:["qr_code"]});
   scannerTimer=setInterval(async()=>{
    if(scannerBusy||video.readyState<2)return;scannerBusy=true;
-   try{const codes=await detector.detect(video);if(codes.length){await scanContact(codes[0].rawValue);}}catch(e){notify("No se pudo leer el QR: "+e.message);stopScanner();}
+   try{const codes=await detector.detect(video);if(epoch===scanEpoch&&codes.length){await scanContact(codes[0].rawValue);}}catch(e){notify("No se pudo leer el QR: "+e.message);stopScanner();}
    finally{scannerBusy=false;}
   },300);
- }catch(e){stopScanner();notify("No se pudo abrir la cámara: "+e.message);}
+ }catch(e){if(epoch===scanEpoch){stopScanner();notify("No se pudo abrir la cámara: "+e.message);}}
 }
 function addChatsEntry(){
  if($("qrChatsScanEntry"))return;
@@ -168,15 +187,17 @@ function addChatsEntry(){
 function init(){
  const style=document.createElement("style");style.textContent="#qrContactOverlay[hidden]{display:none!important}#qrContactOverlay{position:fixed;inset:0;z-index:10000;background:#fff;color:#17211e;overflow:auto;padding:22px;max-width:760px;margin:auto}#qrContactOverlay button{max-width:100%}#qrContactCode{width:200px;min-height:200px;margin:12px auto;padding:10px;background:white}";document.head.append(style);
  const panel=document.createElement("section");panel.id="qrContactOverlay";panel.hidden=true;
- panel.innerHTML='<button type="button" id="qrContactClose" class="secondary">← Volver</button><h2>Contactos KLK por QR</h2><p>Comparte tu QR personal con quien quieras agregar.</p><div id="qrContactCode"></div><input id="qrContactLink" readonly aria-label="Enlace de contacto"><button type="button" id="qrContactShare">Compartir enlace</button><h3>Privacidad</h3><label for="qrContactMode">Cuando escanean mi QR</label><select id="qrContactMode" style="width:100%;padding:12px"><option value="approval">Solicitar mi aprobación (predeterminado)</option><option value="direct">Agregar directamente</option></select><button type="button" id="qrContactSave">Guardar privacidad</button><section id="qrContactAddSection"><h3>Agregar contacto</h3><button type="button" id="qrScanStart">▦ Escanear código QR</button><div id="qrScannerArea" hidden><video id="qrScannerVideo" autoplay muted playsinline style="width:100%;max-height:55vh;background:#111;border-radius:14px"></video><button type="button" id="qrScanStop" class="secondary">Cerrar cámara</button></div><p>Pega el enlace o identificador recibido. También puedes escanear el QR con la cámara del teléfono para abrir el enlace.</p><input id="qrContactTarget" placeholder="Enlace o identificador KLK"><button type="button" id="qrContactAdd">Agregar contacto</button></section><h3 id="qrContactPendingHeading">Solicitudes recibidas</h3><div id="qrContactPending"></div><p id="qrContactNotice" role="status"></p>';
+ panel.innerHTML='<button type="button" id="qrContactClose" class="secondary">← Volver</button><p id="qrContactNotice" role="status"></p><h2>Contactos KLK por QR</h2><p>Comparte tu QR personal con quien quieras agregar.</p><div id="qrContactCode"></div><input id="qrContactLink" readonly aria-label="Enlace de contacto"><button type="button" id="qrContactShare">Compartir enlace</button><h3>Privacidad</h3><label for="qrContactMode">Cuando escanean mi QR</label><select id="qrContactMode" style="width:100%;padding:12px"><option value="approval">Solicitar mi aprobación (predeterminado)</option><option value="direct">Agregar directamente</option></select><button type="button" id="qrContactSave">Guardar privacidad</button><section id="qrContactAddSection"><h3>Agregar contacto</h3><button type="button" id="qrScanStart">▦ Escanear código QR</button><div id="qrScannerArea" hidden><video id="qrScannerVideo" autoplay muted playsinline style="width:100%;max-height:55vh;background:#111;border-radius:14px"></video><button type="button" id="qrScanStop" class="secondary">Cerrar cámara</button></div><p>Pega el enlace o identificador recibido. También puedes escanear el QR con la cámara del teléfono para abrir el enlace.</p><input id="qrContactTarget" placeholder="Enlace o identificador KLK"><button type="button" id="qrContactAdd">Agregar contacto</button></section><section id="qrContactRequestsSection"><h3>Mis solicitudes</h3><h4>Recibidas</h4><div id="qrContactPending"></div><h4>Enviadas</h4><div id="qrContactOutgoing"></div></section><div id="qrContactSectionsEnd"></div>';
  document.body.append(panel);
  const entry=document.createElement("button");entry.type="button";entry.textContent="▦ Contactos por QR";entry.className="secondary";entry.id="qrContactEntry";entry.onclick=open;
  const target=$("homeProfilePanel")||$("homeView");if(target)target.prepend(entry);
  $("qrContactClose").onclick=close;
  $("usersOverlayAddContact")?.addEventListener("click",()=>{void open({addFirst:true});});
+ $("usersOverlayScan")?.addEventListener("click",async()=>{await open({addFirst:true});if(!$("qrContactOverlay").hidden)await startScanner();});
+ $("usersOverlayRequests")?.addEventListener("click",()=>{void open({requestsFirst:true});});
  $("qrScanStart").onclick=startScanner;$("qrScanStop").onclick=stopScanner;
  addChatsEntry();
- if(typeof auth!=="undefined"&&auth?.onAuthStateChanged)auth.onAuthStateChanged(watchApproved);
+ if(typeof auth!=="undefined"&&auth?.onAuthStateChanged)auth.onAuthStateChanged(user=>{if(opening)close();watchApproved(user);});
  $("qrContactSave").onclick=async()=>{try{await db.collection("contactPrivacy").doc(current().uid).set({mode:$("qrContactMode").value,updatedAt:serverTime()});notify("Privacidad guardada");}catch(e){notify(e.message);}};
  $("qrContactShare").onclick=async()=>{const url=$("qrContactLink").value;try{if(navigator.share)await navigator.share({title:"Mi contacto KLK",url});else{await navigator.clipboard.writeText(url);notify("Enlace copiado");}}catch(e){notify("Comparte este enlace manualmente");}};
  $("qrContactAdd").onclick=()=>{let val=$("qrContactTarget").value.trim();try{val=parseContact(val)||"";}catch(e){}void add(val);};
