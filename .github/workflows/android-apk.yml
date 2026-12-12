@@ -9,6 +9,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   build-apk:
@@ -415,7 +416,49 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Probar instalación y actualización sin borrar datos en Android
+      - name: Recuperar APK anterior para una actualización real
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASELINE_RUN: '48889415399'
+          BASELINE_SHA256: 'b2702c409a0a40917841fc05a2b889cd4c1f7344e976aef2273d94d579d4ca91'
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/klk-baseline"
+          # Keep the release preceding the reported regression while its artifact exists.
+          # Later, fall back to the latest available successful main release.
+          if gh run download "$BASELINE_RUN" --repo "$GITHUB_REPOSITORY" --name klk-familia-android-firmada --dir "$RUNNER_TEMP/klk-baseline"; then
+            printf '%s  %s\n' "$BASELINE_SHA256" "$RUNNER_TEMP/klk-baseline/app-release.apk" | sha256sum -c -
+          else
+            rm -rf "$RUNNER_TEMP/klk-baseline"
+            mkdir -p "$RUNNER_TEMP/klk-baseline"
+            runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/android-apk.yml/runs?branch=main&event=push&status=success&per_page=30" --jq '.workflow_runs[].id')"
+            for run in $runs; do
+              [ "$run" != "$GITHUB_RUN_ID" ] || continue
+              if gh run download "$run" --repo "$GITHUB_REPOSITORY" --name klk-familia-android-firmada --dir "$RUNNER_TEMP/klk-baseline"; then
+                BASELINE_RUN="$run"
+                break
+              fi
+              rm -rf "$RUNNER_TEMP/klk-baseline"
+              mkdir -p "$RUNNER_TEMP/klk-baseline"
+            done
+          fi
+          test -s "$RUNNER_TEMP/klk-baseline/app-release.apk"
+          echo "APK anterior: ejecución $BASELINE_RUN"
+          echo "KLK_BASELINE_APK=$RUNNER_TEMP/klk-baseline/app-release.apk" >> "$GITHUB_ENV"
+          bash scripts/verify-upgrade-pair.sh "$RUNNER_TEMP/klk-baseline/app-release.apk" android/app/build/outputs/apk/release/app-release.apk
+
+      - name: Probar actualización desde versión anterior en Android 14
+        if: github.event_name != 'pull_request'
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          script: bash scripts/test-android-upgrade.sh
+
+      - name: Probar actualización desde versión anterior en Android 15
         if: github.event_name != 'pull_request'
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -423,13 +466,23 @@ jobs:
           target: google_apis
           arch: x86_64
           disable-animations: true
-          script: adb install android/app/build/outputs/apk/release/app-release.apk && adb install -r android/app/build/outputs/apk/release/app-release.apk && adb shell pm path com.klk.familia
+          script: bash scripts/test-android-upgrade.sh
+
+      - name: Generar huella de descarga de APK
+        if: github.event_name != 'pull_request'
+        run: |
+          cd android/app/build/outputs/apk/release
+          sha256sum app-release.apk > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
 
       - name: Guardar APK instalable con firma persistente
         if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
         with:
           name: ${{ github.ref == 'refs/heads/klk/google-auth-no-sms' && 'klk-familia-google-prueba-firmada' || 'klk-familia-android-firmada' }}
-          path: android/app/build/outputs/apk/release/app-release.apk
+          path: |
+            android/app/build/outputs/apk/release/app-release.apk
+            android/app/build/outputs/apk/release/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 30
