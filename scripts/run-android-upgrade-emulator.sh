@@ -58,7 +58,28 @@ if ! test -s "$sdk/system-images/android-$api/google_apis/x86_64/system.img"; th
   retry_sdk "$image"
 fi
 test -s "$sdk/system-images/android-$api/google_apis/x86_64/system.img"
-printf 'no\n' | "$avdmanager" create avd --force --name "$avd" --package "$image"
+# Keep the emulator and avdmanager on the same isolated AVD registry.
+avd_root="$(mktemp -d "${RUNNER_TEMP:-/tmp}/klk-avd-$api.XXXXXX")"
+export ANDROID_SDK_HOME="$avd_root"
+export ANDROID_USER_HOME="$avd_root/.android"
+export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+mkdir -p "$ANDROID_AVD_HOME"
+avd_dir="$ANDROID_AVD_HOME/$avd.avd"
+echo "AVD home: $ANDROID_AVD_HOME"
+"$avdmanager" create avd --force --name "$avd" --package "$image" --path "$avd_dir" <<< 'no'
+# avdmanager can return without producing a usable registry entry.
+if [[ ! -s "$ANDROID_AVD_HOME/$avd.ini" || ! -s "$avd_dir/config.ini" ]]; then
+  echo "::error::AVD creation did not produce $avd.ini and config.ini in $ANDROID_AVD_HOME"
+  ls -la "$ANDROID_AVD_HOME" "$avd_dir" 2>/dev/null || true
+  "$avdmanager" list avd || true
+  exit 1
+fi
+avds="$("$sdk/emulator/emulator" -list-avds)"
+printf '%s\n' "$avds"
+if ! grep -Fxq "$avd" <<< "$avds"; then
+  echo "::error::Emulator cannot resolve AVD $avd in $ANDROID_AVD_HOME"
+  exit 1
+fi
 adb start-server
 pid=""
 cleanup() {
@@ -78,7 +99,7 @@ trap cleanup EXIT
 pid=$!
 deadline=$((SECONDS+600))
 while :; do
-  kill -0 "$pid" || { echo "::error::Emulator exited before boot"; exit 1; }
+  kill -0 "$pid" 2>/dev/null || { echo "::error::Emulator exited before boot"; exit 1; }
   boot="$(adb -s "$serial" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
   if [[ "$boot" == 1 ]] && adb -s "$serial" shell pm path android >/dev/null 2>&1; then break; fi
   (( SECONDS < deadline )) || { echo "::error::Emulator boot timed out"; exit 1; }
