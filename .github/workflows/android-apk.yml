@@ -6,6 +6,11 @@ on:
   push:
     branches: ["main", "market-readiness", "integrar-supabase-storage", "features/notificaciones-ajustes", "build/klk-ajustes-apk", "feature/complete-interface-settings", "feature/invitation-only-registration", "fix/integral-klk-reliability", "fix/remove-klk-puente", "fix/android-back-button", "fix/call-captions-remote-audio", "fix/three-session-presence-chat-adjustments-20261209", "klk/google-auth-no-sms"]
   workflow_dispatch:
+    inputs:
+      publish_update:
+        description: 'Publicar actualización oficial después de todas las pruebas'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -14,6 +19,8 @@ permissions:
 jobs:
   build-apk:
     runs-on: ubuntu-24.04
+    outputs:
+      version_code: ${{ steps.version_code.outputs.code }}
     steps:
       - name: Descargar proyecto
         uses: actions/checkout@v4
@@ -210,12 +217,13 @@ jobs:
         run: python3 scripts/enable-android-video-pip.py
 
       - name: Asignar versionCode creciente para APK instalable
+        id: version_code
         if: github.event_name != 'pull_request'
         run: |
           python3 - <<'PY'
           from datetime import datetime, timezone
           from pathlib import Path
-          import re
+          import re, os
           code = int(datetime.now(timezone.utc).timestamp()) - 1577836800
           if code <= 157 or code > 2100000000:
               raise SystemExit("versionCode fuera de rango")
@@ -231,6 +239,8 @@ jobs:
               raise SystemExit("Falta marcador de versión de la app")
           web.write_text(source.replace(old_marker, f'const installedVersion={code}; // KLK_NATIVE_VERSION_CODE: reemplazado en compilaciones release', 1))
           print(f"VersionCode de esta APK: {code}")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              print(f"code={code}", file=output)
           PY
 
       - name: Sincronizar archivos
@@ -468,3 +478,40 @@ jobs:
             android/app/build/outputs/apk/release/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 30
+
+  publish-official-update:
+    needs: build-apk
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish_update
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    concurrency:
+      group: klk-official-android-release
+      cancel-in-progress: false
+    steps:
+      - name: Recuperar APK validada en esta ejecución
+        uses: actions/download-artifact@v4
+        with:
+          name: klk-familia-android-firmada
+          path: release-apk
+      - name: Publicar actualización oficial
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION_CODE: ${{ needs.build-apk.outputs.version_code }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION_CODE" =~ ^[0-9]+$ ]]
+          cd release-apk
+          sha256sum -c SHA256SUMS.txt
+          latest="$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName,isLatest --jq '.[] | select(.isLatest) | .tagName')"
+          if [ -n "$latest" ]; then
+            previous="$(gh release view "$latest" --repo "$GITHUB_REPOSITORY" --json body --jq '.body' | sed -n 's/.*KLK_VERSION_CODE=\([0-9][0-9]*\).*/\1/p' | head -n 1)"
+            [[ "$previous" =~ ^[0-9]+$ ]] || { echo "::error::La publicación actual no tiene versionCode verificable"; exit 1; }
+            if [ "$previous" -ge "$VERSION_CODE" ]; then
+              echo "::error::No se permite reemplazar una versión igual o más reciente"
+              exit 1
+            fi
+          fi
+          cp app-release.apk klk-manin.apk
+          sha256sum klk-manin.apk > KLK-SHA256.txt
+          gh release create "android-$VERSION_CODE" klk-manin.apk KLK-SHA256.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "KLK Familia Android $VERSION_CODE" --notes "Actualización oficial firmada y validada en Android 14 y 15. KLK_VERSION_CODE=$VERSION_CODE" --latest
