@@ -5172,7 +5172,7 @@ function klkWallpaperPaint(choiceId,blob){
 }
 async function applyRoomWallpaper(){
  const scope=klkWallpaperScope(),epoch=++klkWallpaperEpoch,saved=readRoomWallpapers(),choiceId=saved[scope]||saved[activeConversationId]||"default";
- if(klkWallpaperDraft&&klkWallpaperDraft.scope!==scope)klkWallpaperClearPreview();
+ if((klkWallpaperDraft&&klkWallpaperDraft.scope!==scope)||(klkWallpaperPickScope&&klkWallpaperPickScope!==scope))klkWallpaperClearPreview();
  klkWallpaperPaint(choiceId==="photo"?"default":choiceId);
  if(!scope||choiceId!=="photo")return;
  try{const blob=await klkWallpaperPhoto(scope,"get");if(epoch!==klkWallpaperEpoch||scope!==klkWallpaperScope())return;
@@ -5222,10 +5222,12 @@ $("roomWallpaperSave").onclick=async()=>{
  }catch(_){if(draft.scope===klkWallpaperScope())$("roomWallpaperStatus").textContent="No se pudo guardar la foto en este teléfono.";}
  finally{klkWallpaperBusy=false;$("roomWallpaperSave").disabled=false;}
 };
-$("roomWallpaperPanel").addEventListener("click",event=>{
+$("roomWallpaperPanel").addEventListener("click",async event=>{
  const button=event.target.closest("[data-room-wallpaper]"),scope=klkWallpaperScope();if(!button||!scope||klkWallpaperBusy)return;
- try{const saved=readRoomWallpapers();saved[scope]=button.dataset.roomWallpaper;localStorage.setItem("klk-room-wallpapers",JSON.stringify(saved));klkWallpaperClearPreview();void applyRoomWallpaper();$("roomWallpaperStatus").textContent="";void klkWallpaperPhoto(scope,"delete").catch(()=>{});}
- catch(error){$("roomWallpaperStatus").textContent="No se pudo guardar el fondo en este teléfono.";}
+ klkWallpaperBusy=true;
+ try{const saved=readRoomWallpapers();saved[scope]=button.dataset.roomWallpaper;localStorage.setItem("klk-room-wallpapers",JSON.stringify(saved));klkWallpaperClearPreview();void applyRoomWallpaper();$("roomWallpaperStatus").textContent="";await klkWallpaperPhoto(scope,"delete").catch(()=>{});}
+ catch(error){if(scope===klkWallpaperScope())$("roomWallpaperStatus").textContent="No se pudo guardar el fondo en este teléfono.";}
+ finally{klkWallpaperBusy=false;}
 });
 auth?.onAuthStateChanged(()=>{++klkWallpaperEpoch;klkWallpaperClearPreview();klkWallpaperPaint("default");$("roomWallpaperPanel").hidden=true;});
 
@@ -9349,4 +9351,5 @@ render();check();
 #roomWallpaperPanel .roomWallpaperGrid .wallpaperPreview{height:clamp(48px,8dvh,74px)!important;border-radius:9px;box-sizing:border-box}#roomWallpaperPanel .roomWallpaperGrid small{font-size:12px;line-height:1.4;padding:1px 0 3px;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #roomWallpaperPanel #roomWallpaperPreview{display:flex;flex-direction:column;gap:8px;margin:0 0 12px}#roomWallpaperPanel #roomWallpaperPreview[hidden],#roomWallpaperPanel input[hidden],#roomWallpaperPanel #roomWallpaperStatus:empty{display:none!important}
 #roomWallpaperPreviewImage{display:block;width:100%;height:140px;object-fit:cover;border-radius:12px;background:#ede8f3}#roomWallpaperPreview>div{display:flex;gap:8px}#roomWallpaperPreview button{flex:1;margin:0!important;min-height:38px;border-radius:12px!important;background:#f1e8fa!important;color:#63318f!important;box-shadow:none!important}#roomWallpaperPreview #roomWallpaperSave{background:#8146bb!important;color:#fff!important}
-</style>\n</body></html>
+</style>
+</body></html>
