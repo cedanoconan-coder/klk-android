@@ -30,3 +30,17 @@ if marker not in source:
         }
 """, 1)
     activity.write_text(source, encoding="utf-8")
+
+# Capacitor's messaging dependency is implementation-scoped; expose the same
+# resolved version to MainActivity rather than introducing a second SDK version.
+import re
+plugin = Path("node_modules/@capacitor/push-notifications/android/build.gradle").read_text(encoding="utf-8")
+match = re.search(r"firebaseMessagingVersion[^\n]*?:\s*['\"]([0-9][^'\"]*)['\"]", plugin)
+if not match:
+    raise SystemExit("Cannot determine Capacitor Firebase Messaging version")
+gradle = Path("android/app/build.gradle")
+source = gradle.read_text(encoding="utf-8")
+marker = "// KLK_OFFICIAL_UPDATE_MESSAGING"
+if marker not in source:
+    source += '\n' + marker + '\ndependencies { implementation "com.google.firebase:firebase-messaging:' + match.group(1) + '" }\n'
+    gradle.write_text(source, encoding="utf-8")
