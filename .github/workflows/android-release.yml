@@ -29,6 +29,8 @@ jobs:
           fi
       - name: Preparar motor E2EE aislado
         run: bash scripts/prepare-e2ee-prototype.sh
+      - name: Probar operaciones y archivos cifrados
+        run: npm run test:e2ee
       - run: npm run test:rules
       - run: node --test tests/document-scan.test.mjs tests/document-edges.test.mjs
       - name: Probar archivo de chat cifrado
@@ -46,13 +48,19 @@ jobs:
           echo "versionCode: $VERSION_CODE"
       - name: Preparar web
         run: |
+          set -e
           mkdir -p www
           cp index.html icon.svg manifest.webmanifest www/
           # El HTML importa muchos módulos JS/CSS; empaquetarlos todos evita errores 404 en APK.
           cp ./*.js ./*.mjs ./*.css www/
+          # El motor criptográfico importa el binario WASM desde la raíz web.
+          cp ./*.wasm www/
+          test -s www/e2ee-crypto-wasm-bg.wasm
           if [ -d assets ]; then cp -R assets www/; fi
-          mkdir -p www/e2ee-prototype
-          cp -R e2ee-prototype/. www/e2ee-prototype/
+          # Solo el runtime E2EE de producción; no incluir el prototipo ni su copia del motor.
+          rm -rf www/e2ee-prototype
+          test -s www/e2ee-crypto-wasm-index.js
+          test -s www/e2ee-crypto-wasm-bindings.js
       - name: Incrustar versión instalada en la aplicación Android
         run: |
           python3 - <<'PY'
