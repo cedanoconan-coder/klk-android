@@ -498,13 +498,11 @@
    const name=person.displayName||person.email||"Contacto";
    const row=document.createElement("div");row.className="callContact callHistoryItem";
    const avatar=document.createElement("div");avatar.className="klkCallAvatar";
-   const avatarUrl=person.photoURL||person.photoUrl||person.avatarUrl||person.profilePhotoURL||person.profilePhoto||"";
-   if(avatarUrl&&(avatarUrl.startsWith("https://")||avatarUrl.startsWith("http://"))){const photo=document.createElement("img");photo.src=avatarUrl;photo.alt="";photo.onerror=()=>{photo.remove();avatar.textContent=(name||"?").slice(0,1).toUpperCase();};avatar.append(photo);}
-   else if(person.photoPath&&typeof window.klkResolveProfilePhoto==="function"){
+   if(person.photoPath&&typeof window.klkResolveProfilePhoto==="function"){
     avatar.textContent=(name||"?").slice(0,1).toUpperCase();
-    const path=person.photoPath;
+    const path=person.photoPath,owner=window.auth?.currentUser?.uid;
     window.klkResolveProfilePhoto(path).then(url=>{
-     if(!url||!avatar.isConnected)return;
+     if(!url||!avatar.isConnected||!owner||window.auth?.currentUser?.uid!==owner)return;
      const photo=document.createElement("img");photo.src=url;photo.alt="Foto de "+name;
      photo.onerror=()=>photo.remove();avatar.replaceChildren(photo);
     }).catch(error=>console.warn("No se pudo cargar la foto del contacto en llamadas",error));
@@ -540,7 +538,7 @@
   window.klkCallHistoryUnsubs=[a,b];
  }
  let klkPeerUid=null;
- async function klkCallAvatar(uid){const node=$("callAvatar");if(!node)return;node.textContent="☎️";const person=callPeople.get(uid)||{};let url=person.photoURL||person.photoUrl||person.avatarUrl||person.profilePhotoURL||person.profilePhoto||"";if(person.photoPath&&typeof window.klkResolveProfilePhoto==="function"){try{url=await window.klkResolveProfilePhoto(person.photoPath)||url}catch(e){console.warn("Foto de llamada:",e)}}if(uid!==klkPeerUid||!overlay.classList.contains("visible"))return;if(typeof url==="string"&&/^(https?:\/\/|blob:)/i.test(url)){const img=document.createElement("img");img.src=url;img.alt="Foto del contacto";img.style.cssText="width:100%;height:100%;object-fit:cover;border-radius:50%";img.onerror=()=>{img.remove();node.textContent="☎️"};node.replaceChildren(img)}}
+ async function klkCallAvatar(uid){const node=$("callAvatar");if(!node)return;node.textContent="☎️";const person=callPeople.get(uid)||{},owner=window.auth?.currentUser?.uid;let url="";if(person.photoPath&&typeof window.klkResolveProfilePhoto==="function"){try{url=await window.klkResolveProfilePhoto(person.photoPath)||url}catch(e){console.warn("Foto de llamada:",e)}}if(!owner||window.auth?.currentUser?.uid!==owner||uid!==klkPeerUid||!overlay.classList.contains("visible"))return;if(typeof url==="string"&&/^(https?:\/\/|blob:)/i.test(url)){const img=document.createElement("img");img.src=url;img.alt="Foto del contacto";img.style.cssText="width:100%;height:100%;object-fit:cover;border-radius:50%";img.onerror=()=>{img.remove();node.textContent="☎️"};node.replaceChildren(img)}}
  // Local preview only: WebRTC sends the original, unmirrored video track.
  let klkMirrorPreview=false;
  const klkMirrorButton=document.createElement("button");
