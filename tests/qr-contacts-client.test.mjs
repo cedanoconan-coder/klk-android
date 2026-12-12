@@ -77,7 +77,8 @@ test("contact directory offers add contact independently of search, reuses QR an
  assert.match(directory,/Agregar contacto/);
  assert.match(directory,/Escanea un QR o pega un enlace/);
  assert.match(source,/\$\("usersOverlayAddContact"\)\?\.addEventListener\("click",\(\)=>\{void open\(\{addFirst:true\}\)/);
- assert.match(source,/if\(addFirst\)\{\$\("qrContactAddSection"\)\?\.scrollIntoView/);
+ assert.match(source,/if\(addFirst\)\$\("qrContactClose"\)\.after\(addSection\)/);
+ assert.match(source,/else pendingSection\.before\(addSection\)/);
  assert.ok(nav.indexOf('if(visible("qrContactOverlay"))')<nav.indexOf('if(document.getElementById("usersOverlay")'));
  assert.match(nav,/getElementById\("qrContactClose"\)\?\.click/);
 });
