@@ -62,7 +62,7 @@ jobs:
         run: node --check qr-contacts.js && node --test tests/qr-contacts-client.test.mjs
 
       - name: Validar scripts de actualización Android
-        run: bash -n scripts/verify-upgrade-pair.sh && bash -n scripts/test-android-upgrade.sh
+        run: bash -n scripts/verify-upgrade-pair.sh && bash -n scripts/test-android-upgrade.sh && bash -n scripts/gradle-download-retry.sh && bash -n scripts/run-android-upgrade-emulator.sh
 
       - name: Probar reglas de seguridad de Firestore
         run: npm run test:rules
@@ -325,12 +325,12 @@ jobs:
       - name: Validar compilación Android en PR (no distribuible)
         if: github.event_name == 'pull_request'
         working-directory: android
-        run: chmod +x gradlew && ./gradlew assembleDebug --no-daemon
+        run: chmod +x gradlew && bash ../scripts/gradle-download-retry.sh assembleDebug
 
       - name: Compilar APK firmada para actualizar
         if: github.event_name != 'pull_request'
         working-directory: android
-        run: chmod +x gradlew && ./gradlew assembleRelease --no-daemon
+        run: chmod +x gradlew && bash ../scripts/gradle-download-retry.sh assembleRelease
 
       - name: Verificar APK firmada y plugin de subtítulos
         if: github.event_name != 'pull_request'
@@ -453,23 +453,13 @@ jobs:
 
       - name: Probar actualización desde versión anterior en Android 14
         if: github.event_name != 'pull_request'
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 34
-          target: google_apis
-          arch: x86_64
-          disable-animations: true
-          script: bash scripts/test-android-upgrade.sh
+        timeout-minutes: 20
+        run: bash scripts/run-android-upgrade-emulator.sh 34
 
       - name: Probar actualización desde versión anterior en Android 15
         if: github.event_name != 'pull_request'
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 35
-          target: google_apis
-          arch: x86_64
-          disable-animations: true
-          script: bash scripts/test-android-upgrade.sh
+        timeout-minutes: 20
+        run: bash scripts/run-android-upgrade-emulator.sh 35
 
       - name: Generar huella de descarga de APK
         if: github.event_name != 'pull_request'
