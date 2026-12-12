@@ -3465,7 +3465,7 @@ function klkSaveChatPrefs(p){localStorage.setItem(klkChatPrefsKey(),JSON.stringi
 let klkChatFilter="Chats";const klkSelectedChats=new Set();
 let klkPrivateOwner=null,klkPrivateEpoch=0,klkPrivatePrompt=null;
 const klkPrivateKey=uid=>"klk-private-chat-verifier-v1-"+uid;
-function klkPrivateUnlocked(){return !!klkPrivateOwner&&klkPrivateOwner===auth?.currentUser?.uid&&!document.hidden;}
+function klkPrivateUnlocked(){return !!klkPrivateOwner&&klkPrivateOwner===auth?.currentUser?.uid&&!document.hidden&&$("biometricLock").style.display==="none";}
 function klkIsPrivateChat(uid){return klkChatPrefs()[uid]?.private===true;}
 function klkPrivateLock(closeRoom=false){
  ++klkPrivateEpoch;klkPrivateOwner=null;
@@ -3484,14 +3484,14 @@ async function klkPrivateDigest(password,salt){
 }
 async function klkUnlockPrivate(){
  const uid=auth?.currentUser?.uid;
- if(!uid||document.hidden||!crypto?.subtle)return false;
+ if(!uid||document.hidden||$("biometricLock").style.display!=="none"||!crypto?.subtle)return false;
  if(klkPrivateUnlocked())return true;
  if(klkPrivatePrompt)return false;
  let saved;
  try{const raw=localStorage.getItem(klkPrivateKey(uid));saved=raw?JSON.parse(raw):null;if(raw&&(!saved||!Array.isArray(saved.salt)||saved.salt.length!==16||!saved.salt.every(n=>Number.isInteger(n)&&n>=0&&n<=255)||!(/^[a-f0-9]{64}$/).test(saved.hash)))throw Error();}catch{alert("No se pudo verificar la configuración privada. No se desbloqueó ningún chat.");return false;}
  const epoch=klkPrivateEpoch;
  return new Promise(resolve=>{
-  const dialog=document.createElement("dialog");dialog.className="klkPrivateDialog";dialog.setAttribute("aria-label","Chats privados");
+  const dialog=document.createElement("dialog");if(typeof dialog.showModal!=="function"){resolve(false);return;}dialog.className="klkPrivateDialog";dialog.setAttribute("aria-label","Chats privados");
   const title=document.createElement("h2");title.textContent=saved?"Desbloquear chats privados":"Crear contraseña privada";
   const hint=document.createElement("p");hint.textContent=saved?"Introduce tu contraseña.":"Usa al menos 12 caracteres. Esta contraseña protege el acceso en este dispositivo; no reemplaza el cifrado de extremo a extremo.";
   const password=document.createElement("input");password.type="password";password.maxLength=256;password.autocomplete=saved?"current-password":"new-password";password.placeholder="Contraseña";password.setAttribute("aria-label","Contraseña");
@@ -3502,7 +3502,7 @@ async function klkUnlockPrivate(){
   let done=false,busy=false;
   const finish=value=>{if(done)return;done=true;password.value=confirmInput.value="";klkPrivatePrompt=null;dialog.close();dialog.remove();resolve(value);};
   klkPrivatePrompt={cancel:()=>finish(false)};
-  const valid=()=>!done&&uid===auth?.currentUser?.uid&&epoch===klkPrivateEpoch&&!document.hidden;
+  const valid=()=>!done&&uid===auth?.currentUser?.uid&&epoch===klkPrivateEpoch&&!document.hidden&&$("biometricLock").style.display==="none";
   cancel.onclick=()=>finish(false);dialog.addEventListener("cancel",event=>{event.preventDefault();finish(false);});
   submit.onclick=async()=>{
    if(busy||!valid())return;
@@ -3528,8 +3528,9 @@ new MutationObserver(()=>{if($("biometricLock").style.display!=="none")klkPrivat
 async function klkChatAction(action){
  const ids=[...klkSelectedChats],owner=auth?.currentUser?.uid;if(!ids.length||!owner)return;
  if(action==="private"){
-  if(!await klkUnlockPrivate()||auth?.currentUser?.uid!==owner)return;
+  if(!await klkUnlockPrivate()||auth?.currentUser?.uid!==owner||!klkPrivateUnlocked())return;
   const prefs=klkChatPrefs(),makePrivate=klkChatFilter!=="Privados";
+  for(const uid of ids)klkRoomViews.delete([owner,uid].sort().join("__"));
   for(const uid of ids){prefs[uid]={...(prefs[uid]||{}),private:makePrivate,archived:makePrivate?true:!!prefs[uid]?.archived};}
   try{klkSaveChatPrefs(prefs);}catch{alert("No se pudo guardar la protección.");return;}
   klkSelectedChats.clear();document.getElementById("klkChatActionMenu")?.remove();klkPrivateLock();renderConversations();return;
@@ -3818,7 +3819,7 @@ $("disappearingPanel").addEventListener("change",event=>{
 async function openPrivateConversation(otherUid, otherName) {
  const user = auth.currentUser;
  if (!user || !otherUid || otherUid === user.uid) return;
- if(klkIsPrivateChat(otherUid)&&!await klkUnlockPrivate())return;
+ if(klkIsPrivateChat(otherUid)&&(!await klkUnlockPrivate()||auth?.currentUser?.uid!==user.uid||!klkPrivateUnlocked()))return;
  const privateEpoch=klkPrivateEpoch;
  const members = [user.uid,otherUid].sort(), conversationId = members.join("__");
  $("chatStatus").textContent = "Comprobando privacidad...";
@@ -4407,7 +4408,7 @@ function loadMessages(retryAttempt=0) {
   if(!localRetry){lastRoomSnapshot=snapshot;if(snapshot.docChanges().some(c=>c.type==="added"||c.type==="removed"))localRetryCount=0;}
   const changes = localRetry?[]:snapshot.docChanges();
   if(!localRetry&&!snapshot.metadata.fromCache)klkCountQuotaActivity("messageChanges",changes.length);
-  if (window.klkNotificationsReady) changes.filter(change => change.type === "added").forEach(change => {const raw=change.doc.data();window.klkNotifyIncoming&&window.klkNotifyIncoming(raw.type==="encrypted"?{type:"text",text:"Nuevo mensaje cifrado",uid:raw.uid,createdAt:raw.createdAt}:raw,change.doc.id);});
+  if (window.klkNotificationsReady&&!klkIsPrivateChat(activeConversationPeerUid)) changes.filter(change => change.type === "added").forEach(change => {const raw=change.doc.data();window.klkNotifyIncoming&&window.klkNotifyIncoming(raw.type==="encrypted"?{type:"text",text:"Nuevo mensaje cifrado",uid:raw.uid,createdAt:raw.createdAt}:raw,change.doc.id);});
   else window.klkNotificationsReady = true;
   const renderFingerprint=snapshot.docs.map(doc=>{const data=doc.data({serverTimestamps:"estimate"});const deleted=Array.isArray(data.deletedFor)&&auth?.currentUser&&data.deletedFor.includes(auth.currentUser.uid);const expired=!!(data.expiresAt?.toMillis?.()<=Date.now());return doc.id+":"+(deleted?"deleted":"visible")+":"+(expired?"expired":"live")+":"+(data.viewOnceOpenedAt?"opened":"")}).join("\n");
   if(!localRetry&&inFlightFingerprint===renderFingerprint)return;
@@ -6534,7 +6535,7 @@ window.$("shareInvite").addEventListener("click",async()=>{
 });
 window.$("homeGroup").addEventListener("click",()=>{ window.$("chatStatus").textContent="klk funciona con conversaciones privadas entre miembros."; });
 function klkPushView(view){try{history.pushState({klkView:view},"",location.href);}catch(error){console.warn("No se pudo registrar la navegación:",error);}}
-function toggleKlkSettings(){const panel=window.$("settingsPanel");const opening=panel.style.display!=="block";panel.style.display=opening?"block":"none";if(opening){panel.scrollTop=0;klkPushView("settings");}}
+function toggleKlkSettings(){const panel=window.$("settingsPanel");const opening=panel.style.display!=="block";if(opening)klkPrivateLock(true);panel.style.display=opening?"block":"none";if(opening){panel.scrollTop=0;klkPushView("settings");}}
 window.addEventListener("popstate",()=>{
  // El historial del visor de fotos no debe cerrar la conversación.
  const photoViewer=document.getElementById("klkChatPhotoZoom");
@@ -7603,9 +7604,10 @@ if(chats&&search&&!document.getElementById("klkChatFilters")){
   b.setAttribute("aria-pressed","false");
   b.onclick=async()=>{
    if(name==="Grupos"){klkPrivateLock(true);open();return;}
-   if(name==="Privados"&&klkChatFilter!=="Privados"&&!await klkUnlockPrivate())return;
-   if(name!=="Privados"||klkChatFilter==="Privados")klkPrivateLock();
-   klkChatFilter=klkChatFilter===name?"Chats":name;syncFilterSelection();renderConversations();
+   if(name==="Privados"&&klkChatFilter!=="Privados"&&(!await klkUnlockPrivate()||!klkPrivateUnlocked()))return;
+   const nextFilter=klkChatFilter===name?"Chats":name;
+   if(nextFilter!=="Privados")klkPrivateLock();
+   klkChatFilter=nextFilter;syncFilterSelection();renderConversations();
    const list=document.getElementById("chatsList");if(list)list.style.display="";
    document.getElementById("klkFilterEmpty")?.remove();
   };bar.append(b);
