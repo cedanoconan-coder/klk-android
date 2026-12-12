@@ -9044,4 +9044,136 @@ html[data-density="compact"] #chat:not(.room-open) #homeView #updatesPanel.klkUp
 #homeView .homeBottom button,#chat #toolsPanel .toolGrid button{transition-duration:0s!important}
 @media(prefers-reduced-motion:reduce){:where(button,[role="button"],summary):active{animation:none!important}}
 </style>
+
+<style id="klk-registration-guide-style">
+#klkGuideDialog{box-sizing:border-box;width:min(92vw,440px);max-height:85dvh;overflow:auto;border:1px solid #ded4ed;border-radius:24px;padding:22px;background:#fff;color:#282035;box-shadow:0 18px 60px #21133855;font:16px system-ui,sans-serif}
+#klkGuideDialog::backdrop{background:#20152d99}
+#klkGuideDialog *{box-sizing:border-box}
+#klkGuideDialog h2{font-size:24px;line-height:1.2;margin:12px 0;color:#39235a}
+#klkGuideDialog p{line-height:1.55;margin:10px 0;color:#4e435d}
+#klkGuideDialog button,#klkGuideLogin,#klkGuideTools{min-height:44px;white-space:normal}
+#klkGuideDialog button{width:auto;margin:0;padding:10px 14px;border-radius:14px;border:1px solid #dfd3ed;background:#f5effc;color:#5e328b;font-weight:700}
+#klkGuideDialog #klkGuideNext{width:100%;background:#7441ae;color:#fff;border:0;margin:12px 0}
+#klkGuideDialog button:disabled{opacity:.45}
+#klkGuideDialog .kgRow{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+#klkGuideDialog select{width:auto;max-width:100%;margin:0;padding:6px;border-radius:10px;font-size:15px;background:#fff;color:#39235a}
+#klkGuideDialog progress{width:100%;height:8px;accent-color:#8051bb;margin:12px 0}
+#klkGuideDialog #klkGuideSymbol{font-size:44px;text-align:center;margin:8px auto;background:#f3eaff;border-radius:24px;width:82px;height:82px;display:grid;place-items:center}
+#klkGuideLogin,#klkGuideTools{border:1px solid #ddc8ef;background:#f6efff;color:#65338c;border-radius:14px}
+</style>
+<script id="klk-registration-guide-script">
+(function(){
+"use strict";
+const $g=id=>document.getElementById(id), login=$g("login"), chat=$g("chat");
+if(!login||!chat||$g("klkGuideDialog"))return;
+const key="klk.registration.guide.v1", seenKey=key+".seen", langKey=key+".lang";
+const read=k=>{try{return localStorage.getItem(k)}catch(e){return null}};
+const save=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
+const copies={
+es:{brand:"🦁 León · KLK Familia",open:"Ayuda para registrarme",review:"Tutorial de registro",back:"Atrás",next:"Continuar",start:"Comenzar",end:"Entendido",skip:"Omitir",voice:"Escuchar",stop:"Detener audio",lang:"Idioma",error:"¿Tienes problemas?",steps:[
+["¡Bienvenido a KLK Familia!","Soy León, tu guía. Te explicaré cómo crear tu cuenta. Puedes omitir esta ayuda en cualquier momento."],
+["Tu invitación","Abre el enlace de invitación que te envió un miembro o escribe su código en el formulario. Si el enlace contiene un código válido, KLK lo rellenará automáticamente. Si no tienes invitación, solicita una."],
+["Crea tu cuenta","Escribe tu correo y una contraseña de al menos 6 caracteres, y toca Crear cuenta. También puedes continuar con Google usando una invitación. El teléfono es opcional y no se verifica por SMS."],
+["Confirma tu correo","Si te registras con correo y contraseña, abre el mensaje de confirmación (revisa spam). Regresa a KLK y pulsa Ya confirmé mi correo si aparece. Con Google sigue las indicaciones de acceso. No compartas tu contraseña."],
+["Permisos del teléfono","Cámara para fotos y video, micrófono para notas de voz y llamadas, notificaciones para avisos y contactos si se solicitan. Autoriza solo los que quieras usar; puedes cambiarlos en Ajustes del teléfono."],
+["¡Estás listo para registrarte!","Cierra esta guía para completar el formulario real. Cuando tu cuenta esté activada, podrás personalizar tu perfil y entrar a Chats. Si algo falla, vuelve a abrir esta ayuda."]],help:"Comprueba tu conexión, el correo, la contraseña y el código. Si no llega la confirmación, revisa spam y usa Reenviar correo de confirmación. Si el código está agotado o cancelado, solicita otro. No compartas contraseñas ni códigos con soporte."},
+en:{brand:"🦁 Leon · KLK Familia",open:"Registration help",review:"Registration tutorial",back:"Back",next:"Continue",start:"Start",end:"Got it",skip:"Skip",voice:"Listen",stop:"Stop audio",lang:"Language",error:"Need help?",steps:[
+["Welcome to KLK Familia!","I am Leon, your guide. I will explain how to create your account. You can skip this guide anytime."],
+["Your invitation","Open the invitation link from a member or enter its code in the form. A valid code in the link is filled in automatically. Ask a member for an invitation if needed."],
+["Create your account","Enter your email and a password of at least 6 characters, then select Create account. You can also continue with Google using an invitation. Your phone number is optional and is not verified by SMS."],
+["Confirm your email","For email registration, open the confirmation email (check spam). Return to KLK and select the confirmation button if shown. For Google, follow the sign-in prompts. Never share your password."],
+["Phone permissions","Camera for photos and video, microphone for voice notes and calls, notifications for alerts and contacts if requested. Allow only what you want to use; change them in phone settings."],
+["Ready to register!","Close this guide to complete the real form. Once your account is activated, you can personalize your profile and open Chats. Reopen this help if something goes wrong."]],help:"Check your connection, email, password and invitation code. Check spam and resend the confirmation email if necessary. Request a new invitation if yours was cancelled or exhausted. Never share passwords or codes with support."},
+fr:{brand:"🦁 Léon · KLK Familia",open:"Aide à l'inscription",review:"Guide d'inscription",back:"Retour",next:"Continuer",start:"Commencer",end:"Compris",skip:"Passer",voice:"Écouter",stop:"Arrêter l'audio",lang:"Langue",error:"Besoin d'aide ?",steps:[
+["Bienvenue dans KLK Familia !","Je suis Léon, votre guide. Je vous explique comment créer votre compte. Vous pouvez passer cette aide à tout moment."],
+["Votre invitation","Ouvrez le lien envoyé par un membre ou saisissez son code dans le formulaire. Un code valide dans le lien sera rempli automatiquement. Demandez une invitation si nécessaire."],
+["Créez votre compte","Saisissez votre adresse e-mail et un mot de passe de 6 caractères minimum, puis créez votre compte. Vous pouvez aussi continuer avec Google et une invitation. Le téléphone est facultatif et non vérifié par SMS."],
+["Confirmez votre e-mail","Pour une inscription par e-mail, ouvrez le message de confirmation (vérifiez les indésirables). Revenez dans KLK et confirmez si le bouton apparaît. Avec Google, suivez les instructions. Ne partagez pas votre mot de passe."],
+["Autorisations du téléphone","Appareil photo pour les images et vidéos, micro pour les messages vocaux et appels, notifications pour les alertes, contacts si demandés. Autorisez uniquement ce que vous souhaitez utiliser."],
+["Prêt à vous inscrire !","Fermez ce guide pour remplir le formulaire réel. Une fois le compte activé, personnalisez votre profil et ouvrez les discussions. Rouvrez cette aide en cas de problème."]],help:"Vérifiez la connexion, l'e-mail, le mot de passe et le code. Vérifiez les indésirables et renvoyez le message de confirmation si nécessaire. Demandez une nouvelle invitation si le code est épuisé ou annulé. Ne partagez jamais vos mots de passe ni vos codes."}
+};
+const symbols=["👋","🎟️","👤","✉️","🛡️","💬"];
+// Add a module here whenever a feature ships. Stable id + revision controls
+// which tips are new; never reset the registration guide for a feature release.
+// Do not register unreleased features; use a DOM capability gate when possible.
+const featureCatalog=[
+{id:"official-updates",revision:1,requires:"klkCheckUpdate",symbol:"↻",text:{
+es:["Actualizaciones de KLK","En Herramientas → Apariencia → Personalizar apariencia, busca Actualizaciones de KLK si está disponible en tu dispositivo. Puedes consultar la versión oficial e instalarla sin desinstalar la aplicación."],
+en:["KLK updates","In Tools → Appearance → Customize appearance, look for KLK updates if available on your device. You can check the official version and install it without uninstalling the app."],
+fr:["Mises à jour KLK","Dans Outils → Apparence → Personnaliser, recherchez les mises à jour KLK si disponibles sur votre appareil. Vous pouvez installer la version officielle sans désinstaller l'application."]}},
+{id:"status-camera",revision:1,requires:"addStatusButton",symbol:"📷",text:{
+es:["Nueva cámara de estados","En Novedades toca Mi estado para abrir las opciones de publicación. En la cámara, toca el botón circular para capturar una foto; mantén presionado para grabar cuando esté disponible. Revisa el contenido antes de publicar."],
+en:["New status camera","In Updates, tap My status to open publishing options. In the camera, tap the circular shutter for a photo; hold to record when available. Review the content before publishing."],
+fr:["Nouvelle caméra de statut","Dans Actualités, touchez Mon statut. Dans la caméra, appuyez sur le bouton rond pour une photo ; maintenez-le pour filmer si disponible. Vérifiez le contenu avant de publier."]}},
+{id:"voice-note-signature",revision:1,requires:"recordAudio",symbol:"🎙️",text:{
+es:["Notas de voz","Abre un chat y mantén presionado el micrófono para grabar. Al soltarlo de forma normal, KLK puede reproducir su sonido distintivo si el dispositivo lo admite."],
+en:["Voice notes","Open a chat and hold the microphone to record. On normal release, KLK may play its signature sound if supported by the device."],
+fr:["Messages vocaux","Ouvrez une discussion et maintenez le micro pour enregistrer. Au relâchement normal, KLK peut jouer son son distinctif si l'appareil le permet."]}}
+];
+const featureUI={
+es:{title:"Novedades de León",all:"Guía de nuevas funciones",fresh:"nuevas",none:"No hay novedades disponibles en este dispositivo.",help:"Puedes volver a consultar estas guías en Herramientas. Las funciones pueden variar según tu dispositivo."},
+en:{title:"Leon's updates",all:"New feature guide",fresh:"new",none:"No updates are available on this device.",help:"You can reopen these guides in Tools. Features may vary by device."},
+fr:{title:"Actualités de Léon",all:"Guide des nouveautés",fresh:"nouvelles",none:"Aucune nouveauté disponible sur cet appareil.",help:"Retrouvez ces guides dans Outils. Les fonctions peuvent varier selon l'appareil."}
+};
+let mode="registration", featureList=[], featureIndex=0, featureOwner=null;
+function currentUid(){try{return (typeof auth!=="undefined"&&auth?.currentUser?.uid)||null}catch(e){return null}}
+function featureKey(uid){return key+".features."+uid}
+function featureSeen(uid){if(!uid)return {};try{const x=JSON.parse(read(featureKey(uid))||"{}");return x&&typeof x==="object"&&!Array.isArray(x)?x:{}}catch(e){return {}}}
+function availableFeatures(){return featureCatalog.filter(item=>!item.requires||$g(item.requires))}
+function unreadFeatures(uid){const known=featureSeen(uid);return availableFeatures().filter(item=>Number(known[item.id]||0)<item.revision)}
+function currentFeature(){return featureList[featureIndex]}
+function currentText(){return mode==="features"?(currentFeature()?.text[lang]||[featureUI[lang].title,featureUI[lang].none]):copies[lang].steps[step]}
+function markFeature(){const item=currentFeature();if(!item||!featureOwner||featureOwner!==currentUid())return;const known=featureSeen(featureOwner);known[item.id]=Math.max(Number(known[item.id]||0),item.revision);save(featureKey(featureOwner),JSON.stringify(known))}
+
+let lang=read(langKey)||((navigator.language||"es").slice(0,2));if(!copies[lang])lang="es";
+let step=Math.max(0,Math.min(5,Number(read(key))||0)), autoShown=false, speaking=false, opener=null;
+const dialog=document.createElement("dialog");dialog.id="klkGuideDialog";dialog.setAttribute("aria-labelledby","klkGuideHeading");
+dialog.innerHTML='<div class="kgRow"><strong id="klkGuideBrand"></strong><select id="klkGuideLanguage"><option value="es">Español</option><option value="en">English</option><option value="fr">Français</option></select></div><progress id="klkGuideProgress" max="6" value="1"></progress><div id="klkGuideCount"></div><div id="klkGuideSymbol" aria-hidden="true"></div><h2 id="klkGuideHeading" tabindex="-1"></h2><p id="klkGuideText"></p><button id="klkGuideVoice" type="button"></button><details id="klkGuideHelp"><summary id="klkGuideHelpTitle"></summary><p id="klkGuideHelpText"></p></details><button id="klkGuideNext" type="button"></button><div class="kgRow"><button id="klkGuideBack" type="button"></button><button id="klkGuideSkip" type="button"></button></div>';
+document.body.append(dialog);
+const loginBtn=document.createElement("button");loginBtn.type="button";loginBtn.id="klkGuideLogin";loginBtn.className="secondary";login.insertBefore(loginBtn,$g("authForm"));
+const toolsBtn=document.createElement("button");toolsBtn.type="button";toolsBtn.id="klkGuideTools";toolsBtn.className="secondary";
+const helpGroup=$g("klkToolsHelpGroup");if(helpGroup)helpGroup.after(toolsBtn);
+const newsBtn=document.createElement("button");newsBtn.type="button";newsBtn.id="klkGuideNews";newsBtn.className="secondary";newsBtn.style.cssText="min-height:44px;border:1px solid #ddc8ef;background:#f6efff;color:#65338c;border-radius:14px";
+if(helpGroup)toolsBtn.after(newsBtn);
+function renderNews(){const uid=currentUid(),count=unreadFeatures(uid).length;newsBtn.hidden=!uid||!availableFeatures().length;newsBtn.textContent="🦁 "+featureUI[lang].all+(count?" · "+count+" "+featureUI[lang].fresh:"")}
+
+const voiceAvailable=typeof window.speechSynthesis!=="undefined"&&typeof window.SpeechSynthesisUtterance==="function";
+function stopVoice(){if(speaking&&voiceAvailable)window.speechSynthesis.cancel();speaking=false;$g("klkGuideVoice").textContent=copies[lang].voice}
+function render(){
+const t=copies[lang];$g("klkGuideBrand").textContent=t.brand;$g("klkGuideLanguage").value=lang;$g("klkGuideLanguage").setAttribute("aria-label",t.lang);
+const features=mode==="features",count=features?Math.max(1,featureList.length):t.steps.length,index=features?featureIndex:step,copy=currentText();
+$g("klkGuideProgress").max=count;$g("klkGuideProgress").value=index+1;$g("klkGuideProgress").setAttribute("aria-label",(index+1)+" / "+count);$g("klkGuideCount").textContent=(index+1)+" / "+count;
+$g("klkGuideSymbol").textContent=features?(currentFeature()?.symbol||"🦁"):symbols[step];$g("klkGuideHeading").textContent=copy[0];$g("klkGuideText").textContent=copy[1];
+$g("klkGuideNext").textContent=index===count-1?t.end:(!features&&index===0?t.start:t.next);$g("klkGuideBack").textContent=t.back;$g("klkGuideBack").disabled=index===0;$g("klkGuideSkip").textContent=t.skip;
+$g("klkGuideVoice").hidden=!voiceAvailable;$g("klkGuideVoice").textContent=t.voice;$g("klkGuideHelpTitle").textContent=t.error;$g("klkGuideHelpText").textContent=features?featureUI[lang].help:t.help;
+loginBtn.textContent=t.open;toolsBtn.textContent=t.review;renderNews();
+}
+function showGuide(source){if(typeof dialog.showModal!=="function")return;opener=source||null;render();dialog.showModal();$g("klkGuideHeading").focus()}
+function open(reset,source){if(dialog.open)return;mode="registration";if(reset)step=0;showGuide(source)}
+function openFeatures(){if(dialog.open)return;const uid=currentUid();if(!uid)return;mode="features";featureOwner=uid;const unseen=unreadFeatures(uid);featureList=unseen.length?unseen:availableFeatures();featureIndex=0;showGuide(newsBtn)}
+
+function close(done){if(mode==="registration"){if(done){save(seenKey,"1");save(key,"0");step=0}else save(key,String(step))}stopVoice();if(dialog.open)dialog.close();renderNews()}
+function move(n){stopVoice();step=n;save(key,String(step));render();$g("klkGuideHeading").focus()}
+loginBtn.addEventListener("click",()=>open(false,loginBtn));toolsBtn.addEventListener("click",()=>open(true,toolsBtn));newsBtn.addEventListener("click",openFeatures);
+$g("klkGuideNext").addEventListener("click",()=>{if(mode==="features"){markFeature();if(featureIndex>=featureList.length-1){close(false);return}stopVoice();featureIndex++;render();$g("klkGuideHeading").focus();return}if(step===copies[lang].steps.length-1)close(true);else move(step+1)});
+$g("klkGuideBack").addEventListener("click",()=>{if(mode==="features"){if(featureIndex>0){stopVoice();featureIndex--;render();$g("klkGuideHeading").focus()}return}if(step>0)move(step-1)});
+$g("klkGuideSkip").addEventListener("click",()=>close(true));
+$g("klkGuideLanguage").addEventListener("change",e=>{stopVoice();lang=e.target.value;save(langKey,lang);render()});
+$g("klkGuideVoice").addEventListener("click",()=>{if(!voiceAvailable)return;if(speaking){stopVoice();return}try{const t=copies[lang],u=new SpeechSynthesisUtterance(currentText().join(". "));u.lang={es:"es-DO",en:"en-US",fr:"fr-FR"}[lang];u.rate=.9;u.onend=u.onerror=()=>{speaking=false;$g("klkGuideVoice").textContent=copies[lang].voice};speaking=true;$g("klkGuideVoice").textContent=t.stop;window.speechSynthesis.speak(u)}catch(e){stopVoice()}});
+dialog.addEventListener("cancel",e=>{e.preventDefault();close(false)});
+dialog.addEventListener("close",()=>{stopVoice();if(opener&&opener.getClientRects().length)opener.focus();opener=null});
+function check(){
+if(!window.__klkBootComplete)return;renderNews();if(dialog.open&&mode==="features"&&featureOwner!==currentUid())close(false);
+if(chat.style.display==="block"&&login.style.display==="none"){save(seenKey,"1");if(dialog.open&&!opener)close(false);return}
+if(login.style.display!=="block"||autoShown||read(seenKey))return;
+let current=null;try{current=typeof auth!=="undefined"&&auth&&auth.currentUser}catch(e){}
+if(current)return;
+autoShown=true;open(false,null);
+}
+new MutationObserver(check).observe(login,{attributes:true,attributeFilter:["style"]});
+new MutationObserver(check).observe(chat,{attributes:true,attributeFilter:["style"]});
+render();check();
+})();
+</script>
+
 </body></html>
