@@ -2,14 +2,11 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     function authenticated() { return request.auth != null; }
-    function googleSession() {
-      return request.auth.token.get('firebase', {}).get('sign_in_provider', '') == 'google.com';
-    }
-    // Google can create an Auth identity before a KLK invitation is redeemed.
-    // Require an activated KLK profile for member resources, but permit onboarding.
+    // All authentication providers can create identities before invitation redemption.
+    // Member resources require an activated profile; onboarding uses authenticated().
     function signedIn() {
-      return authenticated() && (!googleSession()
-        || exists(/databases/$(database)/documents/users/$(request.auth.uid)));
+      return authenticated()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid));
     }
     function isConversationE2EE(conversationId) {
       let members = get(/databases/$(database)/documents/conversations/$(conversationId)).data.members;
@@ -189,7 +186,7 @@ service cloud.firestore {
 
       // New profiles may contain only fields managed by klk.
       allow create: if validUserProfile(userId)
-        && (!googleSession() || request.auth.token.get('email_verified', false) == true)
+        && request.auth.token.get('email_verified', false) == true
         && validInvitationForProfile()
         && request.resource.data.keys().hasOnly(['uid','email','displayName','photoPath','coverPath','about','mood','directoryVisible','updatedAt','inviteCode','invitedBy'])
         && request.resource.data.keys().hasAll(['uid','email','displayName','updatedAt','inviteCode','invitedBy'])
