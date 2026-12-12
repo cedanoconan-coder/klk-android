@@ -83,15 +83,38 @@ fi
 adb start-server
 pid=""
 cleanup() {
-  local code=$?
+  local code=$? stop_deadline
   trap - EXIT
+  set +e
+  echo "Emulator cleanup: API $api; test exit status $code"
   if [[ -n "$pid" ]]; then
-    adb -s "$serial" emu kill >/dev/null 2>&1 || true
-    kill "$pid" 2>/dev/null || true
-    wait "$pid" 2>/dev/null || true
+    # adb emu kill can block on the console even after a successful test.
+    timeout -k 2s 8s adb -s "$serial" emu kill >/dev/null 2>&1 || true
+    kill -TERM "$pid" 2>/dev/null || true
+    stop_deadline=$((SECONDS+10))
+    while kill -0 "$pid" 2>/dev/null && (( SECONDS < stop_deadline )); do sleep 1; done
+    if kill -0 "$pid" 2>/dev/null; then
+      echo "::warning::Emulator did not exit gracefully; forcing shutdown"
+      kill -KILL "$pid" 2>/dev/null || true
+      stop_deadline=$((SECONDS+5))
+      while kill -0 "$pid" 2>/dev/null && (( SECONDS < stop_deadline )); do sleep 1; done
+    fi
+    if kill -0 "$pid" 2>/dev/null; then
+      echo "::error::Emulator still running after bounded shutdown"
+      (( code != 0 )) || code=1
+    else
+      wait "$pid" 2>/dev/null || true
+    fi
   fi
   if (( code != 0 )); then tail -n 100 "$log" 2>/dev/null || true; fi
-  "$avdmanager" delete avd --name "$avd" >/dev/null 2>&1 || true
+  if [[ -z "$pid" ]] || ! kill -0 "$pid" 2>/dev/null; then
+    # The AVD registry is isolated in a temporary directory. Deleting it
+    # cannot affect the SDK or the next emulator; avoid a blocking Java tool.
+    if ! timeout -k 2s 15s rm -rf -- "$avd_root"; then
+      echo "::warning::Unable to remove isolated AVD directory; runner will discard it"
+    fi
+  fi
+  echo "Emulator cleanup complete: API $api; exit status $code"
   exit "$code"
 }
 trap cleanup EXIT
