@@ -77,8 +77,20 @@ test("contact directory offers add contact independently of search, reuses QR an
  assert.match(directory,/Agregar contacto/);
  assert.match(directory,/Escanea un QR o pega un enlace/);
  assert.match(source,/\$\("usersOverlayAddContact"\)\?\.addEventListener\("click",\(\)=>\{void open\(\{addFirst:true\}\)/);
- assert.match(source,/if\(addFirst\)\$\("qrContactClose"\)\.after\(addSection\)/);
- assert.match(source,/else pendingSection\.before\(addSection\)/);
+ assert.match(source,/if\(addFirst\)\$\("qrContactNotice"\)\.after\(addSection\)/);
+ assert.match(source,/if\(requestsFirst\)\$\("qrContactNotice"\)\.after\(pendingSection\)/);
  assert.ok(nav.indexOf('if(visible("qrContactOverlay"))')<nav.indexOf('if(document.getElementById("usersOverlay")'));
  assert.match(nav,/getElementById\("qrContactClose"\)\?\.click/);
+});
+
+test("directory provides distinct scan, invite and incoming/outgoing pending actions",()=>{
+ const html=readFileSync("index.html","utf8"),nav=readFileSync("android-back-navigation.js","utf8");
+ for(const id of ["usersOverlayScan","usersOverlayInvite","usersOverlayRequests"])assert.match(html,new RegExp('id="'+id+'"'));
+ assert.match(source,/\$\("usersOverlayScan"\)\?\.addEventListener/);
+ assert.match(source,/\$\("usersOverlayRequests"\)\?\.addEventListener/);
+ assert.match(source,/id="qrContactOutgoing"/);
+ assert.match(source,/where\("from","==",uid\)/);
+ assert.match(html,/returnToContacts="true"/);
+ assert.match(nav,/dataset\.returnToContacts==="true"/);
+ assert.match(source,/if\(epoch!==scanEpoch\|\|current\(\)\?\.uid!==uid/);
 });
