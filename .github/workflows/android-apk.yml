@@ -263,6 +263,9 @@ jobs:
       - name: Register NFC presence demo
         run: python3 scripts/inject-nfc-demo.py
 
+      - name: Registrar canal de actualizaciones oficiales
+        run: python3 scripts/inject-official-update-topic.py
+
       - name: Preparar firma persistente de publicación
         if: github.event_name != 'pull_request'
         env:
@@ -515,3 +518,48 @@ jobs:
           cp app-release.apk klk-manin.apk
           sha256sum klk-manin.apk > KLK-SHA256.txt
           gh release create "android-$VERSION_CODE" klk-manin.apk KLK-SHA256.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "KLK Familia Android $VERSION_CODE" --notes "Actualización oficial firmada y validada en Android 14 y 15. KLK_VERSION_CODE=$VERSION_CODE" --latest
+
+  notify-official-update:
+    needs: [build-apk, publish-official-update]
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish_update && vars.KLK_UPDATE_WIF_PROVIDER != '' && vars.KLK_UPDATE_SERVICE_ACCOUNT != ''
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Autenticar servicio de avisos
+        id: google_auth
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.KLK_UPDATE_WIF_PROVIDER }}
+          service_account: ${{ vars.KLK_UPDATE_SERVICE_ACCOUNT }}
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/firebase.messaging
+      - name: Notificar la nueva publicación
+        env:
+          FCM_ACCESS_TOKEN: ${{ steps.google_auth.outputs.access_token }}
+          VERSION_CODE: ${{ needs.build-apk.outputs.version_code }}
+        run: |
+          python3 - <<'PY'
+          import os, json, urllib.request
+          code = os.environ["VERSION_CODE"]
+          if not code.isdigit():
+              raise SystemExit("Invalid version code")
+          payload = {"message": {
+              "topic": "klk_official_android_updates",
+              "notification": {
+                  "title": "Nueva versión de KLK Familia",
+                  "body": "Abre KLK y consulta la actualización oficial."
+              },
+              "data": {"type": "klk_official_update", "versionCode": code},
+              "android": {"priority": "normal", "ttl": "86400s",
+                          "notification": {"channel_id": "klk_app_updates", "tag": "klk_official_update"}}
+          }}
+          request = urllib.request.Request(
+              "https://fcm.googleapis.com/v1/projects/klk-familia/messages:send",
+              data=json.dumps(payload).encode(),
+              headers={"Authorization": "Bearer " + os.environ["FCM_ACCESS_TOKEN"],
+                       "Content-Type": "application/json"})
+          with urllib.request.urlopen(request, timeout=30) as response:
+              print("FCM accepted release announcement:", json.loads(response.read()).get("name"))
+          PY
