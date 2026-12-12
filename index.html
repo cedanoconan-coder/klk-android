@@ -6132,10 +6132,12 @@ window.addEventListener("online",()=>{
  function klkResumeViewer(){if(!klkViewerPaused)return;klkViewerPaused=false;klkScheduleAdvance();}
  async function renderViewerAt(index,direction=0){
   const item=currentStatuses[index];if(!item)return;klkStopAdvance();const viewerEpoch=++klkViewerEpoch;klkViewerIndex=index;klkViewerTotal=klkViewerRemaining=5000;klkViewerPaused=false;klkVideoWaiting=item.type==="video";$("statusViewer").classList.remove("klkViewsDesign");
+  const priorAvatarOwner=$("statusViewerMeta").querySelector(".klkStoryHeader")?.dataset.avatarOwner;
   $("statusViewerMeta").replaceChildren();
   const ownerStatuses=currentStatuses.filter(status=>status.uid===item.uid);
-  const header=document.createElement("div");header.className="klkStoryHeader";
+  const header=document.createElement("div");header.className="klkStoryHeader";header.dataset.avatarOwner=item.uid;
   const avatar=document.createElement("span");avatar.className="klkStoryAvatar";
+  if(!direction||priorAvatarOwner!==item.uid){avatar.classList.add("klkStoryAvatarEnter");avatar.style.setProperty("--klk-avatar-turn",direction<0?"18deg":"-18deg");}
   const own=item.uid===window.auth?.currentUser?.uid,displayName=own?"Mi estado":item.displayName||"Contacto";
   avatar.textContent=own?"YO":displayName.slice(0,1).toUpperCase();
   const profile=typeof peopleCache!=="undefined"?peopleCache.get(item.uid):null;
@@ -9411,7 +9413,14 @@ render();check();
 #statusViewer:not(.klkViewsDesign) .klkFlowBrand span{flex:none;font-size:clamp(10px,3vw,12px);font-weight:650;color:#e9d2ff;padding:5px 8px;border:1px solid #b989ea75;border-radius:99px;background:#a66ee519}
 #statusViewer:not(.klkViewsDesign) .klkStatusProgress span.active::after{background:#d2a9ff}
 #statusViewer:not(.klkViewsDesign) .klkStatusProgress span.done{background:#bca3db}
-#statusViewer:not(.klkViewsDesign) .klkStoryAvatar{border-color:#c9a1f5;box-shadow:0 0 8px #a568d745}
+#statusViewer:not(.klkViewsDesign) .klkStoryHeader{min-height:49px;gap:12px}
+#statusViewer:not(.klkViewsDesign) .klkStoryAvatar{position:relative;isolation:isolate;width:46px;height:46px;box-sizing:border-box;overflow:visible;border:2px solid #e3cbff;background:linear-gradient(145deg,#5e4478,#241932);box-shadow:0 0 0 2px #8b55bc,0 0 0 4px #b881f52b,0 5px 9px #0008,0 0 12px #ba79ef70}
+#statusViewer:not(.klkViewsDesign) .klkStoryAvatar img{border-radius:50%;object-fit:cover}
+#statusViewer:not(.klkViewsDesign) .klkStoryAvatar::after{content:"";position:absolute;inset:-2px;pointer-events:none;border-radius:50%;border-top:1px solid #fff9;border-right:1px solid #f2ceff66;background:radial-gradient(circle at 80% 12%,#fff9 0,transparent 14%);}
+#statusViewer:not(.klkViewsDesign) .klkStoryAvatarEnter{animation:klkFlowAvatarDepth 320ms cubic-bezier(.22,.72,.24,1) both}
+@keyframes klkFlowAvatarDepth{from{transform:perspective(500px) rotateY(var(--klk-avatar-turn,-18deg)) scale(.86);opacity:.8}to{transform:perspective(500px) rotateY(0) scale(1);opacity:1}}
+@media(prefers-reduced-motion:reduce){#statusViewer:not(.klkViewsDesign) .klkStoryAvatarEnter{animation:none!important}}
+@media(max-height:480px) and (orientation:landscape){#statusViewer:not(.klkViewsDesign) .klkStoryAvatar{width:36px;height:36px}#statusViewer:not(.klkViewsDesign) .klkStoryHeader{min-height:38px}}
 #statusViewer:not(.klkViewsDesign) .klkStoryStage{background:#08090d}
 #statusViewer:not(.klkViewsDesign) .klkStoryActions{background:linear-gradient(180deg,#111018,#191321);padding-inline:12px}
 #statusViewer:not(.klkViewsDesign) .klkStoryReplyLine input{background:#b99be719;border:1px solid #bca0e15e;min-width:0}
