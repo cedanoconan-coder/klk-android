@@ -1906,7 +1906,7 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
 <section class="klkNoticeSection"><h3>Preferencias generales</h3><div class="settingRow"><label for="settingSound">Sonidos</label><input id="settingSound" type="checkbox" checked></div><div class="settingRow"><label for="settingVibration">Vibración</label><input id="settingVibration" type="checkbox" checked></div></section>
 <section class="klkNoticeSection"><h3>Mensajes</h3><div class="settingRow"><label for="settingPreview">Vista previa</label><input id="settingPreview" type="checkbox" checked></div><div class="klkNoticeTone"><label for="settingMessageTone">Tono de mensajes</label><div class="klkNoticeActions"><select id="settingMessageTone"><option value="classic">Clásico</option><option value="bell">Campanita</option><option value="digital">Digital</option><option value="soft">Suave</option><option value="urgent">Alerta</option><option value="chime">Campanas</option><option value="pop">Pop</option><option value="marimba">Marimba</option><option value="pulse">Pulso</option></select><button id="testNotificationSound" type="button" aria-label="Probar tono de mensajes" style="width:auto;margin:0;padding:9px 12px">▶ Probar</button></div></div><p class="hint">La vista previa en la pantalla bloqueada depende también de los permisos y la privacidad de Android.</p></section>
 <section class="klkNoticeSection"><h3>Llamadas</h3><div class="klkNoticeTone"><label for="settingCallTone">Sonido de llamadas</label><div class="klkNoticeActions"><select id="settingCallTone"><option value="classic">Clásico</option><option value="bell">Campanita</option><option value="digital">Digital</option><option value="soft">Suave</option><option value="urgent">Alerta</option><option value="chime">Campanas</option><option value="pop">Pop</option><option value="marimba">Marimba</option><option value="pulse">Pulso</option></select><button id="testCallSound" type="button" aria-label="Probar sonido de llamadas" style="width:auto;margin:0;padding:9px 12px">▶ Probar</button></div></div></section>
-<section class="klkNoticeSection"><h3>Permisos del teléfono</h3><div class="settingRow"><span>Notificaciones del teléfono</span><button id="enableNotifications" type="button" style="width:auto;margin:0;padding:9px 12px">Activar</button></div><p class="hint">Activa las notificaciones del dispositivo. En Android, configura también el acceso de llamadas a pantalla completa cuando esté disponible.</p></section>
+<section class="klkNoticeSection"><h3>Permisos del teléfono</h3><div class="settingRow"><span>Centro de permisos</span><button id="klkPermissionCenterOpen" type="button" style="width:auto;margin:0;padding:9px 12px">Revisar</button></div><div hidden><button id="enableNotifications" type="button">Activar</button></div><p class="hint">Revisa notificaciones, llamadas, cámara, micrófono y ubicación en un solo lugar.</p></section>
 <details class="klkNoticeLibrary"><summary><span>Mis sonidos personalizados</span><b aria-hidden="true">⌄</b></summary><div class="klkNoticeLibraryBody">
 <div class="settingRow"><span>Importar audio</span><button id="addCustomSound" type="button" style="width:auto;margin:0;padding:9px 12px">＋ Agregar</button></div><input id="customSoundFile" type="file" accept="audio/*,.mp3,.wav,.ogg,.m4a" hidden>
 <p id="klkCustomSoundEmpty" class="hint" hidden>No tienes sonidos personalizados.</p><div class="klkNoticeTone" id="klkCustomSoundControls" hidden><label for="customSoundLibrary">Elegir sonido guardado</label><select id="customSoundLibrary"><option value="">Selecciona un sonido</option></select><div class="klkNoticeActions"><button id="previewCustomSound" type="button" disabled style="width:auto;margin:0;padding:9px 12px">▶ Escuchar</button><button id="deleteCustomSound" type="button" disabled class="secondary" style="width:auto;margin:0;padding:9px 12px">Eliminar</button></div></div>
@@ -2830,7 +2830,7 @@ const klkRandomBytes=n=>{const b=new Uint8Array(n);crypto.getRandomValues(b);ret
 const klkB64url=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
 const klkFromB64url=s=>{const clean=String(s||"").replace(/-/g,"+").replace(/_/g,"/").replace(/[^A-Za-z0-9+/=]/g,"");const rem=clean.length%4;if(rem===1)throw new Error("La credencial biométrica guardada está dañada. Desactiva y vuelve a activar la huella.");const padded=clean.replace(/=+$/,"")+(rem===2?"==":rem===3?"=":"");return Uint8Array.from(atob(padded),c=>c.charCodeAt(0));};
 function showKlkBiometricLock(){const el=$("biometricLock");if(el)el.style.display="flex";klkMediaRecoveryScopeChanged();}
-function hideKlkBiometricLock(){const el=$("biometricLock");if(el)el.style.display="none";klkMediaRecoveryScopeChanged(true);}
+function hideKlkBiometricLock(){const el=$("biometricLock");if(el)el.style.display="none";klkMediaRecoveryScopeChanged(true);window.klkMaybeShowPermissionCenter?.();}
 async function enableKlkBiometric(){
  const status=$("biometricStatus");
  try{
@@ -2908,7 +2908,7 @@ auth && auth.onAuthStateChanged(async user => {
     console.warn("Perfil KLK ausente para usuario autenticado:",user.uid);
     return;
    }
-   if(auth.currentUser?.uid===user.uid)window.klkShareProfileReady=user.uid;
+   if(auth.currentUser?.uid===user.uid){window.klkShareProfileReady=user.uid;window.klkMaybeShowPermissionCenter?.();}
     await profileRef.set({uid:user.uid,email:user.email || "",displayName:profileSnapshot.data().displayName || user.displayName || (user.email || "Miembro").split("@")[0],updatedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true}); const privateProfile=(await profileRef.get()).data()||{};
  const publicProfile={uid:user.uid,displayName:((privateProfile.displayName||user.displayName||(user.email||"").split("@")[0]||"").trim().length>=2?(privateProfile.displayName||user.displayName||(user.email||"").split("@")[0]).trim():"Miembro"),about:privateProfile.about||"",mood:privateProfile.mood||"",directoryVisible:privateProfile.directoryVisible!==false,updatedAt:firebase.firestore.FieldValue.serverTimestamp()};
  if(privateProfile.photoPath)publicProfile.photoPath=privateProfile.photoPath;
@@ -8997,4 +8997,83 @@ html[data-density="compact"] #chat:not(.room-open) #homeView #updatesPanel.klkUp
 #homeView .homeBottom button,#chat #toolsPanel .toolGrid button{transition-duration:0s!important}
 @media(prefers-reduced-motion:reduce){:where(button,[role="button"],summary):active{animation:none!important}}
 </style>
+<dialog id="klkPermissionCenter" aria-labelledby="klkPermissionTitle"><div class="klkPermInner"><header><span aria-hidden="true">🛡️</span><h2 id="klkPermissionTitle">Prepara tu KLK Familia</h2><p>Entiende cada permiso antes de concederlo. Puedes continuar sin los opcionales.</p></header><div id="klkPermissionRows"><section class="klkPermRow" data-permission="notifications"><div class="klkPermIcon" aria-hidden="true">🔔</div><div class="klkPermCopy"><strong>Notificaciones</strong><small>Recibe avisos de mensajes y llamadas.</small><span class="klkPermState" data-state="notifications">Por revisar</span></div><button type="button" data-permission-action="notifications">Activar</button></section><section class="klkPermRow" data-permission="fullScreen"><div class="klkPermIcon" aria-hidden="true">📞</div><div class="klkPermCopy"><strong>Llamadas con pantalla apagada</strong><small>Permite mostrar quién llama cuando el teléfono está bloqueado.</small><span class="klkPermState" data-state="fullScreen">Por revisar</span></div><button type="button" data-permission-action="fullScreen">Configurar</button></section><section class="klkPermRow" data-permission="microphone"><div class="klkPermIcon" aria-hidden="true">🎙️</div><div class="klkPermCopy"><strong>Micrófono</strong><small>Graba notas de voz y habla en llamadas.</small><span class="klkPermState" data-state="microphone">Por revisar</span></div><button type="button" data-permission-action="microphone">Configurar</button></section><section class="klkPermRow" data-permission="camera"><div class="klkPermIcon" aria-hidden="true">📷</div><div class="klkPermCopy"><strong>Cámara</strong><small>Toma fotos, escanea documentos y realiza videollamadas.</small><span class="klkPermState" data-state="camera">Por revisar</span></div><button type="button" data-permission-action="camera">Configurar</button></section><section class="klkPermRow" data-permission="location"><div class="klkPermIcon" aria-hidden="true">📍</div><div class="klkPermCopy"><strong>Ubicación</strong><small>Comparte tu posición únicamente cuando lo decidas.</small><span class="klkPermState" data-state="location">Por revisar</span></div><button type="button" data-permission-action="location">Configurar</button></section><section class="klkPermRow" data-permission="batteryUnrestricted"><div class="klkPermIcon" aria-hidden="true">🔋</div><div class="klkPermCopy"><strong>Segundo plano</strong><small>Consulta los ajustes de batería si las llamadas no llegan con KLK cerrado.</small><span class="klkPermState" data-state="batteryUnrestricted">Por revisar</span></div><button type="button" data-permission-action="batteryUnrestricted">Revisar</button></section><section class="klkPermRow"><div class="klkPermIcon" aria-hidden="true">📁</div><div class="klkPermCopy"><strong>Fotos y archivos</strong><small>Elige los archivos al compartirlos. No necesitas conceder acceso general a tu almacenamiento.</small></div></section></div><p id="klkPermissionStatus" role="status" aria-live="polite"></p><footer><button type="button" id="klkPermissionContinue">Continuar</button><button type="button" id="klkPermissionLater" class="secondary">Más tarde</button></footer></div></dialog>
+<style id="klk-permission-center-style">
+#klkPermissionCenter{position:fixed;box-sizing:border-box;width:min(94vw,440px);max-height:calc(100dvh - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom));padding:0;border:1px solid var(--klk-line,#ddd);border-radius:22px;background:var(--klk-surface,#fff);color:var(--klk-text,#222);overflow:auto}
+#klkPermissionCenter::backdrop{background:#17132399}
+#klkPermissionCenter .klkPermInner{padding:16px}
+#klkPermissionCenter header{display:block;position:static;text-align:center;padding:8px 0 14px;box-shadow:none}
+#klkPermissionCenter h2{margin:8px 0;font-size:21px;color:inherit}
+#klkPermissionCenter p{font-size:13px;line-height:1.45;margin:6px 0}
+#klkPermissionCenter header>span{font-size:32px}
+#klkPermissionCenter .klkPermRow{display:flex;align-items:center;gap:9px;padding:11px 0;border-top:1px solid var(--klk-line,#eee)}
+#klkPermissionCenter .klkPermIcon{flex:0 0 32px;text-align:center;font-size:21px}
+#klkPermissionCenter .klkPermCopy{flex:1;min-width:0;display:grid;gap:4px;overflow-wrap:anywhere}
+#klkPermissionCenter .klkPermCopy strong{font-size:14px}
+#klkPermissionCenter .klkPermCopy small,#klkPermissionCenter .klkPermState{font-size:12px;line-height:1.35}
+#klkPermissionCenter .klkPermState{color:var(--klk-muted,#666)}
+#klkPermissionCenter .klkPermRow button{flex:0 0 auto;width:auto;max-width:108px;min-height:44px;margin:0;padding:7px 9px;font-size:12px;white-space:normal;border-radius:12px}
+#klkPermissionCenter footer{display:grid;gap:8px}
+#klkPermissionCenter footer button{margin:0;min-height:44px}
+</style><script id="klk-permission-center-script">
+(function(){
+ const dialog=document.getElementById("klkPermissionCenter"),status=document.getElementById("klkPermissionStatus");
+ if(!dialog||typeof dialog.showModal!=="function")return;
+ const seenKey="klk-permission-center-seen-v1";let busy=false,seenInSession=false,refreshEpoch=0;
+ const cap=()=>window.Capacitor?.isNativePlatform?.()?window.Capacitor.Plugins:null;
+ const bridge=()=>cap()?.KlkNativeCalls;
+ const seen=()=>{try{return seenInSession||localStorage.getItem(seenKey)==="1";}catch(e){return seenInSession;}};
+ function markSeen(){seenInSession=true;try{localStorage.setItem(seenKey,"1");}catch(e){}}
+ function setState(key,text){dialog.querySelector('[data-state="'+key+'"]').textContent=text;}
+ async function refresh(){
+  const epoch=++refreshEpoch,native=bridge();
+  if(native?.permissionOverview){
+   try{
+    const info=await native.permissionOverview();
+    if(epoch!==refreshEpoch)return;
+    for(const key of ["notifications","fullScreen","camera","microphone","location"]){setState(key,info[key]?"Concedido":"No concedido");}
+    setState("batteryUnrestricted",info.batteryUnrestricted?"Sin restricción de optimización":"Optimización del sistema activa");
+   }catch(e){if(epoch===refreshEpoch)status.textContent="No se pudo consultar el estado de Android. Puedes revisarlo en Ajustes.";}
+  }else{
+   for(const key of ["fullScreen","camera","microphone","location","batteryUnrestricted"]){setState(key,"Consulta el permiso al usar la función");}
+   setState("notifications",window.Notification?.permission==="granted"?"Concedido":"Por revisar");
+  }
+ }
+ function open(){if(dialog.open)return;status.textContent="";dialog.showModal();markSeen();void refresh();}
+ window.klkMaybeShowPermissionCenter=function(){
+  if(!cap()||seen()||!window.auth?.currentUser||window.klkShareProfileReady!==window.auth.currentUser.uid)return;
+  if(document.getElementById("biometricLock")?.style.display==="flex")return;
+  open();
+ };
+ document.getElementById("klkPermissionCenterOpen").addEventListener("click",open);
+ for(const id of ["klkPermissionContinue","klkPermissionLater"]){document.getElementById(id).addEventListener("click",()=>dialog.close());}
+ dialog.addEventListener("click",async event=>{
+  const btn=event.target.closest("[data-permission-action]");if(!btn||busy)return;
+  const key=btn.dataset.permissionAction,plugins=cap(),native=bridge();busy=true;btn.disabled=true;status.textContent="";
+  try{
+   if(key==="notifications"){
+    if(plugins?.PushNotifications){
+     const result=await plugins.PushNotifications.requestPermissions();
+     if(result.receive==="granted"){void window.klkRefreshNativeCallRegistration?.();status.textContent="Permiso concedido. KLK intentará registrar este teléfono.";}
+     else if(native?.openAppPermissionSettings){status.textContent="Puedes activar las notificaciones en Ajustes.";await native.openAppPermissionSettings();}
+    }else if(typeof registerKlkWebPush==="function"&&window.auth?.currentUser){await registerKlkWebPush(window.auth.currentUser,true);status.textContent="Notificaciones web registradas.";}
+    else status.textContent="No disponible en este dispositivo.";
+   }else if(key==="fullScreen"&&native?.fullScreenStatus){
+    const info=await native.fullScreenStatus();
+    if(!info.allowed)await native.openFullScreenSettings();else status.textContent="El permiso de pantalla completa está concedido. La entrega depende de la conexión y de Firebase.";
+   }else if(key==="location"&&plugins?.Geolocation){
+    const result=await plugins.Geolocation.requestPermissions({permissions:["location"]});
+    status.textContent=result.location==="granted"||result.coarseLocation==="granted"?"Permiso concedido. KLK no comparte tu ubicación sin tu acción.":"Puedes concederlo cuando lo necesites.";
+   }else if(native?.openAppPermissionSettings){
+    status.textContent="Revisa "+(key==="batteryUnrestricted"?"los ajustes de batería":"los permisos de la aplicación")+" en Android.";
+    await native.openAppPermissionSettings();
+   }else status.textContent="Este permiso se solicita cuando utilizas la función o desde los ajustes del navegador.";
+  }catch(e){status.textContent=e.message||"No fue posible configurar el permiso.";}
+  finally{busy=false;btn.disabled=false;void refresh();}
+ });
+ document.addEventListener("visibilitychange",()=>{if(!document.hidden&&dialog.open)void refresh();});
+ window.addEventListener("focus",()=>{if(dialog.open)void refresh();});
+ window.auth?.onAuthStateChanged(user=>{if(!user&&dialog.open)dialog.close();});
+})();
+</script>
 </body></html>

@@ -976,10 +976,8 @@
    if(klkNativeTokenUid!==uid||Date.now()-klkNativeRegisteredAt>300000){
     const push=window.Capacitor.Plugins?.PushNotifications;
     if(push){
-     let perm=await push.checkPermissions();
-     if((perm.receive==="prompt"||perm.receive==="prompt-with-rationale")&&!localStorage.getItem("klk-native-call-notification-asked")){
-      localStorage.setItem("klk-native-call-notification-asked","1");perm=await push.requestPermissions();
-     }
+     const perm=await push.checkPermissions();
+     if(perm.receive!=="granted"){klkNativeRegisteredAt=Date.now();return;}
     }
     const {token}=await native.register({uid});
     if(window.auth?.currentUser?.uid!==uid)return;
@@ -1002,9 +1000,10 @@
   finally{klkNativeBusy=false;}
  }
  window.klkNativeCallFullScreenSettings=()=>klkNativeBridge()?.openFullScreenSettings();
+ window.klkRefreshNativeCallRegistration=()=>{klkNativeRegisteredAt=0;return klkNativeCallSync();};
  function klkInstallNativeCallSettings(){
   const native=klkNativeBridge(),reference=document.getElementById("enableNotifications");
-  if(!native||!reference||document.getElementById("klkNativeCallSettings"))return;
+  if(!native||!reference||document.getElementById("klkNativeCallSettings")||document.getElementById("klkPermissionCenterOpen"))return;
   const item=document.createElement("div");item.id="klkNativeCallSettings";
   item.style.cssText="display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:12px 0";
   const label=document.createElement("span");label.textContent="Llamadas con pantalla apagada";label.style.flex="1";

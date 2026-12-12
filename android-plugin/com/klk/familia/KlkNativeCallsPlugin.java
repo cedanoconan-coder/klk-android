@@ -38,6 +38,25 @@ public class KlkNativeCallsPlugin extends Plugin {
         android.content.SharedPreferences p=KlkIncomingMessagingService.prefs(getContext());
         KlkIncomingMessagingService.clear(getContext(),p.getString("ringId",""));p.edit().clear().apply();call.resolve();
     }
+    @PluginMethod public void permissionOverview(PluginCall call){
+        Context c=getContext();
+        NotificationManager nm=c.getSystemService(NotificationManager.class);
+        android.os.PowerManager pm=c.getSystemService(android.os.PowerManager.class);
+        JSObject out=new JSObject();
+        out.put("notifications",nm.areNotificationsEnabled());
+        out.put("fullScreen",Build.VERSION.SDK_INT<34||nm.canUseFullScreenIntent());
+        out.put("camera",c.checkSelfPermission(android.Manifest.permission.CAMERA)==android.content.pm.PackageManager.PERMISSION_GRANTED);
+        out.put("microphone",c.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)==android.content.pm.PackageManager.PERMISSION_GRANTED);
+        out.put("location",c.checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED||c.checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED);
+        out.put("batteryUnrestricted",pm.isIgnoringBatteryOptimizations(c.getPackageName()));
+        call.resolve(out);
+    }
+    @PluginMethod public void openAppPermissionSettings(PluginCall call){
+        try{
+            getActivity().startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.parse("package:"+getContext().getPackageName())));
+            call.resolve();
+        }catch(Exception e){call.reject("No se pudieron abrir los ajustes de Android",e);}
+    }
     @PluginMethod public void fullScreenStatus(PluginCall call){
         NotificationManager nm=getContext().getSystemService(NotificationManager.class);
         JSObject out=new JSObject();out.put("allowed",Build.VERSION.SDK_INT<34||nm.canUseFullScreenIntent());call.resolve(out);
