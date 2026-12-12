@@ -37,7 +37,7 @@ beforeEach(async (t) => {
   await testEnv.clearFirestore();
   // Existing member fixtures must model activated accounts; registration tests
   // still create their own profiles by invitation.
-  if (/invitaci[oó]n válida|invitations|invitation redemption|sin perfil KLK|activación obligatoria/i.test(t.name)) return;
+  if (/invitaci[oó]n válida|invitations|invitation redemption|sin perfil KLK|activación obligatoria|el teléfono declarado/i.test(t.name)) return;
   const members=["member-1","member-2","visitor","outsider","owner","member","BMJ63X7P9oSvv9NuxtNogZ20FIH2","member-a","reporter-member","elegido","excluido","support-owner","support-other"];
   await testEnv.withSecurityRulesDisabled(async ctx=>{
     for(const uid of members)await setDoc(doc(ctx.firestore(),"users/"+uid),{uid,displayName:"Miembro "+uid});
