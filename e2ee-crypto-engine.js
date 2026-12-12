@@ -809,7 +809,17 @@ export async function createKlkE2EECryptoEngine({
         unsigned: {}
       };
       stage = "descifrar con la clave de sala";
-      const decrypted = await machine.decryptRoomEvent(JSON.stringify(event), room, settings);
+      let decrypted;
+      try {
+        decrypted = await machine.decryptRoomEvent(JSON.stringify(event), room, settings);
+      } catch (firstError) {
+        // A key share can arrive after the chat's initial inbox poll. Drain the
+        // device inbox and retry once before surfacing a missing-room-key error.
+        stage = "sincronizar claves de sala pendientes";
+        await processToDeviceInbox({ limit: 50, scope });
+        stage = "reintentar el descifrado con la clave de sala";
+        decrypted = await machine.decryptRoomEvent(JSON.stringify(event), room, settings);
+      }
       const senderDevice = decrypted.senderDevice;
       let senderUser = null, senderDeviceObject = null;
       try {
