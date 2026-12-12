@@ -906,6 +906,7 @@
  }
  async function acceptCall(){
   if(!incomingCall||callRef||callStarting||window.klkGroupCallActive)return;
+  klkClearNativeCall(incomingCall.ref.id);
   callStarting=true;
   if(window.klkStopIncomingCallSound)window.klkStopIncomingCallSound();
   if(incomingDocUnsub){incomingDocUnsub();incomingDocUnsub=null;}
@@ -930,6 +931,7 @@
  }
  async function rejectCall(){
   if(!incomingCall)return;
+  klkClearNativeCall(incomingCall.ref.id);
   if(window.klkStopIncomingCallSound)window.klkStopIncomingCallSound();
   try{await incomingCall.ref.update({status:"rejected",updatedAt:firebase.firestore.FieldValue.serverTimestamp()});}catch(error){console.warn(error);}
   cleanup();
@@ -941,11 +943,7 @@
   catch(error){console.warn("No se pudo actualizar el estado de la llamada:",error);}
   cleanup();
  }
- function listenIncoming(uid){
-  if(incomingUnsub)incomingUnsub();
-  incomingUnsub=window.db.collection("calls").where("calleeUid","==",uid).onSnapshot(snapshot=>{
-   const doc=snapshot.docs.find(d=>d.data().status==="ringing"&&!callRef&&!incomingCall&&!window.klkGroupCallActive);
-   if(!doc)return;
+ function klkPresentIncoming(doc){
    const data=doc.data();incomingCall={ref:doc.ref,data};
    incomingDocUnsub=doc.ref.onSnapshot(s=>{if(!s.exists||s.data().status!=="ringing"){if(incomingCall&&incomingCall.ref.id===doc.id){incomingCall=null;cleanup();}}},error=>{console.warn("No se pudo seguir la llamada entrante:",error);if(error.code==="permission-denied")cleanup();});
    ringTimeout=window.setTimeout(async()=>{if(incomingCall&&incomingCall.ref.id===doc.id&&!callRef){try{await doc.ref.update({status:"ended",updatedAt:firebase.firestore.FieldValue.serverTimestamp()});}catch(error){console.warn("No se pudo cerrar la llamada sin respuesta:",error);}incomingCall=null;cleanup();}},45000);
@@ -956,8 +954,57 @@
    $("answerCall").hidden=false;$("rejectCall").hidden=false;klkSetIncomingSwipe(true);
    $("answerCall").textContent="Responder";$("rejectCall").textContent="Rechazar";
    if(navigator.vibrate)navigator.vibrate([250,120,250]);
+ }
+ function listenIncoming(uid){
+  if(incomingUnsub)incomingUnsub();
+  incomingUnsub=window.db.collection("calls").where("calleeUid","==",uid).onSnapshot(snapshot=>{
+   const doc=snapshot.docs.find(d=>{const data=d.data(),created=data.createdAt?.toMillis?.();return data.status==="ringing"&&created&&Date.now()-created<45000&&!callRef&&!callStarting&&!incomingCall&&!window.klkGroupCallActive;});
+   if(doc)klkPresentIncoming(doc);
   },error=>setStatus("No se pudieron recibir llamadas: "+error.message));
  }
+
+ // Native Android FCM registration and explicit, authenticated call actions.
+ const klkNativeBridge=()=>window.Capacitor?.isNativePlatform?.()?window.Capacitor.Plugins?.KlkNativeCalls:null;
+ let klkNativeBusy=false,klkNativeTokenUid="",klkNativeRegisteredAt=0;
+ function klkClearNativeCall(id){if(id)klkNativeBridge()?.clear({callId:id}).catch(()=>{});}
+ async function klkNativeCallSync(){
+  const native=klkNativeBridge(),uid=window.auth?.currentUser?.uid;
+  if(!native||!uid||klkNativeBusy||document.visibilityState==="hidden")return;
+  klkNativeBusy=true;
+  try{
+   if(klkNativeTokenUid!==uid||Date.now()-klkNativeRegisteredAt>300000){
+    const push=window.Capacitor.Plugins?.PushNotifications;
+    if(push){
+     let perm=await push.checkPermissions();
+     if((perm.receive==="prompt"||perm.receive==="prompt-with-rationale")&&!localStorage.getItem("klk-native-call-notification-asked")){
+      localStorage.setItem("klk-native-call-notification-asked","1");perm=await push.requestPermissions();
+     }
+    }
+    const {token}=await native.register({uid});
+    if(window.auth?.currentUser?.uid!==uid)return;
+    const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(token));
+    const id=Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,"0")).join("");
+    await window.db.collection("users").doc(uid).collection("pushTokens").doc(id).set({token,platform:"android",updatedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true});
+    klkNativeTokenUid=uid;klkNativeRegisteredAt=Date.now();
+   }
+   const pending=await native.consume({uid});
+   if(!pending.callId||!["answer","reject"].includes(pending.action)||window.auth?.currentUser?.uid!==uid)return;
+   if(callRef||callStarting||window.klkGroupCallActive)return;
+   if(incomingCall&&incomingCall.ref.id!==pending.callId)return;
+   const snap=await window.db.collection("calls").doc(pending.callId).get({source:"server"});
+   const data=snap.data(),created=data?.createdAt?.toMillis?.();
+   if(window.auth?.currentUser?.uid!==uid||!snap.exists||data.calleeUid!==uid||data.status!=="ringing"||!created||Date.now()-created>=45000)return;
+   if(!incomingCall)klkPresentIncoming(snap);
+   if(incomingCall?.ref.id!==pending.callId)return;
+   if(pending.action==="answer")await acceptCall();else await rejectCall();
+  }catch(e){console.warn("KLK llamadas Android:",e);}
+  finally{klkNativeBusy=false;}
+ }
+ window.klkNativeCallFullScreenSettings=()=>klkNativeBridge()?.openFullScreenSettings();
+ document.addEventListener("visibilitychange",klkNativeCallSync);
+ window.addEventListener("focus",klkNativeCallSync);
+ if(klkNativeBridge())setInterval(klkNativeCallSync,1200);
+
  klkInitIncomingSwipe();
  $("answerCall").addEventListener("click",acceptCall);
  $("rejectCall").addEventListener("click",rejectCall);
@@ -1007,8 +1054,8 @@
  if(window.auth)window.auth.onAuthStateChanged(user=>{
   currentUid=user?user.uid:null;
   if(incomingUnsub){incomingUnsub();incomingUnsub=null;}
-  if(!user){if(callRef)endCall();cleanup();if(window.klkCallHistoryUnsubs){window.klkCallHistoryUnsubs.forEach(stop=>stop());window.klkCallHistoryUnsubs=[];}callPeople.clear();callDirectoryPeople.clear();callConversationPeople.clear();[callPeopleUnsub,callConversationUnsub].forEach(stop=>{if(stop)stop();});callPeopleUnsub=callConversationUnsub=null;renderCallContacts();return;}
-  listenIncoming(user.uid);watchCallContacts(user.uid);watchCallHistory(user.uid);renderCallContacts();
+  if(!user){klkNativeTokenUid="";klkNativeRegisteredAt=0;klkNativeBridge()?.logout().catch(()=>{});if(callRef)endCall();cleanup();if(window.klkCallHistoryUnsubs){window.klkCallHistoryUnsubs.forEach(stop=>stop());window.klkCallHistoryUnsubs=[];}callPeople.clear();callDirectoryPeople.clear();callConversationPeople.clear();[callPeopleUnsub,callConversationUnsub].forEach(stop=>{if(stop)stop();});callPeopleUnsub=callConversationUnsub=null;renderCallContacts();return;}
+  listenIncoming(user.uid);void klkNativeCallSync();watchCallContacts(user.uid);watchCallHistory(user.uid);renderCallContacts();
  });
 
  window.klkGetPrivateCallContext=()=>callRef&&callState==="active"&&localStream&&klkPeerUid?{id:callRef.id,peerUid:klkPeerUid,mode:callMode,stream:localStream}:null;
