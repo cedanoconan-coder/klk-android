@@ -1,0 +1,9 @@
+# Avisos de actualizaciones Android
+
+- Instalar primero una APK oficial que contenga el nuevo detector y abrirla al menos una vez. Se suscribe al tema FCM público `klk_official_android_updates`. No contiene identificadores de cuentas ni datos de conversaciones.
+- En Ajustes > Actualizaciones de KLK, el usuario puede buscar manualmente. Los avisos dentro de KLK respetan las llamadas, edición y aplazamiento; el enlace manual sigue disponible.
+- Android controla el permiso y canal de notificaciones. No se puede garantizar entrega con la aplicación forzada a detenerse, sin conexión o con el permiso desactivado.
+- Para habilitar el aviso remoto, configurar las variables de repositorio `KLK_UPDATE_WIF_PROVIDER` y `KLK_UPDATE_SERVICE_ACCOUNT` con una identidad de Google Cloud autorizada únicamente para publicar mensajes FCM en el proyecto klk-familia. Restringir la federación a este repositorio y la rama main; habilitar FCM HTTP v1 y conceder el permiso cloudmessaging.messages.create. No introducir claves de servicio en el cliente ni en el repositorio.
+- En el flujo Construir APK de klk, ejecutar manualmente desde main con publish_update habilitado. El aviso solo se intenta después de que el trabajo de publicación oficial termina correctamente. Si faltan variables, se omite el trabajo de aviso; si falla FCM, la publicación sigue disponible y el detector local continúa funcionando.
+- Validar en dos teléfonos Android: actualización sobre la instalación existente sin borrar datos, consulta manual sin conexión y conectada, aviso en segundo plano y apertura desde el aviso, conservación de sesión y cifrado, aplazamiento y publicación de una versión posterior. La compilación y los emuladores no sustituyen la prueba física de FCM.
+- El flujo antiguo android-release.yml no envía estos avisos; usar el flujo oficial validado android-apk.yml para distribuir actualizaciones.
