@@ -9093,6 +9093,38 @@ fr:{brand:"🦁 Léon · KLK Familia",open:"Aide à l'inscription",review:"Guide
 ["Prêt à vous inscrire !","Fermez ce guide pour remplir le formulaire réel. Une fois le compte activé, personnalisez votre profil et ouvrez les discussions. Rouvrez cette aide en cas de problème."]],help:"Vérifiez la connexion, l'e-mail, le mot de passe et le code. Vérifiez les indésirables et renvoyez le message de confirmation si nécessaire. Demandez une nouvelle invitation si le code est épuisé ou annulé. Ne partagez jamais vos mots de passe ni vos codes."}
 };
 const symbols=["👋","🎟️","👤","✉️","🛡️","💬"];
+// Add a module here whenever a feature ships. Stable id + revision controls
+// which tips are new; never reset the registration guide for a feature release.
+// Do not register unreleased features; use a DOM capability gate when possible.
+const featureCatalog=[
+{id:"official-updates",revision:1,requires:"klkCheckUpdate",symbol:"↻",text:{
+es:["Actualizaciones de KLK","En Herramientas → Apariencia → Personalizar apariencia, busca Actualizaciones de KLK si está disponible en tu dispositivo. Puedes consultar la versión oficial e instalarla sin desinstalar la aplicación."],
+en:["KLK updates","In Tools → Appearance → Customize appearance, look for KLK updates if available on your device. You can check the official version and install it without uninstalling the app."],
+fr:["Mises à jour KLK","Dans Outils → Apparence → Personnaliser, recherchez les mises à jour KLK si disponibles sur votre appareil. Vous pouvez installer la version officielle sans désinstaller l'application."]}},
+{id:"status-camera",revision:1,requires:"addStatusButton",symbol:"📷",text:{
+es:["Nueva cámara de estados","En Novedades toca Mi estado para abrir las opciones de publicación. En la cámara, toca el botón circular para capturar una foto; mantén presionado para grabar cuando esté disponible. Revisa el contenido antes de publicar."],
+en:["New status camera","In Updates, tap My status to open publishing options. In the camera, tap the circular shutter for a photo; hold to record when available. Review the content before publishing."],
+fr:["Nouvelle caméra de statut","Dans Actualités, touchez Mon statut. Dans la caméra, appuyez sur le bouton rond pour une photo ; maintenez-le pour filmer si disponible. Vérifiez le contenu avant de publier."]}},
+{id:"voice-note-signature",revision:1,requires:"recordAudio",symbol:"🎙️",text:{
+es:["Notas de voz","Abre un chat y mantén presionado el micrófono para grabar. Al soltarlo de forma normal, KLK puede reproducir su sonido distintivo si el dispositivo lo admite."],
+en:["Voice notes","Open a chat and hold the microphone to record. On normal release, KLK may play its signature sound if supported by the device."],
+fr:["Messages vocaux","Ouvrez une discussion et maintenez le micro pour enregistrer. Au relâchement normal, KLK peut jouer son son distinctif si l'appareil le permet."]}}
+];
+const featureUI={
+es:{title:"Novedades de León",all:"Guía de nuevas funciones",fresh:"nuevas",none:"No hay novedades disponibles en este dispositivo.",help:"Puedes volver a consultar estas guías en Herramientas. Las funciones pueden variar según tu dispositivo."},
+en:{title:"Leon's updates",all:"New feature guide",fresh:"new",none:"No updates are available on this device.",help:"You can reopen these guides in Tools. Features may vary by device."},
+fr:{title:"Actualités de Léon",all:"Guide des nouveautés",fresh:"nouvelles",none:"Aucune nouveauté disponible sur cet appareil.",help:"Retrouvez ces guides dans Outils. Les fonctions peuvent varier selon l'appareil."}
+};
+let mode="registration", featureList=[], featureIndex=0, featureOwner=null;
+function currentUid(){try{return (typeof auth!=="undefined"&&auth?.currentUser?.uid)||null}catch(e){return null}}
+function featureKey(uid){return key+".features."+uid}
+function featureSeen(uid){if(!uid)return {};try{const x=JSON.parse(read(featureKey(uid))||"{}");return x&&typeof x==="object"&&!Array.isArray(x)?x:{}}catch(e){return {}}}
+function availableFeatures(){return featureCatalog.filter(item=>!item.requires||$g(item.requires))}
+function unreadFeatures(uid){const known=featureSeen(uid);return availableFeatures().filter(item=>Number(known[item.id]||0)<item.revision)}
+function currentFeature(){return featureList[featureIndex]}
+function currentText(){return mode==="features"?(currentFeature()?.text[lang]||[featureUI[lang].title,featureUI[lang].none]):copies[lang].steps[step]}
+function markFeature(){const item=currentFeature();if(!item||!featureOwner||featureOwner!==currentUid())return;const known=featureSeen(featureOwner);known[item.id]=Math.max(Number(known[item.id]||0),item.revision);save(featureKey(featureOwner),JSON.stringify(known))}
+
 let lang=read(langKey)||((navigator.language||"es").slice(0,2));if(!copies[lang])lang="es";
 let step=Math.max(0,Math.min(5,Number(read(key))||0)), autoShown=false, speaking=false, opener=null;
 const dialog=document.createElement("dialog");dialog.id="klkGuideDialog";dialog.setAttribute("aria-labelledby","klkGuideHeading");
@@ -9101,29 +9133,37 @@ document.body.append(dialog);
 const loginBtn=document.createElement("button");loginBtn.type="button";loginBtn.id="klkGuideLogin";loginBtn.className="secondary";login.insertBefore(loginBtn,$g("authForm"));
 const toolsBtn=document.createElement("button");toolsBtn.type="button";toolsBtn.id="klkGuideTools";toolsBtn.className="secondary";
 const helpGroup=$g("klkToolsHelpGroup");if(helpGroup)helpGroup.after(toolsBtn);
+const newsBtn=document.createElement("button");newsBtn.type="button";newsBtn.id="klkGuideNews";newsBtn.className="secondary";newsBtn.style.cssText="min-height:44px;border:1px solid #ddc8ef;background:#f6efff;color:#65338c;border-radius:14px";
+if(helpGroup)toolsBtn.after(newsBtn);
+function renderNews(){const uid=currentUid(),count=unreadFeatures(uid).length;newsBtn.hidden=!uid||!availableFeatures().length;newsBtn.textContent="🦁 "+featureUI[lang].all+(count?" · "+count+" "+featureUI[lang].fresh:"")}
+
 const voiceAvailable=typeof window.speechSynthesis!=="undefined"&&typeof window.SpeechSynthesisUtterance==="function";
 function stopVoice(){if(speaking&&voiceAvailable)window.speechSynthesis.cancel();speaking=false;$g("klkGuideVoice").textContent=copies[lang].voice}
 function render(){
 const t=copies[lang];$g("klkGuideBrand").textContent=t.brand;$g("klkGuideLanguage").value=lang;$g("klkGuideLanguage").setAttribute("aria-label",t.lang);
-$g("klkGuideProgress").value=step+1;$g("klkGuideProgress").setAttribute("aria-label",(step+1)+" / 6");$g("klkGuideCount").textContent=(step+1)+" / 6";
-$g("klkGuideSymbol").textContent=symbols[step];$g("klkGuideHeading").textContent=t.steps[step][0];$g("klkGuideText").textContent=t.steps[step][1];
-$g("klkGuideNext").textContent=step===0?t.start:step===5?t.end:t.next;$g("klkGuideBack").textContent=t.back;$g("klkGuideBack").disabled=step===0;$g("klkGuideSkip").textContent=t.skip;
-$g("klkGuideVoice").hidden=!voiceAvailable;$g("klkGuideVoice").textContent=t.voice;$g("klkGuideHelpTitle").textContent=t.error;$g("klkGuideHelpText").textContent=t.help;
-loginBtn.textContent=t.open;toolsBtn.textContent=t.review;
+const features=mode==="features",count=features?Math.max(1,featureList.length):t.steps.length,index=features?featureIndex:step,copy=currentText();
+$g("klkGuideProgress").max=count;$g("klkGuideProgress").value=index+1;$g("klkGuideProgress").setAttribute("aria-label",(index+1)+" / "+count);$g("klkGuideCount").textContent=(index+1)+" / "+count;
+$g("klkGuideSymbol").textContent=features?(currentFeature()?.symbol||"🦁"):symbols[step];$g("klkGuideHeading").textContent=copy[0];$g("klkGuideText").textContent=copy[1];
+$g("klkGuideNext").textContent=index===count-1?t.end:(!features&&index===0?t.start:t.next);$g("klkGuideBack").textContent=t.back;$g("klkGuideBack").disabled=index===0;$g("klkGuideSkip").textContent=t.skip;
+$g("klkGuideVoice").hidden=!voiceAvailable;$g("klkGuideVoice").textContent=t.voice;$g("klkGuideHelpTitle").textContent=t.error;$g("klkGuideHelpText").textContent=features?featureUI[lang].help:t.help;
+loginBtn.textContent=t.open;toolsBtn.textContent=t.review;renderNews();
 }
-function open(reset,source){if(dialog.open)return;opener=source||null;if(reset)step=0;render();if(typeof dialog.showModal!=="function")return;dialog.showModal();$g("klkGuideHeading").focus()}
-function close(done){if(done){save(seenKey,"1");save(key,"0");step=0}else save(key,String(step));stopVoice();if(dialog.open)dialog.close()}
+function showGuide(source){if(typeof dialog.showModal!=="function")return;opener=source||null;render();dialog.showModal();$g("klkGuideHeading").focus()}
+function open(reset,source){if(dialog.open)return;mode="registration";if(reset)step=0;showGuide(source)}
+function openFeatures(){if(dialog.open)return;const uid=currentUid();if(!uid)return;mode="features";featureOwner=uid;const unseen=unreadFeatures(uid);featureList=unseen.length?unseen:availableFeatures();featureIndex=0;showGuide(newsBtn)}
+
+function close(done){if(mode==="registration"){if(done){save(seenKey,"1");save(key,"0");step=0}else save(key,String(step))}stopVoice();if(dialog.open)dialog.close();renderNews()}
 function move(n){stopVoice();step=n;save(key,String(step));render();$g("klkGuideHeading").focus()}
-loginBtn.addEventListener("click",()=>open(false,loginBtn));toolsBtn.addEventListener("click",()=>open(true,toolsBtn));
-$g("klkGuideNext").addEventListener("click",()=>step===5?close(true):move(step+1));
-$g("klkGuideBack").addEventListener("click",()=>{if(step>0)move(step-1)});
+loginBtn.addEventListener("click",()=>open(false,loginBtn));toolsBtn.addEventListener("click",()=>open(true,toolsBtn));newsBtn.addEventListener("click",openFeatures);
+$g("klkGuideNext").addEventListener("click",()=>{if(mode==="features"){markFeature();if(featureIndex>=featureList.length-1){close(false);return}stopVoice();featureIndex++;render();$g("klkGuideHeading").focus();return}if(step===copies[lang].steps.length-1)close(true);else move(step+1)});
+$g("klkGuideBack").addEventListener("click",()=>{if(mode==="features"){if(featureIndex>0){stopVoice();featureIndex--;render();$g("klkGuideHeading").focus()}return}if(step>0)move(step-1)});
 $g("klkGuideSkip").addEventListener("click",()=>close(true));
 $g("klkGuideLanguage").addEventListener("change",e=>{stopVoice();lang=e.target.value;save(langKey,lang);render()});
-$g("klkGuideVoice").addEventListener("click",()=>{if(!voiceAvailable)return;if(speaking){stopVoice();return}try{const t=copies[lang],u=new SpeechSynthesisUtterance(t.steps[step].join(". "));u.lang={es:"es-DO",en:"en-US",fr:"fr-FR"}[lang];u.rate=.9;u.onend=u.onerror=()=>{speaking=false;$g("klkGuideVoice").textContent=copies[lang].voice};speaking=true;$g("klkGuideVoice").textContent=t.stop;window.speechSynthesis.speak(u)}catch(e){stopVoice()}});
+$g("klkGuideVoice").addEventListener("click",()=>{if(!voiceAvailable)return;if(speaking){stopVoice();return}try{const t=copies[lang],u=new SpeechSynthesisUtterance(currentText().join(". "));u.lang={es:"es-DO",en:"en-US",fr:"fr-FR"}[lang];u.rate=.9;u.onend=u.onerror=()=>{speaking=false;$g("klkGuideVoice").textContent=copies[lang].voice};speaking=true;$g("klkGuideVoice").textContent=t.stop;window.speechSynthesis.speak(u)}catch(e){stopVoice()}});
 dialog.addEventListener("cancel",e=>{e.preventDefault();close(false)});
 dialog.addEventListener("close",()=>{stopVoice();if(opener&&opener.getClientRects().length)opener.focus();opener=null});
 function check(){
-if(!window.__klkBootComplete)return;
+if(!window.__klkBootComplete)return;renderNews();if(dialog.open&&mode==="features"&&featureOwner!==currentUid())close(false);
 if(chat.style.display==="block"&&login.style.display==="none"){save(seenKey,"1");if(dialog.open&&!opener)close(false);return}
 if(login.style.display!=="block"||autoShown||read(seenKey))return;
 let current=null;try{current=typeof auth!=="undefined"&&auth&&auth.currentUser}catch(e){}
