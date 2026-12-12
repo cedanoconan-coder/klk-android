@@ -448,6 +448,20 @@ html[data-theme="dark"] #openUsersFab{background:linear-gradient(145deg,#21a391,
 .usersOverlayHead strong{font-size:19px;color:var(--klk-text)}
 #usersOverlaySearch{display:block;width:calc(100% - 36px);margin:14px 18px;padding:13px 16px;border:0;border-radius:24px;background:var(--klk-message-bg);color:var(--klk-text)}
 #usersOverlay #peopleList{display:block!important;visibility:visible!important}
+#usersOverlaySearch{box-sizing:border-box;max-width:calc(100% - 36px)}
+#usersOverlay .usersAddContact{box-sizing:border-box;display:flex;align-items:center;gap:12px;width:calc(100% - 36px);max-width:calc(100% - 36px);min-height:76px;margin:0 18px 14px;padding:10px 13px;border:1px solid var(--klk-line);border-radius:18px;background:var(--klk-soft)!important;color:var(--klk-text)!important;text-align:left;touch-action:manipulation;box-shadow:none}
+#usersOverlay .usersAddContactIcon{display:grid;place-items:center;width:46px;height:46px;flex:0 0 46px;border-radius:15px;background:var(--klk-accent);color:#fff}
+#usersOverlay .usersAddContactIcon svg{width:26px;height:26px}
+#usersOverlay .usersAddContactText{flex:1;min-width:0}
+#usersOverlay .usersAddContactText strong{display:block;font-size:16px;font-weight:700}
+#usersOverlay .usersAddContactText small{display:block;margin-top:3px;font-size:12px;color:var(--klk-muted);white-space:normal}
+#usersOverlay .usersAddContactArrow{width:20px;height:20px;flex:0 0 20px;color:var(--klk-accent)}
+#usersOverlay .usersAddContact:active{transform:scale(.985)}
+#usersOverlay .usersAddContact:focus-visible{outline:2px solid var(--klk-accent);outline-offset:2px}
+#usersOverlay .usersQuickActions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:0 18px 16px}
+#usersOverlay .usersQuickActions button{box-sizing:border-box;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-width:0;min-height:68px;margin:0;padding:8px 3px;border:1px solid var(--klk-line);border-radius:15px;background:var(--klk-surface)!important;color:var(--klk-accent)!important;box-shadow:none;font-size:12px;line-height:1.25;white-space:normal;text-align:center;touch-action:manipulation}
+#usersOverlay .usersQuickActions svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#usersOverlay .usersQuickActions button:focus-visible{outline:2px solid var(--klk-accent);outline-offset:2px}
 #chat.room-open #openUsersFab{display:none}
 
 
@@ -1763,7 +1777,7 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
   <button type="button" data-tab="tools"><span class="navIcon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/></svg></span><span class="navLabel">Herramientas</span></button>
  </nav>
 
-<div id="usersOverlay" aria-label="Contactos" aria-hidden="true"><div class="usersOverlayHead"><button type="button" id="closeUsersOverlay" class="secondary" aria-label="Cerrar">‹</button><strong>Todos mis contactos</strong></div><input id="usersOverlaySearch" type="search" placeholder="Buscar contacto..." aria-label="Buscar contacto"><div id="usersOverlayPeopleMount"></div></div>
+<div id="usersOverlay" aria-label="Contactos" aria-hidden="true"><div class="usersOverlayHead"><button type="button" id="closeUsersOverlay" class="secondary" aria-label="Cerrar">‹</button><strong>Todos mis contactos</strong></div><input id="usersOverlaySearch" type="search" placeholder="Buscar contacto..." aria-label="Buscar contacto"><button type="button" id="usersOverlayAddContact" class="usersAddContact"><span class="usersAddContactIcon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="7" r="3.2"/><path d="M2.5 20v-2.5a5 5 0 0 1 5-5h3a5 5 0 0 1 5 5V20M19 8v6m-3-3h6"/></svg></span><span class="usersAddContactText"><strong>Agregar contacto</strong><small>Escanea un QR o pega un enlace</small></span><svg class="usersAddContactArrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button><div class="usersQuickActions" aria-label="Acciones de contactos"><button type="button" id="usersOverlayScan"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5M7 12h10"/></svg><span>Escanear QR</span></button><button type="button" id="usersOverlayInvite"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m4 7 8 6 8-6"/></svg><span>Invitar</span></button><button type="button" id="usersOverlayRequests"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>Solicitudes</span></button></div><div id="usersOverlayPeopleMount"></div></div>
 <button type="button" id="openUsersFab" aria-label="Ver todos mis contactos" title="Contactos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg></button>
 </div>
 
@@ -2056,7 +2070,7 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
 <div id="biometricLock" role="dialog" aria-modal="true" aria-label="Desbloquear Klk" style="display:none;position:fixed;z-index:1000;inset:0;background:#f7faf8;color:#15211d;align-items:center;justify-content:center;padding:24px;text-align:center"><div style="width:min(100%,360px);padding:26px;background:#fff;border-radius:22px;box-shadow:0 12px 40px #0002"><div style="font-size:48px">🔐</div><h2>Klk está bloqueado</h2><p class="hint">Confirma tu identidad con la huella, rostro o método seguro configurado en tu teléfono.</p><button id="unlockBiometric" type="button">Desbloquear Klk</button><p id="biometricLockStatus" class="hint" role="status" aria-live="polite"></p></div></div>
 <div id="statusViewer" class="statusViewer" role="dialog" aria-modal="true" aria-label="Ver estado"><div id="statusViewerMeta"></div><div id="statusViewerContent"></div><button id="closeStatusViewer" type="button">Cerrar</button></div>
 <script src="./navigation.js"></script>
-<script src="./android-back-navigation.js?v=7"></script>
+<script src="./android-back-navigation.js?v=9"></script>
 
 <script>
 /* Diagnóstico temporal visible: identifica errores que detienen los controles de KLK. */
@@ -6640,7 +6654,11 @@ if (window.matchMedia("(display-mode: standalone)").matches || window.navigator.
 // Publica el selector para los scripts independientes que siguen a este bloque.
 window.$ = id => document.getElementById(id);
 window.$("inviteMember").addEventListener("click",()=>{ setHomeTab("tools"); const panel=window.$("invitePanel"); panel.style.display="block"; window.$("inviteStatus").textContent=""; panel.scrollIntoView({behavior:"smooth",block:"nearest"}); });
-window.$("closeInvitePanel").addEventListener("click",()=>{window.$("invitePanel").style.display="none";});
+window.$("closeInvitePanel").addEventListener("click",()=>{
+ const panel=window.$("invitePanel"),returnToContacts=panel.dataset.returnToContacts==="true";
+ panel.style.display="none";delete panel.dataset.returnToContacts;
+ if(returnToContacts){setHomeTab("chats");window.$("openUsersFab").click();}
+});
 let latestInviteCode = "";
 let klkInviteListCursor=null,klkInviteHistoryCursor=null,klkInviteViewEpoch=0;
 const klkInviteAdminUid="BMJ63X7P9oSvv9NuxtNogZ20FIH2";
@@ -6829,7 +6847,7 @@ function setHomeTab(tab){
  const validTabs=["chats","contacts","calls","updates","tools"];
  if(!validTabs.includes(tab)) return;
  if(tab!=="chats")klkPrivateLock(true);
- const invitePanel=window.$("invitePanel"); if(invitePanel)invitePanel.style.display="none";
+ const invitePanel=window.$("invitePanel"); if(invitePanel){invitePanel.style.display="none";delete invitePanel.dataset.returnToContacts;}
  const homeView=window.$("homeView"); if(homeView)homeView.dataset.klkTab=tab;
  const panelIds=["chatsPanel","requestsPanel","peopleList","callsPanel","updatesPanel","toolsPanel","assistantPanel"];
  panelIds.forEach(id=>{const el=window.$(id);if(el){el.hidden=false;el.style.display="none";}});
@@ -6867,15 +6885,22 @@ document.querySelectorAll(".homeBottom button").forEach(button=>button.addEventL
   renderPeople();
   search.value="";resetRows();
   overlay.classList.add("open");overlay.setAttribute("aria-hidden","false");
-  search.focus();
+  // Opening contacts should not summon the keyboard before the user searches.
+  window.$("usersOverlayAddContact")?.focus({preventScroll:true});
  });
  window.$("closeUsersOverlay").addEventListener("click",close);
+ window.$("usersOverlayInvite").addEventListener("click",()=>{
+  if(!auth?.currentUser)return;
+  close();
+  window.$("inviteMember").click();
+  window.$("invitePanel").dataset.returnToContacts="true";
+ });
  search.addEventListener("input",event=>{
   const q=event.target.value.trim().toLocaleLowerCase();
   people.querySelectorAll(".memberBtn").forEach(row=>row.style.display=(!q||row.textContent.toLocaleLowerCase().includes(q))?"":"none");
  });
  overlay.addEventListener("click",event=>{if(event.target===overlay)close();});
- window.addEventListener("keydown",event=>{if(event.key==="Escape"&&overlay.classList.contains("open"))close();});
+ window.addEventListener("keydown",event=>{if(event.key==="Escape"&&overlay.classList.contains("open")&&document.getElementById("qrContactOverlay")?.hidden!==false)close();});
 })();
 
 document.querySelectorAll("[data-go-tab]").forEach(button=>button.addEventListener("click",()=>setHomeTab(button.dataset.goTab)));
@@ -8137,7 +8162,7 @@ if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",
  photo.addEventListener('dblclick',e=>{e.preventDefault();scale=scale>1?1:2.5;x=0;y=0;render()});
 })();
 </script>
-<script src="./qr-contacts.js?v=6" defer></script>
+<script src="./qr-contacts.js?v=8" defer></script>
 
 <style id="klk-tools-navigation-v2-css">
 /* Herramientas: navegación por pantallas, sin acordeones ni saltos de desplazamiento. */
