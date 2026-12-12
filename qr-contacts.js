@@ -91,7 +91,16 @@ async function add(uid){
    // Do not read a nonexistent request: the get rule depends on resource.data
    // and Firebase rejects that lookup before the first request exists.
    try{
-    await ref.set({from:owner,to:uid,status:"pending",createdAt:serverTime(),updatedAt:serverTime()});
+    const payload={from:owner,to:uid,status:"pending",createdAt:serverTime(),updatedAt:serverTime()};
+    const batch=db.batch();
+    batch.set(ref,payload);
+    batch.set(db.collection("abuseGuards").doc(owner).collection("actions").doc("qrRequest"),{target:id,at:serverTime()});
+    try{await batch.commit();}catch(error){
+     // Compatibility with rules not yet rolled out. Once enforcement is on,
+     // the server rejects this fallback too; it cannot bypass the cooldown.
+     if(error.code!=="permission-denied"||current()?.uid!==owner)throw error;
+     await ref.set(payload);
+    }
     notify("Solicitud enviada. Espera su aprobación.");
     return "pending";
    }catch(writeError){
@@ -111,7 +120,7 @@ async function add(uid){
     throw writeError;
    }
   }
- }catch(e){console.warn("KLK contact add",e.code||e.message);notify(e.code==="permission-denied"?"No se pudo agregar. Comprueba que el contacto permita solicitudes y que ninguno haya bloqueado al otro.": "No se pudo agregar: "+e.message);}
+ }catch(e){console.warn("KLK contact add",e.code||e.message);notify(e.code==="permission-denied"?"No se pudo agregar. Comprueba que el contacto exista, permita solicitudes y que ninguno haya bloqueado al otro. Si enviaste otra solicitud recientemente, espera unos segundos.": "No se pudo agregar: "+e.message);}
 }
 function parseContact(raw){
  try{

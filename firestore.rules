@@ -112,6 +112,40 @@ service cloud.firestore {
             && getAfter(path).data.redeemedBy == request.auth.uid));
     }
 
+    // Admin-only rollout switch. Older clients remain usable until enforcement is enabled.
+    function antiAbuseEnabled() {
+      let path = /databases/$(database)/documents/securityConfig/antiAbuse;
+      return exists(path) && get(path).data.get('enforced', false) == true;
+    }
+    function guardedAction(action, target) {
+      let path = /databases/$(database)/documents/abuseGuards/$(request.auth.uid)/actions/$(action);
+      return !antiAbuseEnabled() || (existsAfter(path)
+        && getAfter(path).data.target == target && getAfter(path).data.at == request.time);
+    }
+    match /securityConfig/{config} {
+      allow read, write: if false;
+    }
+    match /abuseGuards/{uid}/actions/{action} {
+      function validGuard() {
+        let d = request.resource.data;
+        return signedIn() && request.auth.uid == uid
+          && d.keys().hasOnly(['target','at']) && d.keys().hasAll(['target','at'])
+          && d.target is string && d.target.size() <= 260 && d.at == request.time
+          && ((action == 'invite' && d.target.matches('[A-Z0-9]{8,16}')
+            && !exists(/databases/$(database)/documents/invitations/$(d.target))
+            && getAfter(/databases/$(database)/documents/invitations/$(d.target)).data.createdBy == uid
+            && getAfter(/databases/$(database)/documents/invitations/$(d.target)).data.createdAt == request.time)
+          || (action == 'qrRequest'
+            && !exists(/databases/$(database)/documents/qrContactRequests/$(d.target))
+            && getAfter(/databases/$(database)/documents/qrContactRequests/$(d.target)).data.from == uid
+            && getAfter(/databases/$(database)/documents/qrContactRequests/$(d.target)).data.createdAt == request.time));
+      }
+      allow create: if validGuard();
+      allow update: if validGuard()
+        && request.time >= resource.data.at + duration.value(action == 'invite' ? 60 : 5, 's');
+      allow read, delete: if false;
+    }
+
     match /invitations/{code} {
       function permanent() { return resource.data.keys().hasAny(['maxUses']); }
       function newPermanent() {
@@ -144,7 +178,7 @@ service cloud.firestore {
         && code.matches('[A-Z0-9]{8,16}')
         && request.resource.data.createdBy == request.auth.uid
         && request.resource.data.createdAt == request.time
-        && (newPermanent() || newLegacy());
+        && (newPermanent() || newLegacy()) && guardedAction('invite', code);
       allow update: if (invitationOwner(resource.data)
           && !resource.data.get('revoked', false)
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['revoked'])
@@ -300,6 +334,8 @@ service cloud.firestore {
         && request.resource.data.status == 'pending'
         && request.resource.data.createdAt == request.time
         && request.resource.data.updatedAt == request.time
+        && exists(/databases/$(database)/documents/users/$(request.resource.data.to))
+        && guardedAction('qrRequest', requestId)
         && !exists(/databases/$(database)/documents/userBlocks/$(request.resource.data.to)/blocked/$(request.auth.uid))
         && !exists(/databases/$(database)/documents/userBlocks/$(request.auth.uid)/blocked/$(request.resource.data.to));
       allow update: if validRequest()

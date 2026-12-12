@@ -6741,7 +6741,15 @@ window.$("createInvite").addEventListener("click",async()=>{
   const maxUses=Number(raw);
   if(!Number.isInteger(maxUses)||!((maxUses>=1&&maxUses<=1000)||(maxUses===0&&selected==="0"&&user.uid===klkInviteAdminUid)))throw Error("Selecciona una cantidad entre 1 y 1000.");
   const payload={createdBy:user.uid,createdAt:firebase.firestore.FieldValue.serverTimestamp(),maxUses,uses:0,revoked:false};
-  await db.collection("invitations").doc(newInviteCode).set(payload);
+  const inviteRef=db.collection("invitations").doc(newInviteCode);
+  const batch=db.batch();
+  batch.set(inviteRef,payload);
+  batch.set(db.collection("abuseGuards").doc(user.uid).collection("actions").doc("invite"),{target:newInviteCode,at:firebase.firestore.FieldValue.serverTimestamp()});
+  try{await batch.commit();}catch(error){
+   if(error.code!=="permission-denied"||auth.currentUser?.uid!==user.uid)throw error;
+   // Old rules permit the previous flow until the admin enables enforcement.
+   await inviteRef.set(payload);
+  }
   if(auth.currentUser?.uid===user.uid){klkShowInvite(newInviteCode,payload);if(inviteElement("myInvites").open)void klkLoadInvites(true);}
  }catch(error){showError("inviteStatus",error);}
  finally{window.$("createInvite").disabled=false;}
@@ -8129,7 +8137,7 @@ if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",
  photo.addEventListener('dblclick',e=>{e.preventDefault();scale=scale>1?1:2.5;x=0;y=0;render()});
 })();
 </script>
-<script src="./qr-contacts.js?v=5" defer></script>
+<script src="./qr-contacts.js?v=6" defer></script>
 
 <style id="klk-tools-navigation-v2-css">
 /* Herramientas: navegación por pantallas, sin acordeones ni saltos de desplazamiento. */

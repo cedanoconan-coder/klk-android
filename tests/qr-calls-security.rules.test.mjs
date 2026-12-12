@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { before, after, beforeEach, test } from "node:test";
 import { initializeTestEnvironment, assertFails, assertSucceeds } from "@firebase/rules-unit-testing";
-import { doc, getDoc, setDoc, updateDoc, serverTimestamp, Timestamp } from "firebase/firestore";
+import { doc, getDoc, setDoc, updateDoc, writeBatch, deleteDoc, serverTimestamp, Timestamp } from "firebase/firestore";
 
 let env;
 const db = uid => env.authenticatedContext(uid).firestore();
@@ -130,4 +130,32 @@ test("candidatos ICE solo pueden ser escritos por el participante correspondient
   await assertFails(setDoc(doc(db("bob"), "calls/call/callerCandidates/two"), candidate));
   await assertSucceeds(setDoc(doc(db("bob"), "calls/call/calleeCandidates/one"), candidate));
   await assertFails(setDoc(doc(db("charlie"), "calls/call/calleeCandidates/two"), candidate));
+});
+
+test("QR anti-spam: admin-only switch requires matching atomic guard and enforces cooldown",async()=>{
+  await seed("securityConfig/antiAbuse",{enforced:true});
+  const alice=db("alice"), bob=db("bob");
+  const payload=to=>({from:"alice",to,status:"pending",createdAt:serverTimestamp(),updatedAt:serverTimestamp()});
+  const guard=doc(alice,"abuseGuards/alice/actions/qrRequest");
+  const send=(to,target="alice_"+to)=>{
+    const batch=writeBatch(alice);
+    batch.set(doc(alice,"qrContactRequests/alice_"+to),payload(to));
+    batch.set(guard,{target,at:serverTimestamp()});
+    return batch.commit();
+  };
+  await assertFails(setDoc(doc(alice,"securityConfig/antiAbuse"),{enforced:false}));
+  await assertFails(setDoc(doc(alice,"qrContactRequests/alice_bob"),payload("bob")));
+  await assertFails(send("bob","alice_charlie"));
+  await assertFails(setDoc(guard,{target:"alice_bob",at:serverTimestamp()}));
+  await assertSucceeds(send("bob"));
+  await assertFails(send("charlie"));
+  await assertFails(deleteDoc(guard));
+  await assertFails(getDoc(doc(bob,"abuseGuards/alice/actions/qrRequest")));
+  await seed("abuseGuards/alice/actions/qrRequest",{target:"alice_bob",at:Timestamp.fromMillis(Date.now()-10000)});
+  await assertSucceeds(send("charlie"));
+  await assertFails(send("nonexistent"));
+});
+test("QR cannot create requests targeting an unactivated identity even during compatibility rollout",async()=>{
+  const alice=db("alice");
+  await assertFails(setDoc(doc(alice,"qrContactRequests/alice_missing"),{from:"alice",to:"missing",status:"pending",createdAt:serverTimestamp(),updatedAt:serverTimestamp()}));
 });
