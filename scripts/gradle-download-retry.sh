@@ -6,13 +6,19 @@ log="$(mktemp)"
 trap 'rm -f "$log"' EXIT
 for attempt in 1 2 3; do
   set +e
-  ./gradlew "$1" --no-daemon 2>&1 | tee "$log"
+  flags=(--no-daemon)
+  if (( attempt > 1 )); then flags+=(--refresh-dependencies); fi
+  ./gradlew "$1" "${flags[@]}" 2>&1 | tee "$log"
   codes=("${PIPESTATUS[@]}")
   set -e
   if (( codes[1] != 0 )); then exit "${codes[1]}"; fi
   if (( codes[0] == 0 )); then exit 0; fi
-  if (( attempt == 3 )) || ! grep -Eiq 'Received status code (429|502|503|504)|Too Many Requests|Read timed out|Connection reset' "$log"; then
-    exit "${codes[0]}"
+  if (( attempt == 3 )); then exit "${codes[0]}"; fi
+  if ! grep -Eiq 'Received status code (429|502|503|504)|Too Many Requests|Read timed out|Connection reset' "$log"; then
+    # Multiple well-known artifacts missing together suggests repository metadata trouble.
+    if ! grep -Fq 'Could not find org.jetbrains.kotlin:kotlin-stdlib-jdk8:1.9.20.' "$log" || ! grep -Fq 'Could not find org.ow2.asm:asm:9.6.' "$log"; then
+      exit "${codes[0]}"
+    fi
   fi
   # Retry only dependency downloads; never disguise a source, signing or test error.
   if ! grep -Eiq 'Could not (resolve|GET|HEAD|get resource|download)|Could not resolve all (files|artifacts)' "$log"; then
