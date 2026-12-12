@@ -44,3 +44,10 @@ test("manual and automatic navigation pass a direction without changing quoted s
   assert.ok(html.includes("renderViewerAt(klkViewerIndex-1,-1)"));
   assert.ok(html.includes("currentStatuses=[item];await renderViewerAt(0)"));
 });
+
+test("profile depth is scoped to the story viewer and only enters for a new owner or direct open",()=>{
+  assert.ok(html.includes('if(!direction||priorAvatarOwner!==item.uid)'));
+  assert.ok(html.includes('header.dataset.avatarOwner=item.uid'));
+  assert.ok(html.includes('#statusViewer:not(.klkViewsDesign) .klkStoryAvatarEnter'));
+  assert.ok(html.includes('@media(prefers-reduced-motion:reduce){#statusViewer:not(.klkViewsDesign) .klkStoryAvatarEnter{animation:none!important}}'));
+});
