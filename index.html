@@ -865,19 +865,27 @@ main,#chat,.homeView{overscroll-behavior-y:contain}
 .voiceSpeedButton{font-variant-numeric:tabular-nums}
 
 /* Selección múltiple de mensajes */
-.klkMessageSelectionBar{position:sticky;top:0;z-index:12;display:flex;align-items:center;gap:7px;padding:9px 10px;background:var(--klk-surface,#fff);border-bottom:1px solid var(--klk-line,#e7ebea);box-shadow:0 2px 8px #00000012}
-.klkMessageSelectionBar[hidden]{display:none!important}
-.klkMessageSelectionCount{flex:1;min-width:0;font-size:13px;font-weight:700;color:var(--klk-text,#111b21)}
-.klkMessageSelectionBar button{width:auto;min-width:0;margin:0;padding:9px 10px;border-radius:18px;font-size:12px;white-space:nowrap}
-.klkMessageSelectionBar .klkSelectionCancel{background:var(--klk-message-bg,#f3f4f4)!important;color:var(--klk-text,#111b21)!important}
+.klkMessageSelectionBar{position:relative;z-index:30;display:flex;flex:0 0 auto;align-items:center;gap:2px;min-height:52px;padding:4px 8px;box-sizing:border-box;background:#f3e9fc;border-bottom:1px solid #e6d4f5;color:#63318d;box-shadow:0 2px 8px #44246b10}
+.klkMessageSelectionBar[hidden],.klkMessageSelectionBar [hidden],#chat:not(.room-open) .klkMessageSelectionBar{display:none!important}
+.klkMessageSelectionCount{flex:1 0 auto;min-width:22px;font-size:19px;font-weight:750;line-height:1;color:inherit;font-variant-numeric:tabular-nums}
+.klkMessageSelectionBar button{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;flex:0 1 44px;width:44px;min-width:0;height:44px;min-height:44px;margin:0;padding:0;border:0;border-radius:12px;background:transparent!important;color:inherit!important;box-shadow:none;touch-action:manipulation;line-height:1}
+.klkMessageSelectionBar button svg{flex:0 0 auto;width:22px;height:22px;pointer-events:none}
+.klkMessageSelectionBar button:disabled{opacity:.32}
+.klkMessageSelectionBar button:active:not(:disabled){background:#d9b8f666!important;transform:scale(.96)}
+.klkMessageSelectionBar button:focus-visible{outline:2px solid currentColor;outline-offset:-3px}
+.klkMessageSelectionBar .klkSelectionMenu{position:absolute;right:8px;top:calc(100% + 5px);z-index:32;display:grid;gap:3px;width:min(236px,calc(100% - 16px));padding:6px;box-sizing:border-box;background:var(--klk-surface,#fff);color:var(--klk-text,#221b32);border:1px solid #dfc9f0;border-radius:16px;box-shadow:0 8px 28px #36204d2b}
+.klkMessageSelectionBar .klkSelectionMenu button{justify-content:flex-start;gap:10px;width:100%;min-height:44px;height:auto;padding:10px;font-size:13px;font-weight:650;text-align:left}
+.klkMessageSelectionBar .klkSelectionMenu svg{color:#9354c5}
+.klkMessageSelectionBar .klkSelectionMenu span{line-height:1.3;overflow-wrap:anywhere}
+html[data-theme="dark"] .klkMessageSelectionBar{background:#35264a;color:#e5caff;border-color:#5c4176}
+html[data-theme="dark"] .klkMessageSelectionMenu{border-color:#5c4176}
+@media(max-width:360px){.klkMessageSelectionBar{gap:0;padding:4px 5px}.klkMessageSelectionCount{min-width:19px;font-size:17px}}
 /* Selection: translucent full-width lilac band; no outline or check badge. */
 #chat.room-open #messages{overflow-x:hidden!important}
 #messages .msg.klk-selected{outline:none!important;position:relative}
 #messages .msg.klk-selected::before{content:'';position:absolute;inset:-2px 0;z-index:4;pointer-events:none;border-radius:0;background:rgba(176,119,224,.24);box-shadow:0 0 0 100vmax rgba(176,119,224,.24);clip-path:inset(0 -100vmax);}
 .msg.klk-selectable{cursor:pointer; -webkit-tap-highlight-color:transparent}
-.klkMessageSelectionBar{position:sticky;top:0;z-index:30;min-height:48px}
-.klkMessageSelectionBar button{font-weight:700}
-@media(max-width:380px){.klkMessageSelectionBar{gap:4px;padding:8px 6px}.klkMessageSelectionBar button{padding:8px 7px;font-size:11px}}
+
 
 /* Ajuste visual compacto: burbujas y notas de voz */
 #messages{padding:12px 10px}
@@ -7113,21 +7121,42 @@ async function klkForwardEncrypted(items,status,onSuccess,options={}){
  const bar=document.createElement("div");
  bar.className="klkMessageSelectionBar";
  bar.hidden=true;
- bar.innerHTML='<span class="klkMessageSelectionCount" aria-live="polite">0 seleccionados</span><button type="button" data-action="copy">Copiar</button><button type="button" data-action="forward">Reenviar</button><button type="button" data-action="delete">Eliminar</button><button type="button" class="klkSelectionCancel" data-action="cancel">Cancelar</button>';
+ bar.setAttribute("role","group");bar.setAttribute("aria-label","Acciones de mensajes seleccionados");
+ const icons={cancel:'<path d="m6 6 12 12M18 6 6 18"/>',reply:'<path d="m9 10-5 5 5 5M4 15h10a5 5 0 0 0 0-10h-2"/>',copy:'<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',forward:'<path d="m15 5 5 5-5 5M20 10h-8a7 7 0 0 0-7 7v2"/>',delete:'<path d="M3 6h18M9 6V4h6v2M5 6l1 14h12l1-14M10 10v6M14 10v6"/>',more:'<circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/>',favorite:'<path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9z"/>','edit-sticker':'<path d="M9 18V5l12-2v13M9 9l12-2"/><ellipse cx="6" cy="18" rx="3" ry="2"/><ellipse cx="18" cy="16" rx="3" ry="2"/>'};
+ const makeAction=(action,label,withText=false)=>{
+  const b=document.createElement("button");b.type="button";b.dataset.action=action;b.setAttribute("aria-label",label);b.title=label;
+  b.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+icons[action]+'</svg>';
+  if(withText){const span=document.createElement("span");span.textContent=label;b.append(span);}
+  return b;
+ };
+ const closeButton=makeAction("cancel","Cancelar selección");closeButton.className="klkSelectionCancel";
+ const count=document.createElement("span");count.className="klkMessageSelectionCount";count.setAttribute("aria-live","polite");count.textContent="0";
+ const replyButton=makeAction("reply","Responder al mensaje seleccionado");
+ const moreButton=makeAction("more","Más opciones del sticker");moreButton.hidden=true;moreButton.setAttribute("aria-expanded","false");moreButton.setAttribute("aria-controls","klkSelectionMenu");
+ const menu=document.createElement("div");menu.id="klkSelectionMenu";menu.className="klkSelectionMenu";menu.hidden=true;menu.setAttribute("role","group");menu.setAttribute("aria-label","Opciones del sticker");
+ const favoriteButton=makeAction("favorite","Añadir a favoritos",true);favoriteButton.hidden=true;
+ const editStickerButton=makeAction("edit-sticker","Editar sticker",true);editStickerButton.hidden=true;
+ menu.append(favoriteButton,editStickerButton);
+ bar.append(closeButton,count,replyButton,makeAction("copy","Copiar"),makeAction("forward","Reenviar"),makeAction("delete","Eliminar"),moreButton,menu);
  box.parentNode.insertBefore(bar,box);
- const count=bar.querySelector(".klkMessageSelectionCount");
- const replyButton=document.createElement("button");replyButton.type="button";replyButton.textContent="↩ Responder";replyButton.dataset.action="reply";replyButton.setAttribute("aria-label","Responder al mensaje seleccionado");bar.insertBefore(replyButton,bar.querySelector('[data-action="copy"]'));
- const favoriteButton=document.createElement("button");favoriteButton.type="button";favoriteButton.dataset.action="favorite";favoriteButton.hidden=true;bar.insertBefore(favoriteButton,bar.querySelector('[data-action="cancel"]'));
- const editStickerButton=document.createElement("button");editStickerButton.type="button";editStickerButton.dataset.action="edit-sticker";editStickerButton.textContent="♪ Editar sticker";editStickerButton.hidden=true;bar.insertBefore(editStickerButton,favoriteButton);
+ const closeMenu=()=>{menu.hidden=true;moreButton.setAttribute("aria-expanded","false");};
+ document.addEventListener("pointerdown",event=>{if(!menu.hidden&&!bar.contains(event.target))closeMenu();},true);
+ document.addEventListener("keydown",event=>{if(event.key==="Escape"&&!menu.hidden){event.preventDefault();event.stopPropagation();closeMenu();moreButton.focus();}},true);
  const selected=new Set();
  let pressTimer=null,pressStart=null,suppressClickUntil=0;
  const messageNode=id=>[...box.querySelectorAll(".msg[data-message-id]")].find(el=>el.dataset.messageId===id);
  function refresh(){
   bar.hidden=selected.size===0;
   replyButton.disabled=selected.size!==1;
-  const favoriteLabel=selected.size===1?window.klkFavoriteActionLabel?.(records().get([...selected][0])):"";favoriteButton.hidden=!favoriteLabel;favoriteButton.textContent=favoriteLabel?"★ "+favoriteLabel:"";editStickerButton.hidden=!(selected.size===1&&window.klkCanEditSticker?.(records().get([...selected][0])));
+  const favoriteLabel=selected.size===1?window.klkFavoriteActionLabel?.(records().get([...selected][0])):"";
+  favoriteButton.hidden=!favoriteLabel;
+  if(favoriteLabel){favoriteButton.querySelector("span").textContent=favoriteLabel;favoriteButton.setAttribute("aria-label",favoriteLabel);favoriteButton.title=favoriteLabel;}
+  editStickerButton.hidden=!(selected.size===1&&window.klkCanEditSticker?.(records().get([...selected][0])));
+  moreButton.hidden=favoriteButton.hidden&&editStickerButton.hidden;
+  closeMenu();
   replyButton.title=selected.size===1?"Responder al mensaje seleccionado":"Selecciona un solo mensaje para responder";
-  count.textContent=selected.size+" seleccionado"+(selected.size===1?"":"s");
+  count.textContent=String(selected.size);
+  count.setAttribute("aria-label",selected.size+" seleccionado"+(selected.size===1?"":"s"));
   box.querySelectorAll(".msg[data-message-id]").forEach(el=>{
    const active=selected.has(el.dataset.messageId);
    el.classList.toggle("klk-selected",active);
@@ -7229,6 +7258,7 @@ async function klkForwardEncrypted(items,status,onSuccess,options={}){
  bar.addEventListener("click",event=>{
   const button=event.target.closest("button[data-action]");if(!button)return;
   const action=button.dataset.action;
+  if(action==="more"){menu.hidden=!menu.hidden;moreButton.setAttribute("aria-expanded",String(!menu.hidden));return;}
   if(action==="reply"){const items=ordered();if(items.length===1&&window.klkSetReply){window.klkSetReply(items[0]);cancel();document.getElementById("chatStatus").textContent="Respondiendo al mensaje seleccionado.";}else document.getElementById("chatStatus").textContent="Selecciona un solo mensaje para responder.";}
   else if(action==="edit-sticker"){const items=ordered();if(items.length===1&&window.klkEditMessageSticker){button.disabled=true;void window.klkEditMessageSticker(items[0]).then(ok=>{if(ok)cancel();}).finally(()=>{button.disabled=false;});}}
   else if(action==="favorite"){const items=ordered();if(items.length===1&&window.klkToggleMessageFavorite){button.disabled=true;void window.klkToggleMessageFavorite(items[0]).then(ok=>{if(ok)cancel();}).finally(()=>{button.disabled=false;});}}
