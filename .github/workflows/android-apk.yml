@@ -484,7 +484,7 @@ jobs:
 
   publish-official-update:
     needs: build-apk
-    if: github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && inputs.publish_update) || (github.event_name == 'push' && github.event.head_commit.message == 'KLK: publicar versión oficial 2026-12-12 RC1'))
+    if: github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && inputs.publish_update) || (github.event_name == 'push' && github.event.head_commit.message == 'KLK_RELEASE_OFFICIAL_20261212_RC2'))
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -521,7 +521,7 @@ jobs:
 
   notify-official-update:
     needs: [build-apk, publish-official-update]
-    if: github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && inputs.publish_update) || (github.event_name == 'push' && github.event.head_commit.message == 'KLK: publicar versión oficial 2026-12-12 RC1')) && vars.KLK_UPDATE_WIF_PROVIDER != '' && vars.KLK_UPDATE_SERVICE_ACCOUNT != ''
+    if: github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && inputs.publish_update) || (github.event_name == 'push' && github.event.head_commit.message == 'KLK_RELEASE_OFFICIAL_20261212_RC2')) && vars.KLK_UPDATE_WIF_PROVIDER != '' && vars.KLK_UPDATE_SERVICE_ACCOUNT != ''
     runs-on: ubuntu-24.04
     permissions:
       contents: read
