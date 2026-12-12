@@ -7,7 +7,7 @@ const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
 const start = html.indexOf(" function klkFlowStoryTransition(");
 const end = html.indexOf(" let klkViewerIndex=0,", start);
 assert.ok(start >= 0 && end > start);
-function scenario({direction=1,reduced=false,expires=10000,connected=true,unsupported=false}={}) {
+function scenario({direction=1,reduced=false,expires=10000,connected=true,unsupported=false,mode="fluid"}={}) {
   const calls=[];
   let removed=0, canceled=0;
   const animate=(frames,options)=>{
@@ -16,7 +16,7 @@ function scenario({direction=1,reduced=false,expires=10000,connected=true,unsupp
   };
   const incoming={animate:unsupported?undefined:animate};
   const retained={isConnected:connected,dataset:{klkExpiresAt:String(Date.now()+expires)},animate,remove(){removed++}};
-  const context=vm.createContext({window:{matchMedia:()=>({matches:reduced})}});
+  const context=vm.createContext({window:{document:{documentElement:{dataset:{klk3d:mode}}},matchMedia:()=>({matches:reduced})}});
   const transition=vm.runInContext(html.slice(start,end)+";klkFlowStoryTransition",context);
   transition({querySelector:()=>incoming},retained,direction);
   return {calls,counts:()=>({removed,canceled})};
@@ -43,4 +43,19 @@ test("manual and automatic navigation pass a direction without changing quoted s
   assert.equal(html.split("renderViewerAt(klkViewerIndex+1,1)").length-1,3);
   assert.ok(html.includes("renderViewerAt(klkViewerIndex-1,-1)"));
   assert.ok(html.includes("currentStatuses=[item];await renderViewerAt(0)"));
+});
+
+test("experience modes control Flow 3D duration and disable unnecessary motion",async()=>{
+  for(const [mode,duration] of [["classic",0],["battery",0],["fluid",280],["future",320]]){
+    const {calls,counts}=scenario({mode});
+    assert.equal(calls.length,duration?2:0);
+    if(duration)assert.equal(calls[0].options.duration,duration);
+    await Promise.resolve();
+    assert.equal(counts().removed,1);
+  }
+});
+test("photo wallpapers and pinch gestures remain independent of the new effects",()=>{
+  assert.ok(html.includes('String(!blob&&choiceId==="depth")'));
+  assert.ok(html.includes('cancelPhotoFlow();e.preventDefault()'));
+  assert.ok(html.includes('["setting3DExperience","experience3D"]'));
 });
