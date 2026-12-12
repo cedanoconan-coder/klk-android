@@ -9112,7 +9112,7 @@ $g("klkGuideVoice").hidden=!voiceAvailable;$g("klkGuideVoice").textContent=t.voi
 loginBtn.textContent=t.open;toolsBtn.textContent=t.review;
 }
 function open(reset,source){if(dialog.open)return;opener=source||null;if(reset)step=0;render();if(typeof dialog.showModal!=="function")return;dialog.showModal();$g("klkGuideHeading").focus()}
-function close(done){if(done){save(seenKey,"1");save(key,"0")}else save(key,String(step));stopVoice();if(dialog.open)dialog.close()}
+function close(done){if(done){save(seenKey,"1");save(key,"0");step=0}else save(key,String(step));stopVoice();if(dialog.open)dialog.close()}
 function move(n){stopVoice();step=n;save(key,String(step));render();$g("klkGuideHeading").focus()}
 loginBtn.addEventListener("click",()=>open(false,loginBtn));toolsBtn.addEventListener("click",()=>open(true,toolsBtn));
 $g("klkGuideNext").addEventListener("click",()=>step===5?close(true):move(step+1));
