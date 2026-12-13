@@ -5047,12 +5047,18 @@ $("shareLocation").addEventListener("click",async()=>{
  finally{button.disabled=false;}
 });
 function choiceErrorText(error){return error?.code==="permission-denied"?"No se pudo autorizar el envío. Actualiza KLK y vuelve a probar.":error?.message||"No se pudo enviar la ubicación.";}
+let klkComposerResizeFrame=0;
+function klkScheduleComposerResize(){
+ if(klkComposerResizeFrame)return;
+ klkComposerResizeFrame=requestAnimationFrame(()=>{klkComposerResizeFrame=0;klkResizeComposer();});
+}
 function klkResizeComposer(){
  const field=$("message");
  if(!field||!field.clientWidth)return;
  const messages=$("messages");
  const wasAtBottom=messages&&messages.scrollHeight-messages.scrollTop-messages.clientHeight<=24;
  const previousScroll=field.scrollTop;
+ field.style.overflowY="hidden";
  field.style.setProperty("height","auto","important");
  const metrics=getComputedStyle(field);
  const border=(parseFloat(metrics.borderTopWidth)||0)+(parseFloat(metrics.borderBottomWidth)||0);
@@ -5073,14 +5079,15 @@ function syncComposerMode(){
  klkRefreshVoiceRetry();
 }
 $("message").addEventListener("input",syncComposerMode);
-$("message").addEventListener("focus",klkResizeComposer);
-window.addEventListener("resize",klkResizeComposer,{passive:true});
-window.visualViewport?.addEventListener("resize",klkResizeComposer,{passive:true});
+$("message").addEventListener("focus",klkScheduleComposerResize);
+window.addEventListener("resize",klkScheduleComposerResize,{passive:true});
+window.visualViewport?.addEventListener("resize",klkScheduleComposerResize,{passive:true});
 if(typeof ResizeObserver==="function"){
  let klkComposerWidth=0;
  const klkComposerObserver=new ResizeObserver(()=>{
-  const width=$("message").clientWidth;
-  if(width&&width!==klkComposerWidth){klkComposerWidth=width;klkResizeComposer();}
+  // Read the border-box width, which does not change when the textarea scrollbar appears.
+  const width=$("message").offsetWidth;
+  if(width&&width!==klkComposerWidth){klkComposerWidth=width;klkScheduleComposerResize();}
   else if(!width)klkComposerWidth=0;
  });
  klkComposerObserver.observe($("message").closest(".messageInputShell"));
