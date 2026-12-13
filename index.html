@@ -6304,7 +6304,10 @@ window.addEventListener("online",()=>{
    const video=document.createElement("video");
    video.controls=true;video.playsInline=true;video.preload="auto";video.setAttribute("aria-label","Video antes de publicar");
    video.addEventListener("loadeddata",ready,{once:true});video.addEventListener("error",failed,{once:true});
-   video.src=reviewUrl;
+   // Only a browser-generated, same-origin blob URL may enter the media element.
+   const localUrl=new URL(reviewUrl);
+   if(localUrl.protocol!=="blob:"||localUrl.origin!==location.origin){reviewCaption.hidden=false;reviewCaption.textContent="Archivo local no válido.";return;}
+   video.src=encodeURI(reviewUrl);
    window.klkPrepareVideo?.(video);
    reviewStage.appendChild(video);
   }else if(file.type.startsWith("image/")){
@@ -8335,7 +8338,9 @@ input.addEventListener('change',async()=>{const files=Array.from(input.files||[]
 if(video){
  const element=document.createElement('video');
  element.preload='auto';element.playsInline=true;element.onloadeddata=ready;element.onerror=bad;
- element.src=url;
+ const localUrl=new URL(url);
+ if(localUrl.protocol!=='blob:'||localUrl.origin!==location.origin){bad();return;}
+ element.src=encodeURI(url);
  window.klkPrepareVideo?.(element);
  img=element;
 }else{
