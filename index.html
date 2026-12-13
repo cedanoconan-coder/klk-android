@@ -1823,7 +1823,7 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
  </details>
  <button id="stickersToggle" class="stickersToggle" type="button" aria-label="Abrir emojis y stickers" aria-expanded="false" title="Emojis y stickers">😊</button>
  <div class="messageInputShell">
-  <input id="message" maxlength="2000" placeholder="Mensaje" autocomplete="off" aria-label="Escribe un mensaje">
+  <textarea id="message" rows="1" wrap="soft" maxlength="2000" placeholder="Mensaje" autocomplete="off" enterkeyhint="enter" aria-label="Escribe un mensaje"></textarea>
   <button id="pickPhoto" class="iconBtn" type="button" aria-label="Abrir opciones para adjuntar" aria-expanded="false" title="Adjuntar">📎</button>
   <button id="takePhoto" type="button" aria-label="Abrir cámara para tomar una foto o grabar un video" title="Cámara">
    <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 7.5h3l1.7-2.3h6.6L17 7.5h3a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 20 19.5H4A1.5 1.5 0 0 1 2.5 18V9A1.5 1.5 0 0 1 4 7.5Z"/><circle cx="12" cy="13.2" r="3.4"/></svg>
@@ -5047,7 +5047,25 @@ $("shareLocation").addEventListener("click",async()=>{
  finally{button.disabled=false;}
 });
 function choiceErrorText(error){return error?.code==="permission-denied"?"No se pudo autorizar el envío. Actualiza KLK y vuelve a probar.":error?.message||"No se pudo enviar la ubicación.";}
+function klkResizeComposer(){
+ const field=$("message");
+ if(!field||!field.clientWidth)return;
+ const messages=$("messages");
+ const wasAtBottom=messages&&messages.scrollHeight-messages.scrollTop-messages.clientHeight<=24;
+ const previousScroll=field.scrollTop;
+ field.style.setProperty("height","auto","important");
+ const metrics=getComputedStyle(field);
+ const border=(parseFloat(metrics.borderTopWidth)||0)+(parseFloat(metrics.borderBottomWidth)||0);
+ const min=parseFloat(metrics.minHeight)||40;
+ const max=parseFloat(metrics.maxHeight)||136;
+ const height=Math.max(min,Math.min(max,Math.ceil(field.scrollHeight+border)));
+ field.style.setProperty("height",height+"px","important");
+ field.style.overflowY=field.scrollHeight>field.clientHeight+1?"auto":"hidden";
+ field.scrollTop=previousScroll;
+ if(wasAtBottom)messages.scrollTop=messages.scrollHeight;
+}
 function syncComposerMode(){
+ klkResizeComposer();
  const hasText=$("message").value.trim().length>0;
  ["pickPhoto","takePhoto","recordAudio"].forEach(id=>{const control=$(id);if(control)control.disabled=hasText||sending;});
  $("send").disabled=!hasText||klkTextSending;
@@ -5055,6 +5073,18 @@ function syncComposerMode(){
  klkRefreshVoiceRetry();
 }
 $("message").addEventListener("input",syncComposerMode);
+$("message").addEventListener("focus",klkResizeComposer);
+window.addEventListener("resize",klkResizeComposer,{passive:true});
+window.visualViewport?.addEventListener("resize",klkResizeComposer,{passive:true});
+if(typeof ResizeObserver==="function"){
+ let klkComposerWidth=0;
+ const klkComposerObserver=new ResizeObserver(()=>{
+  const width=$("message").clientWidth;
+  if(width&&width!==klkComposerWidth){klkComposerWidth=width;klkResizeComposer();}
+  else if(!width)klkComposerWidth=0;
+ });
+ klkComposerObserver.observe($("message").closest(".messageInputShell"));
+}
 $("message").addEventListener("input",()=>{
  if(!activeConversationId)return;
  if(klkActivityTimeout)clearTimeout(klkActivityTimeout);
@@ -5298,7 +5328,7 @@ $("roomWallpaperPanel").addEventListener("click",async event=>{
 auth?.onAuthStateChanged(()=>{++klkWallpaperEpoch;klkWallpaperClearPreview();klkWallpaperPaint("default");$("roomWallpaperPanel").hidden=true;});
 
 $("message").addEventListener("keydown",event=>{
- if(event.key==="Enter"&&!event.shiftKey){
+ if(event.key==="Enter"&&(event.ctrlKey||event.metaKey)&&!event.isComposing){
   event.preventDefault();
   if(!$("send").disabled)$("send").click();
  }
@@ -9555,5 +9585,22 @@ html body #chat.room-open #messages>.msg:is(.photoMessage,.stickerMedia,.klkClea
 @media(max-width:760px){html body #chat.room-open .chatTop{padding-top:calc(6px + env(safe-area-inset-top,0px))!important}}
 @media(prefers-reduced-motion:reduce){html body #chat.room-open .composer :is(#send,#recordAudio){transition:none!important}}
 @media(max-width:360px){html body #chat.room-open .chatHeading{gap:4px!important}html body #chat.room-open .chatTop :is(#roomWallpaperToggle,#roomCallMenu,#backToChats){width:40px!important;min-width:40px!important}}
+</style>
+<style id="klk-multiline-composer">
+/* Preserve original five controls and let only the message field grow upward. */
+html body #chat.room-open .composer{align-items:flex-end!important;flex:0 0 auto!important}
+html body #chat.room-open .composer .messageInputShell{align-items:flex-end!important;min-width:0!important;background:#fff!important;border-radius:24px!important}
+html body #chat.room-open .composer .messageInputShell #message{
+ box-sizing:border-box!important;display:block!important;flex:1 1 0!important;width:0!important;min-width:0!important;
+ height:var(--klk-control)!important;min-height:var(--klk-control)!important;max-height:136px!important;
+ margin:0!important;padding:calc((var(--klk-control) - 22px) / 2) 8px!important;
+ font:400 16px/22px system-ui,-apple-system,sans-serif!important;resize:none!important;overflow-x:hidden!important;
+ white-space:pre-wrap!important;overflow-wrap:anywhere!important;word-break:break-word;
+ border:0!important;outline:0!important;box-shadow:none!important;background:transparent!important;color:#32134d!important;
+}
+html body #chat.room-open .composer .messageInputShell #message:focus{outline:0!important;box-shadow:none!important}
+html body #chat.room-open .composer :is(#stickersToggle,#send,#recordAudio),
+html body #chat.room-open .composer .messageInputShell :is(#pickPhoto,#takePhoto){align-self:flex-end!important}
+@media(max-height:420px){html body #chat.room-open .composer .messageInputShell #message{max-height:92px!important}}
 </style>
 </body></html>
