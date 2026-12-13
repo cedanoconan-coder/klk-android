@@ -6233,7 +6233,8 @@ window.addEventListener("online",()=>{
  const klkStatusLive=item=>(item?.expiresAt?.toMillis?.()||0)>Date.now();
  function klkClearViewerExpiry(){clearTimeout(klkViewerExpiryTimer);klkViewerExpiryTimer=null;klkExpiryViewerItem=null;}
  function klkExpireViewer(){
-  if(!klkExpiryViewerItem||klkStatusLive(klkExpiryViewerItem))return;
+  if(!klkExpiryViewerItem)return;
+  if(klkStatusLive(klkExpiryViewerItem)){clearTimeout(klkViewerExpiryTimer);klkViewerExpiryTimer=setTimeout(klkExpireViewer,Math.max(0,klkExpiryViewerItem.expiresAt.toMillis()-Date.now()));return;}
   const viewer=$("statusViewer");
   if(!viewer.classList.contains("visible")){klkClearViewerExpiry();return;}
   const next=viewer.classList.contains("klkViewsDesign")?-1:klkAdjacentStoryIndex(klkViewerIndex,1);
@@ -6745,14 +6746,13 @@ function klkConfirmDeleteStatus(){
   // Photos and videos obtain a fresh authorized URL only when opened.
   await klkBoundedMap(items,4,async item=>{if(current()&&item.musicStoragePath)try{item.musicUrl=await getMediaUrl(item.musicStoragePath,null,item.id);}catch(e){console.warn("No se pudo cargar la música del estado",e);item.musicUrl="";}});
   if(!current())return;
-  clearTimeout(klkFeedExpiryTimer);klkSeenCards.clear();feed.replaceChildren();
+  const nextCards=new Map(),nextFeed=document.createDocumentFragment();
   const orderedGroups=[...statusGroups.values()].map(group=>group.filter(klkStatusLive)).filter(group=>group.length).sort((a,b)=>{const aMine=a[0].uid===user.uid,bMine=b[0].uid===user.uid;if(aMine!==bMine)return aMine?-1:1;return (b[b.length-1].createdAt?.toMillis?.()||0)-(a[a.length-1].createdAt?.toMillis?.()||0)});
-  klkStatusFeedItems=orderedGroups.flat();
   let contactSectionAdded=false;
   for(const group of orderedGroups){
    if(!current())return;
    const item=group[0],preview=group[group.length-1];
-   if(item.uid!==user.uid&&!contactSectionAdded){const heading=document.createElement("h3");heading.className="klkStatusSectionTitle";heading.textContent="Actualizaciones recientes";feed.appendChild(heading);contactSectionAdded=true;}
+   if(item.uid!==user.uid&&!contactSectionAdded){const heading=document.createElement("h3");heading.className="klkStatusSectionTitle";heading.textContent="Actualizaciones recientes";nextFeed.appendChild(heading);contactSectionAdded=true;}
    const card=document.createElement("article");card.className="statusCard";const avatar=document.createElement("div");avatar.className="statusAvatar";avatar.textContent="◉";
    let cachedProfile=typeof peopleCache!=="undefined"?peopleCache.get(item.uid):null;
    if(item.uid===user.uid&&!cachedProfile){try{cachedProfile=await klkReadContactProfile(user.uid,user.uid)}catch(e){console.warn("No se pudo cargar el perfil propio para estados",e)}}
@@ -6765,11 +6765,14 @@ function klkConfirmDeleteStatus(){
    else avatar.textContent=item.uid===user.uid?"YO":(item.displayName||"?").slice(0,1).toUpperCase();
    const body=document.createElement("div");body.className="statusCardBody";const title=document.createElement("strong");title.textContent=(item.uid===user.uid?"Mi estado":item.displayName||"Contacto");
    const desc=document.createElement("p");desc.textContent=age(preview.createdAt)+(group.length>1?" · "+group.length+" estados":"");body.append(title,desc);card.append(avatar,body);
-   card.setAttribute("role","button");card.tabIndex=0;card.setAttribute("aria-label","Ver estados de "+title.textContent);const firstToView=()=>{const live=group.filter(klkStatusLive);return item.uid===user.uid?live[0]:live.find(s=>!klkSeenFor(user.uid).has(klkSeenKey(s)))||live[0];};card.onclick=()=>view(firstToView());card.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();view(firstToView());}};const entry={group,avatar,desc,card,title,baseDesc:desc.textContent};klkSeenCards.set(item.uid,entry);klkPaintSeenCard(entry,user.uid);
-   if(item.uid===user.uid){const views=document.createElement("button");views.type="button";views.className="secondary";views.textContent="👁";views.title="Ver quién vio el último estado";views.onclick=e=>{e.stopPropagation();const latest=group.filter(klkStatusLive).at(-1);if(latest)showStatusViews(latest);else klkPruneExpiredStatuses();};card.append(views);const del=document.createElement("button");del.type="button";del.className="secondary";del.textContent="×";del.title="Eliminar último estado";del.onclick=async e=>{e.stopPropagation();const latest=group.filter(klkStatusLive).at(-1);if(!latest){klkPruneExpiredStatuses();return;}if(!await klkConfirmDeleteStatus()||!klkStatusLive(latest))return;try{await statusCollection(latest).doc(latest.id).delete();refresh();}catch(e){$("statusFeedback").textContent="No se pudo eliminar: "+e.message;}};card.append(del);}feed.append(card);
+   card.setAttribute("role","button");card.tabIndex=0;card.setAttribute("aria-label","Ver estados de "+title.textContent);const firstToView=()=>{const live=group.filter(klkStatusLive);return item.uid===user.uid?live[0]:live.find(s=>!klkSeenFor(user.uid).has(klkSeenKey(s)))||live[0];};card.onclick=()=>view(firstToView());card.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();view(firstToView());}};const entry={group,avatar,desc,card,title,baseDesc:desc.textContent};nextCards.set(item.uid,entry);klkPaintSeenCard(entry,user.uid);
+   if(item.uid===user.uid){const views=document.createElement("button");views.type="button";views.className="secondary";views.textContent="👁";views.title="Ver quién vio el último estado";views.onclick=e=>{e.stopPropagation();const latest=group.filter(klkStatusLive).at(-1);if(latest)showStatusViews(latest);else klkPruneExpiredStatuses();};card.append(views);const del=document.createElement("button");del.type="button";del.className="secondary";del.textContent="×";del.title="Eliminar último estado";del.onclick=async e=>{e.stopPropagation();const latest=group.filter(klkStatusLive).at(-1);if(!latest){klkPruneExpiredStatuses();return;}if(!await klkConfirmDeleteStatus()||!klkStatusLive(latest))return;try{await statusCollection(latest).doc(latest.id).delete();refresh();}catch(e){$("statusFeedback").textContent="No se pudo eliminar: "+e.message;}};card.append(del);}nextFeed.append(card);
   }
+  if(!current())return;
+  klkSeenCards.clear();for(const [owner,entry] of nextCards){klkSeenCards.set(owner,entry);klkPaintSeenCard(entry,user.uid);}
+  klkStatusFeedItems=orderedGroups.flat();feed.replaceChildren(nextFeed);
   klkPruneExpiredStatuses();
- }catch(e){console.error(e);if(!current())return;const p=document.createElement("p");p.className="hint";p.textContent="No se pudieron actualizar los estados. Inténtalo de nuevo.";feed.replaceChildren(p);}}
+ }catch(e){console.error(e);if(!current())return;if(klkSeenCards.size){klkPruneExpiredStatuses();return;}const p=document.createElement("p");p.className="hint";p.textContent="No se pudieron actualizar los estados. Inténtalo de nuevo.";feed.replaceChildren(p);}}
  async function klkCompressStatusVideo(file,progress){
  if(!file||!file.type.startsWith("video/")||file.size<=50*1024*1024)return file;
  if(typeof MediaRecorder==="undefined"||!HTMLCanvasElement.prototype.captureStream)return file;
