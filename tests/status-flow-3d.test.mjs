@@ -88,3 +88,22 @@ test("drag renders the next real story on an inert second face without marking i
  assert.ok(!drag.includes("klkMarkStorySeen"));
  assert.ok(html.includes("klkDropStoryDrag(g);if(g.epoch!==klkViewerEpoch)"));
 });
+
+test("video drag faces use decoded pixels instead of a native video element",()=>{
+ const start=html.indexOf(" function klkStoryVideoFrame("),end=html.indexOf(" function klkPaintStoryDrag(",start);
+ assert.ok(start>=0&&end>start);
+ const draws=[];let fail=false;
+ const document={createElement(tag){assert.equal(tag,"canvas");return {style:{},getContext(){return {drawImage(...args){if(fail)throw Error("frame unavailable");draws.push(args)}}}}}};
+ const frame=vm.runInNewContext(html.slice(start,end)+";klkStoryVideoFrame",{document});
+ const video={readyState:2,videoWidth:1920,videoHeight:1080,seeking:false};
+ assert.equal(frame({...video,readyState:1}),null);
+ assert.equal(frame({...video,seeking:true}),null);
+ assert.equal(frame({...video,videoWidth:0}),null);
+ const canvas=frame(video);
+ assert.equal(canvas.width,1280);assert.equal(canvas.height,720);
+ assert.deepEqual(draws[0],[video,0,0,1280,720]);
+ fail=true;assert.equal(frame(video),null);
+ const drag=html.slice(end,html.indexOf(" function klkNextStory(",end));
+ assert.ok(drag.includes("media=klkStoryVideoFrame(media);if(!media)return;"));
+ assert.ok(drag.includes("stage.append(media)"));
+});
