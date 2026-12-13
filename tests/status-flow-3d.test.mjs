@@ -183,7 +183,7 @@ test("final status preview is local and allows returning to the editor before pu
  const review=html.slice(start,end);
  assert.ok(review.includes('URL.createObjectURL(file)'));
  assert.ok(review.includes('URL.revokeObjectURL(reviewUrl)'));
- assert.ok(review.includes('media.controls=true'));
+ assert.ok(review.includes('video.controls=true'));
  assert.ok(review.includes('reviewBack.onclick=()=>{dismissFinalReview();window.klkReopenStatusEditor?.();}'));
  assert.ok(review.includes('reviewPublish.disabled=true'));
  assert.ok(review.includes('void openPrivacy(true)'));
