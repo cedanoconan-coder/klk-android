@@ -188,15 +188,21 @@
    return (screenAngle+360)%360;
   }
   function stopOutput(){if(outputStream)outputStream.getTracks().forEach(track=>track.stop());outputStream=null;recordCanvas=null;recordPlan=null}
-  function stopStream(){window.KLKBeardMask?.setEnabled(false);window.KLKStatusFaceBridge?.stop();cancelAnimationFrame(renderFrame);renderFrame=0;stopOutput();if(stream)stream.getTracks().forEach(track=>track.stop());stream=null;video.srcObject=null;facePoints=null}
-  function close(){unwatchOrientation();window.klkStatusPauseMusicPreview?.();clearReview();closed=true;clearTimeout(holdTimer);pressed=false;discardRecording=true;if(recorder&&recorder.state==='recording')recorder.stop();clearTimeout(recordTimer);resetElapsed();panel.classList.remove('open');stopStream()}
+  let cameraEpoch=0,cameraOpening=false,cameraWatch=null,cameraRestartAt=0;
+  function cameraDeadline(promise,ms,onLate=()=>{}){let expired=false,t;return Promise.race([Promise.resolve(promise).then(value=>{if(expired){onLate(value);throw Error('Solicitud vencida')}return value}),new Promise((_,reject)=>{t=setTimeout(()=>{expired=true;reject(Error('La cámara no responde. Intenta de nuevo.'))},ms)})]).finally(()=>clearTimeout(t))}
+  function watchCamera(epoch,source){let last=video.currentTime,stalledAt=Date.now();clearInterval(cameraWatch);cameraWatch=setInterval(()=>{if(epoch!==cameraEpoch||closed||stream!==source){clearInterval(cameraWatch);cameraWatch=null;return}if(document.hidden||cameraOpening||reviewFile||pressed||recorder?.state==='recording'){last=video.currentTime;stalledAt=Date.now();return}if(last!==video.currentTime){last=video.currentTime;stalledAt=Date.now();return}if(Date.now()-stalledAt>=4000&&Date.now()-cameraRestartAt>=15000){cameraRestartAt=Date.now();void start().catch(error=>{if(!closed)message.textContent=error.message})}},1000)}
+  function stopStream(){clearInterval(cameraWatch);cameraWatch=null;window.KLKBeardMask?.setEnabled(false);window.KLKStatusFaceBridge?.stop();cancelAnimationFrame(renderFrame);renderFrame=0;stopOutput();if(stream)stream.getTracks().forEach(track=>track.stop());stream=null;video.srcObject=null;facePoints=null}
+  function close(){++cameraEpoch;cameraOpening=false;unwatchOrientation();window.klkStatusPauseMusicPreview?.();clearReview();closed=true;clearTimeout(holdTimer);pressed=false;discardRecording=true;if(recorder&&recorder.state==='recording')recorder.stop();clearTimeout(recordTimer);resetElapsed();panel.classList.remove('open');stopStream()}
   async function loadVision(){if(visionFiles)return visionFiles;if(!visionPromise)visionPromise=(async()=>{const vision=await import('./klk-face-assets/vision_bundle.mjs');visionFiles=await vision.FilesetResolver.forVisionTasks('./klk-face-assets/wasm');return vision})().catch(error=>{visionPromise=null;throw error});return visionPromise}
   let lastFaceTransform=null,lastFaceBlendshapes=null;
   async function ensureLandmarker(){if(landmarker)return landmarker;if(!landmarkerPromise)landmarkerPromise=(async()=>{const vision=await loadVision();landmarker=await vision.FaceLandmarker.createFromOptions(visionFiles,{baseOptions:{modelAssetPath:'./klk-face-assets/face_landmarker.task',delegate:'CPU'},runningMode:'VIDEO',numFaces:1,outputFaceBlendshapes:true,outputFacialTransformationMatrixes:true});return landmarker})().catch(error=>{landmarkerPromise=null;throw error});return landmarkerPromise}
   async function start(){
-   stopStream();resetFaceTracker();closed=false;shutter.disabled=false;
+   if(cameraOpening||recorder?.state==='recording')return;
+   const epoch=++cameraEpoch;cameraOpening=true;stopStream();resetFaceTracker();closed=false;shutter.disabled=true;
+   const active=()=>epoch===cameraEpoch&&!closed;
+   try{
    const desired=front?'user':'environment';
-   const devices=await navigator.mediaDevices.enumerateDevices().catch(()=>[]);
+   const devices=await cameraDeadline(navigator.mediaDevices.enumerateDevices(),3000).catch(()=>[]);if(!active())return;
    const cameras=devices.filter(device=>device.kind==='videoinput');
    const matcher=desired==='user'?/front|frontal|selfie|user|face|facing front/i:/back|rear|trasera|environment|facing back/i;
    const match=cameras.find(device=>matcher.test(device.label));
@@ -208,7 +214,7 @@
    let lastError=null,selected=null;
    for(const constraint of attempts){
     try{
-     const candidate=await navigator.mediaDevices.getUserMedia({audio:false,video:constraint});
+     const candidate=await cameraDeadline(navigator.mediaDevices.getUserMedia({audio:false,video:constraint}),10000,late=>late.getTracks().forEach(t=>t.stop()));if(!active()){candidate.getTracks().forEach(t=>t.stop());return;}
      const track=candidate.getVideoTracks()[0];
      const settings=track?.getSettings?.()||{};
      const label=track?.label||'';
@@ -218,17 +224,21 @@
      if(wrongFacing||wrongLabel){candidate.getTracks().forEach(t=>t.stop());lastError=new Error('Android devolvió otra lente: '+(label||actual));continue}
      stream=candidate;selected={label:label||'Sin nombre',facing:actual||'no informado',deviceId:settings.deviceId||'no informado'};
      break;
-    }catch(error){lastError=error}
+    }catch(error){if(!active())return;lastError=error;if(error.name==='NotAllowedError'||error.message.includes('no responde'))break}
    }
+   if(!active())return;
    if(!stream)throw lastError||new Error('No se pudo seleccionar la lente '+desired);
-   try{const mic=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,sampleRate:{ideal:48000}},video:false});if(closed||!stream){mic.getTracks().forEach(t=>t.stop());return;}mic.getAudioTracks().forEach(track=>stream.addTrack(track));}catch(error){console.warn('Micrófono de estados no disponible',error);}
-   video.srcObject=stream;
+   const source=stream;
+   video.srcObject=source;
    video.style.transform=front?'scaleX(-1)':'none';
    canvas.style.transform=front?'scaleX(-1)':'none';
-   await video.play();
+   await cameraDeadline(video.play(),7000);if(!active()||stream!==source)return;
+   render();watchCamera(epoch,source);shutter.disabled=false;
+   try{const mic=await cameraDeadline(navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,sampleRate:{ideal:48000}},video:false}),10000,late=>late.getTracks().forEach(t=>t.stop()));if(!active()||stream!==source){mic.getTracks().forEach(t=>t.stop());return;}mic.getAudioTracks().forEach(track=>source.addTrack(track));}catch(error){console.warn('Micrófono de estados no disponible',error);}
+   if(!active()||stream!==source)return;
    const status=front?'Frontal':'Trasera';
    message.textContent=stream.getAudioTracks().some(t=>t.readyState==='live')?'Toca para tomar una foto · mantén el botón para grabar video.':'Sin acceso al micrófono. Permite el micrófono para grabar videos con voz.';
-   render();
+   }catch(error){if(active()){stopStream();throw error;}}finally{if(epoch===cameraEpoch){cameraOpening=false;shutter.disabled=false;}}
   }
   function resetFaceTracker(){facePoints=null;smoothedFacePoints=null;lastFaceSeenAt=0}
   function reportFaceDiagnostic(text,now=performance.now()){
@@ -503,7 +513,7 @@
   function selectSelfieFilter(filter){selfieFilter=filter;panel.querySelectorAll('[data-selfie-filter]').forEach(button=>{const active=button.dataset.selfieFilter===filter;button.classList.toggle('active',active);button.setAttribute('aria-pressed',String(active))});message.textContent='Filtro '+({normal:'natural',warm:'cálido',cool:'frío',glow:'brillo',vintage:'vintage',mono:'blanco y negro',rose:'rosa',cinematic:'cine',dream:'sueño',vivid:'vibrante'}[filter]||'natural')+' activado'}
   function startRecording(){if(stream&&!stream.getAudioTracks().some(t=>t.readyState==='live'&&t.enabled)){message.textContent='Activa el permiso del micrófono y vuelve a abrir la cámara para grabar con voz.';recordingByHold=true;return;}window.klkStatusPauseMusicPreview?.();if(!pressed||!stream||typeof MediaRecorder==='undefined'){message.textContent='La grabación no está disponible en este navegador.';return}if((eyeColor!=='none'||manLook!=='none')&&!landmarker){message.textContent='Espera a que se active el seguimiento facial.';return}const preferred=['video/mp4;codecs=avc1.42E01E,mp4a.40.2','video/mp4','video/webm;codecs=vp8,opus','video/webm'],chosen=preferred.find(type=>MediaRecorder.isTypeSupported(type));try{stopOutput();if(!video.videoWidth||!canvas.width||!canvas.height)throw new Error('La cámara aún no está lista.');recordPlan=klkLandscapePlan(canvas.width,canvas.height,captureAngle());recordCanvas=document.createElement('canvas');recordCanvas.width=recordPlan.width;recordCanvas.height=recordPlan.height;klkPaintRecordingFrame(recordCanvas,canvas,recordPlan);const canvasStream=recordCanvas.captureStream(24);outputStream=new MediaStream([...canvasStream.getVideoTracks(),...stream.getAudioTracks().map(track=>track.clone())]);chunks=[];discardRecording=false;recorder=new MediaRecorder(outputStream,{...(chosen?{mimeType:chosen}:{}),videoBitsPerSecond:1600000,audioBitsPerSecond:128000});recorder.ondataavailable=event=>{if(event.data.size)chunks.push(event.data)};recorder.onstop=()=>{window.klkStatusPauseMusicPreview?.();clearTimeout(recordTimer);stopOutput();resetElapsed();shutter.classList.remove('recording');if(discardRecording)return;const blob=new Blob(chunks,{type:recorder.mimeType||'video/webm'});if(blob.size>52428800){message.textContent='Video demasiado grande. Graba uno más corto.';return}if(blob.size)showVideoReview(new File([blob],'estado-video.'+(blob.type.includes('mp4')?'mp4':'webm'),{type:blob.type}));else message.textContent='La grabación quedó vacía. Intenta otra vez.'};recorder.start(250);window.klkStatusStartRecordingMusic?.();recordStartedAt=performance.now();timerDisplay.classList.add('visible');progress.parentElement.style.display='block';updateElapsed();clearInterval(elapsedTimer);elapsedTimer=setInterval(updateElapsed,100);recordingByHold=true;shutter.classList.add('recording');message.textContent=(eyeColor!=='none'?'Grabando con ojos '+({blue:'azules',green:'verdes',hazel:'miel',violet:'violetas',gray:'grises'}[eyeColor]||'con efecto')+' · ':'')+(selfieFilter!=='normal'?'filtro '+selfieFilter+' · ':'')+'Suelta para terminar (máximo 30 segundos)';recordTimer=setTimeout(()=>{if(recorder&&recorder.state==='recording'){updateElapsed();recorder.stop()}},30000)}catch(error){recordingByHold=false;stopOutput();message.textContent='No se pudo iniciar grabación: '+error.message}}
   trigger.addEventListener('click',async event=>{event.preventDefault();event.stopImmediatePropagation();watchOrientation();panel.classList.add('open');message.textContent='Solicitando acceso a cámara y micrófono…';try{if(!navigator.mediaDevices?.getUserMedia)throw new Error('Cámara no disponible');await start();}catch(error){panel.classList.remove('open');stopStream();message.textContent='No se pudo abrir la cámara de KLK: '+error.message;panel.classList.add('open')}},true);
-  panel.querySelector('[data-cam="close"]').onclick=close;panel.querySelector('[data-cam="flip"]').onclick=async event=>{const button=event.currentTarget;if(button.disabled)return;button.disabled=true;const previous=front;front=!front;try{await start();void 0}catch(error){front=previous;message.textContent='No se pudo cambiar la cámara: '+error.message;try{await start()}catch(_){}}finally{button.disabled=false}};
+  panel.querySelector('[data-cam="close"]').onclick=close;panel.querySelector('[data-cam="flip"]').onclick=async event=>{const button=event.currentTarget;if(button.disabled||cameraOpening||pressed||recorder?.state==='recording'||reviewFile)return;button.disabled=true;const previous=front;front=!front;try{await start();void 0}catch(error){front=previous;message.textContent='No se pudo cambiar la cámara: '+error.message;try{await start()}catch(_){}}finally{button.disabled=false}};
   panel.querySelectorAll('[data-beard-preset]').forEach(button=>button.onclick=async()=>{
     const id=button.dataset.beardPreset,style=globalThis.KLKBeardStyles?.get(id);
     if(!style)return;
@@ -517,6 +527,7 @@
   shutter.addEventListener('pointerdown',event=>{if(event.button!==0||!stream)return;event.preventDefault();pressed=true;recordingByHold=false;try{shutter.setPointerCapture(event.pointerId)}catch(_){}holdTimer=setTimeout(startRecording,450)});
   function finishPress(event){if(!pressed)return;event.preventDefault();pressed=false;clearTimeout(holdTimer);if(recordingByHold){recordingByHold=false;if(recorder&&recorder.state==='recording')recorder.stop()}else takePhoto()}
   shutter.addEventListener('pointerup',finishPress);shutter.addEventListener('pointercancel',()=>{pressed=false;clearTimeout(holdTimer);if(recorder&&recorder.state==='recording'){discardRecording=true;recorder.stop()}});shutter.addEventListener('contextmenu',event=>event.preventDefault());
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!closed&&panel.classList.contains('open')&&!cameraOpening&&!reviewFile&&!pressed&&recorder?.state!=='recording'&&(!stream||stream.getVideoTracks().every(t=>t.readyState!=='live')))void start().catch(error=>{if(!closed)message.textContent=error.message})});
   window.addEventListener('pagehide',()=>{close();landmarker?.close?.();landmarker=null});
  }
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
