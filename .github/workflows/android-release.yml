@@ -30,6 +30,14 @@ jobs:
       - name: Preparar motor E2EE aislado
         run: bash scripts/prepare-e2ee-prototype.sh
       - run: npm run test:rules
+      - name: Probar estabilidad de chats y deduplicación de llamadas
+        run: node --test tests/chat-history-stability.test.mjs tests/incoming-call-avatar-dedup.test.mjs
+      - name: Probar cola de operaciones cifradas y recuperación de medios
+        run: npm run test:e2ee
+      - name: Probar navegación, estados y barra de escritura
+        run: node --test tests/fluid-home-navigation.test.mjs tests/status-flow-3d.test.mjs tests/chat-composer-resize.test.mjs
+      - name: Probar stickers con audio y contactos QR
+        run: node --test tests/sound-stickers.test.mjs tests/qr-contacts-client.test.mjs
       - run: node --test tests/document-scan.test.mjs tests/document-edges.test.mjs
       - name: Probar archivo de chat cifrado
         run: node --check klk-chat-archive.js && node --test tests/klk-chat-archive.test.mjs
