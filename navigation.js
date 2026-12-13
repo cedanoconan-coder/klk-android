@@ -91,9 +91,10 @@
       const p = panel(tab);
       return p && /auto|scroll/.test(getComputedStyle(p).overflowY) && p.scrollHeight > p.clientHeight ? p : home;
     };
-    let generation = 0, swipe = null, gestureNavigation = 0;
+    let generation = 0, swipe = null, gestureNavigation = 0, suppressClickUntil = 0;
     const animationTargets = {chats:"chatsList",calls:"callContacts",updates:"statusesFeed",tools:"toolsPanel"};
     home.addEventListener("click", event => {
+      if (event.isTrusted && event.detail > 0 && Date.now() < suppressClickUntil) { event.preventDefault(); event.stopImmediatePropagation(); return; }
       const button = event.target.closest(".homeBottom button[data-tab]");
       if (!button || !nav.contains(button)) return;
       const from = current(), to = button.dataset.tab;
@@ -111,8 +112,8 @@
     }, true);
 
     function blocked(target, activePanel) {
-      if (!(target instanceof Element) || !activePanel?.contains(target)) return true;
-      if (target.closest("input,textarea,select,option,label,summary,a,video,audio,canvas,iframe,[contenteditable=true],[role=slider],#statusComposer,.statusFab,#statusSearchWrap,[data-no-tab-swipe]")) return true;
+      if (!(target instanceof Element) || !activePanel || (!activePanel.contains(target) && target !== home)) return true;
+      if (target.closest("input,textarea,select,option,label,summary,a,video,audio,canvas,iframe,[contenteditable=true],[role=slider],#statusComposer,.statusFab,#statusSearchWrap,.homeBottom,#openUsersFab,[data-no-tab-swipe]")) return true;
       // A nested horizontal carousel owns its own swipe.
       for (let el=target; el && el!==activePanel; el=el.parentElement) {
         const css=getComputedStyle(el);
@@ -123,6 +124,7 @@
     }
     home.addEventListener("touchstart", event => {
       swipe=null;
+      suppressClickUntil=0;
       const tab=current(), activePanel=panel(tab);
       if (event.touches.length!==1 || !ids[tab] || !mainOpen() || blocked(event.target,activePanel)) return;
       const t=event.touches[0], width=document.documentElement.clientWidth;
@@ -141,13 +143,14 @@
         else if (Math.abs(dy)>=Math.abs(dx)) {swipe=null;return;}
       }
       if (swipe.axis==="x") {
-        if (!event.cancelable) {swipe=null;return;}
-        event.preventDefault();
+        // Android WebView may deliver non-cancelable moves even with pan-y.
+        // Keep tracking horizontal movement; never cancel a vertical scroll.
+        if (event.cancelable) event.preventDefault();
       }
     },{passive:false});
     home.addEventListener("touchend", event => {
       const start=swipe;swipe=null;
-      if (!start || start.axis!=="x" || event.touches.length || current()!==start.tab || !mainOpen()) return;
+      if (!start || event.touches.length || current()!==start.tab || !mainOpen()) return;
       const t=Array.from(event.changedTouches).find(t=>t.identifier===start.id);
       if (!t) return;
       const dx=t.clientX-start.x,dy=t.clientY-start.y;
@@ -156,6 +159,7 @@
       const direction=dx<0?1:-1, next=list[index+direction];
       if (index<0 || !next) return;
       if (event.cancelable) event.preventDefault();
+      suppressClickUntil=Date.now()+350;
       gestureNavigation=direction;
       try {next.click();} finally {gestureNavigation=0;}
     },{passive:false});
