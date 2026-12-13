@@ -65,6 +65,105 @@
   });
 
 
+
+  // Swipe between the actual bottom tabs. Keep the native vertical scroll and
+  // reuse the same click path (including the existing tab isolation handlers).
+  function installFluidHome() {
+    const home = document.getElementById("homeView");
+    const chat = document.getElementById("chat");
+    const nav = home?.querySelector(".homeBottom");
+    if (!home || !chat || !nav || home.dataset.klkFluidHome) return;
+    home.dataset.klkFluidHome = "1";
+    const ids = {chats:"chatsPanel",calls:"callsPanel",updates:"updatesPanel",tools:"toolsPanel"};
+    const buttons = () => Array.from(nav.querySelectorAll("button[data-tab]")).filter(b => ids[b.dataset.tab] && !b.hidden && !b.disabled);
+    const current = () => home.dataset.klkTab || nav.querySelector("[data-tab].active")?.dataset.tab;
+    const panel = tab => document.getElementById(ids[tab]);
+    const visible = el => !!el && !el.hidden && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== "hidden";
+    const mainOpen = () => visible(home) && visible(nav) &&
+      !chat.classList.contains("room-open") && !chat.classList.contains("profile-open") &&
+      !document.querySelector("dialog[open]") &&
+      !["usersOverlay","settingsPanel","invitePanel","explorerPanel","contactProfilePanel","assistantPanel","callOverlay","statusViewer"].some(id => visible(document.getElementById(id)));
+    const style = document.createElement("style");
+    style.textContent = "#chat:not(.room-open):not(.profile-open) #homeView[data-klk-fluid-home]{scroll-behavior:auto!important;-webkit-overflow-scrolling:touch;overscroll-behavior-y:contain}#chat:not(.room-open):not(.profile-open) #homeView[data-klk-fluid-home] :is(#chatsPanel,#callsPanel,#updatesPanel,#toolsPanel){scroll-behavior:auto!important}";
+    document.head.append(style);
+    const positions = new Map();
+    const surface = tab => {
+      const p = panel(tab);
+      return p && /auto|scroll/.test(getComputedStyle(p).overflowY) && p.scrollHeight > p.clientHeight ? p : home;
+    };
+    let generation = 0, swipe = null, gestureNavigation = 0;
+    const animationTargets = {chats:"chatsList",calls:"callContacts",updates:"statusesFeed",tools:"toolsPanel"};
+    home.addEventListener("click", event => {
+      const button = event.target.closest(".homeBottom button[data-tab]");
+      if (!button || !nav.contains(button)) return;
+      const from = current(), to = button.dataset.tab;
+      if (!ids[from] || !ids[to] || from === to) return;
+      positions.set(from, surface(from).scrollTop);
+      const token = ++generation, direction = gestureNavigation;
+      requestAnimationFrame(() => {
+        if (token !== generation || current() !== to || !mainOpen()) return;
+        surface(to).scrollTop = positions.get(to) ?? 0;
+        if (direction && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+          const target = document.getElementById(animationTargets[to]);
+          target?.animate?.([{transform:"translateX(" + direction * 24 + "px)",opacity:.82},{transform:"translateX(0)",opacity:1}],{duration:180,easing:"cubic-bezier(.2,.7,.2,1)"});
+        }
+      });
+    }, true);
+
+    function blocked(target, activePanel) {
+      if (!(target instanceof Element) || !activePanel?.contains(target)) return true;
+      if (target.closest("input,textarea,select,option,label,summary,a,video,audio,canvas,iframe,[contenteditable=true],[role=slider],#statusComposer,.statusFab,#statusSearchWrap,[data-no-tab-swipe]")) return true;
+      // A nested horizontal carousel owns its own swipe.
+      for (let el=target; el && el!==activePanel; el=el.parentElement) {
+        const css=getComputedStyle(el);
+        if (css.touchAction==="none" || /pan-x/.test(css.touchAction) ||
+            (/auto|scroll/.test(css.overflowX) && el.scrollWidth>el.clientWidth+2)) return true;
+      }
+      return false;
+    }
+    home.addEventListener("touchstart", event => {
+      swipe=null;
+      const tab=current(), activePanel=panel(tab);
+      if (event.touches.length!==1 || !ids[tab] || !mainOpen() || blocked(event.target,activePanel)) return;
+      const t=event.touches[0], width=document.documentElement.clientWidth;
+      // Respect Android's system back gestures at both edges.
+      if (t.clientX<24 || t.clientX>width-24) return;
+      swipe={tab,x:t.clientX,y:t.clientY,id:t.identifier,axis:null,width};
+    },{passive:true});
+    home.addEventListener("touchmove", event => {
+      if (!swipe) return;
+      if (event.touches.length!==1 || current()!==swipe.tab || !mainOpen()) {swipe=null;return;}
+      const t=event.touches[0];
+      if (t.identifier!==swipe.id) {swipe=null;return;}
+      const dx=t.clientX-swipe.x,dy=t.clientY-swipe.y;
+      if (!swipe.axis && Math.max(Math.abs(dx),Math.abs(dy))>=12) {
+        if (Math.abs(dx)>Math.abs(dy)*1.5) swipe.axis="x";
+        else if (Math.abs(dy)>=Math.abs(dx)) {swipe=null;return;}
+      }
+      if (swipe.axis==="x") {
+        if (!event.cancelable) {swipe=null;return;}
+        event.preventDefault();
+      }
+    },{passive:false});
+    home.addEventListener("touchend", event => {
+      const start=swipe;swipe=null;
+      if (!start || start.axis!=="x" || event.touches.length || current()!==start.tab || !mainOpen()) return;
+      const t=Array.from(event.changedTouches).find(t=>t.identifier===start.id);
+      if (!t) return;
+      const dx=t.clientX-start.x,dy=t.clientY-start.y;
+      if (Math.abs(dx)<Math.max(52,Math.min(100,start.width*.16)) || Math.abs(dx)<Math.abs(dy)*1.5) return;
+      const list=buttons(), index=list.findIndex(b=>b.dataset.tab===start.tab);
+      const direction=dx<0?1:-1, next=list[index+direction];
+      if (index<0 || !next) return;
+      if (event.cancelable) event.preventDefault();
+      gestureNavigation=direction;
+      try {next.click();} finally {gestureNavigation=0;}
+    },{passive:false});
+    home.addEventListener("touchcancel",()=>{swipe=null;},{passive:true});
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded",installFluidHome,{once:true});
+  else installFluidHome();
+
   // Explorador de klk: índice de pantallas, ajustes y comprobaciones visibles.
   function installExplorer() {
     const get = id => document.getElementById(id);
