@@ -35,3 +35,32 @@ test("metadata changes do not change message content identity",()=>{
  assert.equal(klkMessageContentFingerprint(data),klkMessageContentFingerprint({...data,readBy:["recipient"],createdAt:2}));
  assert.notEqual(klkMessageContentFingerprint(data),klkMessageContentFingerprint({...data,storagePath:"other"}));
 });
+
+test("only non-reused messages allocate hidden rendering anchors",()=>{
+ const start=html.indexOf("const slots=new Map(),desiredNodes=[],readReceipts=[];");
+ const end=html.indexOf("klkReconcileRoomNodes(pane,desiredNodes);",start);
+ assert.ok(start>=0&&end>start);
+ const loop=html.slice(start,end);
+ assert.match(loop,/if\(reuse\)\{[\s\S]*?\}else\{\s*\/\/[^\n]*\n\s*const slot=klkCreateRoomMessageSlot\(/);
+ assert.equal((loop.match(/klkCreateRoomMessageSlot\(/g)||[]).length,1);
+ assert.doesNotMatch(loop,/document\.createElement\(/);
+ const created=[];
+ const mockDocument={createElement:tag=>{const node={tag,dataset:{},style:{setProperty(...args){node.display=args}},setAttribute(key,value){node[key]=value}};created.push(node);return node}};
+ const create=vm.runInNewContext(source+"\n;klkCreateRoomMessageSlot",{document:mockDocument});
+ const slot=create("new-message",true);
+ assert.equal(created.length,1);assert.equal(slot.dataset.klkLoadingMessage,"new-message");
+ assert.equal(slot.className,"msg mine");assert.equal(slot.hidden,true);
+ assert.equal(slot["aria-hidden"],"true");
+ assert.deepEqual(Array.from(slot.display),["display","none","important"]);
+});
+test("unchanged message timestamps avoid DOM writes while localized labels remain current",()=>{
+ let label="10:00",dateTime="",textContent="",writes=0;
+ const update=vm.runInNewContext(source+"\n;klkUpdateRoomMessageTime",{formatMessageTime:value=>value?label:""});
+ const time={get dateTime(){return dateTime},set dateTime(v){dateTime=v;writes++},get textContent(){return textContent},set textContent(v){textContent=v;writes++}};
+ const stamp={toDate:()=>new Date("2026-12-13T14:00:00Z")};
+ update(time,stamp);assert.equal(writes,2);
+ update(time,stamp);assert.equal(writes,2);
+ label="09:00";update(time,stamp);assert.equal(writes,3);assert.equal(textContent,"09:00");
+ update(time,null);assert.equal(writes,5);assert.equal(dateTime,"");assert.equal(textContent,"");
+ update(null,stamp);assert.equal(writes,5);
+});

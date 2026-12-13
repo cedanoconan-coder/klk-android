@@ -4509,6 +4509,21 @@ function klkMessageContentFingerprint(data){
  const {readBy,createdAt,...content}=data;
  return JSON.stringify(content);
 }
+function klkCreateRoomMessageSlot(id,mine){
+ const slot=document.createElement("div");
+ slot.dataset.klkLoadingMessage=id;slot.className="msg"+(mine?" mine":"");
+ slot.hidden=true;slot.style.setProperty("display","none","important");slot.setAttribute("aria-hidden","true");
+ return slot;
+}
+function klkUpdateRoomMessageTime(time,value){
+ if(!time)return;
+ const stamp=value&&typeof value.toDate==="function"?value.toDate().toISOString():"";
+ // Avoid DOM mutations when the timestamp and localized label are unchanged.
+ // Recompute the label so a device time-zone change is still reflected.
+ if(time.dateTime!==stamp)time.dateTime=stamp;
+ const label=formatMessageTime(value);
+ if(time.textContent!==label)time.textContent=label;
+}
 function loadMessages(retryAttempt=0) {
  retryAttempt=Number.isInteger(retryAttempt)?retryAttempt:0;
  const loadEpoch=++klkMessagesLoadEpoch;++messagesRenderGeneration;
@@ -4559,7 +4574,7 @@ function loadMessages(retryAttempt=0) {
     if(record?.conversationId===conversationId||item.querySelector(".klkOnceBubble"))acknowledgeRenderedMessage(doc);
     klkStampMessageDate(item,data.createdAt);
     const time=item.querySelector("time");
-    if(time){time.dateTime=data.createdAt&&typeof data.createdAt.toDate==="function"?data.createdAt.toDate().toISOString():"";time.textContent=formatMessageTime(data.createdAt);}
+    klkUpdateRoomMessageTime(time,data.createdAt);
     if(item.classList.contains("mine")){
      const tick=item.querySelector(".messageTick");
      if(tick){const peerUid=activeConversationPeerUid||activeConversationId.split("__").find(uid=>uid!==auth.currentUser.uid);const isRead=Array.isArray(data.readBy)&&data.readBy.includes(peerUid);tick.classList.toggle("read",isRead);tick.setAttribute("aria-label",doc.metadata.hasPendingWrites?"Pendiente":isRead?"Leído":"Enviado");tick.textContent=doc.metadata.hasPendingWrites?"◷":isRead?"✓✓":"✓";}
@@ -4573,8 +4588,8 @@ function loadMessages(retryAttempt=0) {
   if(activeConversationId!==conversationId||loadEpoch!==klkMessagesLoadEpoch)return;
   if(snapshot.empty&&snapshot.metadata.fromCache)return;
    clearTimeout(messagesLoadingTimeout);messagesLoadingTimeout=null;
-   if(!localRetry){lastRoomSnapshot=snapshot;if(snapshot.docChanges().some(c=>c.type==="added"||c.type==="removed"))localRetryCount=0;}
   const changes = localRetry?[]:snapshot.docChanges();
+  if(!localRetry){lastRoomSnapshot=snapshot;if(changes.some(c=>c.type==="added"||c.type==="removed"))localRetryCount=0;}
   if(!localRetry&&!snapshot.metadata.fromCache)klkCountQuotaActivity("messageChanges",changes.length);
   if (window.klkNotificationsReady&&!klkIsPrivateChat(activeConversationPeerUid)) changes.filter(change => change.type === "added").forEach(change => {const raw=change.doc.data();window.klkNotifyIncoming&&window.klkNotifyIncoming(raw.type==="encrypted"?{type:"text",text:"Nuevo mensaje cifrado",uid:raw.uid,createdAt:raw.createdAt}:raw,change.doc.id);});
   else window.klkNotificationsReady = true;
@@ -4598,11 +4613,7 @@ function loadMessages(retryAttempt=0) {
   const existingNodes=new Map([...pane.querySelectorAll(".msg[data-message-id]")].map(n=>[n.dataset.messageId,n]));
   const existingRecords=window.klkMessageRecords||new Map(),reusedIds=new Set();
   for(const doc of visibleDocs){
-   const raw=doc.data(),slot=document.createElement("div");
-   slot.dataset.klkLoadingMessage=doc.id;slot.className="msg"+(raw.uid===auth.currentUser?.uid?" mine":"");
-   // An invisible anchor preserves chronological order until real content is ready.
-   slot.hidden=true;slot.style.setProperty("display","none","important");slot.setAttribute("aria-hidden","true");
-   slots.set(doc.id,slot);
+   const raw=doc.data();
    // Keep a previously rendered message only when its encrypted payload is unchanged.
    const old=existingNodes.get(doc.id),cached=window.klkDecryptedMessageCache.get(conversationId+":"+doc.id);
    const fp=JSON.stringify({uid:raw.uid,deviceId:raw.deviceId,encryptionVersion:raw.encryptionVersion,encryptedContent:raw.encryptedContent,attachmentStoragePath:raw.attachmentStoragePath});
@@ -4612,10 +4623,14 @@ function loadMessages(retryAttempt=0) {
     klkStampMessageDate(old,doc.data({serverTimestamps:"estimate"}).createdAt);slots.set(doc.id,old);desiredNodes.push(old);reusedIds.add(doc.id);
     const data={...prior.data,createdAt:raw.createdAt,readBy:raw.readBy,expiresAt:raw.expiresAt,deletedFor:raw.deletedFor};nextRecords.set(doc.id,{ref:doc.ref,data,conversationId,rawFingerprint});
     if(data.localMediaUrl)activeEncryptedMediaUrls.add(data.localMediaUrl);
-    const time=old.querySelector("time");if(time)time.textContent=formatMessageTime(raw.createdAt);
+    klkUpdateRoomMessageTime(old.querySelector("time"),doc.data({serverTimestamps:"estimate"}).createdAt);
     const tick=old.querySelector(".messageTick");if(tick){const read=Array.isArray(raw.readBy)&&raw.readBy.includes(activeConversationPeerUid);tick.classList.toggle("read",read);tick.textContent=doc.metadata.hasPendingWrites?"◷":read?"✓✓":"✓";tick.setAttribute("aria-label",doc.metadata.hasPendingWrites?"Pendiente":read?"Leído":"Enviado");}
     if(raw.uid!==auth.currentUser.uid&&(!Array.isArray(raw.readBy)||!raw.readBy.includes(auth.currentUser.uid)))readReceipts.push(doc);
-   }else desiredNodes.push(slot);
+   }else{
+    // Allocate an invisible anchor only when new content actually needs rendering.
+    const slot=klkCreateRoomMessageSlot(doc.id,raw.uid===auth.currentUser?.uid);
+    slots.set(doc.id,slot);desiredNodes.push(slot);
+   }
   }
   klkReconcileRoomNodes(pane,desiredNodes);for(const doc of readReceipts)acknowledgeRenderedMessage(doc);klkRestorePendingMedia(conversationId);klkSyncMessageDates();klkKeepLatest();klkScheduleLatest();
   renderedMessagesConversationId=conversationId;
