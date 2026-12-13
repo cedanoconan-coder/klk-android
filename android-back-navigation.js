@@ -31,6 +31,7 @@
     if(clickVisible("#klkStatusCamera.open .klkVideoReview:not([hidden]) [data-review='cancel']"))return true;
     if(clickVisible("#klkStatusCamera.open [data-cam='close']"))return true;
     if(clickVisible("#klkChatCamera #klkCameraClose"))return true;
+    if(clickVisible("#klkFinalStatusReview:not([hidden]) #klkFinalStatusBack"))return true;
     if(clickVisible("#klkStatusEditor.open #klkEditClose"))return true;
     if(clickVisible("#roomMediaGallery:not([hidden]) #closeRoomMedia"))return true;
     if(visible("statusViewer")){document.getElementById("closeStatusViewer")?.click();return true;}
