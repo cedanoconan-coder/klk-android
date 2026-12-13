@@ -28,3 +28,14 @@ test('filters are collapsed at entry and editor media uses full viewport',()=>{
  assert.ok(html.includes('id="klk-immersive-editor"'));
  assert.match(html,/\.klkEditPreview\{position:absolute!important;inset:0!important/);
 });
+test('chat video filter exports with shared audio pipeline and leaves original untouched by default',()=>{
+ assert.ok(chat.includes('!isPhoto&&editFilterIndex?await exportFilteredChatVideo(file):file'));
+ assert.ok(chat.includes('window.klkExportStatusVideo({img:media,url:pendingPhotoUrl,start:0,end:media.duration},paint,90)'));
+ const start=html.indexOf('function plan(duration,start,end,maxSeconds=60)'),end=html.indexOf('window.klkStatusVideoEditPlan=plan;',start);
+ assert.ok(start>=0&&end>start);
+ const plan=new Function(html.slice(start,end)+';return plan')();
+ assert.throws(()=>plan(80,0,80),/60 segundos/);
+ assert.deepEqual(plan(80,0,80,90),{start:0,end:80});
+ assert.throws(()=>plan(91,0,91,90),/90 segundos/);
+ assert.ok(html.includes('destination.stream.getAudioTracks().forEach(track=>stream.addTrack(track))'));
+});
