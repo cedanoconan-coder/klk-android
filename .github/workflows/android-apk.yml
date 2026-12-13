@@ -501,9 +501,11 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  # Explicit release authorization: manual dispatch or a main commit whose title
+  # begins with KLK_RELEASE_OFFICIAL: . Never release ordinary merges or PR builds.
   publish-official-update:
     needs: build-apk
-    if: github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && inputs.publish_update) || (github.event_name == 'push' && github.event.head_commit.message == 'KLK_RELEASE_OFFICIAL_20261212_LEON'))
+    if: github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && inputs.publish_update) || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'KLK_RELEASE_OFFICIAL: ')))
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -540,7 +542,7 @@ jobs:
 
   notify-official-update:
     needs: [build-apk, publish-official-update]
-    if: github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && inputs.publish_update) || (github.event_name == 'push' && github.event.head_commit.message == 'KLK_RELEASE_OFFICIAL_20261212_LEON')) && vars.KLK_UPDATE_WIF_PROVIDER != '' && vars.KLK_UPDATE_SERVICE_ACCOUNT != ''
+    if: github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && inputs.publish_update) || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'KLK_RELEASE_OFFICIAL: '))) && vars.KLK_UPDATE_WIF_PROVIDER != '' && vars.KLK_UPDATE_SERVICE_ACCOUNT != ''
     runs-on: ubuntu-24.04
     permissions:
       contents: read
