@@ -6,7 +6,7 @@ const source=readFileSync(new URL('../status-camera-effects.js',import.meta.url)
 new vm.Script(source);
 const start=source.indexOf(' function klkPhysicalAngle('),end=source.indexOf(' function init(){',start);
 assert.ok(start>=0&&end>start);
-const {klkPhysicalAngle:angle,klkLandscapePlan:plan,klkPaintRecordingFrame:paint}=vm.runInNewContext(source.slice(start,end)+';({klkPhysicalAngle,klkLandscapePlan,klkPaintRecordingFrame})');
+const {klkPhysicalAngle:angle,klkLandscapePlan:plan,klkPaintRecordingFrame:paint,klkPhotoPreviewPlan:photoPlan,klkPaintPreviewPhoto:paintPhoto}=vm.runInNewContext(source.slice(start,end)+';({klkPhysicalAngle,klkLandscapePlan,klkPaintRecordingFrame,klkPhotoPreviewPlan,klkPaintPreviewPhoto})');
 test('physical orientation detects both landscape directions even when screen is locked',()=>{
  assert.equal(angle(0,85),90);
  assert.equal(angle(0,-85),270);
@@ -32,4 +32,23 @@ test('recording retains microphone and uses corrected canvas output',()=>{
  assert.ok(source.includes('recordCanvas.captureStream(24)'));
  assert.ok(source.includes('...stream.getAudioTracks().map(track=>track.clone())'));
  assert.ok(source.includes('klkPaintRecordingFrame(recordCanvas,canvas,recordPlan)'));
+});
+
+test('status photo matches the centered portrait preview without stretching',()=>{
+ const p=photoPlan(1200,1600,400,800);
+ assert.equal(p.sx,200);assert.equal(p.sy,0);
+ assert.equal(p.width,800);assert.equal(p.height,1600);
+ const wide=photoPlan(1200,1600,800,400);
+ assert.equal(wide.sx,0);assert.equal(wide.sy,500);
+ assert.equal(wide.width,1200);assert.equal(wide.height,600);
+ assert.equal(photoPlan(0,1600,400,800),null);
+});
+test('front photo bakes in exactly one mirror; rear photo is not mirrored',()=>{
+ const calls=[],ctx={translate(...args){calls.push(['translate',...args])},scale(...args){calls.push(['scale',...args])},drawImage(...args){calls.push(['drawImage',...args])}};
+ const target={getContext:()=>ctx},src={width:1200,height:1600},p=photoPlan(1200,1600,400,800);
+ assert.equal(paintPhoto(target,src,p,true),true);
+ assert.deepEqual(calls,[['translate',800,0],['scale',-1,1],['drawImage',src,200,0,800,1600,0,0,800,1600]]);
+ calls.length=0;paintPhoto(target,src,p,false);
+ assert.deepEqual(calls,[['drawImage',src,200,0,800,1600,0,0,800,1600]]);
+ assert.ok(source.includes('klkPaintPreviewPhoto(photo,canvas,plan,mirror)'));
 });
