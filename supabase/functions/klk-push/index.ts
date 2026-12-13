@@ -104,9 +104,20 @@ Deno.serve(async (request: Request) => {
       const tokenResponse = await fetch(tokenUrl,{headers:{Authorization:`Bearer ${accessToken}`}});
       if(!tokenResponse.ok) throw new Error("No se pudieron consultar los dispositivos de llamada.");
       const tokenResult = await tokenResponse.json();
-      const tokens = [...new Set<string>((tokenResult.documents ?? []).filter((doc:any)=>!cancel||stringField(doc,"platform")==="android").map((doc:any)=>stringField(doc,"token")).filter((token:string)=>token.length>50))];
+      // Native Android first; Android browser is a fallback, desktop/iOS web remain independent.
+      const devices = new Map<string, {token:string; native:boolean; androidWeb:boolean}>();
+      for(const doc of (tokenResult.documents ?? [])){
+        const token=stringField(doc,"token"),native=stringField(doc,"platform")==="android";
+        if(token.length<=50||(cancel&&!native))continue;
+        const androidWeb=!native&&stringField(doc,"platform")==="web"&&/Android/i.test(stringField(doc,"userAgent"));
+        const previous=devices.get(token);
+        if(!previous||native)devices.set(token,{token,native,androidWeb});
+      }
+      const tokens=[...devices.values()].sort((a,b)=>Number(b.native)-Number(a.native));
       const profile=cancel?null:await firestoreGet(accessToken,`publicProfiles/${encodeURIComponent(callerUid)}`);
       const callerName=(stringField(profile,"displayName")||"Un contacto").slice(0,80);
+      const path=stringField(profile,"photoPath");
+      const callerPhotoPath=path.startsWith("avatars/"+callerUid+"/")&&/^avatars\/[A-Za-z0-9_-]{1,128}\/[A-Za-z0-9_-]{1,64}\.[A-Za-z0-9]{1,8}$/.test(path)?path:"";
       // Reserve one send per call and event. Firestore creates the document atomically;
       // clients cannot write this server-only collection under the existing default deny.
       if(!tokens.length)return reply(200,{ok:true,sent:0,registered:0},origin);
@@ -120,19 +131,22 @@ Deno.serve(async (request: Request) => {
       if(!cancel&&(stringField(latest,"status")!=="ringing"||Date.now()>=expiresAt))return reply(200,{ok:true,expired:true},origin);
       const fcmUrl = `https://fcm.googleapis.com/v1/projects/${PROJECT_ID}/messages:send`;
       let sent=0;
-      for(const token of tokens.slice(0,100)){
+      let nativeAccepted=false;
+      for(const device of tokens.slice(0,100)){
         if(!cancel&&Date.now()>=expiresAt)break;
+        if(!cancel&&device.androidWeb&&nativeAccepted)continue;
+        const token=device.token;
         const response = await fetch(fcmUrl,{
           method:"POST",
           headers:{Authorization:`Bearer ${accessToken}`,"Content-Type":"application/json"},
           body:JSON.stringify({message:{
             token,
-            data:cancel?{type:"incoming_call_cancel",callId,recipientUid}:{type:"incoming_call",callId,mode:mode==="video"?"video":"audio",callerName,recipientUid,expiresAt:String(expiresAt)},
+            data:cancel?{type:"incoming_call_cancel",callId,recipientUid}:{type:"incoming_call",callId,mode:mode==="video"?"video":"audio",callerName,callerPhotoPath:device.native?callerPhotoPath:"",recipientUid,expiresAt:String(expiresAt)},
             android:{priority:cancel?"NORMAL":"HIGH",ttl:cancel?"45s":`${Math.max(0,Math.floor((expiresAt-Date.now())/1000))}s`},
             webpush:{headers:{TTL:String(Math.max(0,Math.floor((expiresAt-Date.now())/1000))),Urgency:"high"}}
           }})
         });
-        if(response.ok) sent++;
+        if(response.ok){sent++;if(device.native)nativeAccepted=true;}
         else console.warn("FCM rechazó aviso de llamada",response.status);
       }
       return reply(200,{ok:true,sent,registered:tokens.length},origin);
