@@ -243,20 +243,50 @@
     function selection() { const checked = list.querySelector("input:checked"), item = books.find(row => row[0] === bibleBook.value); if (!checked || !item) return null; const number = Number(checked.getAttribute("aria-label").replace(/\D/g, "")); const verse = current.find(row => row.number === number); if (!verse) return null; const ref = `${item[1]} ${bibleChapter.value}:${number}`; return { verse, ref, edition: editions[edition.value], text: `${ref}\n${verse.text}\n— ${editions[edition.value].label}` }; }
     function drawCard(text, ref, lang) { const canvas = $("klkBibleCanvas"), ctx = canvas.getContext("2d"), w = canvas.width, h = canvas.height; const gradient = ctx.createLinearGradient(0, 0, w, h); gradient.addColorStop(0, "#32105f"); gradient.addColorStop(.55, "#58319a"); gradient.addColorStop(1, "#075e54"); ctx.fillStyle = gradient; ctx.fillRect(0, 0, w, h); ctx.fillStyle = "#ffffff12"; ctx.beginPath(); ctx.arc(930, 165, 330, 0, Math.PI * 2); ctx.fill(); ctx.beginPath(); ctx.arc(120, 1760, 300, 0, Math.PI * 2); ctx.fill(); ctx.textAlign = "center"; ctx.fillStyle = "#fff"; ctx.font = "700 42px Arial"; ctx.fillText("KLK FAMILIA", w / 2, 155); ctx.fillStyle = "#efe7ff"; ctx.font = "700 28px Arial"; ctx.fillText(lang.short, w / 2, 218); const x = 92, y = 330, cw = w - 184, ch = 1260; ctx.fillStyle = "#fffdf7"; ctx.beginPath(); ctx.roundRect(x, y, cw, ch, 46); ctx.fill(); ctx.fillStyle = "#6b40b7"; ctx.font = "700 30px Arial"; ctx.fillText(lang.short === "KJV" ? "A VERSE FOR YOU" : "UN VERSÍCULO PARA TI", w / 2, y + 95); let size = 62, lines = []; const words = text.split(/\s+/), maxWidth = cw - 130; const wrap = fontSize => { ctx.font = `${fontSize}px Georgia, serif`; const out = []; let line = ""; words.forEach(word => { const test = line ? `${line} ${word}` : word; if (ctx.measureText(test).width > maxWidth && line) { out.push(line); line = word; } else line = test; }); if (line) out.push(line); return out; }; lines = wrap(size); while (lines.length * size * 1.42 > 900 && size > 30) { size -= 2; lines = wrap(size); } ctx.fillStyle = "#252a26"; ctx.font = `${size}px Georgia, serif`; ctx.textBaseline = "middle"; const lineHeight = size * 1.42, y0 = y + 175 + (900 - lines.length * lineHeight) / 2; lines.forEach((line, i) => ctx.fillText(line, w / 2, y0 + i * lineHeight, maxWidth)); ctx.textBaseline = "alphabetic"; ctx.fillStyle = "#6b40b7"; ctx.font = "700 34px Arial"; ctx.fillText(ref, w / 2, y + ch - 130); ctx.fillStyle = "#667078"; ctx.font = "24px Arial"; ctx.fillText(lang.label, w / 2, y + ch - 75); ctx.fillStyle = "#fff"; ctx.font = "26px Arial"; ctx.fillText("Comparte esperanza", w / 2, h - 110); }
     function blob() { return new Promise((resolve, reject) => $("klkBibleCanvas").toBlob(result => result ? resolve(result) : reject(new Error("No se pudo crear la tarjeta")), "image/png")); }
-    makeCard.addEventListener("click", () => { const picked = selection(); if (!picked) return; $("klkBibleCaption").value = picked.text; drawCard(picked.verse.text, picked.ref, picked.edition); dialog.hidden = false; });
-    $("klkBibleCardClose").addEventListener("click", () => { dialog.hidden = true; });
+    // Prepare a compact status image while the user reviews the full-size card.
+    // Keep the original canvas for the lossless PNG download.
+    let statusDraft = null;
+    function prepareStatusImage() {
+      const source = $("klkBibleCanvas"), preview = document.createElement("canvas");
+      preview.width = 720; preview.height = 1280;
+      const context = preview.getContext("2d");
+      if (!context) return Promise.resolve(null);
+      context.drawImage(source, 0, 0, preview.width, preview.height);
+      return new Promise(resolve => preview.toBlob(image => {
+        if (!image || image.type !== "image/jpeg") return resolve(null);
+        const file = new File([image], "klk-tarjeta-biblica.jpg", {type: "image/jpeg"});
+        if (file.size <= 500 * 1024) (window.klkPreparedStatusImages ||= new WeakSet()).add(file);
+        resolve(file);
+      }, "image/jpeg", .88)).catch(() => null);
+    }
+    makeCard.addEventListener("click", () => {
+      const picked = selection(); if (!picked) return;
+      $("klkBibleCaption").value = picked.text;
+      drawCard(picked.verse.text, picked.ref, picked.edition);
+      dialog.hidden = false;
+      statusDraft = {ref: picked.ref, file: prepareStatusImage()};
+    });
+    $("klkBibleCardClose").addEventListener("click", () => { dialog.hidden = true; statusDraft = null; });
     $("klkBibleCopy").addEventListener("click", async () => { try { await navigator.clipboard.writeText($("klkBibleCaption").value); } catch (error) { $("klkBibleCaption").select(); document.execCommand("copy"); } status.textContent = "Texto copiado para pegar en el chat o en un estado."; });
     $("klkBibleDownload").addEventListener("click", async () => { try { const url = URL.createObjectURL(await blob()), link = document.createElement("a"); link.href = url; link.download = "klk-tarjeta-biblica.png"; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1500); } catch (error) { status.textContent = "No se pudo descargar la tarjeta."; } });
     $("klkBibleUseStatus").addEventListener("click", async () => {
-      const input = $("statusPhoto"), caption = $("statusText"), openStatus = $("addStatusButton");
-      if (!input || !caption || !openStatus || typeof DataTransfer === "undefined") { status.textContent = "No encontré el editor de Novedades disponible."; return; }
+      const input = $("statusPhoto"), caption = $("statusText"), button = $("klkBibleUseStatus"), draft = statusDraft;
+      if (button.disabled || !draft) return;
+      if (!input || !caption || typeof DataTransfer === "undefined") { status.textContent = "No encontré el editor de Novedades disponible."; return; }
+      button.disabled = true;
       try {
-        const picked = selection(); if (!picked) return; const file = new File([await blob()], "klk-tarjeta-biblica.png", { type: "image/png" });
-        const transfer = new DataTransfer(); transfer.items.add(file); input.files = transfer.files; caption.value = picked.ref; window.klkStatusEditedFiles = [];
-        dialog.hidden = true; closeReader(); if (window.klkNavigateTab) window.klkNavigateTab("updates"); openStatus.click();
+        let file = await draft.file;
+        if (statusDraft !== draft || dialog.hidden) return;
+        if (!file) file = new File([await blob()], "klk-tarjeta-biblica.png", {type: "image/png"});
+        if (statusDraft !== draft || dialog.hidden) return;
+        const transfer = new DataTransfer(); transfer.items.add(file); input.files = transfer.files; caption.value = draft.ref; window.klkStatusEditedFiles = [];
+        dialog.hidden = true; statusDraft = null; closeReader();
+        if (window.klkNavigateTab) window.klkNavigateTab("updates");
+        // The media change listener opens the composer without focusing text.
         input.dispatchEvent(new Event("change", { bubbles: true }));
-        const feedback = $("statusFeedback"); if (feedback) feedback.textContent = "Tarjeta bíblica preparada. Revísala en el editor y pulsa Publicar para compartirla.";
+        const feedback = $("statusFeedback"); if (feedback) feedback.textContent = "";
       } catch (error) { status.textContent = "No se pudo pasar la tarjeta al editor de Novedades."; }
+      finally { button.disabled = false; }
     });
     fillChapters(false); updateNav(); $("klkBibleListen").disabled=true;
   }
