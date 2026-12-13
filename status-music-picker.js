@@ -89,7 +89,7 @@ function mount(){
   const cc0=item.license==='cc0'&&licensePath==='/publicdomain/zero/1.0/';
   const by4=item.license==='by'&&licensePath==='/licenses/by/4.0/';
   if(!cc0&&!by4)return null;
-  const mime=({mp3:'audio/mpeg',ogg:'audio/ogg',oga:'audio/ogg',wav:'audio/wav',m4a:'audio/mp4',flac:'audio/flac',opus:'audio/ogg'})[String(item.filetype||'').toLowerCase()];
+  const mime=({mp3:'audio/mpeg',ogg:'audio/ogg',oga:'audio/ogg',wav:'audio/wav',m4a:'audio/mp4',flac:'audio/flac',opus:'audio/ogg'})[String(item.filetype||file.pathname.split('.').pop()||'').toLowerCase()];
   if(!mime||(Number(item.filesize)>MAX_BYTES))return null;
   const credit=String(item.title)+' — '+String(item.creator);
   if(credit.length>200||source.href.length>500)return null;
@@ -106,7 +106,7 @@ function mount(){
   return new File(chunks,track.title,{type:track.mime});
  }
  onlineButton.onclick=async()=>{
-  const q=search.value.trim();resetOnline();onlinePanel.hidden=false;
+  const q=search.value.trim().slice(0,200);resetOnline();onlinePanel.hidden=false;
   if(q.length<2){onlineMessage.textContent='Escribe al menos dos letras para buscar en Internet.';return;}
   const token=onlineToken,controller=new AbortController();onlineAbort=controller;onlineButton.disabled=true;onlineMessage.textContent='Buscando música…';
   const timeout=setTimeout(()=>controller.abort(),12000);
@@ -118,8 +118,8 @@ function mount(){
    for(const track of tracks){
     const row=document.createElement('div'),info=document.createElement('div'),title=document.createElement('strong'),artist=document.createElement('small'),source=document.createElement('a'),license=document.createElement('a'),preview=document.createElement('button'),use=document.createElement('button');
     row.dataset.catalogTrack='';title.textContent=track.title;artist.textContent=track.artist;source.href=track.source;source.target='_blank';source.rel='noopener noreferrer';source.textContent='Ver fuente original';license.href=track.license;license.target='_blank';license.rel='noopener noreferrer';license.textContent=' · Licencia';info.append(title,artist,source,license);row.append(info);
-    preview.type='button';preview.textContent='Escuchar';preview.onclick=()=>{stopCatalogPreview();if(audio)audio.pause();if(onlinePlayer){onlinePlayer.pause();onlinePlayer.removeAttribute('src');onlinePlayer.load();onlinePlayer=null;}const player=new Audio(track.file);onlinePlayer=player;player.volume=.8;player.ontimeupdate=()=>{if(player.currentTime>=15)player.pause();};player.play().catch(()=>{if(onlinePlayer===player)onlineMessage.textContent='La fuente no permite reproducir este audio aquí. Abre la fuente original.';});};row.append(preview);
-    use.type='button';use.textContent=track.canUse?'Usar':'Solo consulta';use.disabled=!track.canUse;
+    preview.type='button';preview.textContent='Escuchar';preview.onclick=()=>{stopCatalogPreview();if(audio)audio.pause();if(onlinePlayer){onlinePlayer.pause();onlinePlayer.removeAttribute('src');onlinePlayer.load();onlinePlayer=null;}const player=new Audio();player.preload='none';player.src=track.file;onlinePlayer=player;player.volume=.8;player.ontimeupdate=()=>{if(player.currentTime>=15)player.pause();};player.play().catch(()=>{if(onlinePlayer===player)onlineMessage.textContent='La fuente no permite reproducir este audio aquí. Abre la fuente original.';});};row.append(preview);
+    use.type='button';use.textContent=track.canUse?'Usar':'Solo consulta';use.disabled=!track.canUse;if(!track.canUse){const note=document.createElement('small');note.textContent='Disponible para escuchar; falta habilitar los créditos de esta fuente para publicar.';row.append(note);}
     use.onclick=async()=>{if(!track.canUse||!confirm('Verifica en la fuente original que la licencia y los derechos permiten usar esta pista en un estado. ¿Lo has comprobado?'))return;stopCatalogPreview();if(onlinePlayer)onlinePlayer.pause();const chosen=++selectionToken;use.disabled=true;use.textContent='Cargando…';const download=new AbortController(),limit=setTimeout(()=>download.abort(),20000);try{const file=await fetchOnlineFile(track,download.signal);if(token!==onlineToken||chosen!==selectionToken||catalog.hidden)return;setFile(file,{credit:track.credit,source:track.source,license:track.license,changes:'Fragmento musical seleccionado para estado'});}catch(_){if(token===onlineToken)onlineMessage.textContent='No se pudo descargar este audio desde su fuente. Prueba otra pista.';}finally{clearTimeout(limit);use.disabled=false;use.textContent='Usar';}};row.append(use);onlineList.append(row);
    }
   }catch(error){if(token===onlineToken)onlineMessage.textContent=error.name==='AbortError'?'La búsqueda tardó demasiado. Intenta otra vez.':String(error.message||'No hay conexión.');}finally{clearTimeout(timeout);if(token===onlineToken){onlineAbort=null;onlineButton.disabled=false;}}
