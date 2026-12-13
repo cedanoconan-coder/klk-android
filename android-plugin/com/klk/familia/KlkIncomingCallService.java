@@ -9,7 +9,17 @@ import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Typeface;
 import android.media.AudioAttributes;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.util.Arrays;
+import java.util.Comparator;
+import android.util.Base64;
 import android.media.RingtoneManager;
 import android.net.Uri;
 import android.os.Build;
@@ -24,6 +34,47 @@ public class KlkIncomingCallService extends MessagingService {
     static final String CHANNEL="klk_incoming_calls_v1";
     private static final String PREFIX="klk-call:";
     private static final int ID=72001;
+    private static final long AVATAR_TTL=24L*60*60*1000;
+    private static File avatarDir(Context c){return new File(c.getNoBackupFilesDir(),"klk-call-avatars");}
+    private static boolean validAvatarPath(String path){
+        return path!=null&&path.matches("avatars/[A-Za-z0-9_-]{1,128}/[A-Za-z0-9_-]{1,64}\\.[A-Za-z0-9]{1,8}");
+    }
+    private static File avatarFile(Context c,String path){return new File(avatarDir(c),path.substring(8).replace('/','~'));}
+    static synchronized void clearAvatars(Context c){
+        File[] files=avatarDir(c).listFiles();if(files!=null)for(File f:files)f.delete();
+    }
+    static synchronized boolean cacheAvatar(Context c,String owner,String path,String image){
+        if(owner.isEmpty()||!owner.equals(c.getSharedPreferences("klk_incoming_call",0).getString("uid",""))||!validAvatarPath(path)||image==null||image.length()>32000)return false;
+        try{
+            byte[] bytes=Base64.decode(image,Base64.DEFAULT);
+            if(bytes.length==0||bytes.length>24000)return false;
+            BitmapFactory.Options opts=new BitmapFactory.Options();opts.inJustDecodeBounds=true;
+            BitmapFactory.decodeByteArray(bytes,0,bytes.length,opts);
+            if(opts.outWidth<1||opts.outHeight<1||opts.outWidth>96||opts.outHeight>96)return false;
+            File dir=avatarDir(c);if(!dir.exists()&&!dir.mkdirs())return false;
+            File file=avatarFile(c,path);
+            try(FileOutputStream out=new FileOutputStream(file)){out.write(bytes);}
+            File[] files=dir.listFiles();if(files!=null){
+                Arrays.sort(files,Comparator.comparingLong(File::lastModified));
+                for(int i=0;i<files.length;i++)if(i<files.length-64||System.currentTimeMillis()-files[i].lastModified()>AVATAR_TTL)files[i].delete();
+            }
+            return true;
+        }catch(Exception e){return false;}
+    }
+    private static synchronized Bitmap avatar(Context c,String owner,String path,String name){
+        if(owner.equals(c.getSharedPreferences("klk_incoming_call",0).getString("uid",""))&&validAvatarPath(path)){
+            File file=avatarFile(c,path);
+            if(file.isFile()&&file.length()<=24000&&System.currentTimeMillis()-file.lastModified()<=AVATAR_TTL){
+                Bitmap image=BitmapFactory.decodeFile(file.getAbsolutePath());if(image!=null)return image;
+            }
+        }
+        Bitmap image=Bitmap.createBitmap(96,96,Bitmap.Config.ARGB_8888);
+        Canvas canvas=new Canvas(image);Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setColor(0xff6d28d9);canvas.drawCircle(48,48,48,p);
+        p.setColor(0xffffffff);p.setTextSize(44);p.setTypeface(Typeface.DEFAULT_BOLD);p.setTextAlign(Paint.Align.CENTER);
+        String letter=name.trim().isEmpty()?"?":new String(Character.toChars(name.trim().codePointAt(0))).toUpperCase(java.util.Locale.ROOT);
+        canvas.drawText(letter,48,48-(p.ascent()+p.descent())/2,p);return image;
+    }
     static void channel(Context c){
         if(Build.VERSION.SDK_INT<26)return;
         NotificationManager n=c.getSystemService(NotificationManager.class);
@@ -84,6 +135,7 @@ public class KlkIncomingCallService extends MessagingService {
          .addAction(new Notification.Action.Builder(android.R.drawable.ic_menu_call,"Abrir llamada",pending).build());
         if(Build.VERSION.SDK_INT>=26)b.setTimeoutAfter(remaining);
         else b.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)).setVibrate(new long[]{0,350,150,350});
+        b.setLargeIcon(avatar(this,uid,d.get("callerPhotoPath"),name));
         Notification notice=b.build();
         // Use the user's configured notification-channel sound, never override Do Not Disturb.
         n.notify(PREFIX+id,ID,notice);
