@@ -1,0 +1,205 @@
+import { createRemoteJWKSet, jwtVerify, importPKCS8, SignJWT } from "npm:jose@5";
+
+const PROJECT_ID = "klk-familia";
+const FIREBASE_KEYS = createRemoteJWKSet(new URL("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com"));
+const ALLOWED_ORIGINS = new Set(["https://cedanoconan-coder.github.io", "https://localhost", "http://localhost"]);
+
+function cors(origin: string | null) {
+  const safe = origin && ALLOWED_ORIGINS.has(origin) ? origin : "https://cedanoconan-coder.github.io";
+  return {
+    "Access-Control-Allow-Origin": safe,
+    "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info",
+    "Access-Control-Allow-Methods": "POST, OPTIONS",
+    "Vary": "Origin",
+    "Content-Type": "application/json; charset=utf-8",
+  };
+}
+function reply(status: number, body: Record<string, unknown>, origin: string | null) {
+  return new Response(JSON.stringify(body), { status, headers: cors(origin) });
+}
+async function verifyUser(request: Request): Promise<string | null> {
+  const header = request.headers.get("Authorization") ?? "";
+  const token = header.startsWith("Bearer ") ? header.slice(7) : "";
+  if (!token) return null;
+  try {
+    const { payload } = await jwtVerify(token, FIREBASE_KEYS, {
+      issuer: `https://securetoken.google.com/${PROJECT_ID}`,
+      audience: PROJECT_ID,
+    });
+    return typeof payload.sub === "string" && payload.sub ? payload.sub : null;
+  } catch {
+    return null;
+  }
+}
+async function getGoogleAccessToken() {
+  const raw = Deno.env.get("FIREBASE_SERVICE_ACCOUNT_JSON");
+  if (!raw) throw new Error("Falta el secreto FIREBASE_SERVICE_ACCOUNT_JSON en Supabase.");
+  const account = JSON.parse(raw);
+  if (!account.client_email || !account.private_key || account.project_id !== PROJECT_ID) {
+    throw new Error("El JSON de cuenta de servicio no corresponde al proyecto klk-familia.");
+  }
+  const key = await importPKCS8(account.private_key, "RS256");
+  const now = Math.floor(Date.now() / 1000);
+  const assertion = await new SignJWT({
+    scope: "https://www.googleapis.com/auth/firebase.messaging https://www.googleapis.com/auth/datastore",
+  })
+    .setProtectedHeader({ alg: "RS256", typ: "JWT" })
+    .setIssuer(account.client_email)
+    .setAudience("https://oauth2.googleapis.com/token")
+    .setIssuedAt(now)
+    .setExpirationTime(now + 3600)
+    .sign(key);
+  const response = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
+      assertion,
+    }),
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok || !result.access_token) throw new Error("Google no autorizó la cuenta de servicio.");
+  return result.access_token as string;
+}
+async function firestoreGet(accessToken: string, path: string) {
+  const url = `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents/${path}`;
+  const response = await fetch(url, { headers: { Authorization: `Bearer ${accessToken}` } });
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error(`Firestore respondió ${response.status} al consultar datos.`);
+  return await response.json();
+}
+function stringField(doc: any, key: string): string {
+  return doc?.fields?.[key]?.stringValue ?? "";
+}
+Deno.serve(async (request: Request) => {
+  const origin = request.headers.get("Origin");
+  if (request.method === "OPTIONS") return new Response("ok", { headers: cors(origin) });
+  if (request.method !== "POST") return reply(405, { error: "Método no permitido." }, origin);
+
+  const senderUid = await verifyUser(request);
+  if (!senderUid) return reply(401, { error: "La sesión de Firebase no es válida." }, origin);
+
+  let body: { conversationId?: string; messageId?: string };
+  try { body = await request.json(); } catch { return reply(400, { error: "Solicitud no válida." }, origin); }
+  const callId = typeof (body as any).callId === "string" ? (body as any).callId : "";
+  const cancel = (body as any).cancel === true;
+  if (callId) {
+    if (!/^[A-Za-z0-9_-]{1,128}$/.test(callId)) return reply(400, {error:"Identificador de llamada inválido."}, origin);
+    try {
+      const accessToken = await getGoogleAccessToken();
+      const call = await firestoreGet(accessToken, `calls/${callId}`);
+      if (!call) return reply(404, {error:"No existe la llamada."}, origin);
+      const callerUid = stringField(call,"callerUid");
+      const recipientUid = stringField(call,"calleeUid");
+      const mode = stringField(call,"mode");
+      const status = stringField(call,"status");
+      const created = Date.parse(call.fields?.createdAt?.timestampValue ?? "");
+      const expiresAt=created+45000;
+      if(!recipientUid || recipientUid === callerUid || !Number.isFinite(created) || Date.now()-created < -10000 ||
+         (cancel ? (![callerUid,recipientUid].includes(senderUid) || !["active","ended","rejected"].includes(status) || Date.now()-created>90000)
+                 : (callerUid!==senderUid || status!=="ringing" || Date.now()>=expiresAt))) {
+        return reply(403, {error:"La llamada no está autorizada o ya no está activa."}, origin);
+      }
+      const tokenUrl = `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents/users/${recipientUid}/pushTokens?pageSize=100`;
+      const tokenResponse = await fetch(tokenUrl,{headers:{Authorization:`Bearer ${accessToken}`}});
+      if(!tokenResponse.ok) throw new Error("No se pudieron consultar los dispositivos de llamada.");
+      const tokenResult = await tokenResponse.json();
+      const tokens = [...new Set<string>((tokenResult.documents ?? []).filter((doc:any)=>!cancel||stringField(doc,"platform")==="android").map((doc:any)=>stringField(doc,"token")).filter((token:string)=>token.length>50))];
+      const profile=cancel?null:await firestoreGet(accessToken,`publicProfiles/${encodeURIComponent(callerUid)}`);
+      const callerName=(stringField(profile,"displayName")||"Un contacto").slice(0,80);
+      // Reserve one send per call and event. Firestore creates the document atomically;
+      // clients cannot write this server-only collection under the existing default deny.
+      if(!tokens.length)return reply(200,{ok:true,sent:0,registered:0},origin);
+      const markerId=encodeURIComponent(callId+"_"+(cancel?"cancel":"ring"));
+      const markerUrl=`https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents/klkCallPushDispatch?documentId=${markerId}`;
+      const marker=await fetch(markerUrl,{method:"POST",headers:{Authorization:`Bearer ${accessToken}`,"Content-Type":"application/json"},body:JSON.stringify({fields:{createdAt:{timestampValue:new Date().toISOString()}}})});
+      if(marker.status===409)return reply(200,{ok:true,duplicate:true},origin);
+      if(!marker.ok)throw new Error("No se pudo reservar el aviso de llamada.");
+      // Recheck after reservation, so a cancelled call cannot begin ringing late.
+      const latest=await firestoreGet(accessToken,`calls/${callId}`);
+      if(!cancel&&(stringField(latest,"status")!=="ringing"||Date.now()>=expiresAt))return reply(200,{ok:true,expired:true},origin);
+      const fcmUrl = `https://fcm.googleapis.com/v1/projects/${PROJECT_ID}/messages:send`;
+      let sent=0;
+      for(const token of tokens.slice(0,100)){
+        if(!cancel&&Date.now()>=expiresAt)break;
+        const response = await fetch(fcmUrl,{
+          method:"POST",
+          headers:{Authorization:`Bearer ${accessToken}`,"Content-Type":"application/json"},
+          body:JSON.stringify({message:{
+            token,
+            data:cancel?{type:"incoming_call_cancel",callId,recipientUid}:{type:"incoming_call",callId,mode:mode==="video"?"video":"audio",callerName,recipientUid,expiresAt:String(expiresAt)},
+            android:{priority:cancel?"NORMAL":"HIGH",ttl:cancel?"45s":`${Math.max(0,Math.floor((expiresAt-Date.now())/1000))}s`},
+            webpush:{headers:{TTL:String(Math.max(0,Math.floor((expiresAt-Date.now())/1000))),Urgency:"high"}}
+          }})
+        });
+        if(response.ok) sent++;
+        else console.warn("FCM rechazó aviso de llamada",response.status);
+      }
+      return reply(200,{ok:true,sent,registered:tokens.length},origin);
+    }catch(error){
+      console.error("klk-push call error",error);
+      return reply(500,{error:error instanceof Error?error.message:"No se pudo avisar la llamada."},origin);
+    }
+  }
+  const conversationId = typeof body.conversationId === "string" ? body.conversationId : "";
+  const messageId = typeof body.messageId === "string" ? body.messageId : "";
+  if (!/^[A-Za-z0-9_-]{10,140}$/.test(conversationId) || !/^[A-Za-z0-9_-]{1,150}$/.test(messageId)) {
+    return reply(400, { error: "Falta la conversación o el mensaje." }, origin);
+  }
+
+  try {
+    const accessToken = await getGoogleAccessToken();
+    const [conversation, message] = await Promise.all([
+      firestoreGet(accessToken, `conversations/${conversationId}`),
+      firestoreGet(accessToken, `conversations/${conversationId}/messages/${messageId}`),
+    ]);
+    if (!conversation || !message) return reply(404, { error: "No se encontró el mensaje." }, origin);
+    if (stringField(message, "uid") !== senderUid) return reply(403, { error: "No puedes notificar por un mensaje de otra persona." }, origin);
+    const members = (conversation.fields?.members?.arrayValue?.values ?? []).map((item: any) => item.stringValue).filter(Boolean);
+    if (members.length !== 2 || !members.includes(senderUid)) return reply(403, { error: "No tienes acceso a esta conversación." }, origin);
+    const recipientUid = members.find((uid: string) => uid !== senderUid);
+    if (!recipientUid) return reply(400, { error: "No se encontró el destinatario." }, origin);
+
+    const tokenUrl = `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents/users/${recipientUid}/pushTokens?pageSize=100`;
+    const tokenResponse = await fetch(tokenUrl, { headers: { Authorization: `Bearer ${accessToken}` } });
+    if (!tokenResponse.ok) throw new Error("No se pudieron consultar los dispositivos registrados.");
+    const tokenResult = await tokenResponse.json();
+    const tokens = (tokenResult.documents ?? []).map((doc: any) => stringField(doc, "token")).filter((token: string) => token.length > 50);
+    if (!tokens.length) return reply(200, { ok: true, sent: 0, message: "El destinatario todavía no ha activado las notificaciones en ningún dispositivo." }, origin);
+
+    const senderName = stringField(message, "displayName") || "Un contacto";
+    const kind = stringField(message, "type");
+    const content = stringField(message, "text").replace(/\s+/g, " ").trim();
+    const preview = kind === "text" ? (content || "Mensaje") : kind === "image" ? "📷 Foto" : kind === "audio" ? "🎤 Nota de voz" : kind === "location" ? "📍 Ubicación" : kind === "sticker" ? "Sticker" : kind === "file" ? "📎 Archivo adjunto" : "Mensaje nuevo";
+    const fcmUrl = `https://fcm.googleapis.com/v1/projects/${PROJECT_ID}/messages:send`;
+    let sent = 0;
+    for (const token of tokens.slice(0, 100)) {
+      const response = await fetch(fcmUrl, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          message: {
+            token,
+            data: {
+              title: `klk · ${senderName.slice(0, 80)}`,
+              body: preview.slice(0, 180),
+              conversationId,
+              senderUid,
+              messageId,
+            },
+            webpush: { headers: { TTL: "86400" } },
+          },
+        }),
+      });
+      if (response.ok) sent++;
+      else {
+        const failure = await response.json().catch(() => ({}));
+        console.warn("FCM no aceptó un dispositivo:", response.status, failure?.error?.status || "sin código");
+      }
+    }
+    return reply(200, { ok: true, sent, registered: tokens.length }, origin);
+  } catch (error) {
+    console.error("klk-push error:", error);
+    return reply(500, { error: error instanceof Error ? error.message : "No se pudo enviar la notificación." }, origin);
+  }
+});

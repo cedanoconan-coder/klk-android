@@ -1,0 +1,64 @@
+package com.klk.familia;
+import android.Manifest;
+import android.app.NotificationManager;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.os.Build;
+import android.os.PowerManager;
+import android.provider.Settings;
+import com.getcapacitor.JSObject;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.CapacitorPlugin;
+import com.google.firebase.messaging.FirebaseMessaging;
+
+@CapacitorPlugin(name="KlkIncomingCall")
+public class KlkIncomingCallPlugin extends Plugin {
+    @Override public void load(){KlkIncomingCallService.channel(getContext());}
+    @PluginMethod public void register(PluginCall call){
+        String uid=call.getString("uid","");
+        if(uid.isEmpty() || uid.length()>128){call.reject("Sesión inválida");return;}
+        Context c=getContext();
+        c.getSharedPreferences("klk_incoming_call",0).edit().putString("uid",uid).commit();
+        KlkIncomingCallService.channel(c);
+        FirebaseMessaging.getInstance().getToken().addOnSuccessListener(token->{
+            if(!uid.equals(c.getSharedPreferences("klk_incoming_call",0).getString("uid",""))){call.reject("Sesión modificada");return;}
+            JSObject data=new JSObject();data.put("token",token);call.resolve(data);
+        }).addOnFailureListener(e->call.reject("Firebase no entregó el token",e));
+    }
+    @PluginMethod public void clear(PluginCall call){
+        Context c=getContext();
+        c.getSharedPreferences("klk_incoming_call",0).edit().remove("uid").commit();
+        KlkIncomingCallService.cancelAll(c);call.resolve();
+    }
+    @PluginMethod public void dismiss(PluginCall call){
+        String id=call.getString("callId","");
+        if(!id.isEmpty())KlkIncomingCallService.cancel(getContext(),id);call.resolve();
+    }
+    @PluginMethod public void diagnose(PluginCall call){
+        Context c=getContext();KlkIncomingCallService.channel(c);
+        NotificationManager n=c.getSystemService(NotificationManager.class);
+        PowerManager p=c.getSystemService(PowerManager.class);
+        JSObject d=new JSObject();
+        d.put("notifications",n!=null && n.areNotificationsEnabled() && (Build.VERSION.SDK_INT<33||c.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)==PackageManager.PERMISSION_GRANTED));
+        if(Build.VERSION.SDK_INT>=26 && n!=null){
+            android.app.NotificationChannel ch=n.getNotificationChannel(KlkIncomingCallService.CHANNEL);
+            d.put("channel",ch!=null&&ch.getImportance()>=NotificationManager.IMPORTANCE_HIGH);
+            d.put("sound",ch!=null&&ch.getSound()!=null);
+        }else{d.put("channel",true);d.put("sound",true);}
+        d.put("batteryUnrestricted",p!=null&&p.isIgnoringBatteryOptimizations(c.getPackageName()));
+        d.put("normalInterruption",n!=null&&n.getCurrentInterruptionFilter()==NotificationManager.INTERRUPTION_FILTER_ALL);
+        d.put("accountBound",!c.getSharedPreferences("klk_incoming_call",0).getString("uid","").isEmpty());
+        call.resolve(d);
+    }
+    @PluginMethod public void openSettings(PluginCall call){
+        try{
+            Intent i=new Intent(Build.VERSION.SDK_INT>=26?Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS:Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+            if(Build.VERSION.SDK_INT>=26)i.putExtra(Settings.EXTRA_APP_PACKAGE,getContext().getPackageName()).putExtra(Settings.EXTRA_CHANNEL_ID,KlkIncomingCallService.CHANNEL);
+            else i.setData(android.net.Uri.parse("package:"+getContext().getPackageName()));
+            getActivity().startActivity(i);call.resolve();
+        }catch(Exception e){call.reject("Abre los ajustes de KLK en Android",e);}
+    }
+}

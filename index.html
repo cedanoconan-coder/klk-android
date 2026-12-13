@@ -2267,6 +2267,26 @@ const klkEncryptedMediaObjectUrls=new Set();
 function klkClearEncryptedMediaObjectUrls(){for(const url of klkEncryptedMediaObjectUrls)URL.revokeObjectURL(url);klkEncryptedMediaObjectUrls.clear();}
 
 
+function klkNativeCallBridge(){return window.Capacitor?.isNativePlatform?.()&&window.Capacitor?.getPlatform?.()==="android"?window.Capacitor.Plugins?.KlkIncomingCall:null;}
+let klkNativeCallRegistration=null;
+async function registerKlkNativeCall(user,askPermission=false){
+ const bridge=klkNativeCallBridge(),push=window.Capacitor?.Plugins?.PushNotifications;
+ if(!bridge||!user)throw new Error("Diagnóstico disponible en la APK Android.");
+ if(askPermission&&push){let p=await push.checkPermissions();if(p.receive!=="granted")p=await push.requestPermissions();if(p.receive!=="granted")throw new Error("Activa el permiso de notificaciones.");}
+ if(klkNativeCallRegistration){await klkNativeCallRegistration.catch(()=>{});}
+ if(auth?.currentUser?.uid!==user.uid)return;
+ const task=(async()=>{
+  const {token}=await bridge.register({uid:user.uid});
+  if(!token||auth?.currentUser?.uid!==user.uid)return;
+  const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(token));
+  const tokenId=Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,"0")).join("");
+  await db.collection("users").doc(user.uid).collection("pushTokens").doc(tokenId).set({token,platform:"android",updatedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true});
+ })();
+ klkNativeCallRegistration=task;
+ try{await task;}finally{if(klkNativeCallRegistration===task)klkNativeCallRegistration=null;}
+}
+window.klkRegisterNativeCall=ask=>registerKlkNativeCall(auth?.currentUser,ask);
+document.addEventListener("visibilitychange",()=>{if(!document.hidden&&auth?.currentUser&&klkNativeCallBridge())registerKlkNativeCall(auth.currentUser).catch(e=>console.warn("Registro de llamadas Android:",e));});
 async function registerKlkWebPush(user, askPermission = false) {
  if (!user || !("Notification" in window) || !("serviceWorker" in navigator)) throw new Error("Este navegador no admite notificaciones web push.");
  if (!KLK_VAPID_PUBLIC_KEY || KLK_VAPID_PUBLIC_KEY.startsWith("PENDIENTE_")) throw new Error("Falta configurar la clave pública VAPID de Firebase.");
@@ -2297,6 +2317,15 @@ async function registerKlkWebPush(user, askPermission = false) {
  return token;
 }
 
+// Use the existing authenticated Supabase push endpoint; no new Firebase Functions plan.
+window.klkSendCallPush=async function(callId,cancel=false){
+ const user=auth?.currentUser;if(!user||!callId)return;
+ try{
+  const token=await user.getIdToken();
+  const response=await fetch(KLK_PUSH_FUNCTION_URL,{method:"POST",headers:{"Content-Type":"application/json","apikey":SUPABASE_PUBLISHABLE_KEY,"Authorization":"Bearer "+token},body:JSON.stringify({callId,cancel})});
+  if(!response.ok)console.warn("Aviso de llamada no enviado",response.status);
+ }catch(e){console.warn("Servicio de avisos de llamada no disponible",e);}
+};
 async function sendKlkPushForMessage(conversationId, messageId) {
  const user = auth && auth.currentUser;
  if (!user || !conversationId || !messageId) return;
@@ -2839,6 +2868,7 @@ async function performKlkLogout() {
  buttons.forEach(button => button.disabled = true);
  try {
   if (!auth) throw new Error("El servicio de inicio de sesión no está disponible.");
+  if(klkNativeCallBridge())await klkNativeCallBridge().clear();
   await auth.signOut();
   $("status").textContent = "Sesión cerrada correctamente. Buscando la última versión...";
   // Renovar el código al cerrar sesión, sin eliminar los datos de la cuenta.
@@ -2894,6 +2924,7 @@ $("enableBiometric").addEventListener("click",()=>{let saved=null;try{saved=JSON
 $("unlockBiometric").addEventListener("click",unlockKlkBiometric);
 try{const savedBiometric=JSON.parse(localStorage.getItem(KLK_BIOMETRIC_KEY)||"null");if(savedBiometric)$("enableBiometric").textContent="Activada";}catch(e){}
 auth && auth.onAuthStateChanged(async user => {
+ if(!user&&klkNativeCallBridge())klkNativeCallBridge().clear().catch(console.warn);
  window.klkShareProfileReady=null;
  klkMediaRecoveryScopeChanged();
  window.__klkBootComplete=true;
@@ -2922,7 +2953,8 @@ auth && auth.onAuthStateChanged(async user => {
  updateProfileOnlineStatus();
  if (user) {
   try{const biometric=JSON.parse(localStorage.getItem(KLK_BIOMETRIC_KEY)||"null");if(biometric&&biometric.uid===user.uid)showKlkBiometricLock();else hideKlkBiometricLock();}catch(e){hideKlkBiometricLock();}
-  if ("Notification" in window && Notification.permission === "granted") registerKlkWebPush(user,false).catch(error=>console.warn("Registro push:",error));
+  if (klkNativeCallBridge()) registerKlkNativeCall(user).catch(error=>console.warn("Registro de llamadas Android:",error));
+  else if ("Notification" in window && Notification.permission === "granted") registerKlkWebPush(user,false).catch(error=>console.warn("Registro push:",error));
   window.klkSetCurrentUid && window.klkSetCurrentUid(user.uid);
   
   $("who").textContent = ""; $("who").hidden=true;
@@ -6686,8 +6718,7 @@ if (window.matchMedia("(display-mode: standalone)").matches || window.navigator.
   const button=$("enableNotifications");button.disabled=true;$("settingsStatus").textContent="Conectando este teléfono con Firebase...";
   try{
    const user=auth&&auth.currentUser;if(!user)throw new Error("Inicia sesión para activar las notificaciones.");
-   await registerKlkWebPush(user,true);
-   $("settingsStatus").textContent="Este teléfono quedó registrado para recibir notificaciones web push.";
+   if(klkNativeCallBridge()){await registerKlkNativeCall(user,true);$("settingsStatus").textContent="Este teléfono quedó registrado para recibir llamadas Android.";}else{await registerKlkWebPush(user,true);$("settingsStatus").textContent="Este teléfono quedó registrado para recibir notificaciones web push.";}
    permissionButton();
   }catch(e){$("settingsStatus").textContent=e.message||"No se pudieron activar las notificaciones.";}
   finally{button.disabled=false;}

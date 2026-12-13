@@ -891,6 +891,7 @@
    if(!conversationSnap.exists)await conversationRef.set({members,createdAt:firebase.firestore.FieldValue.serverTimestamp()});
    callRef=window.db.collection("calls").doc();
    await callRef.set({callerUid:currentUid,calleeUid:uid,conversationId,mode,status:"ringing",offer:{type:offer.type,sdp:offer.sdp},createdAt:firebase.firestore.FieldValue.serverTimestamp(),updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
+   void window.klkSendCallPush?.(callRef.id);
    await flushLocalCandidates();
    $("callStatus").textContent=mode==="video"?"Videollamada · Llamando...":"Llamada de voz · Llamando...";klkStartOutgoingRing();
    $("endCall").hidden=false;watchCallDocument();watchRemoteCandidates();
@@ -922,6 +923,7 @@
    const answer=await peer.createAnswer();await peer.setLocalDescription(answer);
    await callRef.update({answer:{type:answer.type,sdp:answer.sdp},status:"active",connectedAt:firebase.firestore.FieldValue.serverTimestamp(),updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
    callState="active";
+   void window.klkSendCallPush?.(callRef.id,true);
    klkVoiceAttach();
    showActiveControls();$("callStatus").textContent="Conectando...";
    watchCallDocument();watchRemoteCandidates();
@@ -931,22 +933,25 @@
  async function rejectCall(){
   if(!incomingCall)return;
   if(window.klkStopIncomingCallSound)window.klkStopIncomingCallSound();
-  try{await incomingCall.ref.update({status:"rejected",updatedAt:firebase.firestore.FieldValue.serverTimestamp()});}catch(error){console.warn(error);}
+  try{const ref=incomingCall.ref;await ref.update({status:"rejected",updatedAt:firebase.firestore.FieldValue.serverTimestamp()});void window.klkSendCallPush?.(ref.id,true);}catch(error){console.warn(error);}
   cleanup();
  }
  async function endCall(){
   if(ending)return;ending=true;klkStopOutgoingRing();
   const ref=callRef;
-  try{if(ref)await ref.update({status:"ended",endedAt:firebase.firestore.FieldValue.serverTimestamp(),updatedAt:firebase.firestore.FieldValue.serverTimestamp()});}
+  try{if(ref){await ref.update({status:"ended",endedAt:firebase.firestore.FieldValue.serverTimestamp(),updatedAt:firebase.firestore.FieldValue.serverTimestamp()});void window.klkSendCallPush?.(ref.id,true);}}
   catch(error){console.warn("No se pudo actualizar el estado de la llamada:",error);}
   cleanup();
  }
  function listenIncoming(uid){
   if(incomingUnsub)incomingUnsub();
   incomingUnsub=window.db.collection("calls").where("calleeUid","==",uid).onSnapshot(snapshot=>{
-   const doc=snapshot.docs.find(d=>d.data().status==="ringing"&&!callRef&&!incomingCall&&!window.klkGroupCallActive);
+   const doc=snapshot.docs.find(d=>{const data=d.data(),created=data.createdAt?.toMillis?.();return data.status==="ringing"&&created&&Date.now()-created<45000&&!callRef&&!incomingCall&&!window.klkGroupCallActive;});
    if(!doc)return;
-   const data=doc.data();incomingCall={ref:doc.ref,data};
+   const data=doc.data();
+   const created=data.createdAt?.toMillis?.();if(!created||Date.now()-created>=45000)return;
+   if(!document.hidden)window.Capacitor?.Plugins?.KlkIncomingCall?.dismiss({callId:doc.id}).catch(()=>{});
+   incomingCall={ref:doc.ref,data};
    incomingDocUnsub=doc.ref.onSnapshot(s=>{if(!s.exists||s.data().status!=="ringing"){if(incomingCall&&incomingCall.ref.id===doc.id){incomingCall=null;cleanup();}}},error=>{console.warn("No se pudo seguir la llamada entrante:",error);if(error.code==="permission-denied")cleanup();});
    ringTimeout=window.setTimeout(async()=>{if(incomingCall&&incomingCall.ref.id===doc.id&&!callRef){try{await doc.ref.update({status:"ended",updatedAt:firebase.firestore.FieldValue.serverTimestamp()});}catch(error){console.warn("No se pudo cerrar la llamada sin respuesta:",error);}incomingCall=null;cleanup();}},45000);
    callMode=data.mode==="video"?"video":"audio";
@@ -1037,6 +1042,19 @@
     try{const p=await navigator.permissions.query({name});add(label,p.state!=="denied",p.state);}catch(error){add(label,true,"el navegador no permite consultar este permiso");}
    }
   }
+  const native=window.Capacitor?.Plugins?.KlkIncomingCall;
+  if(native){
+   try{
+    const d=await native.diagnose();
+    add("Notificaciones Android",d.notifications,d.notifications?"permitidas":"activa el permiso");
+    add("Canal de llamadas",d.channel,d.channel?"prioridad alta":"revisa la importancia del canal");
+    add("Sonido de llamadas",d.sound,d.sound?"configurado":"canal silenciado");
+    add("No molestar",d.normalInterruption,d.normalInterruption?"sin restricción general":"revisa el modo No molestar");
+    add("Batería",d.batteryUnrestricted,d.batteryUnrestricted?"sin optimización":"Android puede restringir actividad en segundo plano");
+    add("Cuenta local",d.accountBound,d.accountBound?"vinculada":"activa notificaciones");
+    try{await window.klkRegisterNativeCall?.(false);add("Registro Firebase Android",true,"token registrado");}catch(e){add("Registro Firebase Android",false,e.message);}
+   }catch(e){add("Diagnóstico Android",false,e.message);}
+  }
   add("STUN",true,"servidores públicos configurados");
   add("TURN",configuredTurn.length>0,configuredTurn.length?"servidor TURN configurado":"no configurado; algunas redes pueden impedir la conexión");
   output.textContent=checks.join("\n");
@@ -1044,6 +1062,11 @@
   setStatus("Diagnóstico terminado. Las llamadas todavía deben probarse entre dos teléfonos.");
  }
  $("callDiagnostics")?.addEventListener("click",runCallDiagnostics);
+ if(window.Capacitor?.Plugins?.KlkIncomingCall){
+  const settings=document.createElement("button");settings.type="button";settings.className="secondary";settings.textContent="Ajustes de sonido de llamadas";
+  settings.addEventListener("click",()=>window.Capacitor.Plugins.KlkIncomingCall.openSettings().catch(e=>setStatus(e.message)));
+  $("callDiagnostics")?.after(settings);
+ }
 
  // La pantalla de llamadas mantiene sus propias suscripciones a Firestore.
  window.klkRefreshCallContacts=()=>{
