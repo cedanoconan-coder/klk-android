@@ -176,3 +176,21 @@ test("basic stickers have lightweight 3D replay without bubbles or changes to me
  listener(event);listener(event);assert.equal(plays,2);assert.equal(cancels,1);
  reduced=true;listener(event);assert.equal(plays,2);
 });
+
+test("final status preview is local and allows returning to the editor before publishing",()=>{
+ const start=html.indexOf(" // Review actual local output"),end=html.indexOf(' let statusAudience=',start);
+ assert.ok(start>=0&&end>start);
+ const review=html.slice(start,end);
+ assert.ok(review.includes('URL.createObjectURL(file)'));
+ assert.ok(review.includes('URL.revokeObjectURL(reviewUrl)'));
+ assert.ok(review.includes('media.controls=true'));
+ assert.ok(review.includes('reviewBack.onclick=()=>{dismissFinalReview();window.klkReopenStatusEditor?.();}'));
+ assert.ok(review.includes('reviewPublish.disabled=true'));
+ assert.ok(review.includes('void openPrivacy(true)'));
+ assert.ok(!review.includes('void publish('));
+ assert.ok(html.includes('if(files.length){openFinalReview(files);return;}void openPrivacy(true)'));
+ assert.ok(html.includes('if(now){dismissFinalReview();void publish({mode,audience});}'));
+ assert.ok(html.includes("window.klkReopenStatusEditor=()=>{if(!items.length)return;"));
+ const back=readFileSync(new URL("../android-back-navigation.js",import.meta.url),"utf8");
+ assert.ok(back.includes('#klkFinalStatusReview:not([hidden]) #klkFinalStatusBack'));
+});
