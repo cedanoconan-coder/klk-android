@@ -406,7 +406,7 @@
   const review=document.createElement('div');
   review.className='klkVideoReview';
   review.hidden=true;
-  review.innerHTML='<div class="klkReviewTop"><button type="button" data-review="cancel" aria-label="Cancelar">×</button><strong>Vista previa</strong><button type="button" data-review="retake" aria-label="Grabar de nuevo">↻</button></div><div class="klkReviewStage"><video controls playsinline preload="auto" aria-label="Vista previa del video grabado"></video><div class="klkReviewHint" role="status"></div></div><div class="klkVideoReviewActions"><textarea data-review-caption rows="1" maxlength="500" placeholder="Añade un comentario…" aria-label="Comentario del estado"></textarea><button type="button" data-review="continue" aria-label="Publicar video" title="Publicar video">➤</button></div>';
+  review.innerHTML='<div class="klkReviewTop"><button type="button" data-review="cancel" aria-label="Cancelar">×</button><strong>Vista previa</strong><button type="button" data-review="retake" aria-label="Grabar de nuevo">↻</button></div><div class="klkReviewStage"><video controls playsinline preload="auto" aria-label="Vista previa del video grabado"></video><div class="klkReviewHint" role="status"></div></div><div class="klkVideoReviewActions"><textarea data-review-caption rows="1" maxlength="500" placeholder="Añade un comentario…" aria-label="Comentario del estado"></textarea><button type="button" data-review="continue" aria-label="Editar video" title="Editar video">➤</button></div>';
   panel.appendChild(review);
   const reviewStyle=document.createElement('style');
   reviewStyle.textContent=`
@@ -443,7 +443,7 @@
   }
   review.querySelector('[data-review="cancel"]').onclick=()=>{clearReview();close()};
   review.querySelector('[data-review="retake"]').onclick=()=>{clearReview();message.textContent='Mantén pulsado para grabar otro video'};
-  reviewSend.onclick=()=>{if(!reviewFile||reviewSend.disabled)return;const file=reviewFile,caption=reviewCaption.value;clearReview();const inputText=document.getElementById('statusText');if(inputText)inputText.value=caption;attach(file);document.getElementById('publishStatus')?.click();};
+  reviewSend.onclick=()=>{if(!reviewFile||reviewSend.disabled)return;const file=reviewFile,caption=reviewCaption.value;clearReview();const inputText=document.getElementById('statusText');if(inputText)inputText.value=caption;attach(file);};
   let flashMode='off';
   const flashButton=panel.querySelector('[data-cam="flash"]');
   const flashScreen=document.createElement('div');
