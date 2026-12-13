@@ -194,3 +194,24 @@ test("final status preview is local and allows returning to the editor before pu
  const back=readFileSync(new URL("../android-back-navigation.js",import.meta.url),"utf8");
  assert.ok(back.includes('#klkFinalStatusReview:not([hidden]) #klkFinalStatusBack'));
 });
+
+test("video preview and editor reject foreign or executable URLs and preserve local blob playback",()=>{
+ const previewStart=html.indexOf("   const localUrl=new URL(reviewUrl);");
+ const previewEnd=html.indexOf("   window.klkPrepareVideo?.(video);",previewStart);
+ const editorStart=html.indexOf(" const localUrl=new URL(url);");
+ const editorEnd=html.indexOf(" window.klkPrepareVideo?.(element);",editorStart);
+ assert.ok(previewStart>=0&&previewEnd>previewStart&&editorStart>=0&&editorEnd>editorStart);
+ const location={origin:"https://localhost"};
+ const preview=vm.runInNewContext("(reviewUrl,video,reviewCaption)=>{"+html.slice(previewStart,previewEnd)+"}",{URL,location});
+ const editor=vm.runInNewContext("(url,element,bad)=>{"+html.slice(editorStart,editorEnd)+"}",{URL,location});
+ const local="blob:https://localhost/9e2b0eae-4337-4763-997f-69edbbd2c7a1";
+ const video={},element={},caption={hidden:true};let failures=0;
+ preview(local,video,caption);editor(local,element,()=>failures++);
+ assert.equal(video.src,local);assert.equal(element.src,local);
+ for(const invalid of ["https://localhost/video.mp4","blob:https://other.example/id","javascript:alert(1)"]){
+  const v={},e={},feedback={hidden:true};
+  preview(invalid,v,feedback);editor(invalid,e,()=>failures++);
+  assert.equal(v.src,undefined);assert.equal(e.src,undefined);assert.equal(feedback.hidden,false);
+ }
+ assert.equal(failures,3);
+});
