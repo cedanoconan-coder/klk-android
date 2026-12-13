@@ -8363,7 +8363,7 @@ function startRemoveHold(e,key,it,button=null,stroke=null){
  hold.timer=setTimeout(()=>{
   if(removeHold!==hold||items[active]!==it||!modal.classList.contains('open')||modal.inert||!removable(it,key))return;
   removeHold=null;setEditorTool();
-  if(button)suppressToolClick={button,until:Date.now()+1200};
+  if(button)suppressToolClick={button};
   removeTarget={key,it,stroke};removeAction.textContent='🗑 '+(stroke?'Borrar trazo':removeLabels[key]);removeMenu.hidden=false;removeMenu.style.display='flex';
  },480);
 }
@@ -8388,7 +8388,7 @@ modal.addEventListener('pointerdown',e=>{
 },true);
 modal.addEventListener('pointermove',e=>{if(removeHold?.id===e.pointerId&&Math.hypot(e.clientX-removeHold.x,e.clientY-removeHold.y)>9)cancelRemoveHold()},true);
 for(const event of ['pointerup','pointercancel','lostpointercapture','pointerout'])modal.addEventListener(event,e=>{if(removeHold?.id===e.pointerId&&(event!=='pointerout'||(removeHold.button&&!removeHold.button.contains(e.relatedTarget))))cancelRemoveHold()},true);
-modal.addEventListener('click',e=>{const b=e.target.closest?.('[data-edit]');if(b&&b===suppressToolClick?.button&&Date.now()<suppressToolClick.until){e.preventDefault();e.stopImmediatePropagation();suppressToolClick=null}},true);
+modal.addEventListener('click',e=>{const b=e.target.closest?.('[data-edit]');if(b&&b===suppressToolClick?.button){e.preventDefault();e.stopImmediatePropagation();suppressToolClick=null}},true);
 modal.addEventListener('contextmenu',e=>{if(e.target===canvas||e.target.closest?.('[data-edit]'))e.preventDefault()});
 function hitOverlay(it,p){
  const w=Math.max(1,canvas.width),h=Math.max(1,canvas.height);
