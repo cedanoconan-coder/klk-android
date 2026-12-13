@@ -21,7 +21,10 @@ public class KlkIncomingCallPlugin extends Plugin {
         String uid=call.getString("uid","");
         if(uid.isEmpty() || uid.length()>128){call.reject("Sesión inválida");return;}
         Context c=getContext();
-        c.getSharedPreferences("klk_incoming_call",0).edit().putString("uid",uid).commit();
+        synchronized(KlkIncomingCallService.class){
+            if(!uid.equals(c.getSharedPreferences("klk_incoming_call",0).getString("uid","")))KlkIncomingCallService.clearAvatars(c);
+            c.getSharedPreferences("klk_incoming_call",0).edit().putString("uid",uid).commit();
+        }
         KlkIncomingCallService.channel(c);
         FirebaseMessaging.getInstance().getToken().addOnSuccessListener(token->{
             if(!uid.equals(c.getSharedPreferences("klk_incoming_call",0).getString("uid",""))){call.reject("Sesión modificada");return;}
@@ -30,8 +33,15 @@ public class KlkIncomingCallPlugin extends Plugin {
     }
     @PluginMethod public void clear(PluginCall call){
         Context c=getContext();
-        c.getSharedPreferences("klk_incoming_call",0).edit().remove("uid").commit();
+        synchronized(KlkIncomingCallService.class){
+            c.getSharedPreferences("klk_incoming_call",0).edit().remove("uid").commit();
+            KlkIncomingCallService.clearAvatars(c);
+        }
         KlkIncomingCallService.cancelAll(c);call.resolve();
+    }
+    @PluginMethod public void cacheAvatar(PluginCall call){
+        if(KlkIncomingCallService.cacheAvatar(getContext(),call.getString("owner",""),call.getString("path",""),call.getString("image","")))call.resolve();
+        else call.reject("Miniatura no disponible");
     }
     @PluginMethod public void dismiss(PluginCall call){
         String id=call.getString("callId","");

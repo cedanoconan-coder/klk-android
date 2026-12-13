@@ -4033,6 +4033,22 @@ function klkClearAvatarCache(){
  for(const entry of klkAvatarBytes.values())URL.revokeObjectURL(entry.url);
  klkAvatarBytes.clear();klkAvatarPending.clear();klkAvatarCacheBytes=0;
 }
+// Use only already authorized profile pixels; no extra storage requests for incoming-call thumbnails.
+async function klkCacheNativeCallAvatar(owner,path,blob){
+ const bridge=klkNativeCallBridge();
+ if(!bridge?.cacheAvatar||auth?.currentUser?.uid!==owner)return;
+ let bitmap;
+ try{
+  bitmap=await createImageBitmap(blob);
+  if(auth?.currentUser?.uid!==owner)return;
+  const canvas=document.createElement("canvas");canvas.width=96;canvas.height=96;
+  const ctx=canvas.getContext("2d");if(!ctx)return;
+  const side=Math.min(bitmap.width,bitmap.height);
+  ctx.drawImage(bitmap,(bitmap.width-side)/2,(bitmap.height-side)/2,side,side,0,0,96,96);
+  const image=canvas.toDataURL("image/jpeg",.72).split(",")[1];
+  if(image&&auth?.currentUser?.uid===owner)await bridge.cacheAvatar({owner,path,image});
+ }catch{}finally{bitmap?.close();}
+}
 async function klkGetProfileImage(path,force=false){
  const uid=auth?.currentUser?.uid;
  if(!uid||typeof path!=="string"||!path.startsWith("avatars/"))return getMediaUrl(path,null,null,force);
@@ -4049,6 +4065,7 @@ async function klkGetProfileImage(path,force=false){
    if(!response.ok||!response.headers.get("content-type")?.startsWith("image/"))return signed;
    const blob=await response.blob();
    if(!blob.size||blob.size>5*1024*1024||auth?.currentUser?.uid!==uid)return auth?.currentUser?.uid===uid?signed:"";
+   void klkCacheNativeCallAvatar(uid,path,blob);
    const storageKey=key;
    const previous=klkAvatarBytes.get(storageKey);
    if(previous&&!force){klkCountQuotaActivity("avatarHits",1);return previous.url;}
