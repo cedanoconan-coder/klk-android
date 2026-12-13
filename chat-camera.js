@@ -190,13 +190,13 @@
   try{
    let tracks=source.getTracks();
    if(!source.getAudioTracks().length){
-    mic=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:false});
+    mic=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,sampleRate:{ideal:48000}},video:false});
     if(overlay!==session||stream!==source||recordPending!==request||attempt?.released){mic.getTracks().forEach(t=>t.stop());return;}
     tracks=[...source.getVideoTracks(),...mic.getAudioTracks()];
    }
    if(overlay!==session||stream!==source||recordPending!==request||attempt?.released){mic?.getTracks().forEach(t=>t.stop());return;}
    const mime=["video/mp4;codecs=avc1.42E01E,mp4a.40.2","video/mp4","video/webm;codecs=vp8,opus","video/webm;codecs=vp9,opus","video/webm"].find(x=>MediaRecorder.isTypeSupported(x));
-   const opts={videoBitsPerSecond:1500000,audioBitsPerSecond:96000};if(mime)opts.mimeType=mime;
+   const opts={videoBitsPerSecond:1500000,audioBitsPerSecond:128000};if(mime)opts.mimeType=mime;
    current=new MediaRecorder(new MediaStream(tracks),opts);recorder=current;recordAudioStream=mic;
    const parts=[];let bytes=0,failed=false,started=0;
    current.ondataavailable=e=>{if(e.data?.size){parts.push(e.data);bytes+=e.data.size;if(bytes>=18*1024*1024&&current.state==="recording")current.stop();}};
