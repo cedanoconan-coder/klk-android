@@ -1,0 +1,32 @@
+name: Openverse music connection
+on:
+  pull_request:
+    paths:
+      - 'status-music-picker.js'
+      - '.github/workflows/openverse-music-check.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  live-search:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check public music search and CORS
+        run: |
+          curl --fail --silent --show-error --max-time 30 --retry 1 --retry-delay 2 \
+            -H 'Origin: https://cedanoconan-coder.github.io' \
+            -D headers.txt -o response.json \
+            'https://api.openverse.org/v1/audio/?q=piano&category=music&license=by%2Ccc0&page_size=20'
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          data=json.loads(Path('response.json').read_text())
+          assert isinstance(data.get('results'), list), 'No audio results array'
+          assert data['results'], 'No matches for piano'
+          assert all(r.get('license') in ('by','cc0') for r in data['results']), 'Unexpected license'
+          assert all(r.get('category') == 'music' for r in data['results']), 'Unexpected category'
+          headers=Path('headers.txt').read_text().lower()
+          assert 'access-control-allow-origin: *' in headers or 'access-control-allow-origin: https://cedanoconan-coder.github.io' in headers, 'CORS header missing'
+          print('Public search succeeded; records:',len(data['results']))
+          PY
