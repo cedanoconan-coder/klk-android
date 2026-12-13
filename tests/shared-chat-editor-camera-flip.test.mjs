@@ -32,3 +32,28 @@ test('captions use encrypted attachment payload and safe DOM text, not public fi
  assert.match(html,/caption\.textContent=data\.caption/);
  assert.match(sw,/klk-shell-immersive-camera-v2/);
 });
+
+test('status camera opens target lens before enumerating and does not await mic',()=>{
+ const start=status.slice(status.indexOf('async function start(){'),status.indexOf('function resetFaceTracker()'));
+ assert.match(start,/const attempts=\[\{facingMode:\{exact:desired\}\},null\]/);
+ assert.ok(start.indexOf('if(!constraint)')<start.indexOf('enumerateDevices()'));
+ assert.match(start,/attachCameraAudio\(source\)/);
+ assert.match(start,/ensureCameraAudio\(\);/);
+ assert.doesNotMatch(start,/await ensureCameraAudio|audio:\{echoCancellation/);
+});
+test('status lens flip reuses audio and closes late microphone requests',async()=>{
+ const source=status.slice(status.indexOf('let cameraAudio=null'),status.indexOf('function cameraDeadline'));
+ let stopped=0,requested=0,resolveMic;
+ const track={readyState:'live',stop(){stopped++;this.readyState='ended'}};
+ const late={getAudioTracks:()=>[track],getTracks:()=>[track]};
+ const media={getUserMedia(){requested++;return new Promise(resolve=>{resolveMic=resolve})}};
+ const run=new Function('navigator','cameraDeadline', 'let stream=null,closed=false;'+source+';return {ensureCameraAudio,releaseCameraAudio,attachCameraAudio,setStream(v){stream=v},getAudio:()=>cameraAudio};')({mediaDevices:media},p=>p);
+ const tracks=[], first={getAudioTracks:()=>tracks,addTrack:t=>tracks.push(t)};
+ run.setStream(first);run.ensureCameraAudio();run.ensureCameraAudio();
+ assert.equal(requested,1);resolveMic(late);await new Promise(resolve=>setTimeout(resolve,0));
+ assert.deepEqual(tracks,[track]);
+ const secondTracks=[],second={getAudioTracks:()=>secondTracks,addTrack:t=>secondTracks.push(t)};
+ run.setStream(second);run.attachCameraAudio(second);run.ensureCameraAudio();assert.deepEqual(secondTracks,[track]);assert.equal(requested,1);
+ run.releaseCameraAudio();assert.equal(stopped,1);run.ensureCameraAudio();run.releaseCameraAudio();resolveMic(late);await new Promise(resolve=>setTimeout(resolve,0));assert.equal(stopped,2);assert.equal(run.getAudio(),null);
+ assert.match(status,/keepAudio&&track===cameraAudio\)stream\.removeTrack\(track\)/);
+});
