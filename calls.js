@@ -944,11 +944,11 @@
  function listenIncoming(uid){
   if(incomingUnsub)incomingUnsub();
   incomingUnsub=window.db.collection("calls").where("calleeUid","==",uid).onSnapshot(snapshot=>{
-   const doc=snapshot.docs.find(d=>d.data().status==="ringing"&&!callRef&&!incomingCall&&!window.klkGroupCallActive);
+   const doc=snapshot.docs.find(d=>{const data=d.data(),created=data.createdAt?.toMillis?.();return data.status==="ringing"&&created&&Date.now()-created<45000&&!callRef&&!incomingCall&&!window.klkGroupCallActive;});
    if(!doc)return;
    const data=doc.data();
    const created=data.createdAt?.toMillis?.();if(!created||Date.now()-created>=45000)return;
-   window.Capacitor?.Plugins?.KlkIncomingCall?.dismiss({callId:doc.id}).catch(()=>{});
+   if(!document.hidden)window.Capacitor?.Plugins?.KlkIncomingCall?.dismiss({callId:doc.id}).catch(()=>{});
    incomingCall={ref:doc.ref,data};
    incomingDocUnsub=doc.ref.onSnapshot(s=>{if(!s.exists||s.data().status!=="ringing"){if(incomingCall&&incomingCall.ref.id===doc.id){incomingCall=null;cleanup();}}},error=>{console.warn("No se pudo seguir la llamada entrante:",error);if(error.code==="permission-denied")cleanup();});
    ringTimeout=window.setTimeout(async()=>{if(incomingCall&&incomingCall.ref.id===doc.id&&!callRef){try{await doc.ref.update({status:"ended",updatedAt:firebase.firestore.FieldValue.serverTimestamp()});}catch(error){console.warn("No se pudo cerrar la llamada sin respuesta:",error);}incomingCall=null;cleanup();}},45000);
