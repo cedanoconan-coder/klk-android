@@ -6217,8 +6217,9 @@ window.addEventListener("online",()=>{
     klkStoryWarm=media;
     const ready=()=>{if(epoch===klkStoryWarmEpoch&&klkStoryGesture)klkPaintStoryDrag(klkStoryGesture);};
     media.addEventListener(item.type==="video"?"loadeddata":"load",ready,{once:true});
+    if(item.type==="video"){media.addEventListener("canplay",ready,{once:true});media.addEventListener("seeked",ready);}
     media.addEventListener("error",()=>{if(epoch===klkStoryWarmEpoch)klkClearStoryWarm();},{once:true});
-    if(item.type==="video"){media.preload="auto";media.muted=true;media.playsInline=true;}
+    if(item.type==="video"){media.preload="auto";media.muted=true;media.playsInline=true;media.controls=false;}
     media.src=url;
     if(item.type==="video")media.load();else if(media.decode)void media.decode().catch(()=>{});
    }catch(_){if(epoch===klkStoryWarmEpoch)klkStoryWarmKey="";}
@@ -6533,6 +6534,16 @@ function klkConfirmDeleteStatus(){
   }
   return -1;
  }
+ function klkStoryVideoFrame(video){
+  // A paused native WebView video can show its platform play artwork even
+  // without controls. The cube face must contain decoded pixels, not a player.
+  if(!video||video.readyState<2||video.seeking||!video.videoWidth||!video.videoHeight)return null;
+  const canvas=document.createElement("canvas"),scale=Math.min(1,1280/Math.max(video.videoWidth,video.videoHeight));
+  canvas.width=Math.max(1,Math.round(video.videoWidth*scale));canvas.height=Math.max(1,Math.round(video.videoHeight*scale));
+  try{const ctx=canvas.getContext("2d");if(!ctx)return null;ctx.drawImage(video,0,0,canvas.width,canvas.height);}catch(_){return null;}
+  canvas.style.cssText="position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none";
+  return canvas;
+ }
  function klkPaintStoryDrag(g){
   const viewer=$("statusViewer"),owner=window.auth?.currentUser?.uid;
   if(!g||g!==klkStoryGesture||g.epoch!==klkViewerEpoch||!owner||owner!==g.owner||!viewer.classList.contains("visible")||klkCubeReduced()||!g.angle){klkDropStoryDrag(g);return;}
@@ -6548,7 +6559,9 @@ function klkConfirmDeleteStatus(){
      if(klkStoryWarmKey!==key)klkWarmNextStory(item);
      if(klkStoryWarmKey!==key||!klkStoryWarm)return;
      media=klkStoryWarm;
-     if(media.tagName==="VIDEO"?media.readyState<2:!media.complete||!media.naturalWidth)return;
+     if(media.tagName==="VIDEO"){
+      media=klkStoryVideoFrame(media);if(!media)return;
+     }else if(!media.complete||!media.naturalWidth)return;
     }
    }
    const preview=document.createElement("div");preview.className="klkCubeFace klkStoryDragPreview";
@@ -6567,7 +6580,7 @@ function klkConfirmDeleteStatus(){
    if(item.klkAvatarUrl){const image=document.createElement("img");image.alt="";image.src=item.klkAvatarUrl;image.onerror=()=>{avatar.textContent=name.slice(0,1).toUpperCase();};avatar.replaceChildren(image);}
    const identity=document.createElement("div");identity.className="klkStoryIdentity";const heading=document.createElement("strong");heading.textContent=name;const stamp=document.createElement("small");stamp.textContent=age(item.createdAt);identity.append(heading,stamp);header.append(avatar,identity);meta.append(brand,progress,header);
    const stage=document.createElement("div");stage.className="klkStoryStage";
-   if(media){if(media.tagName==="VIDEO"){media.pause();media.muted=true;}stage.append(media);}
+   if(media){stage.append(media);}
    else{const p=document.createElement("p");p.className="statusViewerText";p.textContent=item.text||"Estado";stage.append(p);}
    const footer=document.createElement("div");footer.className="klkStoryActions";
    if(item.uid!==owner){const reply=document.createElement("span");reply.textContent="Responder en privado";reply.style.cssText="flex:1;padding:10px 14px;background:#fff1;border-radius:24px;color:#fff";footer.append(reply);}
