@@ -279,7 +279,7 @@
         if (statusDraft !== draft || dialog.hidden) return;
         if (!file) file = new File([await blob()], "klk-tarjeta-biblica.png", {type: "image/png"});
         if (statusDraft !== draft || dialog.hidden) return;
-        const transfer = new DataTransfer(); transfer.items.add(file); input.files = transfer.files; caption.value = draft.ref; window.klkStatusEditedFiles = [];
+        const transfer = new DataTransfer(); transfer.items.add(file); input.files = transfer.files; if (window.klkPreparedStatusImages?.has(file) && input.files[0]) window.klkPreparedStatusImages.add(input.files[0]); caption.value = draft.ref; window.klkStatusEditedFiles = [];
         dialog.hidden = true; statusDraft = null; closeReader();
         if (window.klkNavigateTab) window.klkNavigateTab("updates");
         // The media change listener opens the composer without focusing text.
