@@ -2385,16 +2385,31 @@ function klkInstallLatestTracking(){
  window.visualViewport?.addEventListener("resize",klkScheduleLatest);window.addEventListener("resize",klkScheduleLatest);
 }
 klkInstallLatestTracking();
+function klkCollectRoomView(pane,records,id,uid,validMedia){
+ const nodes=[],safeRecords=new Map();
+ for(const node of pane.children){
+  const messageId=node.dataset?.messageId,record=messageId&&records.get(messageId),data=record?.data;
+  if(!node.classList.contains("msg")||node.hidden||node.dataset.klkMediaFailed||node.querySelector(".klkOnceBubble")||!data||record.conversationId!==id||data.expiresAt||data.deletedFor?.includes(uid)||String(data.attachmentStoragePath||data.storagePath||"").startsWith("once/")||data.viewOnceOpenedAt||(data.localMediaUrl&&!validMedia.has(data.localMediaUrl)))continue;
+  nodes.push(node);safeRecords.set(messageId,record);
+ }
+ return {nodes,records:safeRecords};
+}
 function klkRememberRoomView(){
  const uid=auth?.currentUser?.uid,id=activeConversationId,pane=document.getElementById("messages"),records=window.klkMessageRecords;
- if(!uid||!id||(activeConversationPeerUid&&klkIsPrivateChat(activeConversationPeerUid))||renderedMessagesConversationId!==id||!pane||!records?.size||pane.querySelector(".msg:not([data-message-id]),.klkOnceBubble")||[...records.values()].some(r=>r.conversationId!==id||r.data?.expiresAt))return;
- klkRoomViews.delete(id);klkRoomViews.set(id,{uid,at:Date.now(),nodes:[...pane.childNodes],records:new Map(records),scrollTop:pane.scrollTop,pinned:klkLatestPinned||klkNearLatest(pane)});
+ if(!uid||!id||(activeConversationPeerUid&&klkIsPrivateChat(activeConversationPeerUid))||renderedMessagesConversationId!==id||!pane||!records?.size)return;
+ // Keep ordinary messages even if a one-view, expiring or still-loading
+ // message shares the room. Never retain those special messages themselves.
+ const view=klkCollectRoomView(pane,records,id,uid,klkEncryptedMediaObjectUrls);
+ klkRoomViews.delete(id);if(!view.records.size)return;
+ klkRoomViews.set(id,{uid,at:Date.now(),...view,scrollTop:pane.scrollTop,pinned:klkLatestPinned||klkNearLatest(pane)});
  while(klkRoomViews.size>KLK_ROOM_VIEW_LIMIT)klkRoomViews.delete(klkRoomViews.keys().next().value);
 }
 function klkRestoreRoomView(id){
  const v=klkRoomViews.get(id);klkRoomViews.delete(id);
- if(!v||v.uid!==auth?.currentUser?.uid||Date.now()-v.at>KLK_ROOM_VIEW_TTL||[...v.records.values()].some(r=>r.data?.localMediaUrl&&!klkEncryptedMediaObjectUrls.has(r.data.localMediaUrl)))return false;
- const pane=document.getElementById("messages");pane.replaceChildren(...v.nodes);window.klkMessageRecords=v.records;renderedMessagesConversationId=id;klkSyncMessageDates();if(v.pinned!==false){klkKeepLatest(true);klkScheduleLatest();}else{klkUnpinLatest();pane.scrollTop=Math.max(0,v.scrollTop||0);}return true;
+ if(!v||v.uid!==auth?.currentUser?.uid||Date.now()-v.at>KLK_ROOM_VIEW_TTL||(activeConversationPeerUid&&klkIsPrivateChat(activeConversationPeerUid)))return false;
+ const view=klkCollectRoomView({children:v.nodes},v.records,id,v.uid,klkEncryptedMediaObjectUrls);
+ if(!view.records.size)return false;
+ const pane=document.getElementById("messages");pane.replaceChildren(...view.nodes);window.klkMessageRecords=view.records;renderedMessagesConversationId=id;klkSyncMessageDates();if(v.pinned!==false){klkKeepLatest(true);klkScheduleLatest();}else{klkUnpinLatest();pane.scrollTop=Math.max(0,v.scrollTop||0);}return true;
 }
 let klkActivityUnsubscribe=null,klkActivityTimeout=null,klkLastActivitySent=0,klkPresenceInterval=null,klkPeerActivityState=null,klkPresenceError=false;setInterval(()=>{if(activeConversationId&&document.visibilityState==="visible"&&document.getElementById("chat")?.classList.contains("room-open"))klkRenderPeerPresence()},10000);
 async function klkPublishActivity(kind){
@@ -4509,6 +4524,14 @@ function klkMessageContentFingerprint(data){
  const {readBy,createdAt,...content}=data;
  return JSON.stringify(content);
 }
+function klkPrioritizeRoomText(docs){
+ const text=[],media=[];
+ for(const doc of docs){
+  const data=doc.data(),attachment=!!(data.attachmentStoragePath||data.storagePath||data.mediaUrl)||["image","audio","file","video"].includes(data.type);
+  (attachment?media:text).push(doc);
+ }
+ return text.concat(media);
+}
 function klkCreateRoomMessageSlot(id,mine){
  const slot=document.createElement("div");
  slot.dataset.klkLoadingMessage=id;slot.className="msg"+(mine?" mine":"");
@@ -4644,7 +4667,10 @@ function loadMessages(retryAttempt=0) {
   if(activeConversationId!==conversationId||renderGeneration!==messagesRenderGeneration)return;
   let pendingEncryptedCount=0;
   const decryptFailureNotices=new Set();
-  const orderedDocs=visibleDocs.filter(d=>!reusedIds.has(d.id)).reverse();
+  const pendingDocs=visibleDocs.filter(d=>!reusedIds.has(d.id)).reverse();
+  // Slots maintain chronological order; finish text before potentially slow
+  // attachment downloads so a video or voice note cannot block all text.
+  const orderedDocs=klkPrioritizeRoomText(pendingDocs);
   for (const doc of orderedDocs) {
    if (activeConversationId !== conversationId || renderGeneration !== messagesRenderGeneration) return;
    const renderedMessages=document.createDocumentFragment(),slot=slots.get(doc.id);
