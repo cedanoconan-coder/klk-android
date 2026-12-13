@@ -126,3 +126,18 @@ test("all native videos receive a neutral poster without replacing authored thum
  assert.ok(html.includes("canvas=klkStoryVideoFrame(media);if(!canvas)return null;"));
  assert.ok(html.includes('video::-webkit-media-controls-overlay-play-button'));
 });
+
+test("photo policy hides pending and failed native artwork, then reveals real images",()=>{
+ const start=html.indexOf('<script id="klk-photo-display-policy">'),end=html.indexOf("</script>",start);
+ assert.ok(start>=0&&end>start);
+ const callbacks={},doc={documentElement:{},querySelectorAll:()=>[],addEventListener:(event,cb)=>callbacks[event]=cb};
+ let observer;
+ class MutationObserver{constructor(fn){observer=fn}observe(){}}
+ vm.runInNewContext(html.slice(html.indexOf(">",start)+1,end),{document:doc,MutationObserver});
+ const img={tagName:"IMG",nodeType:1,dataset:{},complete:false,naturalWidth:0,getAttribute:name=>name==="src"?"photo.jpg":null,querySelectorAll:()=>[]};
+ observer([{type:"childList",addedNodes:[img]}]);assert.equal(img.dataset.klkPhotoState,"pending");
+ img.complete=true;callbacks.error({target:img});assert.equal(img.dataset.klkPhotoState,"error");
+ img.complete=false;observer([{type:"attributes",target:img}]);assert.equal(img.dataset.klkPhotoState,"pending");
+ img.complete=true;img.naturalWidth=800;callbacks.load({target:img});assert.equal(img.dataset.klkPhotoState,"ready");
+ assert.ok(html.includes('img[data-klk-photo-state="pending"],img[data-klk-photo-state="error"]{opacity:0!important}'));
+});
