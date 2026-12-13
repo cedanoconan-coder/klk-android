@@ -141,3 +141,19 @@ test("photo policy hides pending and failed native artwork, then reveals real im
  img.complete=true;img.naturalWidth=800;callbacks.load({target:img});assert.equal(img.dataset.klkPhotoState,"ready");
  assert.ok(html.includes('img[data-klk-photo-state="pending"],img[data-klk-photo-state="error"]{opacity:0!important}'));
 });
+
+test("video editor validates a real trim range and preserves original files without edits",()=>{
+ const start=html.indexOf('<script id="klk-status-video-export">'),end=html.indexOf("</script>",start);
+ assert.ok(start>=0&&end>start);
+ const window={};
+ vm.runInNewContext(html.slice(html.indexOf(">",start)+1,end),{window});
+ const plan=window.klkStatusVideoEditPlan;
+ assert.equal(plan(90,10,35).start,10);assert.equal(plan(90,10,35).end,35);
+ for(const args of [[90,0,61],[10,0,11],[10,5,5],[10,-1,5],[Infinity,0,5]])assert.throws(()=>plan(...args));
+ assert.ok(html.includes("source.connect(destination);destination.stream.getAudioTracks().forEach(track=>stream.addTrack(track))"));
+ assert.ok(html.includes("if(changed){done.title='Preparando video editado';file=await window.klkExportStatusVideo(it,paint)}"));
+ assert.ok(html.includes("if(editor.dataset.media==='video')return;"));
+ const camera=readFileSync(new URL("../status-camera-effects.js",import.meta.url),"utf8");
+ assert.ok(camera.includes("inputText.value=caption;attach(file);};"));
+ assert.ok(!camera.includes("attach(file);document.getElementById('publishStatus')?.click();"));
+});
