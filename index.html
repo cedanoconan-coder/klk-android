@@ -6227,7 +6227,7 @@ window.addEventListener("online",()=>{
  let klkViewerIndex=0,klkViewerStarted=0,klkViewerRemaining=5000,klkViewerTotal=5000,klkViewerPaused=false,klkVideoWaiting=false,klkViewerEpoch=0,klkViewerFrame=0;
  function klkDrawProgress(){const segment=$("statusViewerMeta").querySelector(".klkStatusProgress .active");if(segment){const elapsed=klkViewerStarted?performance.now()-klkViewerStarted:0;const ratio=Math.max(0,Math.min(1,1-(klkViewerRemaining-elapsed)/Math.max(1,klkViewerTotal)));segment.style.setProperty("--klk-status-progress",String(ratio));}}
  function klkStopAdvance(){if(window.__klkStatusAdvanceTimer)clearTimeout(window.__klkStatusAdvanceTimer);window.__klkStatusAdvanceTimer=null;cancelAnimationFrame(klkViewerFrame);klkViewerFrame=0;if(klkViewerStarted){klkViewerRemaining=Math.max(0,klkViewerRemaining-(performance.now()-klkViewerStarted));klkViewerStarted=0;}klkDrawProgress();}
- function klkScheduleAdvance(){if(klkViewerStarted)return;klkDrawProgress();if(klkViewerPaused||klkVideoWaiting||!$("statusViewer").classList.contains("visible"))return;klkViewerStarted=performance.now();const epoch=klkViewerEpoch;const frame=()=>{if(epoch!==klkViewerEpoch||!klkViewerStarted)return;klkDrawProgress();klkViewerFrame=requestAnimationFrame(frame)};klkViewerFrame=requestAnimationFrame(frame);window.__klkStatusAdvanceTimer=setTimeout(()=>{if(epoch!==klkViewerEpoch)return;klkStopAdvance();if(klkViewerIndex<currentStatuses.length-1)renderViewerAt(klkViewerIndex+1,1);else $("closeStatusViewer").click();},klkViewerRemaining);}
+ function klkScheduleAdvance(){if(klkViewerStarted)return;klkDrawProgress();if(klkViewerPaused||klkVideoWaiting||!$("statusViewer").classList.contains("visible"))return;klkViewerStarted=performance.now();const epoch=klkViewerEpoch;const frame=()=>{if(epoch!==klkViewerEpoch||!klkViewerStarted)return;klkDrawProgress();klkViewerFrame=requestAnimationFrame(frame)};klkViewerFrame=requestAnimationFrame(frame);window.__klkStatusAdvanceTimer=setTimeout(()=>{if(epoch!==klkViewerEpoch)return;klkStopAdvance();klkNextStory();},klkViewerRemaining);}
  function klkPauseViewer(){if(!$("statusViewer").classList.contains("visible")||klkViewerPaused)return;klkStopAdvance();klkViewerPaused=true;}
  function klkResumeViewer(){if(!klkViewerPaused)return;klkViewerPaused=false;klkScheduleAdvance();}
  async function renderViewerAt(index,direction=0){
@@ -6323,7 +6323,7 @@ window.addEventListener("online",()=>{
    video.addEventListener("pause",()=>{if(!active())return;stopVideoMusic?.();if(video.ended)return;klkVideoWaiting=true;klkStopAdvance();});
    video.addEventListener("seeking",()=>{if(!active())return;klkVideoWaiting=true;klkStopAdvance();stopVideoMusic?.();});
    video.addEventListener("seeked",()=>{if(!active())return;klkViewerRemaining=Math.max(0,klkViewerTotal-video.currentTime*1000);klkDrawProgress();if(!video.paused&&video.readyState>=3){klkVideoWaiting=false;klkScheduleAdvance();syncVideoMusic?.(true);}});
-   video.addEventListener("ended",()=>{if(!active())return;stopVideoMusic?.();if(klkViewerPaused)return;if(klkViewerIndex<currentStatuses.length-1)renderViewerAt(klkViewerIndex+1,1);else $("closeStatusViewer").click();});
+   video.addEventListener("ended",()=>{if(!active())return;stopVideoMusic?.();if(klkViewerPaused)return;klkNextStory();});
    retry.onclick=()=>{attempts=0;if(video.readyState>=2&&!video.error){feedback.hidden=true;retry.hidden=true;video.play().catch(failed);}else void load(true);};
    void load();
   }else if(item.type==="image"&&(item.storagePath||item.url)){
