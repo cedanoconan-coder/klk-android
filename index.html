@@ -1821,10 +1821,10 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
   <div id="klkEncryptedPendingList"></div>
   <button type="button" id="klkEncryptedPendingRetry">Reintentar pendientes</button>
  </details>
+ <button id="stickersToggle" class="stickersToggle" type="button" aria-label="Abrir emojis y stickers" aria-expanded="false" title="Emojis y stickers">😊</button>
  <div class="messageInputShell">
- <button id="stickersToggle" class="stickersToggle" type="button" aria-label="Abrir emojis y stickers" aria-expanded="false" title="Emojis y stickers"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M8 14c2 3 6 3 8 0"/><path d="M9 9h.01M15 9h.01" stroke-width="2.8"/></svg></button>
-  <input id="message" maxlength="2000" placeholder="Mensaje" autocomplete="off" aria-label="Escribe un mensaje">
-  <button id="pickPhoto" class="iconBtn" type="button" aria-label="Abrir opciones para adjuntar" aria-expanded="false" title="Adjuntar"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m9 13 6-6a3 3 0 0 1 4 4l-8 8a5 5 0 0 1-7-7l9-9"/></svg></button>
+  <textarea id="message" rows="1" wrap="soft" maxlength="2000" placeholder="Mensaje" autocomplete="off" enterkeyhint="enter" aria-label="Escribe un mensaje"></textarea>
+  <button id="pickPhoto" class="iconBtn" type="button" aria-label="Abrir opciones para adjuntar" aria-expanded="false" title="Adjuntar">📎</button>
   <button id="takePhoto" type="button" aria-label="Abrir cámara para tomar una foto o grabar un video" title="Cámara">
    <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 7.5h3l1.7-2.3h6.6L17 7.5h3a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 20 19.5H4A1.5 1.5 0 0 1 2.5 18V9A1.5 1.5 0 0 1 4 7.5Z"/><circle cx="12" cy="13.2" r="3.4"/></svg>
   </button>
@@ -5047,15 +5047,44 @@ $("shareLocation").addEventListener("click",async()=>{
  finally{button.disabled=false;}
 });
 function choiceErrorText(error){return error?.code==="permission-denied"?"No se pudo autorizar el envío. Actualiza KLK y vuelve a probar.":error?.message||"No se pudo enviar la ubicación.";}
+function klkResizeComposer(){
+ const field=$("message");
+ if(!field||!field.clientWidth)return;
+ const messages=$("messages");
+ const wasAtBottom=messages&&messages.scrollHeight-messages.scrollTop-messages.clientHeight<=24;
+ const previousScroll=field.scrollTop;
+ field.style.setProperty("height","auto","important");
+ const metrics=getComputedStyle(field);
+ const border=(parseFloat(metrics.borderTopWidth)||0)+(parseFloat(metrics.borderBottomWidth)||0);
+ const min=parseFloat(metrics.minHeight)||40;
+ const max=parseFloat(metrics.maxHeight)||136;
+ const height=Math.max(min,Math.min(max,Math.ceil(field.scrollHeight+border)));
+ field.style.setProperty("height",height+"px","important");
+ field.style.overflowY=field.scrollHeight>field.clientHeight+1?"auto":"hidden";
+ field.scrollTop=previousScroll;
+ if(wasAtBottom)messages.scrollTop=messages.scrollHeight;
+}
 function syncComposerMode(){
+ klkResizeComposer();
  const hasText=$("message").value.trim().length>0;
- $("message").closest(".composer")?.classList.toggle("klk-composer-has-text",hasText);
  ["pickPhoto","takePhoto","recordAudio"].forEach(id=>{const control=$(id);if(control)control.disabled=hasText||sending;});
  $("send").disabled=!hasText||klkTextSending;
  $("send").setAttribute("aria-disabled",String(!hasText||klkTextSending));
  klkRefreshVoiceRetry();
 }
 $("message").addEventListener("input",syncComposerMode);
+$("message").addEventListener("focus",klkResizeComposer);
+window.addEventListener("resize",klkResizeComposer,{passive:true});
+window.visualViewport?.addEventListener("resize",klkResizeComposer,{passive:true});
+if(typeof ResizeObserver==="function"){
+ let klkComposerWidth=0;
+ const klkComposerObserver=new ResizeObserver(()=>{
+  const width=$("message").clientWidth;
+  if(width&&width!==klkComposerWidth){klkComposerWidth=width;klkResizeComposer();}
+  else if(!width)klkComposerWidth=0;
+ });
+ klkComposerObserver.observe($("message").closest(".messageInputShell"));
+}
 $("message").addEventListener("input",()=>{
  if(!activeConversationId)return;
  if(klkActivityTimeout)clearTimeout(klkActivityTimeout);
@@ -5299,7 +5328,7 @@ $("roomWallpaperPanel").addEventListener("click",async event=>{
 auth?.onAuthStateChanged(()=>{++klkWallpaperEpoch;klkWallpaperClearPreview();klkWallpaperPaint("default");$("roomWallpaperPanel").hidden=true;});
 
 $("message").addEventListener("keydown",event=>{
- if(event.key==="Enter"&&!event.shiftKey){
+ if(event.key==="Enter"&&(event.ctrlKey||event.metaKey)&&!event.isComposing){
   event.preventDefault();
   if(!$("send").disabled)$("send").click();
  }
@@ -9546,19 +9575,6 @@ html body #chat.room-open .chatTop #who,html body #chat.room-open .chatTop #klkP
 html body #chat.room-open .chatTop :is(#roomWallpaperToggle,#roomCallMenu,#backToChats){display:grid!important;place-items:center;flex-shrink:0;width:44px!important;min-width:44px!important;height:44px!important;min-height:44px!important;padding:0!important;margin:0!important;background:transparent!important;box-shadow:none!important;color:#6932a3!important}
 html body #chat.room-open .chatTop :is(#roomWallpaperToggle,#roomCallMenu,#backToChats) svg{width:23px!important;height:23px!important;display:block}
 html body #chat.room-open .chatTop .roomActions{gap:0!important}
-html body #chat.room-open .composer{--klk-control:46px;--klk-inline-control:40px;background:#f5f0fa!important;border-top:1px solid #e7ddec!important;gap:5px!important;min-height:0!important;padding-top:5px!important;padding-left:max(5px,env(safe-area-inset-left,0px))!important;padding-right:max(5px,env(safe-area-inset-right,0px))!important}
-html body #chat.room-open .composer .messageInputShell{background:#fff!important;border:1px solid #e6ddec!important;border-radius:28px!important;gap:0!important;padding:0 2px!important;min-height:48px!important}
-html body #chat.room-open .composer .messageInputShell #message{height:46px!important;min-height:46px!important;padding-inline:5px!important;font-size:16px!important;color:#24212a!important}
-html body #chat.room-open .composer .messageInputShell :is(#stickersToggle,#pickPhoto,#takePhoto){display:grid!important;place-items:center;flex:0 0 var(--klk-inline-control)!important;width:var(--klk-inline-control)!important;min-width:var(--klk-inline-control)!important;height:44px!important;min-height:44px!important;margin:0!important;padding:0!important;background:transparent!important;color:#705b80!important;box-shadow:none!important;border:0!important}
-html body #chat.room-open .composer .messageInputShell :is(#stickersToggle,#pickPhoto,#takePhoto) svg{display:block!important;width:23px!important;height:23px!important;stroke:currentColor!important;fill:none!important}
-html body #chat.room-open .composer :is(#send,#recordAudio){display:grid!important;place-items:center;width:46px!important;min-width:46px!important;height:46px!important;min-height:46px!important;flex:0 0 46px!important;background:#7633b8!important;color:white!important;box-shadow:none!important;border:0!important;border-radius:50%!important;margin:0!important;padding:0!important}
-html body #chat.room-open .composer #recordAudio:not(.recording){font-size:0!important}
-html body #chat.room-open .composer #recordAudio:not(.recording)::before{content:"";width:25px;height:25px;background:currentColor;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round'%3E%3Crect x='9' y='2' width='6' height='13' rx='3'/%3E%3Cpath d='M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8'/%3E%3C/svg%3E") center/contain no-repeat}
-html body #chat.room-open .composer #recordAudio.recording{background:#d93025!important}
-html body #chat.room-open .composer:not(.klk-composer-has-text) #send,
-html body #chat.room-open .composer.klk-composer-has-text:not(:has(#voiceTimer:not([hidden]))) #recordAudio{display:none!important}
-html body #chat.room-open .composer.klk-composer-has-text .messageInputShell :is(#pickPhoto,#takePhoto){display:none!important}
-html body #chat.room-open .composer:has(#voiceTimer:not([hidden])) #send{display:none!important}
 html body #chat.room-open #messages>.msg{margin-block:2px!important}
 html body #chat.room-open #messages>.msg .messageMeta{font-size:11px!important;line-height:1.25!important;min-height:12px!important;color:#46525d!important}
 html body #chat.room-open #messages>.msg:is(.photoMessage,.stickerMedia,.klkCleanVideoMessage,:has(.stickerMessage),:has(.klkOriginalMessage),:has(.klkAnimatedSticker))>.messageMeta{width:max-content!important;max-width:100%!important;align-self:flex-end!important;margin:2px 0 0 auto!important;padding:2px 5px!important;border-radius:8px!important;background:#ffffffed!important;color:#374151!important;box-shadow:0 1px 3px #0002!important}
@@ -9566,8 +9582,25 @@ html body #chat.room-open #messages>.msg:is(.photoMessage,.stickerMedia,.klkClea
 #roomWallpaperPanel .klkWallpaperIntensity{display:flex;flex-direction:column;gap:4px;margin:6px 0 12px;padding:8px 10px;border-radius:12px;background:#f3eafb;color:#55357b;font-size:13px}
 #roomWallpaperPanel .klkWallpaperIntensity span{display:flex;justify-content:space-between;gap:8px}
 #roomWallpaperPanel #klkWallpaperIntensity{width:100%;min-height:28px;accent-color:#7633b8;margin:0}
-@media(max-width:360px){html body #chat.room-open .composer{--klk-inline-control:36px}html body #chat.room-open .chatHeading{gap:4px!important}html body #chat.room-open .chatTop :is(#roomWallpaperToggle,#roomCallMenu,#backToChats){width:40px!important;min-width:40px!important}}
 @media(max-width:760px){html body #chat.room-open .chatTop{padding-top:calc(6px + env(safe-area-inset-top,0px))!important}}
 @media(prefers-reduced-motion:reduce){html body #chat.room-open .composer :is(#send,#recordAudio){transition:none!important}}
+@media(max-width:360px){html body #chat.room-open .chatHeading{gap:4px!important}html body #chat.room-open .chatTop :is(#roomWallpaperToggle,#roomCallMenu,#backToChats){width:40px!important;min-width:40px!important}}
+</style>
+<style id="klk-multiline-composer">
+/* Preserve original five controls and let only the message field grow upward. */
+html body #chat.room-open .composer{align-items:flex-end!important;flex:0 0 auto!important}
+html body #chat.room-open .composer .messageInputShell{align-items:flex-end!important;min-width:0!important;background:#fff!important;border-radius:24px!important}
+html body #chat.room-open .composer .messageInputShell #message{
+ box-sizing:border-box!important;display:block!important;flex:1 1 0!important;width:0!important;min-width:0!important;
+ height:var(--klk-control)!important;min-height:var(--klk-control)!important;max-height:136px!important;
+ margin:0!important;padding:calc((var(--klk-control) - 22px) / 2) 8px!important;
+ font:400 16px/22px system-ui,-apple-system,sans-serif!important;resize:none!important;overflow-x:hidden!important;
+ white-space:pre-wrap!important;overflow-wrap:anywhere!important;word-break:break-word;
+ border:0!important;outline:0!important;box-shadow:none!important;background:transparent!important;color:#32134d!important;
+}
+html body #chat.room-open .composer .messageInputShell #message:focus{outline:0!important;box-shadow:none!important}
+html body #chat.room-open .composer :is(#stickersToggle,#send,#recordAudio),
+html body #chat.room-open .composer .messageInputShell :is(#pickPhoto,#takePhoto){align-self:flex-end!important}
+@media(max-height:420px){html body #chat.room-open .composer .messageInputShell #message{max-height:92px!important}}
 </style>
 </body></html>
