@@ -16,6 +16,37 @@
 <style id="klk-no-native-video-placeholder">
 video::-webkit-media-controls-overlay-play-button,video::-webkit-media-controls-start-playback-button{display:none!important}
 </style>
+<style id="klk-no-native-image-placeholder">
+img[data-klk-photo-state="pending"],img[data-klk-photo-state="error"]{opacity:0!important}
+img:not([src]):not([srcset]){color:transparent}
+</style>
+<script id="klk-photo-display-policy">
+(function(){
+ // Preserve the layout, source, lazy loading, accessibility and native aspect ratio.
+ // Do not reveal the browser's broken-image artwork or alt text during download.
+ function refresh(img){
+  if(!img||img.tagName!=="IMG")return;
+  const hasSource=!!(img.getAttribute("src")||img.getAttribute("srcset")||img.currentSrc);
+  const next=img.complete&&img.naturalWidth>0?"ready":hasSource&&img.complete?"error":"pending";
+  if(img.dataset.klkPhotoState!==next)img.dataset.klkPhotoState=next;
+ }
+ function scan(node){
+  if(node.nodeType!==1)return;
+  refresh(node);node.querySelectorAll("img").forEach(refresh);
+ }
+ new MutationObserver(records=>{
+  for(const record of records){
+   if(record.type==="attributes"){
+    if(record.target.tagName==="SOURCE"){record.target.closest("picture")?.querySelectorAll("img").forEach(refresh);}
+    else refresh(record.target);
+   }else record.addedNodes.forEach(scan);
+  }
+ }).observe(document.documentElement,{subtree:true,childList:true,attributes:true,attributeFilter:["src","srcset","sizes"]});
+ document.addEventListener("load",event=>refresh(event.target),true);
+ document.addEventListener("error",event=>refresh(event.target),true);
+ document.querySelectorAll("img").forEach(refresh);
+})();
+</script>
 <script id="klk-video-poster-policy">
 (function(){
  // Prevent Android WebView's default oversized play artwork.
