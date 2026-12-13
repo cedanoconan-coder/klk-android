@@ -31,3 +31,12 @@ Supabase ya reporta el proyecto como `ACTIVE_HEALTHY`; no se cambió el plan. Pa
 - Los asesores muestran avisos informativos de RLS sin políticas en esas tablas. Es intencional: el acceso se canaliza exclusivamente por la Edge Function.
 
 Quedan los pasos 5–7: publicar las reglas Firestore mediante el flujo manual `firestore-deploy.yml`, obtener una llamada autenticada con token Firebase válido, y probar los flujos entre web y APK en dos teléfonos. E2EE todavía permanece apagado para usuarios hasta completar esas verificaciones. No desplegar clientes E2EE a producción antes de confirmarlas.
+
+## Segunda fase: exigir cifrado en nuevas escrituras directas (13 de diciembre de 2026)
+
+El cliente actual cifra automáticamente los mensajes directos compatibles. La comparación manual del código autentica al contacto y sigue siendo opcional. La regla anterior admite escrituras en claro de clientes antiguos si no hay consentimiento previo. Este cambio prepara un interruptor de servidor, sin activarlo.
+
+- Ruta administrativa de Firestore: `securityConfig/dmE2EE`, campo booleano `enforced`. Documento ausente o campo falso: comportamiento anterior. Verdadero: solo se admiten nuevos sobres E2EE válidos en chats individuales. El acceso al historial existente no cambia. Los clientes no pueden consultar ni modificar el interruptor.
+- Antes de activar: CI verde; confirmar reglas activas, versión oficial instalada, envío y recepción real entre cuentas con Android y web, adjuntos, ubicación, stickers, reenvío, reconexión, modo temporal y recuperación. Verificar que el backend media desplegado rechaza cargas directas en claro. No activar mientras existan clientes incompatibles sin una ruta de actualización.
+- Activación administrativa explícita tras aprobación de las pruebas; observar rechazos de escritura y entregas. En una emergencia, restaurar el valor falso solo con autorización y advertencia de que se vuelve a permitir el protocolo legado en chats sin consentimiento. No borrar ni rotar claves o documentos para aplicar este cambio.
+- Los grupos, estados y llamadas no quedan cubiertos por este interruptor. El cifrado de grupos requiere su propio diseño, reglas y pruebas; no anunciar cobertura global.
