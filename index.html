@@ -13,6 +13,42 @@
 <link rel="icon" href="./icon-192.png" type="image/png" sizes="192x192">
 <link rel="apple-touch-icon" href="./icon-192.png">
 <title>KLK Familia - Chat familiar</title>
+<style id="klk-no-native-video-placeholder">
+video::-webkit-media-controls-overlay-play-button,video::-webkit-media-controls-start-playback-button{display:none!important}
+</style>
+<script id="klk-video-poster-policy">
+(function(){
+ // Prevent Android WebView's default oversized play artwork.
+ const neutral="data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20width%3D%271%27%20height%3D%271%27%3E%3Cpath%20fill%3D%27black%27%20d%3D%27M0%200h1v1H0z%27%2F%3E%3C%2Fsvg%3E";
+ const watched=new WeakSet(),generated=new WeakMap();
+ function prepare(video){
+  if(!video||video.tagName!=="VIDEO")return video;
+  if(!video.getAttribute("poster"))video.setAttribute("poster",neutral);
+  if(!watched.has(video)){
+   watched.add(video);
+   video.addEventListener("loadeddata",()=>{
+    if(video.getAttribute("poster")!==neutral||!video.videoWidth||!video.videoHeight||video.readyState<2||video.srcObject)return;
+    try{
+     const frame=document.createElement("canvas"),scale=Math.min(1,480/Math.max(video.videoWidth,video.videoHeight));
+     frame.width=Math.max(1,Math.round(video.videoWidth*scale));frame.height=Math.max(1,Math.round(video.videoHeight*scale));
+     frame.getContext("2d").drawImage(video,0,0,frame.width,frame.height);
+     const poster=frame.toDataURL("image/jpeg",.8);generated.set(video,poster);video.setAttribute("poster",poster);
+    }catch(_){/* Cross-origin video: neutral poster remains; playback is unchanged. */}
+   });
+   video.addEventListener("emptied",()=>{
+    if(generated.has(video)&&video.getAttribute("poster")===generated.get(video))video.setAttribute("poster",neutral);
+    generated.delete(video);
+   });
+  }
+  return video;
+ }
+ window.klkPrepareVideo=prepare;
+ function scan(node){if(node.nodeType!==1)return;prepare(node);node.querySelectorAll("video").forEach(prepare);}
+ new MutationObserver(records=>{for(const record of records){if(record.type==="attributes")prepare(record.target);else record.addedNodes.forEach(scan);}}).observe(document.documentElement,{subtree:true,childList:true,attributes:true,attributeFilter:["poster"]});
+ document.addEventListener("loadstart",event=>prepare(event.target),true);
+ document.querySelectorAll("video").forEach(prepare);
+})();
+</script>
 <style>
 *{box-sizing:border-box}html{min-height:100%;background:#efeae2}body{margin:0;font-family:Arial,Helvetica,sans-serif;background:#efeae2;color:#111b21;min-height:100vh;min-height:100dvh;padding-bottom:env(safe-area-inset-bottom)}
 header{position:sticky;top:0;z-index:5;background:#075e54;color:white;padding:calc(14px + env(safe-area-inset-top)) 18px 14px;font-size:25px;font-weight:700;box-shadow:0 2px 5px #0002}
@@ -5926,7 +5962,7 @@ window.klkReviewMediaBatch=function(files){
   title.textContent=remaining.length+" fotos y videos seleccionados";send.textContent="Enviar ("+remaining.length+")";send.disabled=busy||!remaining.length;cancel.disabled=busy;
   grid.replaceChildren();
   for(const item of remaining){const tile=document.createElement("div");tile.style.cssText="position:relative;aspect-ratio:1;background:#ddd;border-radius:12px;overflow:hidden";
-   const isImage=getMediaMimeType(item.file).startsWith("image/"),media=document.createElement(isImage?"img":"video");media.src=item.url;media.style.cssText="width:100%;height:100%;object-fit:cover;display:block";if(isImage){media.alt=item.file.name;media.loading="lazy";}else{media.muted=true;media.preload="metadata";media.playsInline=true;}
+   const isImage=getMediaMimeType(item.file).startsWith("image/"),media=document.createElement(isImage?"img":"video");if(!isImage)window.klkPrepareVideo(media);media.src=item.url;media.style.cssText="width:100%;height:100%;object-fit:cover;display:block";if(isImage){media.alt=item.file.name;media.loading="lazy";}else{media.muted=true;media.preload="metadata";media.playsInline=true;}
    const remove=document.createElement("button");remove.type="button";remove.textContent="×";remove.disabled=busy;remove.setAttribute("aria-label","Quitar "+item.file.name);remove.style.cssText="position:absolute;right:4px;top:4px;border:0;border-radius:50%;width:30px;height:30px;color:#fff;background:#000a;font-size:21px";remove.onclick=()=>{if(busy)return;const i=remaining.indexOf(item);if(i<0)return;remaining.splice(i,1);URL.revokeObjectURL(item.url);if(!remaining.length)close();else render();};tile.append(media,remove);grid.append(tile);
   }
  }
@@ -6328,7 +6364,7 @@ window.addEventListener("online",()=>{
     const url=item.storagePath?await getMediaUrl(item.storagePath,null,item.id,true):item.url;
     if(!url&&epoch===klkStoryWarmEpoch)klkStoryWarmKey="";
     if(!url||epoch!==klkStoryWarmEpoch||!owner||window.auth?.currentUser?.uid!==owner||document.hidden||!(item.expiresAt?.toMillis?.()>Date.now()))return;
-    const media=document.createElement(item.type==="video"?"video":"img");
+    const media=document.createElement(item.type==="video"?"video":"img");if(item.type==="video")window.klkPrepareVideo(media);
     klkStoryWarm=media;
     const ready=()=>{if(epoch===klkStoryWarmEpoch&&klkStoryGesture)klkPaintStoryDrag(klkStoryGesture);};
     media.addEventListener(item.type==="video"?"loadeddata":"load",ready,{once:true});
@@ -6355,7 +6391,9 @@ window.addEventListener("online",()=>{
   if(!(Number(old.dataset.klkExpiresAt)>Date.now())||old.dataset.klkViewerUid!==String(window.auth?.currentUser?.uid||"")||old.dataset.klkReady!=="1")return null;
   const media=old.querySelector("img,video"),caption=old.querySelector("p.statusViewerText:not([hidden])");
   let canvas=null;
-  if(media){
+  if(media?.tagName==="VIDEO"){
+   canvas=klkStoryVideoFrame(media);if(!canvas)return null;
+  }else if(media){
    const w=media.videoWidth||media.naturalWidth,h=media.videoHeight||media.naturalHeight;if(!w||!h)return null;
    canvas=document.createElement("canvas");const scale=Math.min(1,1280/Math.max(w,h));canvas.width=Math.max(1,Math.round(w*scale));canvas.height=Math.max(1,Math.round(h*scale));
    try{canvas.getContext("2d").drawImage(media,0,0,canvas.width,canvas.height);}catch(_){return null;}
@@ -6467,7 +6505,7 @@ window.addEventListener("online",()=>{
    }
   }
   if(item.type==="video"&&(item.storagePath||item.url)){
-   const video=document.createElement("video");video.controls=false;video.autoplay=true;video.volume=1;video.muted=false;statusVideo=video;video.playsInline=true;video.preload="auto";video.disablePictureInPicture=true;video.disableRemotePlayback=true;video.style.cssText="max-width:100%;max-height:58vh;object-fit:contain;visibility:hidden";
+   const video=window.klkPrepareVideo(document.createElement("video"));video.controls=false;video.autoplay=true;video.volume=1;video.muted=false;statusVideo=video;video.playsInline=true;video.preload="auto";video.disablePictureInPicture=true;video.disableRemotePlayback=true;video.style.cssText="max-width:100%;max-height:58vh;object-fit:contain;visibility:hidden";
    const feedback=document.createElement("p");feedback.className="statusViewerText";feedback.hidden=true;
    const retry=document.createElement("button");retry.type="button";retry.textContent="Reintentar video";retry.hidden=true;
    stage.classList.add("klkStoryVideo");stage.append(video,feedback,retry);const videoTap=document.createElement("div");videoTap.className="klkStoryVideoTap";videoTap.setAttribute("aria-hidden","true");stage.appendChild(videoTap);
@@ -7695,7 +7733,7 @@ async function klkForwardEncrypted(items,status,onSuccess,options={}){
     const card=document.createElement("label");card.className="roomMediaCard";
     try{
      entry.url=await getMediaUrl(entry.data.storagePath,activeConversationId);
-     if((entry.data.mimeType||"").startsWith("video/")){const video=document.createElement("video");video.dataset.src=entry.url;video.muted=true;video.playsInline=true;video.preload="none";video.addEventListener("click",()=>{if(!video.src)video.src=video.dataset.src;video.play().catch(()=>{});});card.append(video);const mark=document.createElement("span");mark.className="roomMediaVideoMark";mark.textContent="▶ Video";card.append(mark);}
+     if((entry.data.mimeType||"").startsWith("video/")){const video=window.klkPrepareVideo(document.createElement("video"));video.dataset.src=entry.url;video.muted=true;video.playsInline=true;video.preload="none";video.addEventListener("click",()=>{if(!video.src)video.src=video.dataset.src;video.play().catch(()=>{});});card.append(video);const mark=document.createElement("span");mark.className="roomMediaVideoMark";mark.textContent="▶ Video";card.append(mark);}
      else{const img=document.createElement("img");img.src=entry.url;img.alt=entry.data.fileName||"Foto del chat";img.loading="lazy";img.decoding="async";card.append(img);}
      const check=document.createElement("input");check.type="checkbox";check.setAttribute("aria-label","Seleccionar "+(entry.data.fileName||"archivo"));check.addEventListener("change",()=>{if(check.checked){selected.add(entry.id);card.classList.add("selected");}else{selected.delete(entry.id);card.classList.remove("selected");}syncActions();});card.append(check);grid.append(card);
     }catch(error){console.warn("No se pudo cargar un elemento de la galería",error);}
