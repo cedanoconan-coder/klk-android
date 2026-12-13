@@ -6301,10 +6301,12 @@ window.addEventListener("online",()=>{
   const ready=event=>{if(event.currentTarget.isConnected&&reviewOwner===window.auth?.currentUser?.uid)reviewPublish.disabled=false};
   const failed=event=>{if(!event.currentTarget.isConnected)return;reviewPublish.disabled=true;reviewCaption.hidden=false;reviewCaption.textContent="No se pudo abrir la vista previa. Vuelve atrás para revisar el archivo."};
   if(file.type.startsWith("video/")){
-   const video=document.createElement("video");window.klkPrepareVideo?.(video);video.controls=true;video.playsInline=true;video.preload="auto";video.setAttribute("aria-label","Video antes de publicar");
+   const video=document.createElement("video");
+   video.controls=true;video.playsInline=true;video.preload="auto";video.setAttribute("aria-label","Video antes de publicar");
    video.addEventListener("loadeddata",ready,{once:true});video.addEventListener("error",failed,{once:true});
-   if(!reviewUrl.startsWith("blob:"))throw Error("La vista previa requiere un archivo local.");
-   const source=document.createElement("source");source.setAttribute("src",reviewUrl);source.addEventListener("error",()=>{reviewPublish.disabled=true;reviewCaption.hidden=false;reviewCaption.textContent="No se pudo abrir la vista previa."},{once:true});video.appendChild(source);reviewStage.appendChild(video);video.load();
+   video.src=reviewUrl;
+   window.klkPrepareVideo?.(video);
+   reviewStage.appendChild(video);
   }else if(file.type.startsWith("image/")){
    const image=new Image();image.alt="Foto antes de publicar";image.addEventListener("load",ready,{once:true});image.addEventListener("error",failed,{once:true});
    image.src=reviewUrl;reviewStage.appendChild(image);
@@ -8331,7 +8333,11 @@ function resizeCaption(){const el=modal.querySelector('#klkEditText');el.style.h
 function render(){strip.replaceChildren();items.forEach((it,i)=>{const b=document.createElement('button');b.type='button';b.className=i===active?'active':'';const im=document.createElement('img');const thumbnail=it.video?it.thumb:it.url;if(typeof thumbnail==='string'&&(thumbnail.startsWith('blob:')||thumbnail.startsWith('data:image/jpeg;base64,')))im.src=thumbnail;im.alt=it.video?'Video':'Foto';b.append(im);b.onclick=()=>{stopPreview();active=i;render()};strip.append(b)});if(!items.length){modal.classList.remove('open');return}modal.dataset.media=items[active].video?'video':'photo';modal.querySelector('#klkEditFilter').value=items[active].filter;modal.querySelector('#klkEditOverlayText').value=items[active].text;trimUI();strip.hidden=items.length<2;modal.querySelector('[data-edit="remove"]').hidden=items.length<2;modal.querySelector('#klkEditText').value=items[active].caption||'';resizeCaption();modal.querySelector('#klkEditCount').textContent=(active+1)+' / '+items.length;draw()}
 input.addEventListener('change',async()=>{const files=Array.from(input.files||[]);if(!files.length)return;window.klkStatusEditedFiles=[];window.klkStatusPhotoCaptions=null;const epoch=++selectionEpoch;stopPreview();items.forEach(dispose);items=[];drawing=false;modal.querySelector('[data-edit="draw"]').setAttribute('aria-pressed','false');for(const file of files.slice(0,20)){const video=file.type.startsWith('video/');if(!video&&!file.type.startsWith('image/'))continue;const url=URL.createObjectURL(file);let img;try{await new Promise((ok,fail)=>{const timer=setTimeout(()=>fail(Error('Tiempo de lectura agotado')),15000);const ready=()=>{clearTimeout(timer);ok()},bad=()=>{clearTimeout(timer);fail(Error('Archivo no disponible'))};
 if(video){
- const element=document.createElement('video');img=element;window.klkPrepareVideo?.(element);element.preload='auto';element.playsInline=true;element.onloadeddata=ready;element.onerror=bad;if(!url.startsWith('blob:')){bad();return}const source=document.createElement('source');source.setAttribute('src',url);source.onerror=bad;element.appendChild(source);element.load();
+ const element=document.createElement('video');
+ element.preload='auto';element.playsInline=true;element.onloadeddata=ready;element.onerror=bad;
+ element.src=url;
+ window.klkPrepareVideo?.(element);
+ img=element;
 }else{
  const image=new Image();img=image;image.onload=ready;image.onerror=bad;image.src=url;
 }});if(epoch!==selectionEpoch){dispose({video,img,url});return}if(video&&(!Number.isFinite(img.duration)||img.duration<.2))throw Error('Video inválido');const thumb=document.createElement('canvas');if(video){thumb.width=80;thumb.height=Math.max(1,Math.round(80*img.videoHeight/img.videoWidth));thumb.getContext('2d').drawImage(img,0,0,thumb.width,thumb.height)}items.push({file,url,img,video,thumb:video?thumb.toDataURL('image/jpeg',.7):null,start:0,end:video?Math.min(60,img.duration):0,turn:0,filter:0,text:'',caption:document.getElementById('statusText')?.value||'',crop:false,strokes:[],zoom:1,panX:0,panY:0})}catch(e){dispose({video,img,url});if(epoch!==selectionEpoch)return;const feedback=document.getElementById('statusFeedback');if(feedback)feedback.textContent='No se pudo abrir '+file.name+'.';}}if(epoch===selectionEpoch&&items.length){active=0;modal.classList.add('open');render()}},true);modal.querySelector('#klkEditClose').onclick=()=>{if(modal.querySelector('#klkEditDone').disabled)return;++selectionEpoch;stopPreview();modal.classList.remove('open');input.value='';window.klkStatusEditedFiles=[];window.klkStatusPhotoCaptions=null;items.forEach(dispose);items=[]};
