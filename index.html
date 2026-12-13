@@ -10101,4 +10101,56 @@ html[data-theme="dark"] :is(#toolsPanel,#settingsPanel.klkScopedSettings){--kt-p
  if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",init,{once:true});else init();
 })();
 </script>
+<style id="klk-basic-stickers-3d-clean">
+/* Keep sticker content independent of the regular message bubble. */
+html body #chat #messages>.msg:is(.stickerMedia,:has(>.stickerMessage),:has(>.klkMessageSticker),:has(>.klkOriginalMessage),:has(>.klkAnimatedSticker)){
+ background:transparent!important;border:0!important;border-radius:0!important;box-shadow:none!important;padding:0!important;min-height:0!important;
+}
+html body #chat #messages>.msg:is(.stickerMedia,:has(>.stickerMessage),:has(>.klkMessageSticker),:has(>.klkOriginalMessage),:has(>.klkAnimatedSticker))::before,
+html body #chat #messages>.msg:is(.stickerMedia,:has(>.stickerMessage),:has(>.klkMessageSticker),:has(>.klkOriginalMessage),:has(>.klkAnimatedSticker))::after{display:none!important}
+html body #chat.room-open #messages>.msg:is(.stickerMedia,:has(.stickerMessage),:has(.klkOriginalMessage),:has(.klkAnimatedSticker))>.messageMeta{
+ background:transparent!important;box-shadow:none!important;border:0!important;padding:0 3px!important;margin:2px 0 0 auto!important;
+}
+html body #chat #messages .stickerMessage:not(.klkAnimatedSticker):not(.klkOriginalMessage):not(.klkMessageSticker):not(.klk3DMessage){
+ display:grid!important;place-items:center;width:clamp(92px,30vw,124px)!important;min-height:clamp(92px,30vw,124px)!important;
+ font-size:clamp(76px,23vw,100px)!important;line-height:1.12!important;margin:0!important;padding:5px!important;
+ filter:drop-shadow(0 3px 2px #0002);transform-origin:50% 80%;animation:klkBasicStickerPop 720ms cubic-bezier(.18,.7,.22,1) both;
+}
+html body #chat #messages .klkMessageSticker:not(.klkOriginalMessage){background:transparent!important;box-shadow:none!important;border:0!important;animation:klkBasicStickerPop 720ms cubic-bezier(.18,.7,.22,1) both;transform-origin:50% 80%}
+html body #chat #messages .klkMessageSticker:not(.klkOriginalMessage) .klkStickerMood{font-size:clamp(46px,16vw,64px)!important}
+html body #chat #messages .klk3DSticker,html body #chat #stickersPanel .klk3DSticker{background:transparent!important;box-shadow:none!important;border:0!important;border-radius:0!important}
+html body #chat #messages .klk3DSticker>span{font-size:clamp(76px,23vw,100px)!important}
+html body #chat #messages .klk3DSticker{animation:klkBasicStickerPop 720ms cubic-bezier(.18,.7,.22,1) both}
+html body #chat #stickersPanel .stickerChoice[data-sticker]:not([data-sticker^="KLK:"]),html body #chat #stickersPanel .klkStickerChoice{
+ background:transparent!important;border:0!important;box-shadow:none!important;transform-origin:50% 80%;
+}
+html body #chat #stickersPanel .stickerChoice[data-sticker]:not([data-sticker^="KLK:"]):active,html body #chat #stickersPanel .klkStickerChoice:active{
+ transform:perspective(420px) rotateY(-14deg) rotateX(9deg) scale(.9)!important;
+}
+@keyframes klkBasicStickerPop{
+ 0%{transform:perspective(600px) rotateY(-24deg) rotateX(12deg) scale(.78)}
+ 38%{transform:perspective(600px) rotateY(12deg) rotateX(-6deg) translateY(-4px) scale(1.08)}
+ 72%{transform:perspective(600px) rotateY(-5deg) rotateX(2deg) scale(.98)}
+ 100%{transform:none}
+}
+@media(prefers-reduced-motion:reduce){
+ html body #chat #messages .stickerMessage,html body #chat #messages .klk3DSticker{animation:none!important;transform:none!important}
+ html body #chat #stickersPanel .stickerChoice:active{transform:none!important}
+}
+</style>
+<script id="klk-basic-sticker-replay">
+(function(){
+ const selector="#messages .stickerMessage:not(.klkAnimatedSticker):not(.klkOriginalMessage)";
+ const running=new WeakMap();
+ document.addEventListener("click",event=>{
+  const sticker=event.target.closest?.(selector);
+  if(!sticker||typeof sticker.animate!=="function")return;
+  try{if(JSON.parse(localStorage.getItem("klk-settings")||"{}").reduceMotion)return}catch(_){}
+  if(window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches)return;
+  const target=sticker.querySelector(".klk3DSticker")||sticker;
+  running.get(target)?.cancel();
+  running.set(target,target.animate([{transform:"perspective(600px) rotateY(-22deg) scale(.87)"},{transform:"perspective(600px) rotateY(13deg) translateY(-4px) scale(1.07)",offset:.42},{transform:"none"}],{duration:640,easing:"ease-out"}));
+ });
+})();
+</script>
 </body></html>
