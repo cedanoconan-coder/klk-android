@@ -1,0 +1,6 @@
+# Recepción Android de llamadas: primera fase
+- No se añaden proveedores, licencias ni facturación. FCM es gratuito; el disparador Cloud Functions existente requiere confirmar que ya está desplegado con el plan apropiado. No activar Blaze ni desplegar funciones sin autorización.
+- Publicar primero las reglas probadas (permiten platform android únicamente para el propietario del documento) y actualizar ambos disparadores existentes/nuevos en el backend autorizado, después compilar APK y probar físicamente. La APK no mostrará alertas de un backend antiguo sin recipientUid y expiresAt.
+- Aviso Android nativo, con canal sonoro independiente, vibración, nombre y acceso a la llamada. El bloqueo de pantalla conserva la privacidad del nombre por defecto. No se fuerza pantalla completa ni se responde desde el bloqueo en esta fase.
+- Pruebas: Android 12/13/14/15, Xiaomi/Redmi y Samsung/Motorola, pantalla apagada, app en segundo plano, cierre normal, permiso denegado, No molestar, cancelar antes de responder, cierre de sesión y otra cuenta. Forzar detención no es un caso garantizado. Validar que el usuario oye una sola alerta y que no aparece una llamada caducada. Probar en Wi-Fi y datos.
+- No publicar oficialmente hasta comprobar las pruebas y el backend; no cambiar firma, cifrado o almacenamiento.

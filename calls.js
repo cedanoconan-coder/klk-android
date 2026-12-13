@@ -946,7 +946,10 @@
   incomingUnsub=window.db.collection("calls").where("calleeUid","==",uid).onSnapshot(snapshot=>{
    const doc=snapshot.docs.find(d=>d.data().status==="ringing"&&!callRef&&!incomingCall&&!window.klkGroupCallActive);
    if(!doc)return;
-   const data=doc.data();incomingCall={ref:doc.ref,data};
+   const data=doc.data();
+   const created=data.createdAt?.toMillis?.();if(!created||Date.now()-created>=45000)return;
+   window.Capacitor?.Plugins?.KlkIncomingCall?.dismiss({callId:doc.id}).catch(()=>{});
+   incomingCall={ref:doc.ref,data};
    incomingDocUnsub=doc.ref.onSnapshot(s=>{if(!s.exists||s.data().status!=="ringing"){if(incomingCall&&incomingCall.ref.id===doc.id){incomingCall=null;cleanup();}}},error=>{console.warn("No se pudo seguir la llamada entrante:",error);if(error.code==="permission-denied")cleanup();});
    ringTimeout=window.setTimeout(async()=>{if(incomingCall&&incomingCall.ref.id===doc.id&&!callRef){try{await doc.ref.update({status:"ended",updatedAt:firebase.firestore.FieldValue.serverTimestamp()});}catch(error){console.warn("No se pudo cerrar la llamada sin respuesta:",error);}incomingCall=null;cleanup();}},45000);
    callMode=data.mode==="video"?"video":"audio";
@@ -1037,6 +1040,19 @@
     try{const p=await navigator.permissions.query({name});add(label,p.state!=="denied",p.state);}catch(error){add(label,true,"el navegador no permite consultar este permiso");}
    }
   }
+  const native=window.Capacitor?.Plugins?.KlkIncomingCall;
+  if(native){
+   try{
+    const d=await native.diagnose();
+    add("Notificaciones Android",d.notifications,d.notifications?"permitidas":"activa el permiso");
+    add("Canal de llamadas",d.channel,d.channel?"prioridad alta":"revisa la importancia del canal");
+    add("Sonido de llamadas",d.sound,d.sound?"configurado":"canal silenciado");
+    add("No molestar",d.normalInterruption,d.normalInterruption?"sin restricción general":"revisa el modo No molestar");
+    add("Batería",d.batteryUnrestricted,d.batteryUnrestricted?"sin optimización":"Android puede restringir actividad en segundo plano");
+    add("Cuenta local",d.accountBound,d.accountBound?"vinculada":"activa notificaciones");
+    try{await window.klkRegisterNativeCall?.(false);add("Registro Firebase Android",true,"token registrado");}catch(e){add("Registro Firebase Android",false,e.message);}
+   }catch(e){add("Diagnóstico Android",false,e.message);}
+  }
   add("STUN",true,"servidores públicos configurados");
   add("TURN",configuredTurn.length>0,configuredTurn.length?"servidor TURN configurado":"no configurado; algunas redes pueden impedir la conexión");
   output.textContent=checks.join("\n");
@@ -1044,6 +1060,11 @@
   setStatus("Diagnóstico terminado. Las llamadas todavía deben probarse entre dos teléfonos.");
  }
  $("callDiagnostics")?.addEventListener("click",runCallDiagnostics);
+ if(window.Capacitor?.Plugins?.KlkIncomingCall){
+  const settings=document.createElement("button");settings.type="button";settings.className="secondary";settings.textContent="Ajustes de sonido de llamadas";
+  settings.addEventListener("click",()=>window.Capacitor.Plugins.KlkIncomingCall.openSettings().catch(e=>setStatus(e.message)));
+  $("callDiagnostics")?.after(settings);
+ }
 
  // La pantalla de llamadas mantiene sus propias suscripciones a Firestore.
  window.klkRefreshCallContacts=()=>{
