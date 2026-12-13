@@ -708,7 +708,8 @@ export async function createKlkE2EECryptoEngine({
         name: typeof metadata.name === "string" ? metadata.name.slice(0, 255) : "archivo",
         mimeType: typeof metadata.mimeType === "string" ? metadata.mimeType.slice(0, 128) : "application/octet-stream",
         size: plaintext.byteLength,
-        ...(Number.isFinite(metadata.duration) && metadata.duration >= 0 ? { duration: metadata.duration } : {})
+        ...(Number.isFinite(metadata.duration) && metadata.duration >= 0 ? { duration: metadata.duration } : {}),
+        ...(typeof metadata.caption === "string" && metadata.caption.trim() ? { caption: metadata.caption.trim().slice(0, 500) } : {})
       };
       const keyEnvelope = await encryptRoomContent({
         scope,
@@ -772,7 +773,8 @@ export async function createKlkE2EECryptoEngine({
           name: typeof payload.name === "string" ? payload.name : "archivo",
           mimeType: typeof payload.mimeType === "string" ? payload.mimeType : "application/octet-stream",
           size: payload.size,
-          ...(Number.isFinite(payload.duration) ? { duration: payload.duration } : {})
+          ...(Number.isFinite(payload.duration) ? { duration: payload.duration } : {}),
+          ...(typeof payload.caption === "string" ? { caption: payload.caption.slice(0, 500) } : {})
         }
       };
     } catch (error) {
