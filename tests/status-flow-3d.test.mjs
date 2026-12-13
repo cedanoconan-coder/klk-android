@@ -65,3 +65,24 @@ test("cube moves the complete face with a shared radius, retaining a noninteract
   assert.ok(html.includes('klkStatusContent.addEventListener("pointermove"'));
   assert.ok(html.includes('g.face?.style.removeProperty("transform")'));
 });
+
+
+test("cube drag chooses actual adjacent authorized feed item and skips expired stories",()=>{
+ const start=html.indexOf(" function klkAdjacentStoryIndex("),end=html.indexOf(" function klkPaintStoryDrag(",start);
+ assert.ok(start>=0&&end>start);
+ const currentStatuses=[{expiresAt:{toMillis:()=>Date.now()+10000}},{expiresAt:{toMillis:()=>0}},{expiresAt:{toMillis:()=>Date.now()+10000}}];
+ const adjacent=vm.runInNewContext(html.slice(start,end)+";klkAdjacentStoryIndex",{currentStatuses});
+ assert.equal(adjacent(0,1),2);assert.equal(adjacent(2,-1),0);assert.equal(adjacent(2,1),-1);
+});
+test("drag renders the next real story on an inert second face without marking it seen",()=>{
+ const start=html.indexOf(" function klkPaintStoryDrag("),end=html.indexOf(" function klkNextStory(",start);
+ const drag=html.slice(start,end);
+ assert.ok(drag.includes("currentStatuses[index]"));
+ assert.ok(drag.includes("stage.append(media)"));
+ assert.ok(drag.includes("preview.inert=true"));
+ assert.ok(drag.includes("g.angle+direction*90"));
+ assert.ok(drag.includes("owner!==g.owner"));
+ assert.ok(drag.includes("g.previewExpiry=setTimeout"));
+ assert.ok(!drag.includes("klkMarkStorySeen"));
+ assert.ok(html.includes("klkDropStoryDrag(g);if(g.epoch!==klkViewerEpoch)"));
+});
