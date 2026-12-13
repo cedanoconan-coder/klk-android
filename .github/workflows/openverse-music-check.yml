@@ -12,6 +12,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
       - name: Check public music search and CORS
         run: |
           curl --fail --silent --show-error --max-time 30 --retry 1 --retry-delay 2 \
@@ -30,3 +34,22 @@ jobs:
           assert 'access-control-allow-origin: *' in headers or 'access-control-allow-origin: https://cedanoconan-coder.github.io' in headers, 'CORS header missing'
           print('Public search succeeded; records:',len(data['results']))
           PY
+
+      - name: Verify actual KLK filter against live audio results
+        run: |
+          node --check status-music-picker.js
+          node <<'JS'
+          const fs=require('node:fs');
+          const code=fs.readFileSync('status-music-picker.js','utf8');
+          const start=code.indexOf(' const httpsUrl='),end=code.indexOf(' async function fetchOnlineFile');
+          if(start<0||end<=start)throw Error('Filter not found');
+          const filter=new Function('const MAX_BYTES=20*1024*1024;'+code.slice(start,end)+';return normalizeOnline;')();
+          const raw=JSON.parse(fs.readFileSync('response.json','utf8')).results;
+          const visible=raw.map(filter).filter(Boolean);
+          if(!visible.length)throw Error('KLK removed every real piano result');
+          console.log('Visible in KLK:',visible.length,'of',raw.length,'usable:',visible.filter(t=>t.canUse).length);
+          const base={category:'music',title:'Example',creator:'Artist',filetype:'mp3',url:'https://example.org/audio.mp3',foreign_landing_url:'https://example.org/work',license:'by',license_url:'https://creativecommons.org/licenses/by/3.0/'};
+          if(!filter(base)||filter(base).canUse)throw Error('Older BY must be discovery only');
+          if(filter({...base,license:'by-nc'}))throw Error('Non-commercial license should be excluded');
+          if(filter({...base,url:'http://example.org/audio.mp3'}))throw Error('Insecure URL should be excluded');
+          JS
