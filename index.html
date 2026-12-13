@@ -4387,7 +4387,7 @@ function klkCreateVoicePlayer(url,uid,conversationId,durationHint,fileName=""){
       avatar.src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='32' fill='%23e7eeeb'/%3E%3Ctext x='32' y='44' text-anchor='middle' font-size='34'%3E%F0%9F%91%A4%3C/text%3E%3C/svg%3E";
       klkSetVoiceAvatar(avatar,uid,conversationId);
       const player=document.createElement("div");player.className="voicePlayer";
-      const audio=document.createElement("audio");audio.preload="none";audio.src=url;audio.disableRemotePlayback=true;
+      const audio=document.createElement("audio");audio.preload="none";audio.src=url;audio.disableRemotePlayback=true;audio.volume=1;audio.preservesPitch=true;
       const play=document.createElement("button");play.type="button";play.className="voicePlayButton";play.textContent="▶";play.setAttribute("aria-label","Reproducir nota de voz");
       const main=document.createElement("div");main.className="voicePlayerMain";
       const waveform=document.createElement("div");waveform.className="voiceWaveform";waveform.setAttribute("role","slider");waveform.setAttribute("tabindex","0");waveform.setAttribute("aria-label","Progreso de la nota de voz");waveform.setAttribute("aria-valuemin","0");waveform.setAttribute("aria-valuemax","100");waveform.setAttribute("aria-valuenow","0");
@@ -6027,11 +6027,11 @@ async function startVoiceHold(scope) {
  }
  voiceStartPending=true;
  try{
-  const stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
+  const stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,sampleRate:{ideal:48000},channelCount:{ideal:1}}});
   if((!voiceHoldActive&&!klkVoiceLocked)||!klkVoiceScopeValid(scope,true)){stream.getTracks().forEach(track=>track.stop());voiceHoldActive=false;klkVoiceLocked=false;$("klkVoiceLockControls").hidden=true;stopVoiceTimer();return;}
   audioStream=stream;
   const mimeType=["audio/webm;codecs=opus","audio/webm","audio/mp4"].find(type=>MediaRecorder.isTypeSupported(type))||"";
-  try{mediaRecorder=new MediaRecorder(stream,{...(mimeType?{mimeType}:{}),audioBitsPerSecond:32000});}catch(error){mediaRecorder=new MediaRecorder(stream,mimeType?{mimeType}:undefined);}
+  try{mediaRecorder=new MediaRecorder(stream,{...(mimeType?{mimeType}:{}),audioBitsPerSecond:96000});}catch(error){mediaRecorder=new MediaRecorder(stream,mimeType?{mimeType}:undefined);}
   const recorder=mediaRecorder,chunks=[];
   recorder.ondataavailable=event=>{if(event.data&&event.data.size)chunks.push(event.data);};
   recorder.onerror=event=>{$("recordStatus").textContent="Error al grabar: "+(event.error?.message||"grabación interrumpida");};
@@ -6356,7 +6356,7 @@ window.addEventListener("online",()=>{
    const state=document.createElement("span");state.className="klkStatusMusicState";state.setAttribute("aria-hidden","true");
    musicButton.append(note,name,state);musicRow.appendChild(musicButton);
    $("statusViewerMeta").insertBefore(musicRow,strip);
-   const musicAudio=document.createElement("audio");musicAudio.src=item.musicUrl;musicAudio.preload="auto";musicAudio.volume=item.type==="video"?.35:.8;musicAudio.style.display="none";
+   const musicAudio=document.createElement("audio");musicAudio.src=item.musicUrl;musicAudio.preload="auto";musicAudio.volume=item.type==="video"?.35:1;musicAudio.style.display="none";
    const musicStart=Math.max(0,Number(item.musicStart)||0),musicEnd=musicStart+Math.min(40,musicSeconds);
    const updateMusicButton=()=>{const playing=!musicAudio.paused;state.textContent=playing?"Ⅱ":"▶";musicButton.setAttribute("aria-label",(playing?"Pausar música: ":"Reproducir música: ")+trackName);};
    updateMusicButton();
@@ -6696,7 +6696,7 @@ function klkConfirmDeleteStatus(){
   const ctx=canvas.getContext("2d");if(!ctx)return file;
   stream=canvas.captureStream(24);
   try{context=new (window.AudioContext||window.webkitAudioContext)();source=context.createMediaElementSource(video);destination=context.createMediaStreamDestination();source.connect(destination);destination.stream.getAudioTracks().forEach(t=>stream.addTrack(t));await context.resume();if(context.state!=="running"||!stream.getAudioTracks().length)return file;}catch(e){console.warn("Se conserva el video original para no perder el audio",e);return file;}
-  const chunks=[];recorder=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:1100000,audioBitsPerSecond:64000});recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
+  const chunks=[];recorder=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:1100000,audioBitsPerSecond:128000});recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
   const done=new Promise((resolve,reject)=>{recorder.onerror=()=>reject(new Error("Error al comprimir video"));recorder.onstop=()=>resolve(new Blob(chunks,{type:"video/webm"}))});
   const draw=()=>{if(!video.paused&&!video.ended){ctx.drawImage(video,0,0,canvas.width,canvas.height);raf=requestAnimationFrame(draw)}};
   recorder.start(1000);await video.play();draw();if(progress)progress("Comprimiendo video...");
@@ -6751,7 +6751,7 @@ function klkConfirmDeleteStatus(){
 })();
 </script>
 
-<script src="./chat-camera.js?v=248"></script>
+<script src="./chat-camera.js?v=249"></script>
 <script src="./calls.js?v=245"></script>
 <script src="./group-calls.js?v=198" defer></script>
 <script>
@@ -8186,7 +8186,7 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
 <style id="klk-status-autoplay-css">.statusViewerNav{display:none!important}.klkStatusProgress{display:flex;gap:4px;width:100%;padding:4px 0 10px}.klkStatusProgress span{height:3px;flex:1;border-radius:4px;background:#ffffff55}.klkStatusProgress span.done{background:#fff}.klkStatusProgress span.active{position:relative;overflow:hidden;background:#ffffff55}.klkStatusProgress span.active::after{content:"";position:absolute;inset:0;background:#fff;transform-origin:left;transform:scaleX(var(--klk-status-progress,0))}#statusViewerContent{touch-action:pan-y;user-select:none}</style>
 <style id="klk-status-camera-style">#klkStatusCamera{display:none;position:fixed;inset:0;z-index:999999;background:#08090d;color:white;flex-direction:column;padding:env(safe-area-inset-top) 12px env(safe-area-inset-bottom);box-sizing:border-box}#klkStatusCamera.open{display:flex}#klkStatusCamera .klkCameraBar{display:flex;justify-content:space-around;align-items:center;gap:10px;padding:14px 0}#klkStatusCamera .klkCameraPreview{position:relative;flex:1;min-height:0;display:grid;place-items:center;background:#111;border-radius:14px;overflow:hidden}#klkStatusCamera .klkCameraPreview>video{display:none}#klkStatusCamera canvas{width:100%;height:100%;object-fit:cover}#klkStatusCamera button{width:auto;border:0;border-radius:30px;padding:12px 18px;background:#fff;color:#171717;font-weight:700}#klkStatusCamera button.recording{background:#e32944;color:white}#klkStatusCamera .klkCameraMessage{text-align:center;font-size:13px;padding:8px;min-height:34px}#klkStatusCamera .klkCameraEffects{display:flex;flex-direction:column;align-items:center;gap:8px;padding:6px 0}#klkStatusCamera .klkCameraEffectsPanel{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:8px;width:100%;padding:10px;border-radius:16px;background:#202127}#klkStatusCamera .klkCameraEffectsPanel[hidden]{display:none}#klkStatusCamera .klkCameraEffectsPanel button{padding:9px 13px;background:#383a43;color:#fff}#klkStatusCamera .klkCameraEffectsPanel button.active{background:#2278e8}#klkStatusCamera .klkCameraEffectsPanel label{display:flex;align-items:center;gap:8px;font-size:13px}#klkStatusCamera .klkCameraEffectsPanel input{width:105px}#klkStatusCamera .klkShutter{width:76px;height:76px;padding:0;border:5px solid #bbb;border-radius:50%;background:#fff;color:#222}#klkStatusCamera .klkShutter.recording{background:#e32944;color:#fff;border-radius:20px}#klkStatusCamera .klkShutterLogo{font-size:19px;font-weight:900}#klkStatusCamera .klkRecordTimer,#klkStatusCamera .klkRecordProgress{position:absolute;z-index:3;left:0;right:0;display:none}#klkStatusCamera .klkRecordTimer{top:12px;align-items:center;justify-content:center;gap:6px}#klkStatusCamera .klkRecordTimer.visible{display:flex}#klkStatusCamera .klkRecordDot{width:9px;height:9px;border-radius:50%;background:#f33}#klkStatusCamera .klkRecordProgress{bottom:0;height:4px;background:#ffffff55}#klkStatusCamera .klkRecordProgress span{display:block;height:100%;width:0;background:#ec2a52}</style>
 <style id="klk-classic-status-no-effects">#klkStatusCamera .klkCameraEffects,#klkStatusCamera .klkEffectCarousel,#klkStatusCamera .klkSmartTools{display:none!important}</style>
-<script id="klk-status-camera-script" src="./status-camera-effects.js?v=436"></script>
+<script id="klk-status-camera-script" src="./status-camera-effects.js?v=437"></script>
 <style id="klk-smart-styles">#klkStatusCamera .klkSmartTools{width:100%;padding:0 8px}#klkStatusCamera .klkSmartToggle{background:#30343f;color:white;border:1px solid #666}#klkStatusCamera #klkSmartOptions{background:#202127;color:#fff;padding:12px;border-radius:14px;margin:6px 0}#klkStatusCamera #klkSmartOptions[hidden]{display:none}#klkStatusCamera #klkSmartOptions p{font-size:13px;line-height:1.4;margin:5px 0 12px}#klkStatusCamera .klkSmartChoices{display:flex;gap:7px;flex-wrap:wrap}#klkStatusCamera .klkSmartChoices button{font-size:13px;padding:9px 12px;background:#3c4050;color:white}#klkStatusCamera .klkSmartChoices button[aria-pressed="true"]{background:#8462da}</style>
 
 
@@ -8788,7 +8788,7 @@ html body #chat.room-open .chatTop .muted,html body #chat.room-open .chatTop .kl
 <style>.klkQuotedMessage{cursor:pointer}.klk-reply-highlight{outline:2px solid #9854c9;outline-offset:3px;transition:outline .2s}</style>
 <style>#callsPanel .klk-group-join-slot{position:static!important;margin:12px 0 18px;z-index:auto}#callsPanel .klk-group-join-slot button{position:static!important;inset:auto!important;transform:none!important;max-width:100%;box-shadow:0 3px 12px #0002}#homeView:not([data-klk-tab="calls"]) .klk-group-join-slot{display:none!important}</style>
 <script>(()=>{const calls=document.getElementById('callsPanel');if(!calls)return;const slot=document.createElement('div');slot.className='klk-group-join-slot';slot.hidden=true;(calls.querySelector('.klkCallsHeading')||calls).insertAdjacentElement('afterend',slot);function relocate(){for(const el of document.querySelectorAll('button,[role="button"]')){if(slot.contains(el)||el.closest('#callsPanel'))continue;const label=(el.textContent||'').replace(/\s+/g,' ').trim().toLowerCase();if(!label.includes('unirse a video grupal'))continue;slot.appendChild(el);slot.hidden=false;}}relocate();new MutationObserver(relocate).observe(document.body,{childList:true,subtree:true});})();</script>
-<script>window.klkSendCustomSticker=(file,type)=>uploadMedia(file,type,null,{isSticker:true});</script><script src="./klk-sound-stickers.js?v=3"></script><script src="./sticker-studio.js?v=6"></script>
+<script>window.klkSendCustomSticker=(file,type)=>uploadMedia(file,type,null,{isSticker:true});</script><script src="./klk-sound-stickers.js?v=4"></script><script src="./sticker-studio.js?v=6"></script>
 <link rel="stylesheet" href="./ui-cleanup-v432.css?v=432">
 <link rel="stylesheet" href="./status-photo-editor-v433.css?v=433">
 <link rel="stylesheet" href="./status-preview-design.css?v=442">
@@ -8809,7 +8809,7 @@ html body #chat.room-open .chatTop .muted,html body #chat.room-open .chatTop .kl
 .klkStoryCaption{white-space:pre-wrap;overflow-wrap:anywhere}
 </style>
 <link rel="stylesheet" href="./status-touch-ui.css?v=440">
-<script src="./status-music-picker.js?v=450"></script>
+<script src="./status-music-picker.js?v=451"></script>
 <link rel="stylesheet" href="./klk-live-wallpapers.css?v=2">
 <script src="./klk-language.js?v=5"></script>
 <script src="./klk-drive-backup.js?v=3"></script>
