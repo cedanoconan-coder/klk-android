@@ -57,3 +57,16 @@ test('status lens flip reuses audio and closes late microphone requests',async()
  run.releaseCameraAudio();assert.equal(stopped,1);run.ensureCameraAudio();run.releaseCameraAudio();resolveMic(late);await new Promise(resolve=>setTimeout(resolve,0));assert.equal(stopped,2);assert.equal(run.getAudio(),null);
  assert.match(status,/keepAudio&&track===cameraAudio\)stream\.removeTrack\(track\)/);
 });
+
+test('editor opens exactly one tool and clears touch state on switching',()=>{
+ const source=html.slice(html.indexOf('let activeTool='),html.indexOf('for(const option of filterSelect.options)'));
+ const run=new Function(`const filterChips={},emojiChips={},overlayText={blur(){},focus(){}},touches=new Map(),buttons=new Map();let drawing=false,pinchStart=null,dragStart=null;const modal={addEventListener(){},querySelector(name){if(!buttons.has(name))buttons.set(name,{setAttribute(k,v){this[k]=v}});return buttons.get(name)}};`+source+`;return {setEditorTool,selectEditorTool,state:()=>({activeTool,drawing,filter:!filterChips.hidden,emoji:!emojiChips.hidden,text:!overlayText.hidden})};`)();
+ run.setEditorTool('filter');assert.deepEqual(run.state(),{activeTool:'filter',drawing:false,filter:true,emoji:false,text:false});
+ run.selectEditorTool('emoji');assert.deepEqual(run.state(),{activeTool:'emoji',drawing:false,filter:false,emoji:true,text:false});
+ run.selectEditorTool('text');assert.deepEqual(run.state(),{activeTool:'text',drawing:false,filter:false,emoji:false,text:true});
+ run.setEditorTool('draw',false);assert.deepEqual(run.state(),{activeTool:'draw',drawing:true,filter:false,emoji:false,text:false});
+ run.setEditorTool();assert.deepEqual(run.state(),{activeTool:'',drawing:false,filter:false,emoji:false,text:false});
+ assert.match(html,/item\[key\+'X'\]=Math\.max/);
+ assert.match(html,/it\.textX\?\?\.5/);
+ assert.match(html,/it\.emojiX\?\?\.8/);
+});
