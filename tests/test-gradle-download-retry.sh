@@ -25,7 +25,7 @@ export PATH="$tmp/bin:$PATH"
 export SCENARIO=rate
 bash "$script" assembleRelease
 [[ $(wc -l < calls) -eq 2 ]]
-! grep -q -- '--refresh-dependencies' calls
+if grep -q -- '--refresh-dependencies' calls; then echo 'Rate limit triggered unnecessary refresh'; exit 1; fi
 [[ $(cat delays) == 60 ]]
 rm calls delays
 export SCENARIO=stale
