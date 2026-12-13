@@ -178,12 +178,6 @@ async function startScanner(){
   },300);
  }catch(e){if(epoch===scanEpoch){stopScanner();notify("No se pudo abrir la cámara: "+e.message);}}
 }
-function addChatsEntry(){
- if($("qrChatsScanEntry"))return;
- const entry=document.createElement("button");entry.id="qrChatsScanEntry";entry.type="button";entry.textContent="▦ Escanear QR";entry.className="secondary";entry.style.cssText="width:auto;padding:9px 14px;margin:8px;border-radius:20px;font-size:13px";
- entry.onclick=async()=>{await open();await startScanner();};
- const panel=$("chatsPanel");if(panel)panel.prepend(entry);
-}
 function init(){
  const style=document.createElement("style");style.textContent="#qrContactOverlay[hidden]{display:none!important}#qrContactOverlay{position:fixed;inset:0;z-index:10000;background:#fff;color:#17211e;overflow:auto;padding:22px;max-width:760px;margin:auto}#qrContactOverlay button{max-width:100%}#qrContactCode{width:200px;min-height:200px;margin:12px auto;padding:10px;background:white}";document.head.append(style);
  const panel=document.createElement("section");panel.id="qrContactOverlay";panel.hidden=true;
@@ -196,7 +190,8 @@ function init(){
  $("usersOverlayScan")?.addEventListener("click",async()=>{await open({addFirst:true});if(!$("qrContactOverlay").hidden)await startScanner();});
  $("usersOverlayRequests")?.addEventListener("click",()=>{void open({requestsFirst:true});});
  $("qrScanStart").onclick=startScanner;$("qrScanStop").onclick=stopScanner;
- addChatsEntry();
+ $("qrChatsScanEntry")?.remove();
+ $("klkToolsQrContacts")?.addEventListener("click",()=>{void open({addFirst:true});});
  if(typeof auth!=="undefined"&&auth?.onAuthStateChanged)auth.onAuthStateChanged(user=>{if(opening)close();watchApproved(user);});
  $("qrContactSave").onclick=async()=>{try{await db.collection("contactPrivacy").doc(current().uid).set({mode:$("qrContactMode").value,updatedAt:serverTime()});notify("Privacidad guardada");}catch(e){notify(e.message);}};
  $("qrContactShare").onclick=async()=>{const url=$("qrContactLink").value;try{if(navigator.share)await navigator.share({title:"Mi contacto KLK",url});else{await navigator.clipboard.writeText(url);notify("Enlace copiado");}}catch(e){notify("Comparte este enlace manualmente");}};
