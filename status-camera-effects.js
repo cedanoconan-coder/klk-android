@@ -191,7 +191,7 @@
   let cameraEpoch=0,cameraOpening=false,cameraWatch=null,cameraRestartAt=0;
   function cameraDeadline(promise,ms,onLate=()=>{}){let expired=false,t;return Promise.race([Promise.resolve(promise).then(value=>{if(expired){onLate(value);throw Error('Solicitud vencida')}return value}),new Promise((_,reject)=>{t=setTimeout(()=>{expired=true;reject(Error('La cámara no responde. Intenta de nuevo.'))},ms)})]).finally(()=>clearTimeout(t))}
   function watchCamera(epoch,source){let last=video.currentTime,stalledAt=Date.now();clearInterval(cameraWatch);cameraWatch=setInterval(()=>{if(epoch!==cameraEpoch||closed||stream!==source){clearInterval(cameraWatch);cameraWatch=null;return}if(document.hidden||cameraOpening||reviewFile||pressed||recorder?.state==='recording'){last=video.currentTime;stalledAt=Date.now();return}if(last!==video.currentTime){last=video.currentTime;stalledAt=Date.now();return}if(Date.now()-stalledAt>=4000&&Date.now()-cameraRestartAt>=15000){cameraRestartAt=Date.now();void start().catch(error=>{if(!closed)message.textContent=error.message})}},1000)}
-  function stopStream(){clearInterval(cameraWatch);cameraWatch=null;window.KLKBeardMask?.setEnabled(false);window.KLKStatusFaceBridge?.stop();cancelAnimationFrame(renderFrame);renderFrame=0;stopOutput();if(stream)stream.getTracks().forEach(track=>track.stop());stream=null;video.srcObject=null;facePoints=null}
+  function stopStream(){clearInterval(cameraWatch);cameraWatch=null;window.KLKBeardMask?.setEnabled(false);window.KLKStatusFaceBridge?.stop();cancelAnimationFrame(renderFrame);renderFrame=0;stopOutput();if(stream)stream.getTracks().forEach(track=>track.stop());stream=null;video.pause();video.srcObject=null;facePoints=null}
   function close(){++cameraEpoch;cameraOpening=false;unwatchOrientation();window.klkStatusPauseMusicPreview?.();clearReview();closed=true;clearTimeout(holdTimer);pressed=false;discardRecording=true;if(recorder&&recorder.state==='recording')recorder.stop();clearTimeout(recordTimer);resetElapsed();panel.classList.remove('open');stopStream()}
   async function loadVision(){if(visionFiles)return visionFiles;if(!visionPromise)visionPromise=(async()=>{const vision=await import('./klk-face-assets/vision_bundle.mjs');visionFiles=await vision.FilesetResolver.forVisionTasks('./klk-face-assets/wasm');return vision})().catch(error=>{visionPromise=null;throw error});return visionPromise}
   let lastFaceTransform=null,lastFaceBlendshapes=null;
@@ -232,7 +232,7 @@
    video.srcObject=source;
    video.style.transform=front?'scaleX(-1)':'none';
    canvas.style.transform=front?'scaleX(-1)':'none';
-   await cameraDeadline(video.play(),7000);if(!active()||stream!==source)return;
+   await cameraDeadline(video.play(),5000);if(!active()||stream!==source)return;
    render();watchCamera(epoch,source);shutter.disabled=false;
    try{const mic=await cameraDeadline(navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,sampleRate:{ideal:48000}},video:false}),10000,late=>late.getTracks().forEach(t=>t.stop()));if(!active()||stream!==source){mic.getTracks().forEach(t=>t.stop());return;}mic.getAudioTracks().forEach(track=>source.addTrack(track));}catch(error){console.warn('Micrófono de estados no disponible',error);}
    if(!active()||stream!==source)return;
