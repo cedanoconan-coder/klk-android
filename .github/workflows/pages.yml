@@ -3,6 +3,10 @@ on:
   push:
     branches: ["main"]
   workflow_dispatch:
+  pull_request:
+    branches: ["main"]
+    paths:
+      - ".github/workflows/pages.yml"
 permissions:
   contents: read
   pages: write
@@ -17,6 +21,7 @@ jobs:
       - name: Descargar el repositorio
         uses: actions/checkout@v4
       - name: Configurar GitHub Pages
+        if: github.event_name != 'pull_request'
         uses: actions/configure-pages@v5
       - name: Configurar Node.js
         uses: actions/setup-node@v4
@@ -24,14 +29,86 @@ jobs:
           node-version: '22'
       - name: Preparar motor E2EE aislado
         run: bash scripts/prepare-e2ee-prototype.sh
-      - name: Evitar que Jekyll omita los archivos del motor
-        run: touch .nojekyll
+      - name: Preparar únicamente archivos públicos del sitio
+        run: |
+          set -euo pipefail
+          site="$RUNNER_TEMP/klk-public-site"
+          mkdir -p "$site"
+          # Keep the existing client entry points and public demos; never copy the repository root.
+          shopt -s nullglob
+          for file in ./*.html ./*.js ./*.mjs ./*.css ./*.wasm ./*.png ./*.svg ./*.webmanifest ./version.json; do
+            test -f "$file" && test ! -L "$file"
+            cp -- "$file" "$site/"
+          done
+          for directory in assets klk-face-assets leon-ai-effects; do
+            if test -d "$directory"; then
+              if find "$directory" -type l -print -quit | grep -q .; then
+                echo "::error::Enlace simbólico no permitido en $directory"
+                exit 1
+              fi
+              cp -R -- "$directory" "$site/"
+            fi
+          done
+          # Preserve the currently linked integration document and the existing crypto demo.
+          mkdir -p "$site/docs" "$site/e2ee-prototype"
+          cp docs/e2ee-chat-integration-map.md "$site/docs/"
+          cp e2ee-prototype/index.html e2ee-prototype/main.js "$site/e2ee-prototype/"
+          cp -R e2ee-prototype/matrix-sdk-crypto-wasm "$site/e2ee-prototype/"
+          touch "$site/.nojekyll"
+      - name: Validar aislamiento y recursos esenciales del sitio
+        run: |
+          python3 - <<'PY'
+          import json, os
+          from html.parser import HTMLParser
+          from pathlib import Path
+          from urllib.parse import unquote, urlsplit
+
+          root = Path(os.environ["RUNNER_TEMP"]) / "klk-public-site"
+          required = ["index.html", "sw.js", "version.json", "manifest.webmanifest",
+                      "e2ee-crypto-wasm-index.js", "e2ee-crypto-wasm-bindings.js",
+                      "e2ee-crypto-wasm-bg.wasm", "navigation.js", "calls.js",
+                      "chat-camera.js", "bible.js", "docs/e2ee-chat-integration-map.md"]
+          for name in required:
+              assert (root / name).is_file() and (root / name).stat().st_size > 0, name
+
+          blocked = [".git", ".github", "functions", "supabase", "scripts", "tests",
+                     "android-plugin", "firebase.json", "firestore.rules", "storage.rules",
+                     "google-services.json", "capacitor.config.json", "package.json"]
+          for name in blocked:
+              assert not (root / name).exists(), f"Archivo interno publicado: {name}"
+          for file in root.rglob("*"):
+              assert not file.is_symlink(), f"Enlace simbólico: {file}"
+              assert file.name not in {".env", ".git", "google-services.json"}, file
+              assert file.suffix not in {".jks", ".keystore", ".pem", ".p12"}, file
+
+          class Resources(HTMLParser):
+              def handle_starttag(self, tag, attrs):
+                  attrs = dict(attrs)
+                  if tag == "script" and attrs.get("src"):
+                      check(attrs["src"])
+                  if tag == "link" and attrs.get("href"):
+                      check(attrs["href"])
+
+          def check(ref):
+              url = urlsplit(ref)
+              if url.scheme or url.netloc or not url.path:
+                  return
+              target = (root / unquote(url.path).lstrip("/")).resolve()
+              assert target.is_relative_to(root.resolve()) and target.is_file(), f"Recurso ausente: {ref}"
+
+          Resources().feed((root / "index.html").read_text(encoding="utf-8"))
+          for icon in json.loads((root / "manifest.webmanifest").read_text())["icons"]:
+              check(icon["src"])
+          print("Sitio público aislado y recursos principales verificados.")
+          PY
       - name: Preparar archivos del sitio
+        if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@v3
         with:
-          path: "."
+          path: ${{ runner.temp }}/klk-public-site
           include-hidden-files: true
   deploy:
+    if: github.event_name != 'pull_request'
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
