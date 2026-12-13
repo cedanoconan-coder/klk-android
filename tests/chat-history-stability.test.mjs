@@ -64,3 +64,27 @@ test("unchanged message timestamps avoid DOM writes while localized labels remai
  update(time,null);assert.equal(writes,5);assert.equal(dateTime,"");assert.equal(textContent,"");
  update(null,stamp);assert.equal(writes,5);
 });
+
+test("ordinary rendered messages remain cached alongside temporary, one-view or unfinished messages",()=>{
+ const start=html.indexOf("function klkCollectRoomView("),end=html.indexOf("function klkRememberRoomView(",start);
+ assert.ok(start>=0&&end>start);
+ const collect=vm.runInNewContext(html.slice(start,end)+";klkCollectRoomView");
+ const node=(id,options={})=>({dataset:{messageId:id,klkMediaFailed:options.failed},hidden:!!options.hidden,classList:{contains:k=>k==="msg"},querySelector:()=>options.once?{}:null});
+ const nodes=[node("normal"),node("temporary"),node("once",{once:true}),node("unfinished",{hidden:true}),node("wrong"),node("missing-media"),node("valid-media"),node("deleted"),node("failed",{failed:true})];
+ const records=new Map(nodes.map(n=>[n.dataset.messageId,{conversationId:"room",data:{}}]));
+ records.get("temporary").data.expiresAt=1;
+ records.get("wrong").conversationId="other";
+ records.get("missing-media").data.localMediaUrl="missing";
+ records.get("valid-media").data.localMediaUrl="valid";
+ records.get("deleted").data.deletedFor=["owner"];
+ const result=collect({children:nodes},records,"room","owner",new Set(["valid"]));
+ assert.deepEqual(Array.from(result.nodes,n=>n.dataset.messageId),["normal","valid-media"]);
+ assert.deepEqual(Array.from(result.records.keys()),["normal","valid-media"]);
+});
+test("text rendering is prioritized without changing chronological slot placement",()=>{
+ const prioritize=vm.runInNewContext(source+";klkPrioritizeRoomText");
+ const doc=(id,data)=>({id,data:()=>data});
+ const docs=[doc("new-audio",{type:"encrypted",attachmentStoragePath:"dm/audio"}),doc("new-text",{type:"encrypted"}),doc("old-photo",{type:"image"}),doc("old-text",{type:"text"})];
+ assert.deepEqual(Array.from(prioritize(docs),d=>d.id),["new-text","old-text","new-audio","old-photo"]);
+ assert.deepEqual(docs.map(d=>d.id),["new-audio","new-text","old-photo","old-text"]);
+});
