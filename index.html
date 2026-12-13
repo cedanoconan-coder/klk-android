@@ -4518,8 +4518,8 @@ function klkCreateRoomMessageSlot(id,mine){
 function klkUpdateRoomMessageTime(time,value){
  if(!time)return;
  const stamp=value&&typeof value.toDate==="function"?value.toDate().toISOString():"";
- // The same server timestamp is usually delivered again with read receipts.
- if(stamp&&time.dateTime===stamp&&time.textContent)return;
+ // Avoid DOM mutations when the timestamp and localized label are unchanged.
+ // Recompute the label so a device time-zone change is still reflected.
  if(time.dateTime!==stamp)time.dateTime=stamp;
  const label=formatMessageTime(value);
  if(time.textContent!==label)time.textContent=label;
