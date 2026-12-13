@@ -157,3 +157,22 @@ test("video editor validates a real trim range and preserves original files with
  assert.ok(camera.includes("inputText.value=caption;attach(file);};"));
  assert.ok(!camera.includes("attach(file);document.getElementById('publishStatus')?.click();"));
 });
+
+test("basic stickers have lightweight 3D replay without bubbles or changes to message payloads",()=>{
+ const start=html.indexOf('<style id="klk-basic-stickers-3d-clean">'),end=html.indexOf("</style>",start),css=html.slice(start,end);
+ assert.ok(start>=0&&end>start);
+ assert.ok(css.includes("@keyframes klkBasicStickerPop"));
+ assert.ok(css.includes("background:transparent!important;border:0!important"));
+ assert.ok(css.includes("rotateY(-24deg)"));
+ assert.ok(css.includes("prefers-reduced-motion:reduce"));
+ assert.ok(html.includes('const stickerPayload={type:"sticker",text:sticker}'));
+ const jsStart=html.indexOf('<script id="klk-basic-sticker-replay">'),jsEnd=html.indexOf("</script>",jsStart);
+ const handler=html.slice(html.indexOf(">",jsStart)+1,jsEnd);
+ let listener,plays=0,cancels=0,reduced=false;
+ const document={addEventListener:(event,fn)=>{listener=fn}};
+ const sticker={querySelector:()=>null,animate:()=>{plays++;return {cancel:()=>{cancels++}}}};
+ vm.runInNewContext(handler,{document,localStorage:{getItem:()=>JSON.stringify({reduceMotion:reduced})},window:{matchMedia:()=>({matches:false})}});
+ const event={target:{closest:()=>sticker}};
+ listener(event);listener(event);assert.equal(plays,2);assert.equal(cancels,1);
+ reduced=true;listener(event);assert.equal(plays,2);
+});
