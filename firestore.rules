@@ -22,6 +22,12 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/conversations/$(conversationId)/e2eeConsents/$(members[0])).data.deviceSetCode
           == get(/databases/$(database)/documents/conversations/$(conversationId)/e2eeConsents/$(members[1])).data.deviceSetCode;
     }
+    // Controlled rollout: enforce E2EE for new direct messages only after
+    // supported clients are verified. Existing history remains readable.
+    function dmE2EERequired() {
+      let path = /databases/$(database)/documents/securityConfig/dmE2EE;
+      return exists(path) && get(path).data.get('enforced', false) == true;
+    }
     function hasAnyE2EEConsent(conversationId) {
       let members = get(/databases/$(database)/documents/conversations/$(conversationId)).data.members;
       return members is list && members.size() == 2
@@ -662,7 +668,8 @@ service cloud.firestore {
             && request.resource.data.encryptedContent.content.sender_key is string
             && request.resource.data.createdAt == request.time
           ) || (
-            !hasAnyE2EEConsent(conversationId)
+            !dmE2EERequired()
+            && !hasAnyE2EEConsent(conversationId)
             && isConversationMember(conversationId)
             && validMessageExpiry(conversationId)
             && request.resource.data.keys().hasOnly([
