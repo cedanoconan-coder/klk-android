@@ -6158,8 +6158,9 @@ window.addEventListener("online",()=>{
  function klkResumeViewer(){if(!klkViewerPaused)return;klkViewerPaused=false;klkScheduleAdvance();}
  async function renderViewerAt(index,direction=0){
   const item=currentStatuses[index];if(!item)return;klkStopAdvance();const viewerEpoch=++klkViewerEpoch;klkViewerIndex=index;klkViewerTotal=klkViewerRemaining=5000;klkViewerPaused=false;klkVideoWaiting=item.type==="video";$("statusViewer").classList.remove("klkViewsDesign");
-  const box=$("statusViewerContent"),viewer=$("statusViewer");
-  viewer.querySelectorAll(".klkStoryRetainedFrame").forEach(n=>n.remove());
+  const box=$("statusViewerContent"),viewerRoot=$("statusViewer");
+  klkFlowStoryTransition.cleanup?.();
+  viewerRoot.querySelectorAll(".klkStoryRetainedFrame").forEach(n=>n.remove());
   const retained=direction?klkStoryPreviousFrame(box):null;
   const priorAvatarOwner=$("statusViewerMeta").querySelector(".klkStoryHeader")?.dataset.avatarOwner;
   $("statusViewerMeta").replaceChildren();
@@ -6180,7 +6181,7 @@ window.addEventListener("online",()=>{
   stage.dataset.klkExpiresAt=String(item.expiresAt?.toMillis?.()||0);
   const storyViewerUid=window.auth?.currentUser?.uid;stage.dataset.klkViewerUid=String(storyViewerUid||"");
   let retainedTimeout;
-  if(retained){viewer.append(retained);retainedTimeout=setTimeout(()=>retained.remove(),Math.max(0,Math.min(1500,Number(retained.dataset.klkExpiresAt)-Date.now())));}
+  if(retained){viewerRoot.append(retained);retainedTimeout=setTimeout(()=>retained.remove(),Math.max(0,Math.min(1500,Number(retained.dataset.klkExpiresAt)-Date.now())));}
   const storyReady=()=>{if(viewerEpoch!==klkViewerEpoch)return;if(stage.dataset.klkReady!=="1"){stage.dataset.klkReady="1";clearTimeout(retainedTimeout);queueMicrotask(()=>{if(viewerEpoch===klkViewerEpoch)klkFlowStoryTransition(stage,retained,direction);else retained?.remove();});}klkMarkStorySeen(item,storyViewerUid);};
   const storyFailed=()=>{if(viewerEpoch===klkViewerEpoch){clearTimeout(retainedTimeout);retained?.remove();}};
   const actions=document.createElement("div");actions.className="klkStoryActions";
@@ -9463,8 +9464,9 @@ render();check();
 </style>
 
 <style id="klk-flow-full-cube-css">
-#statusViewer .klkCubeFace{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;min-width:0;width:100%;gap:0;background:#08090d;transform-origin:center center;backface-visibility:hidden;overflow:hidden}
+#statusViewer .klkCubeFace{position:relative;display:flex;flex-direction:column;flex:1 1 auto;min-height:0;min-width:0;width:100%;gap:0;background:#08090d;transform-origin:center center;backface-visibility:hidden;overflow:hidden}
 #statusViewer.klkViewsDesign .klkCubeFace{display:contents}
+#statusViewer:not(.klkViewsDesign) .klkCubeFace #closeStatusViewer{top:10px}
 #statusViewer .klkCubeFace.klkStoryRetainedFrame{box-shadow:inset 0 0 0 1px #b98af066;pointer-events:none;user-select:none}
 #statusViewer .klkCubeFace .klkStoryStage{touch-action:pan-y}
 </style>
