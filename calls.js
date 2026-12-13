@@ -891,6 +891,7 @@
    if(!conversationSnap.exists)await conversationRef.set({members,createdAt:firebase.firestore.FieldValue.serverTimestamp()});
    callRef=window.db.collection("calls").doc();
    await callRef.set({callerUid:currentUid,calleeUid:uid,conversationId,mode,status:"ringing",offer:{type:offer.type,sdp:offer.sdp},createdAt:firebase.firestore.FieldValue.serverTimestamp(),updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
+   void window.klkSendCallPush?.(callRef.id);
    await flushLocalCandidates();
    $("callStatus").textContent=mode==="video"?"Videollamada · Llamando...":"Llamada de voz · Llamando...";klkStartOutgoingRing();
    $("endCall").hidden=false;watchCallDocument();watchRemoteCandidates();
@@ -922,6 +923,7 @@
    const answer=await peer.createAnswer();await peer.setLocalDescription(answer);
    await callRef.update({answer:{type:answer.type,sdp:answer.sdp},status:"active",connectedAt:firebase.firestore.FieldValue.serverTimestamp(),updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
    callState="active";
+   void window.klkSendCallPush?.(callRef.id,true);
    klkVoiceAttach();
    showActiveControls();$("callStatus").textContent="Conectando...";
    watchCallDocument();watchRemoteCandidates();
@@ -931,13 +933,13 @@
  async function rejectCall(){
   if(!incomingCall)return;
   if(window.klkStopIncomingCallSound)window.klkStopIncomingCallSound();
-  try{await incomingCall.ref.update({status:"rejected",updatedAt:firebase.firestore.FieldValue.serverTimestamp()});}catch(error){console.warn(error);}
+  try{const ref=incomingCall.ref;await ref.update({status:"rejected",updatedAt:firebase.firestore.FieldValue.serverTimestamp()});void window.klkSendCallPush?.(ref.id,true);}catch(error){console.warn(error);}
   cleanup();
  }
  async function endCall(){
   if(ending)return;ending=true;klkStopOutgoingRing();
   const ref=callRef;
-  try{if(ref)await ref.update({status:"ended",endedAt:firebase.firestore.FieldValue.serverTimestamp(),updatedAt:firebase.firestore.FieldValue.serverTimestamp()});}
+  try{if(ref){await ref.update({status:"ended",endedAt:firebase.firestore.FieldValue.serverTimestamp(),updatedAt:firebase.firestore.FieldValue.serverTimestamp()});void window.klkSendCallPush?.(ref.id,true);}}
   catch(error){console.warn("No se pudo actualizar el estado de la llamada:",error);}
   cleanup();
  }

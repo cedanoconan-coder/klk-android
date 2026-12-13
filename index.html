@@ -2317,6 +2317,15 @@ async function registerKlkWebPush(user, askPermission = false) {
  return token;
 }
 
+// Use the existing authenticated Supabase push endpoint; no new Firebase Functions plan.
+window.klkSendCallPush=async function(callId,cancel=false){
+ const user=auth?.currentUser;if(!user||!callId)return;
+ try{
+  const token=await user.getIdToken();
+  const response=await fetch(KLK_PUSH_FUNCTION_URL,{method:"POST",headers:{"Content-Type":"application/json","apikey":SUPABASE_PUBLISHABLE_KEY,"Authorization":"Bearer "+token},body:JSON.stringify({callId,cancel})});
+  if(!response.ok)console.warn("Aviso de llamada no enviado",response.status);
+ }catch(e){console.warn("Servicio de avisos de llamada no disponible",e);}
+};
 async function sendKlkPushForMessage(conversationId, messageId) {
  const user = auth && auth.currentUser;
  if (!user || !conversationId || !messageId) return;
