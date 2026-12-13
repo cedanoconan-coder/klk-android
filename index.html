@@ -13,6 +13,73 @@
 <link rel="icon" href="./icon-192.png" type="image/png" sizes="192x192">
 <link rel="apple-touch-icon" href="./icon-192.png">
 <title>KLK Familia - Chat familiar</title>
+<style id="klk-no-native-video-placeholder">
+video::-webkit-media-controls-overlay-play-button,video::-webkit-media-controls-start-playback-button{display:none!important}
+</style>
+<style id="klk-no-native-image-placeholder">
+img[data-klk-photo-state="pending"],img[data-klk-photo-state="error"]{opacity:0!important}
+img:not([src]):not([srcset]){color:transparent}
+</style>
+<script id="klk-photo-display-policy">
+(function(){
+ // Preserve the layout, source, lazy loading, accessibility and native aspect ratio.
+ // Do not reveal the browser's broken-image artwork or alt text during download.
+ function refresh(img){
+  if(!img||img.tagName!=="IMG")return;
+  const hasSource=!!(img.getAttribute("src")||img.getAttribute("srcset")||img.currentSrc);
+  const next=img.complete&&img.naturalWidth>0?"ready":hasSource&&img.complete?"error":"pending";
+  if(img.dataset.klkPhotoState!==next)img.dataset.klkPhotoState=next;
+ }
+ function scan(node){
+  if(node.nodeType!==1)return;
+  refresh(node);node.querySelectorAll("img").forEach(refresh);
+ }
+ new MutationObserver(records=>{
+  for(const record of records){
+   if(record.type==="attributes"){
+    if(record.target.tagName==="SOURCE"){record.target.closest("picture")?.querySelectorAll("img").forEach(refresh);}
+    else refresh(record.target);
+   }else record.addedNodes.forEach(scan);
+  }
+ }).observe(document.documentElement,{subtree:true,childList:true,attributes:true,attributeFilter:["src","srcset","sizes"]});
+ document.addEventListener("load",event=>refresh(event.target),true);
+ document.addEventListener("error",event=>refresh(event.target),true);
+ document.querySelectorAll("img").forEach(refresh);
+})();
+</script>
+<script id="klk-video-poster-policy">
+(function(){
+ // Prevent Android WebView's default oversized play artwork.
+ const neutral="data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20width%3D%271%27%20height%3D%271%27%3E%3Cpath%20fill%3D%27black%27%20d%3D%27M0%200h1v1H0z%27%2F%3E%3C%2Fsvg%3E";
+ const watched=new WeakSet(),generated=new WeakMap();
+ function prepare(video){
+  if(!video||video.tagName!=="VIDEO")return video;
+  if(!video.getAttribute("poster"))video.setAttribute("poster",neutral);
+  if(!watched.has(video)){
+   watched.add(video);
+   video.addEventListener("loadeddata",()=>{
+    if(video.getAttribute("poster")!==neutral||!video.videoWidth||!video.videoHeight||video.readyState<2||video.srcObject)return;
+    try{
+     const frame=document.createElement("canvas"),scale=Math.min(1,480/Math.max(video.videoWidth,video.videoHeight));
+     frame.width=Math.max(1,Math.round(video.videoWidth*scale));frame.height=Math.max(1,Math.round(video.videoHeight*scale));
+     frame.getContext("2d").drawImage(video,0,0,frame.width,frame.height);
+     const poster=frame.toDataURL("image/jpeg",.8);generated.set(video,poster);video.setAttribute("poster",poster);
+    }catch(_){/* Cross-origin video: neutral poster remains; playback is unchanged. */}
+   });
+   video.addEventListener("emptied",()=>{
+    if(generated.has(video)&&video.getAttribute("poster")===generated.get(video))video.setAttribute("poster",neutral);
+    generated.delete(video);
+   });
+  }
+  return video;
+ }
+ window.klkPrepareVideo=prepare;
+ function scan(node){if(node.nodeType!==1)return;prepare(node);node.querySelectorAll("video").forEach(prepare);}
+ new MutationObserver(records=>{for(const record of records){if(record.type==="attributes")prepare(record.target);else record.addedNodes.forEach(scan);}}).observe(document.documentElement,{subtree:true,childList:true,attributes:true,attributeFilter:["poster"]});
+ document.addEventListener("loadstart",event=>prepare(event.target),true);
+ document.querySelectorAll("video").forEach(prepare);
+})();
+</script>
 <style>
 *{box-sizing:border-box}html{min-height:100%;background:#efeae2}body{margin:0;font-family:Arial,Helvetica,sans-serif;background:#efeae2;color:#111b21;min-height:100vh;min-height:100dvh;padding-bottom:env(safe-area-inset-bottom)}
 header{position:sticky;top:0;z-index:5;background:#075e54;color:white;padding:calc(14px + env(safe-area-inset-top)) 18px 14px;font-size:25px;font-weight:700;box-shadow:0 2px 5px #0002}
@@ -5926,7 +5993,7 @@ window.klkReviewMediaBatch=function(files){
   title.textContent=remaining.length+" fotos y videos seleccionados";send.textContent="Enviar ("+remaining.length+")";send.disabled=busy||!remaining.length;cancel.disabled=busy;
   grid.replaceChildren();
   for(const item of remaining){const tile=document.createElement("div");tile.style.cssText="position:relative;aspect-ratio:1;background:#ddd;border-radius:12px;overflow:hidden";
-   const isImage=getMediaMimeType(item.file).startsWith("image/"),media=document.createElement(isImage?"img":"video");media.src=item.url;media.style.cssText="width:100%;height:100%;object-fit:cover;display:block";if(isImage){media.alt=item.file.name;media.loading="lazy";}else{media.muted=true;media.preload="metadata";media.playsInline=true;}
+   const isImage=getMediaMimeType(item.file).startsWith("image/"),media=document.createElement(isImage?"img":"video");if(!isImage)window.klkPrepareVideo(media);media.src=item.url;media.style.cssText="width:100%;height:100%;object-fit:cover;display:block";if(isImage){media.alt=item.file.name;media.loading="lazy";}else{media.muted=true;media.preload="metadata";media.playsInline=true;}
    const remove=document.createElement("button");remove.type="button";remove.textContent="×";remove.disabled=busy;remove.setAttribute("aria-label","Quitar "+item.file.name);remove.style.cssText="position:absolute;right:4px;top:4px;border:0;border-radius:50%;width:30px;height:30px;color:#fff;background:#000a;font-size:21px";remove.onclick=()=>{if(busy)return;const i=remaining.indexOf(item);if(i<0)return;remaining.splice(i,1);URL.revokeObjectURL(item.url);if(!remaining.length)close();else render();};tile.append(media,remove);grid.append(tile);
   }
  }
@@ -6197,7 +6264,7 @@ window.addEventListener("online",()=>{
 (()=>{const $=id=>document.getElementById(id);const expiryMs=86400000;
  const composer=$("statusComposer"),searchWrap=$("statusSearchWrap"),searchInput=$("statusSearchInput");
  function openStatusComposer(focusText=false){if(!composer)return;composer.hidden=false;if(focusText)setTimeout(()=>$("statusText")?.focus(),60);composer.scrollIntoView({behavior:focusText?"smooth":"auto",block:"nearest"});}
- function closeStatusComposer(){if(composer)composer.hidden=true;window.klkStatusMusicReset?.();resetPrivacy();}
+ function closeStatusComposer(){if(composer)composer.hidden=true;window.klkStatusMusicReset?.();dismissFinalReview();resetPrivacy();}
  $("closeStatusComposer")?.addEventListener("click",closeStatusComposer);
  document.querySelectorAll("[data-home-tab],.bottomNav button,.homeNav button").forEach(tab=>tab.addEventListener("click",()=>{if(!tab.closest("#statusComposer"))closeStatusComposer();}));
  $("addStatusButton")?.addEventListener("click",()=>openStatusComposer(true));
@@ -6208,6 +6275,56 @@ window.addEventListener("online",()=>{
  $("statusPhoto")?.addEventListener("change",()=>{if($("statusPhoto").files?.[0])openStatusComposer(false);});
 
 
+
+ // Review actual local output before asking for audience or uploading anything.
+ const finalReview=document.createElement("section");finalReview.id="klkFinalStatusReview";finalReview.hidden=true;finalReview.setAttribute("role","dialog");finalReview.setAttribute("aria-modal","true");finalReview.setAttribute("aria-label","Vista previa antes de publicar");
+ const reviewHeader=document.createElement("header"),reviewBack=document.createElement("button"),reviewTitle=document.createElement("strong"),reviewCount=document.createElement("span");
+ reviewBack.type="button";reviewBack.id="klkFinalStatusBack";reviewBack.textContent="← Atrás";reviewTitle.textContent="Vista previa";reviewHeader.append(reviewBack,reviewTitle,reviewCount);
+ const reviewStage=document.createElement("div");reviewStage.className="klkFinalReviewStage";
+ const reviewCaption=document.createElement("p");reviewCaption.className="klkFinalReviewCaption";
+ const reviewNav=document.createElement("div");reviewNav.className="klkFinalReviewNav";
+ const previousReview=document.createElement("button"),nextReview=document.createElement("button"),reviewPublish=document.createElement("button");
+ previousReview.type=nextReview.type=reviewPublish.type="button";previousReview.textContent="‹ Anterior";nextReview.textContent="Siguiente ›";reviewPublish.textContent="Continuar a privacidad";reviewPublish.id="klkFinalStatusContinue";
+ reviewNav.append(previousReview,nextReview);finalReview.append(reviewHeader,reviewStage,reviewCaption,reviewNav,reviewPublish);document.body.append(finalReview);
+ let reviewFiles=[],reviewIndex=0,reviewUrl="",reviewOwner="",reviewPrivacyPending=false;
+ function releaseReviewMedia(){
+  reviewStage.querySelectorAll("video").forEach(video=>{video.pause();video.removeAttribute("src");video.replaceChildren();video.load()});
+  reviewStage.replaceChildren();if(reviewUrl){URL.revokeObjectURL(reviewUrl);reviewUrl=""}
+ }
+ function dismissFinalReview(){reviewPrivacyPending=false;finalReview.hidden=true;releaseReviewMedia();reviewFiles=[];reviewOwner="";}
+ function renderFinalReview(){
+  releaseReviewMedia();const file=reviewFiles[reviewIndex];if(!file)return;
+  reviewCount.textContent=(reviewIndex+1)+" / "+reviewFiles.length;
+  previousReview.disabled=reviewIndex===0;nextReview.disabled=reviewIndex===reviewFiles.length-1;reviewNav.hidden=reviewFiles.length<2;
+  reviewCaption.textContent=window.klkStatusPhotoCaptions?.get(file)??$("statusText").value.trim();reviewCaption.hidden=!reviewCaption.textContent;
+  reviewUrl=URL.createObjectURL(file);reviewPublish.disabled=true;
+  const ready=event=>{if(event.currentTarget.isConnected&&reviewOwner===window.auth?.currentUser?.uid)reviewPublish.disabled=false};
+  const failed=event=>{if(!event.currentTarget.isConnected)return;reviewPublish.disabled=true;reviewCaption.hidden=false;reviewCaption.textContent="No se pudo abrir la vista previa. Vuelve atrás para revisar el archivo."};
+  if(file.type.startsWith("video/")){
+   const video=document.createElement("video");
+   video.controls=true;video.playsInline=true;video.preload="auto";video.setAttribute("aria-label","Video antes de publicar");
+   video.addEventListener("loadeddata",ready,{once:true});video.addEventListener("error",failed,{once:true});
+   // Only a browser-generated, same-origin blob URL may enter the media element.
+   const localUrl=new URL(reviewUrl);
+   if(localUrl.protocol!=="blob:"||localUrl.origin!==location.origin){reviewCaption.hidden=false;reviewCaption.textContent="Archivo local no válido.";return;}
+   video.src=encodeURI(reviewUrl);
+   window.klkPrepareVideo?.(video);
+   reviewStage.appendChild(video);
+  }else if(file.type.startsWith("image/")){
+   const image=new Image();image.alt="Foto antes de publicar";image.addEventListener("load",ready,{once:true});image.addEventListener("error",failed,{once:true});
+   image.src=reviewUrl;reviewStage.appendChild(image);
+  }else{reviewCaption.hidden=false;reviewCaption.textContent="Formato no compatible."}
+ }
+ function openFinalReview(files){
+  const owner=window.auth?.currentUser?.uid;if(!owner||!files.length)return false;
+  dismissFinalReview();reviewOwner=owner;reviewFiles=Array.from(files);reviewIndex=0;finalReview.hidden=false;renderFinalReview();return true;
+ }
+ reviewBack.onclick=()=>{dismissFinalReview();window.klkReopenStatusEditor?.();};
+ previousReview.onclick=()=>{if(reviewIndex>0){reviewIndex--;renderFinalReview()}};
+ nextReview.onclick=()=>{if(reviewIndex<reviewFiles.length-1){reviewIndex++;renderFinalReview()}};
+ reviewPublish.onclick=()=>{if(reviewPublish.disabled||reviewOwner!==window.auth?.currentUser?.uid)return;reviewStage.querySelector("video")?.pause();finalReview.hidden=true;reviewPrivacyPending=true;void openPrivacy(true);};
+ document.addEventListener("klk-status-published",dismissFinalReview);
+ $("statusPhoto").addEventListener("change",dismissFinalReview);
  let statusAudience={mode:"all",selected:[]},privacyEpoch=0;
  const privacyLabels={all:"Mis contactos",except:"Mis contactos, excepto…",only:"Solo compartir con…",person:"Una persona"};
  const privacy=document.createElement("div");privacy.id="klkStatusPrivacy";privacy.hidden=true;privacy.innerHTML='<section role="dialog" aria-modal="true" aria-label="Privacidad del estado"><header><strong>¿Quién puede ver tu estado?</strong><button type="button" data-privacy-close aria-label="Cerrar">×</button></header><div class="klkPrivacyModes"></div><div class="klkPrivacyContacts" hidden><input type="search" placeholder="Buscar contacto" aria-label="Buscar contacto"><div class="klkPrivacyList"></div></div><p class="klkPrivacyInfo" role="status"></p><footer><button type="button" data-privacy-confirm>Listo</button></footer></section>';document.body.appendChild(privacy);
@@ -6215,15 +6332,15 @@ window.addEventListener("online",()=>{
  let privacyMode="all",privacySelected=new Set(),privacyContacts=[],privacyLoaded=false,privacyPublish=false,privacyOwner="";
  const descriptions={all:"Tus contactos autorizados.",except:"Oculta este estado a los contactos seleccionados.",only:"Únicamente los contactos seleccionados.",person:"Dedica este estado a un solo contacto."};
  const updatePrivacyButton=()=>{$("statusPrivacyButton").textContent="🔒 "+(statusAudience.mode==="all"?"Mis contactos":statusAudience.mode==="person"?"Una persona":statusAudience.mode==="except"?"Excepto "+statusAudience.selected.length:"Solo "+statusAudience.selected.length);};
- function closePrivacy(){++privacyEpoch;privacy.hidden=true;}
- function resetPrivacy(){closePrivacy();statusAudience={mode:"all",selected:[]};updatePrivacyButton();}
+ function closePrivacy(returnToReview=false){++privacyEpoch;privacy.hidden=true;if(returnToReview&&reviewPrivacyPending&&reviewFiles.length&&reviewOwner===window.auth?.currentUser?.uid){reviewPrivacyPending=false;finalReview.hidden=false;}else reviewPrivacyPending=false;}
+ function resetPrivacy(){dismissFinalReview();closePrivacy();statusAudience={mode:"all",selected:[]};updatePrivacyButton();}
  function renderPrivacy(){modes.replaceChildren();for(const mode of Object.keys(privacyLabels)){const btn=document.createElement("button");btn.type="button";btn.className="klkPrivacyMode";btn.setAttribute("aria-pressed",String(mode===privacyMode));const radio=document.createElement("span");radio.className="klkPrivacyRadio";const body=document.createElement("span");const title=document.createElement("strong");title.textContent=privacyLabels[mode];const detail=document.createElement("small");detail.textContent=descriptions[mode];body.append(title,detail);btn.append(radio,body);btn.onclick=()=>{if(privacyMode!==mode){privacyMode=mode;privacySelected.clear();search.value="";renderPrivacy();}};modes.append(btn);}
  contactsBox.hidden=privacyMode==="all";list.replaceChildren();if(privacyMode!=="all"){const term=search.value.trim().toLocaleLowerCase();const matches=privacyContacts.filter(x=>x.name.toLocaleLowerCase().includes(term));for(const contact of matches){const row=document.createElement("button");row.type="button";row.className="klkPrivacyContact";row.setAttribute("aria-pressed",String(privacySelected.has(contact.uid)));const avatar=document.createElement("span");avatar.className="klkPrivacyAvatar";avatar.textContent=contact.name.slice(0,1).toUpperCase();const name=document.createElement("span");name.textContent=contact.name;const check=document.createElement("span");check.textContent=privacySelected.has(contact.uid)?"✓":"";check.className="klkPrivacyCheck";row.append(avatar,name,check);row.onclick=()=>{if(privacySelected.has(contact.uid))privacySelected.delete(contact.uid);else{if(privacyMode==="person")privacySelected.clear();privacySelected.add(contact.uid);}renderPrivacy();};list.append(row);}if(!matches.length){const p=document.createElement("p");p.textContent=privacyLoaded?"No hay contactos disponibles.":"Cargando contactos…";list.append(p);}}
  const count=privacySelected.size;confirm.disabled=privacyMode!=="all"&&(!privacyLoaded||!count||count>500||(privacyMode==="person"&&count!==1)||(privacyMode==="except"&&privacyContacts.length-count>500));info.textContent=privacyMode==="all"?"Se aplicará únicamente a esta publicación.":!privacyLoaded?"Verificando tus contactos…":privacyMode==="except"&&privacyContacts.length-count>500?"Demasiados destinatarios. Selecciona menos contactos.":count+" seleccionado(s). La privacidad no cambia tus estados anteriores.";confirm.textContent=privacyPublish?"Publicar estado":"Listo";}
  async function getPrivacyContacts(owner){const snap=await window.db.collection("qrContacts").doc(owner).collection("members").get({source:"server"});const ids=[...new Set(snap.docs.map(d=>d.id))].filter(id=>id!==owner&&!blockedUsers.has(id));const contacts=await Promise.all(ids.map(async uid=>{let p=peopleCache.get(uid);if(!p){try{p=(await window.db.collection("publicProfiles").doc(uid).get()).data();}catch(_){}}return{uid,name:p?.displayName||p?.name||"Contacto KLK"};}));return contacts.sort((a,b)=>a.name.localeCompare(b.name,"es"));}
  async function openPrivacy(publishNow=false){if($("publishStatus").disabled||!privacy.hidden)return;const owner=window.auth?.currentUser?.uid;if(!owner)return;const epoch=++privacyEpoch;privacyOwner=owner;privacyPublish=publishNow;privacyMode=statusAudience.mode;privacySelected=new Set(statusAudience.selected);privacyContacts=[];privacyLoaded=false;search.value="";privacy.hidden=false;renderPrivacy();try{const items=await getPrivacyContacts(owner);if(epoch!==privacyEpoch||window.auth?.currentUser?.uid!==owner)return;privacyContacts=items;privacyLoaded=true;const allowed=new Set(items.map(x=>x.uid));privacySelected=new Set([...privacySelected].filter(id=>allowed.has(id)));renderPrivacy();}catch(error){if(epoch!==privacyEpoch)return;info.textContent="No se pudieron verificar tus contactos. Vuelve a intentarlo.";}}
- privacy.querySelector("[data-privacy-close]").onclick=closePrivacy;privacy.addEventListener("click",e=>{if(e.target===privacy)closePrivacy();});search.oninput=renderPrivacy;
- confirm.onclick=()=>{if(confirm.disabled||window.auth?.currentUser?.uid!==privacyOwner)return;const selection=[...privacySelected];statusAudience={mode:privacyMode,selected:selection};updatePrivacyButton();const now=privacyPublish,mode=privacyMode;const audience=mode==="except"?privacyContacts.map(c=>c.uid).filter(uid=>!privacySelected.has(uid)):selection;closePrivacy();if(now)void publish({mode,audience});};
+ privacy.querySelector("[data-privacy-close]").onclick=()=>closePrivacy(true);privacy.addEventListener("click",e=>{if(e.target===privacy)closePrivacy(true);});search.oninput=renderPrivacy;
+ confirm.onclick=()=>{if(confirm.disabled||window.auth?.currentUser?.uid!==privacyOwner)return;const selection=[...privacySelected];statusAudience={mode:privacyMode,selected:selection};updatePrivacyButton();const now=privacyPublish,mode=privacyMode;const audience=mode==="except"?privacyContacts.map(c=>c.uid).filter(uid=>!privacySelected.has(uid)):selection;closePrivacy();if(now){dismissFinalReview();void publish({mode,audience});}};
  $("statusPrivacyButton").onclick=()=>openPrivacy(false);
  const statusCollection=item=>window.db.collection(item?.klkRestricted?"restrictedStatuses":"statuses");
  async function ensureRestrictedReady(user,withMedia){await window.db.collection("restrictedStatuses").where("uid","==",user.uid).limit(1).get({source:"server"});if(withMedia){const token=await user.getIdToken();const response=await fetch(window.KLK_SUPABASE_URL+"/functions/v1/media",{method:"POST",headers:{"Content-Type":"application/json","apikey":window.KLK_SUPABASE_PUBLISHABLE_KEY,"Authorization":"Bearer "+token},body:JSON.stringify({action:"status-privacy-capability"})});const data=await response.json().catch(()=>({}));if(!response.ok||data.restrictedStatuses!==true)throw Error("La privacidad de archivos todavía no está activada en el servidor. No se publicó nada.");}}
@@ -6328,7 +6445,7 @@ window.addEventListener("online",()=>{
     const url=item.storagePath?await getMediaUrl(item.storagePath,null,item.id,true):item.url;
     if(!url&&epoch===klkStoryWarmEpoch)klkStoryWarmKey="";
     if(!url||epoch!==klkStoryWarmEpoch||!owner||window.auth?.currentUser?.uid!==owner||document.hidden||!(item.expiresAt?.toMillis?.()>Date.now()))return;
-    const media=document.createElement(item.type==="video"?"video":"img");
+    const media=document.createElement(item.type==="video"?"video":"img");if(item.type==="video")window.klkPrepareVideo(media);
     klkStoryWarm=media;
     const ready=()=>{if(epoch===klkStoryWarmEpoch&&klkStoryGesture)klkPaintStoryDrag(klkStoryGesture);};
     media.addEventListener(item.type==="video"?"loadeddata":"load",ready,{once:true});
@@ -6355,7 +6472,9 @@ window.addEventListener("online",()=>{
   if(!(Number(old.dataset.klkExpiresAt)>Date.now())||old.dataset.klkViewerUid!==String(window.auth?.currentUser?.uid||"")||old.dataset.klkReady!=="1")return null;
   const media=old.querySelector("img,video"),caption=old.querySelector("p.statusViewerText:not([hidden])");
   let canvas=null;
-  if(media){
+  if(media?.tagName==="VIDEO"){
+   canvas=klkStoryVideoFrame(media);if(!canvas)return null;
+  }else if(media){
    const w=media.videoWidth||media.naturalWidth,h=media.videoHeight||media.naturalHeight;if(!w||!h)return null;
    canvas=document.createElement("canvas");const scale=Math.min(1,1280/Math.max(w,h));canvas.width=Math.max(1,Math.round(w*scale));canvas.height=Math.max(1,Math.round(h*scale));
    try{canvas.getContext("2d").drawImage(media,0,0,canvas.width,canvas.height);}catch(_){return null;}
@@ -6467,7 +6586,7 @@ window.addEventListener("online",()=>{
    }
   }
   if(item.type==="video"&&(item.storagePath||item.url)){
-   const video=document.createElement("video");video.controls=false;video.autoplay=true;video.volume=1;video.muted=false;statusVideo=video;video.playsInline=true;video.preload="auto";video.disablePictureInPicture=true;video.disableRemotePlayback=true;video.style.cssText="max-width:100%;max-height:58vh;object-fit:contain;visibility:hidden";
+   const video=window.klkPrepareVideo(document.createElement("video"));video.controls=false;video.autoplay=true;video.volume=1;video.muted=false;statusVideo=video;video.playsInline=true;video.preload="auto";video.disablePictureInPicture=true;video.disableRemotePlayback=true;video.style.cssText="max-width:100%;max-height:58vh;object-fit:contain;visibility:hidden";
    const feedback=document.createElement("p");feedback.className="statusViewerText";feedback.hidden=true;
    const retry=document.createElement("button");retry.type="button";retry.textContent="Reintentar video";retry.hidden=true;
    stage.classList.add("klkStoryVideo");stage.append(video,feedback,retry);const videoTap=document.createElement("div");videoTap.className="klkStoryVideoTap";videoTap.setAttribute("aria-hidden","true");stage.appendChild(videoTap);
@@ -6838,7 +6957,7 @@ function klkConfirmDeleteStatus(){
    $("statusText").value="";$("statusPhoto").value="";window.klkStatusEditedFiles=[];window.klkStatusPhotoCaptions=null;document.dispatchEvent(new Event("klk-status-published"));resetPrivacy();$("statusFeedback").textContent="";closeStatusComposer();void refresh().catch(error=>console.warn("No se pudo actualizar Novedades",error));
   }catch(e){console.error(e);$("statusFeedback").textContent="No se pudo publicar: "+(e.message||"revisa las reglas y el servicio de archivos.");}finally{btn.disabled=false;$("statusPrivacyButton").disabled=false;}
  }
- $("publishStatus").addEventListener("click",()=>{if(!$("statusText").value.trim()&&!$("statusPhoto").files?.length&&!window.klkStatusEditedFiles?.length){$("statusFeedback").textContent="Escribe algo o selecciona una foto o video.";return;}void openPrivacy(true);});if(window.auth)window.auth.onAuthStateChanged(user=>{resetPrivacy();clearTimeout(klkFeedExpiryTimer);klkFeedExpiryTimer=null;++klkStatusRefreshEpoch;currentStatuses=[];klkStatusFeedItems=[];klkSeenCards.clear();klkSeenFor(user?.uid||null);$("statusesFeed").replaceChildren();$("closeStatusViewer").click();if(user)refresh();else $("statusesFeed").innerHTML='<p class="hint">Inicia sesión para ver estados.</p>';});window.klkRenderStatuses=refresh;
+ $("publishStatus").addEventListener("click",()=>{if(!$("statusText").value.trim()&&!$("statusPhoto").files?.length&&!window.klkStatusEditedFiles?.length){$("statusFeedback").textContent="Escribe algo o selecciona una foto o video.";return;}const files=window.klkStatusEditedFiles?.length?window.klkStatusEditedFiles:Array.from($("statusPhoto").files||[]);if(files.length){openFinalReview(files);return;}void openPrivacy(true);});if(window.auth)window.auth.onAuthStateChanged(user=>{resetPrivacy();clearTimeout(klkFeedExpiryTimer);klkFeedExpiryTimer=null;++klkStatusRefreshEpoch;currentStatuses=[];klkStatusFeedItems=[];klkSeenCards.clear();klkSeenFor(user?.uid||null);$("statusesFeed").replaceChildren();$("closeStatusViewer").click();if(user)refresh();else $("statusesFeed").innerHTML='<p class="hint">Inicia sesión para ver estados.</p>';});window.klkRenderStatuses=refresh;
 })();
 </script>
 
@@ -7695,7 +7814,7 @@ async function klkForwardEncrypted(items,status,onSuccess,options={}){
     const card=document.createElement("label");card.className="roomMediaCard";
     try{
      entry.url=await getMediaUrl(entry.data.storagePath,activeConversationId);
-     if((entry.data.mimeType||"").startsWith("video/")){const video=document.createElement("video");video.dataset.src=entry.url;video.muted=true;video.playsInline=true;video.preload="none";video.addEventListener("click",()=>{if(!video.src)video.src=video.dataset.src;video.play().catch(()=>{});});card.append(video);const mark=document.createElement("span");mark.className="roomMediaVideoMark";mark.textContent="▶ Video";card.append(mark);}
+     if((entry.data.mimeType||"").startsWith("video/")){const video=window.klkPrepareVideo(document.createElement("video"));video.dataset.src=entry.url;video.muted=true;video.playsInline=true;video.preload="none";video.addEventListener("click",()=>{if(!video.src)video.src=video.dataset.src;video.play().catch(()=>{});});card.append(video);const mark=document.createElement("span");mark.className="roomMediaVideoMark";mark.textContent="▶ Video";card.append(mark);}
      else{const img=document.createElement("img");img.src=entry.url;img.alt=entry.data.fileName||"Foto del chat";img.loading="lazy";img.decoding="async";card.append(img);}
      const check=document.createElement("input");check.type="checkbox";check.setAttribute("aria-label","Seleccionar "+(entry.data.fileName||"archivo"));check.addEventListener("change",()=>{if(check.checked){selected.add(entry.id);card.classList.add("selected");}else{selected.delete(entry.id);card.classList.remove("selected");}syncActions();});card.append(check);grid.append(card);
     }catch(error){console.warn("No se pudo cargar un elemento de la galería",error);}
@@ -8161,7 +8280,79 @@ body.klk-custom-accent #chat header,body.klk-custom-accent #chat .topbar,body.kl
 <script id="klk-contact-zoom-js">(function(){function init(){const overlay=document.createElement('div');overlay.id='klkContactZoom';overlay.setAttribute('role','dialog');overlay.setAttribute('aria-modal','true');overlay.setAttribute('aria-label','Foto de contacto ampliada');const image=document.createElement('img');image.alt='Foto de perfil ampliada';const close=document.createElement('button');close.type='button';close.textContent='×';close.setAttribute('aria-label','Cerrar foto');overlay.append(image,close);document.body.appendChild(overlay);let prior=null;function hide(){overlay.classList.remove('open');image.removeAttribute('src');if(prior&&prior.focus)prior.focus()}function show(photo){const src=photo.currentSrc||photo.src;if(!src||src.startsWith('data:image/svg')||src.includes('placeholder'))return;prior=document.activeElement;image.src=src;overlay.classList.add('open');close.focus()}document.addEventListener('click',e=>{const photo=e.target.closest&&e.target.closest('#contactProfilePhoto,#roomAvatar,.personAvatar,.contactProfileHero img');if(photo&&photo.tagName==='IMG'){e.preventDefault();e.stopPropagation();show(photo)}},true);close.addEventListener('click',hide);overlay.addEventListener('click',e=>{if(e.target===overlay)hide()});document.addEventListener('keydown',e=>{if(e.key==='Escape'&&overlay.classList.contains('open'))hide()})}if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init()})();</script>
 
 <style id="klk-multi-status-css">#klkStatusEditor{display:none;position:fixed;inset:0;z-index:99990;background:#111;color:#fff;overflow:auto;padding:18px;box-sizing:border-box}#klkStatusEditor.open{display:block}#klkStatusEditor .klkEditTop{display:flex;justify-content:space-between;align-items:center;gap:12px}#klkStatusEditor button{width:auto;background:#7751bb;color:#fff;border:0;border-radius:12px;padding:10px 14px}#klkStatusEditor .klkEditPreview{display:block;width:100%;max-height:48vh;object-fit:contain;margin:14px auto;background:#222}#klkStatusEditor .klkEditStrip{display:flex;gap:8px;overflow-x:auto;padding:12px 0}#klkStatusEditor .klkEditStrip button{padding:3px;background:transparent;border:2px solid transparent}#klkStatusEditor .klkEditStrip button.active{border-color:#b39aff}#klkStatusEditor .klkEditStrip img{width:55px;height:60px;object-fit:cover}#klkStatusEditor .klkEditControls{display:flex;gap:8px;flex-wrap:wrap;align-items:center}#klkStatusEditor input[type=text]{width:100%;padding:12px;border-radius:10px;margin:10px 0;background:#fff;color:#111}#klkStatusEditor .klkEditBottom{display:flex;justify-content:space-between;margin-top:15px}</style>
-<script id="klk-multi-status-js">(function(){function init(){const input=document.getElementById('statusPhoto'),publish=document.getElementById('publishStatus');if(!input||!publish)return;const modal=document.createElement('div');modal.id='klkStatusEditor';modal.innerHTML='<div class="klkEditTop"><button type="button" id="klkEditClose" aria-label="Volver a Estados" title="Volver">←</button><div class="klkEditControls"><button type="button" data-edit="rotate" aria-label="Girar" title="Girar">↻</button><button type="button" data-edit="crop" aria-label="Recortar" title="Recortar">✂</button><button type="button" data-edit="draw" aria-label="Dibujar" aria-pressed="false" title="Dibujar">✎</button><button type="button" data-edit="filter" aria-label="Filtro" title="Filtro">◐</button><button type="button" data-edit="remove" aria-label="Quitar foto" title="Quitar foto">×</button></div></div><canvas class="klkEditPreview" aria-label="Foto del estado"></canvas><div class="klkEditStrip"></div><div class="klkEditBottom"><textarea id="klkEditText" rows="1" maxlength="500" placeholder="Añade un comentario..." aria-label="Descripción de la foto"></textarea><span id="klkEditCount" hidden></span><button type="button" id="klkEditDone" aria-label="Continuar a privacidad y publicación" title="Continuar"><svg width="23" height="23" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M2 3l20 9-20 9 3-8 10-1-10-1z"/></svg></button></div>';document.body.appendChild(modal);const canvas=modal.querySelector('canvas'),ctx=canvas.getContext('2d'),strip=modal.querySelector('.klkEditStrip');let items=[],active=0,drawing=false;const filters=['none','grayscale(1)','sepia(1)','contrast(1.3)'];function draw(){const it=items[active];if(!it)return;const img=it.img,turn=it.turn%4;const w=turn%2?img.height:img.width,h=turn%2?img.width:img.height;canvas.width=it.crop?Math.min(w,h):w;canvas.height=it.crop?Math.min(w,h):h;ctx.save();ctx.translate(canvas.width/2,canvas.height/2);ctx.rotate(turn*Math.PI/2);ctx.filter=filters[it.filter];ctx.translate((it.panX||0)*canvas.width,(it.panY||0)*canvas.height);ctx.scale(it.zoom||1,it.zoom||1);ctx.drawImage(img,-img.width/2,-img.height/2);ctx.filter='none';ctx.restore();if(it.strokes){ctx.strokeStyle='#ffeb3b';ctx.lineWidth=Math.max(4,canvas.width/180);ctx.lineCap='round';ctx.lineJoin='round';for(const stroke of it.strokes){ctx.beginPath();stroke.forEach((p,i)=>{if(i)ctx.lineTo(p[0]*canvas.width,p[1]*canvas.height);else ctx.moveTo(p[0]*canvas.width,p[1]*canvas.height)});ctx.stroke()}}if(it.text){ctx.font='bold '+Math.max(22,canvas.width/18)+'px sans-serif';ctx.textAlign='center';ctx.lineWidth=5;ctx.strokeStyle='#000';ctx.fillStyle='#fff';ctx.strokeText(it.text,canvas.width/2,canvas.height*.83,canvas.width*.9);ctx.fillText(it.text,canvas.width/2,canvas.height*.83,canvas.width*.9)}}function resizeCaption(){const el=modal.querySelector('#klkEditText');el.style.height='auto';el.style.height=Math.min(112,Math.max(46,el.scrollHeight))+'px'}function render(){strip.replaceChildren();items.forEach((it,i)=>{const b=document.createElement('button');b.type='button';b.className=i===active?'active':'';const im=document.createElement('img');im.src=it.url;b.append(im);b.onclick=()=>{active=i;render()};strip.append(b)});if(!items.length){modal.classList.remove('open');return}strip.hidden=items.length<2;modal.querySelector('[data-edit="remove"]').hidden=items.length<2;modal.querySelector('#klkEditText').value=items[active].caption||'';resizeCaption();modal.querySelector('#klkEditCount').textContent=(active+1)+' / '+items.length;draw()}input.addEventListener('change',async()=>{const files=Array.from(input.files||[]);if(!files.length)return;window.klkStatusEditedFiles=[];window.klkStatusPhotoCaptions=null;items.forEach(it=>URL.revokeObjectURL(it.url));items=[];drawing=false;modal.querySelector('[data-edit="draw"]').setAttribute('aria-pressed','false');if(files.some(file=>file.type.startsWith("video/"))){const feedback=document.getElementById("statusFeedback");if(feedback)feedback.textContent="";return;}for(const file of files.slice(0,20)){if(!file.type.startsWith('image/'))continue;const url=URL.createObjectURL(file),img=new Image();try{await new Promise((ok,fail)=>{img.onload=ok;img.onerror=fail;img.src=url});items.push({file,url,img,turn:0,filter:0,text:'',caption:document.getElementById('statusText')?.value||'',crop:false,strokes:[],zoom:1,panX:0,panY:0})}catch(e){URL.revokeObjectURL(url)}}if(items.length){active=0;modal.classList.add('open');render()}},true);modal.querySelector('#klkEditClose').onclick=()=>{modal.classList.remove('open');input.value='';window.klkStatusEditedFiles=[];window.klkStatusPhotoCaptions=null;items.forEach(it=>URL.revokeObjectURL(it.url));items=[]};modal.querySelector('#klkEditText').oninput=e=>{if(items[active])items[active].caption=e.target.value;resizeCaption()};modal.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>{const it=items[active];if(b.dataset.edit==='rotate')it.turn++;if(b.dataset.edit==='crop')it.crop=!it.crop;if(b.dataset.edit==='draw'){drawing=!drawing;b.setAttribute('aria-pressed',String(drawing));return}if(b.dataset.edit==='emoji'){it.text+=(it.text?' ':'')+'😊';render()}if(b.dataset.edit==='filter')it.filter=(it.filter+1)%filters.length;if(b.dataset.edit==='remove'){URL.revokeObjectURL(it.url);items.splice(active,1);active=Math.max(0,Math.min(active,items.length-1))}render()});canvas.style.touchAction='none';modal.addEventListener('klk-photo-cropped',async e=>{const {index,blob}=e.detail||{},it=items[index];if(!it||!blob)return;const url=URL.createObjectURL(blob),img=new Image();try{await new Promise((ok,fail)=>{img.onload=ok;img.onerror=fail;img.src=url});if(items[index]!==it){URL.revokeObjectURL(url);return}URL.revokeObjectURL(it.url);Object.assign(it,{url,img,turn:0,filter:0,crop:false,strokes:[],zoom:1,panX:0,panY:0,text:'',externalCrop:true});active=index;render()}catch(err){URL.revokeObjectURL(url)}});
+<script id="klk-status-video-export">
+(function(){
+ function plan(duration,start,end){
+  if(!Number.isFinite(duration)||duration<=0||!Number.isFinite(start)||!Number.isFinite(end)||start<0||end>duration+.02||end-start<.2||end-start>60.02)throw Error("Selecciona un fragmento de video de hasta 60 segundos.");
+  return {start,end:Math.min(end,duration)};
+ }
+ window.klkStatusVideoEditPlan=plan;
+ window.klkExportStatusVideo=async function(it,paint){
+  const cut=plan(it.img.duration,it.start,it.end);
+  const video=document.createElement("video"),canvas=document.createElement("canvas");
+  const mime=["video/mp4","video/webm;codecs=vp8,opus","video/webm"].find(t=>window.MediaRecorder?.isTypeSupported(t));
+  if(!mime||!canvas.captureStream||!(window.AudioContext||window.webkitAudioContext))throw Error("Este dispositivo no admite exportar videos editados. Puedes publicar el original restableciendo los cambios.");
+  let audio,stream,recorder,raf,timer,stopResolve,stopReject;
+  const event=(name,action)=>new Promise((resolve,reject)=>{
+   let timeout;const clean=()=>{clearTimeout(timeout);video.removeEventListener(name,ok);video.removeEventListener("error",bad)};
+   const ok=()=>{clean();resolve()},bad=()=>{clean();reject(Error("No se pudo leer el video."))};
+   video.addEventListener(name,ok,{once:true});video.addEventListener("error",bad,{once:true});timeout=setTimeout(bad,15000);try{action()}catch(e){clean();reject(e)}
+  });
+  try{
+   audio=new (window.AudioContext||window.webkitAudioContext)();await audio.resume();
+   if(audio.state!=="running")throw Error("No se pudo preparar el audio del video.");
+   video.playsInline=true;video.preload="auto";video.src=it.url;
+   if(video.readyState<2)await event("loadeddata",()=>video.load());
+   if(Math.abs(video.currentTime-cut.start)>.01)await event("seeked",()=>{video.currentTime=cut.start});
+   const scale=Math.min(1,1280/Math.max(video.videoWidth,video.videoHeight));
+   paint(it,canvas,video,scale,true);
+   stream=canvas.captureStream(30);
+   const source=audio.createMediaElementSource(video),destination=audio.createMediaStreamDestination();
+   source.connect(destination);destination.stream.getAudioTracks().forEach(track=>stream.addTrack(track));
+   if(!stream.getAudioTracks().length)throw Error("No se pudo conservar el audio.");
+   recorder=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:2200000,audioBitsPerSecond:128000});
+   const chunks=[];const result=new Promise((resolve,reject)=>{stopResolve=resolve;stopReject=reject});
+   recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
+   recorder.onerror=()=>stopReject(Error("No se pudo exportar el video."));
+   recorder.onstop=()=>stopResolve(new Blob(chunks,{type:recorder.mimeType||mime}));
+   const stop=()=>{if(recorder.state==="recording")recorder.stop();video.pause();cancelAnimationFrame(raf)};
+   const frame=()=>{try{if(video.ended||video.currentTime>=cut.end){stop();return}paint(it,canvas,video,scale,true);raf=requestAnimationFrame(frame)}catch(e){stopReject(e);stop()}};
+   video.addEventListener("ended",stop,{once:true});
+   recorder.start(250);await video.play();raf=requestAnimationFrame(frame);
+   timer=setTimeout(()=>{stopReject(Error("La exportación tardó demasiado. Mantén la aplicación abierta."));stop()},(cut.end-cut.start+15)*1000);
+   const blob=await result;if(!blob.size)throw Error("El video editado quedó vacío.");
+   const type=blob.type.split(";")[0];return new File([blob],"estado-editado."+(type==="video/mp4"?"mp4":"webm"),{type});
+  }finally{clearTimeout(timer);cancelAnimationFrame(raf);video.pause();if(recorder?.state==="recording")recorder.stop();stream?.getTracks().forEach(t=>t.stop());video.removeAttribute("src");video.load();if(audio)await audio.close().catch(()=>{})}
+ };
+})();
+</script>
+<template id="klk-status-editor-template"><div class="klkEditTop"><button type="button" id="klkEditClose" aria-label="Volver a Estados" title="Volver">←</button><div class="klkEditControls"><button type="button" data-edit="rotate" aria-label="Girar" title="Girar">↻</button><button type="button" data-edit="crop" aria-label="Recortar" title="Recortar">✂</button><button type="button" data-edit="draw" aria-label="Dibujar" aria-pressed="false" title="Dibujar">✎</button><button type="button" data-edit="filter" aria-label="Filtro" title="Filtro">◐</button><button type="button" data-edit="remove" aria-label="Quitar foto" title="Quitar foto">×</button></div></div><canvas class="klkEditPreview" aria-label="Foto del estado"></canvas><div class="klkEditStrip"></div><div class="klkEditOptions"><label>Filtro <select id="klkEditFilter"><option value="0">Original</option><option value="1">Blanco y negro</option><option value="2">Sepia</option><option value="3">Contraste</option><option value="4">Cálido</option><option value="5">Vivo</option></select></label><input id="klkEditOverlayText" type="text" maxlength="80" placeholder="Texto sobre la imagen" aria-label="Texto sobre foto o video"><button type="button" id="klkEditReset" title="Restablecer ajustes">↶</button></div><div class="klkEditVideoTools" hidden><button type="button" id="klkEditPlay">Reproducir</button><label>Inicio <input id="klkEditStart" type="range" min="0" step="0.1" value="0"></label><label>Fin <input id="klkEditEnd" type="range" min="0" step="0.1"></label><span id="klkEditDuration" aria-live="polite"></span></div><p id="klkEditExportStatus" role="status" hidden></p><div class="klkEditBottom"><textarea id="klkEditText" rows="1" maxlength="500" placeholder="Añade un comentario..." aria-label="Descripción de la foto"></textarea><span id="klkEditCount" hidden></span><button type="button" id="klkEditDone" aria-label="Continuar a privacidad y publicación" title="Continuar"><svg width="23" height="23" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M2 3l20 9-20 9 3-8 10-1-10-1z"/></svg></button></div></template>
+<script id="klk-multi-status-js">(function(){function init(){const input=document.getElementById('statusPhoto'),publish=document.getElementById('publishStatus');if(!input||!publish)return;const modal=document.createElement('div');modal.id='klkStatusEditor';modal.append(document.getElementById('klk-status-editor-template').content.cloneNode(true));document.body.appendChild(modal);const canvas=modal.querySelector('canvas'),ctx=canvas.getContext('2d'),strip=modal.querySelector('.klkEditStrip');let items=[],active=0,drawing=false,previewFrame=0,selectionEpoch=0;const filters=['none','grayscale(1)','sepia(1)','contrast(1.3)','sepia(.23) saturate(1.15)','saturate(1.35) contrast(1.08)'];function paint(it,canvas,img,scale=1,even=false){const ctx=canvas.getContext('2d'),turn=it.turn%4,iw=img.videoWidth||img.naturalWidth||img.width,ih=img.videoHeight||img.naturalHeight||img.height;if(!iw||!ih)return;const w=turn%2?ih:iw,h=turn%2?iw:ih,dim=n=>even?Math.max(2,Math.round(n*scale/2)*2):Math.max(1,Math.round(n*scale));const cw=dim(it.crop?Math.min(w,h):w),ch=dim(it.crop?Math.min(w,h):h);if(canvas.width!==cw)canvas.width=cw;if(canvas.height!==ch)canvas.height=ch;ctx.clearRect(0,0,cw,ch);ctx.save();ctx.translate(canvas.width/2,canvas.height/2);ctx.rotate(turn*Math.PI/2);ctx.filter=filters[it.filter];ctx.translate((it.panX||0)*canvas.width,(it.panY||0)*canvas.height);ctx.scale((it.zoom||1)*scale,(it.zoom||1)*scale);ctx.drawImage(img,-iw/2,-ih/2,iw,ih);ctx.filter='none';ctx.restore();if(it.strokes){ctx.strokeStyle='#ffeb3b';ctx.lineWidth=Math.max(4,canvas.width/180);ctx.lineCap='round';ctx.lineJoin='round';for(const stroke of it.strokes){ctx.beginPath();stroke.forEach((p,i)=>{if(i)ctx.lineTo(p[0]*canvas.width,p[1]*canvas.height);else ctx.moveTo(p[0]*canvas.width,p[1]*canvas.height)});ctx.stroke()}}if(it.text){ctx.font='bold '+Math.max(22,canvas.width/18)+'px sans-serif';ctx.textAlign='center';ctx.lineWidth=5;ctx.strokeStyle='#000';ctx.fillStyle='#fff';ctx.strokeText(it.text,canvas.width/2,canvas.height*.83,canvas.width*.9);ctx.fillText(it.text,canvas.width/2,canvas.height*.83,canvas.width*.9)}}
+function draw(){const it=items[active];if(it)paint(it,canvas,it.img,it.video?Math.min(1,960/Math.max(it.img.videoWidth,it.img.videoHeight)):1)}
+function stopPreview(){cancelAnimationFrame(previewFrame);items.forEach(it=>{if(it.video)it.img.pause()});modal.querySelector('#klkEditPlay').textContent='Reproducir'}
+function dispose(it){if(it.video){it.img.pause();it.img.removeAttribute('src');it.img.replaceChildren();it.img.load()}URL.revokeObjectURL(it.url)}
+function trimUI(){const it=items[active];const tools=modal.querySelector('.klkEditVideoTools');tools.hidden=!it?.video;if(!it?.video)return;const start=modal.querySelector('#klkEditStart'),end=modal.querySelector('#klkEditEnd');start.max=end.max=String(it.img.duration);start.value=it.start;end.value=it.end;modal.querySelector('#klkEditDuration').textContent=it.start.toFixed(1)+' – '+it.end.toFixed(1)+' s · '+(it.end-it.start).toFixed(1)+' s'}
+function resizeCaption(){const el=modal.querySelector('#klkEditText');el.style.height='auto';el.style.height=Math.min(112,Math.max(46,el.scrollHeight))+'px'}
+function render(){strip.replaceChildren();items.forEach((it,i)=>{const b=document.createElement('button');b.type='button';b.className=i===active?'active':'';const im=document.createElement('img');const thumbnail=it.video?it.thumb:it.url;if(typeof thumbnail==='string'&&(thumbnail.startsWith('blob:')||thumbnail.startsWith('data:image/jpeg;base64,')))im.src=thumbnail;im.alt=it.video?'Video':'Foto';b.append(im);b.onclick=()=>{stopPreview();active=i;render()};strip.append(b)});if(!items.length){modal.classList.remove('open');return}modal.dataset.media=items[active].video?'video':'photo';modal.querySelector('#klkEditFilter').value=items[active].filter;modal.querySelector('#klkEditOverlayText').value=items[active].text;trimUI();strip.hidden=items.length<2;modal.querySelector('[data-edit="remove"]').hidden=items.length<2;modal.querySelector('#klkEditText').value=items[active].caption||'';resizeCaption();modal.querySelector('#klkEditCount').textContent=(active+1)+' / '+items.length;draw()}
+input.addEventListener('change',async()=>{const files=Array.from(input.files||[]);if(!files.length)return;window.klkStatusEditedFiles=[];window.klkStatusPhotoCaptions=null;const epoch=++selectionEpoch;stopPreview();items.forEach(dispose);items=[];drawing=false;modal.querySelector('[data-edit="draw"]').setAttribute('aria-pressed','false');for(const file of files.slice(0,20)){const video=file.type.startsWith('video/');if(!video&&!file.type.startsWith('image/'))continue;const url=URL.createObjectURL(file);let img;try{await new Promise((ok,fail)=>{const timer=setTimeout(()=>fail(Error('Tiempo de lectura agotado')),15000);const ready=()=>{clearTimeout(timer);ok()},bad=()=>{clearTimeout(timer);fail(Error('Archivo no disponible'))};
+if(video){
+ const element=document.createElement('video');
+ element.preload='auto';element.playsInline=true;element.onloadeddata=ready;element.onerror=bad;
+ const localUrl=new URL(url);
+ if(localUrl.protocol!=='blob:'||localUrl.origin!==location.origin){bad();return;}
+ element.src=encodeURI(url);
+ window.klkPrepareVideo?.(element);
+ img=element;
+}else{
+ const image=new Image();img=image;image.onload=ready;image.onerror=bad;image.src=url;
+}});if(epoch!==selectionEpoch){dispose({video,img,url});return}if(video&&(!Number.isFinite(img.duration)||img.duration<.2))throw Error('Video inválido');const thumb=document.createElement('canvas');if(video){thumb.width=80;thumb.height=Math.max(1,Math.round(80*img.videoHeight/img.videoWidth));thumb.getContext('2d').drawImage(img,0,0,thumb.width,thumb.height)}items.push({file,url,img,video,thumb:video?thumb.toDataURL('image/jpeg',.7):null,start:0,end:video?Math.min(60,img.duration):0,turn:0,filter:0,text:'',caption:document.getElementById('statusText')?.value||'',crop:false,strokes:[],zoom:1,panX:0,panY:0})}catch(e){dispose({video,img,url});if(epoch!==selectionEpoch)return;const feedback=document.getElementById('statusFeedback');if(feedback)feedback.textContent='No se pudo abrir '+file.name+'.';}}if(epoch===selectionEpoch&&items.length){active=0;modal.classList.add('open');render()}},true);modal.querySelector('#klkEditClose').onclick=()=>{if(modal.querySelector('#klkEditDone').disabled)return;++selectionEpoch;stopPreview();modal.classList.remove('open');input.value='';window.klkStatusEditedFiles=[];window.klkStatusPhotoCaptions=null;items.forEach(dispose);items=[]};
+modal.querySelector('#klkEditText').oninput=e=>{if(items[active])items[active].caption=e.target.value;resizeCaption()};
+modal.querySelector('#klkEditFilter').onchange=e=>{if(items[active]){items[active].filter=Number(e.target.value);draw()}};
+modal.querySelector('#klkEditOverlayText').oninput=e=>{if(items[active]){items[active].text=e.target.value;draw()}};
+modal.querySelector('#klkEditReset').onclick=()=>{const it=items[active];if(!it)return;stopPreview();Object.assign(it,{turn:0,filter:0,text:'',crop:false,strokes:[],zoom:1,panX:0,panY:0,start:0,end:it.video?Math.min(60,it.img.duration):0});if(it.video)it.img.currentTime=0;render()};
+for(const key of ['Start','End'])modal.querySelector('#klkEdit'+key).oninput=e=>{const it=items[active];if(!it?.video)return;stopPreview();if(key==='Start')it.start=Math.max(0,Math.min(it.end-.2,Number(e.target.value)));else it.end=Math.min(it.img.duration,it.start+60,Math.max(it.start+.2,Number(e.target.value)));it.img.currentTime=key==='Start'?it.start:Math.max(it.start,it.end-.05);it.img.onseeked=draw;trimUI()};
+modal.querySelector('#klkEditPlay').onclick=async()=>{const it=items[active];if(!it?.video)return;if(!it.img.paused){stopPreview();return}if(it.img.currentTime<it.start||it.img.currentTime>=it.end-.05)it.img.currentTime=it.start;try{await it.img.play();modal.querySelector('#klkEditPlay').textContent='Pausar';const tick=()=>{if(items[active]!==it||it.img.paused||it.img.ended||it.img.currentTime>=it.end){stopPreview();draw();return}draw();previewFrame=requestAnimationFrame(tick)};tick()}catch(e){stopPreview()}};
+modal.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>{const it=items[active];if(!it)return;if(b.dataset.edit==='rotate')it.turn++;if(b.dataset.edit==='crop')it.crop=!it.crop;if(b.dataset.edit==='draw'){drawing=!drawing;b.setAttribute('aria-pressed',String(drawing));return}if(b.dataset.edit==='emoji'){it.text+=(it.text?' ':'')+'😊';render()}if(b.dataset.edit==='filter')it.filter=(it.filter+1)%filters.length;if(b.dataset.edit==='remove'){stopPreview();dispose(it);items.splice(active,1);active=Math.max(0,Math.min(active,items.length-1))}render()});canvas.style.touchAction='none';modal.addEventListener('klk-photo-cropped',async e=>{const {index,blob}=e.detail||{},it=items[index];if(!it||!blob)return;const url=URL.createObjectURL(blob),img=new Image();try{await new Promise((ok,fail)=>{img.onload=ok;img.onerror=fail;img.src=url});if(items[index]!==it){URL.revokeObjectURL(url);return}URL.revokeObjectURL(it.url);Object.assign(it,{url,img,turn:0,filter:0,crop:false,strokes:[],zoom:1,panX:0,panY:0,text:'',externalCrop:true});active=index;render()}catch(err){URL.revokeObjectURL(url)}});
 const touches=new Map();let pinchStart=null,dragStart=null;
 function zoomClamp(v){return Math.max(1,Math.min(5,v))}
 canvas.addEventListener('pointerdown',e=>{
@@ -8181,7 +8372,9 @@ canvas.addEventListener('pointermove',e=>{
 function endZoom(e){touches.delete(e.pointerId);pinchStart=null;dragStart=null}
 canvas.addEventListener('pointerup',endZoom);canvas.addEventListener('pointercancel',endZoom);
 canvas.addEventListener('wheel',e=>{if(!items[active]||drawing)return;e.preventDefault();items[active].zoom=zoomClamp((items[active].zoom||1)*(e.deltaY<0?1.1:.9));draw()},{passive:false});
-function position(e){const r=canvas.getBoundingClientRect();return [Math.max(0,Math.min(1,(e.clientX-r.left)/r.width)),Math.max(0,Math.min(1,(e.clientY-r.top)/r.height))]}canvas.addEventListener('pointerdown',e=>{if(!drawing||!items[active])return;e.preventDefault();canvas.setPointerCapture(e.pointerId);items[active].strokes.push([position(e)]);draw()});canvas.addEventListener('pointermove',e=>{if(!drawing||!canvas.hasPointerCapture(e.pointerId))return;items[active].strokes.at(-1).push(position(e));draw()});modal.querySelector('#klkEditDone').onclick=async()=>{const done=modal.querySelector('#klkEditDone');if(done.disabled||!items.length)return;done.disabled=true;const output=[],captions=new WeakMap(),previous=active;try{for(let i=0;i<items.length;i++){const it=items[i];let file=it.file;const unchanged=window.klkPreparedStatusImages?.has(file)&&it.turn%4===0&&!it.filter&&!it.crop&&!it.externalCrop&&!it.text&&!it.strokes?.length&&(it.zoom||1)===1&&!it.panX&&!it.panY;if(!unchanged){active=i;draw();const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.85));if(!blob)throw Error('No se pudo preparar la foto.');file=new File([blob],'estado-'+(i+1)+'.jpg',{type:'image/jpeg'})}output.push(file);captions.set(file,(it.caption||'').trim())}window.klkStatusEditedFiles=output;window.klkStatusPhotoCaptions=captions;modal.classList.remove('open');const feedback=document.getElementById('statusFeedback');if(feedback)feedback.textContent='';publish.click()}catch(error){active=previous;render();const feedback=document.getElementById('statusFeedback');if(feedback)feedback.textContent=error.message;alert(error.message)}finally{done.disabled=false}};document.addEventListener('klk-status-published',()=>{items.forEach(it=>URL.revokeObjectURL(it.url));items=[]})}if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init()})();</script>
+function position(e){const r=canvas.getBoundingClientRect();return [Math.max(0,Math.min(1,(e.clientX-r.left)/r.width)),Math.max(0,Math.min(1,(e.clientY-r.top)/r.height))]}canvas.addEventListener('pointerdown',e=>{if(!drawing||!items[active])return;e.preventDefault();canvas.setPointerCapture(e.pointerId);items[active].strokes.push([position(e)]);draw()});canvas.addEventListener('pointermove',e=>{if(!drawing||!canvas.hasPointerCapture(e.pointerId))return;items[active].strokes.at(-1).push(position(e));draw()});modal.querySelector('#klkEditDone').onclick=async()=>{const done=modal.querySelector('#klkEditDone');if(done.disabled||!items.length)return;done.disabled=true;stopPreview();modal.inert=true;const exportStatus=modal.querySelector('#klkEditExportStatus');const output=[],captions=new WeakMap(),previous=active;try{for(let i=0;i<items.length;i++){const it=items[i];let file=it.file;if(it.video){const changed=it.start>0||it.end<it.img.duration-.02||it.turn%4!==0||it.filter||it.crop||it.text||it.strokes.length||it.zoom!==1||it.panX||it.panY;if(changed){done.title='Preparando video editado';exportStatus.hidden=false;exportStatus.textContent='Preparando video '+(i+1)+' de '+items.length+' con su audio…';file=await window.klkExportStatusVideo(it,paint)}output.push(file);captions.set(file,(it.caption||'').trim());continue}const unchanged=!it.externalCrop&&it.turn%4===0&&!it.filter&&!it.crop&&!it.externalCrop&&!it.text&&!it.strokes?.length&&(it.zoom||1)===1&&!it.panX&&!it.panY;if(!unchanged){active=i;draw();const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.85));if(!blob)throw Error('No se pudo preparar la foto.');file=new File([blob],'estado-'+(i+1)+'.jpg',{type:'image/jpeg'})}output.push(file);captions.set(file,(it.caption||'').trim())}active=previous;window.klkStatusEditedFiles=output;window.klkStatusPhotoCaptions=captions;modal.classList.remove('open');const feedback=document.getElementById('statusFeedback');if(feedback)feedback.textContent='';publish.click()}catch(error){active=previous;render();const feedback=document.getElementById('statusFeedback');if(feedback)feedback.textContent=error.message;alert(error.message)}finally{done.disabled=false;modal.inert=false;exportStatus.hidden=true;done.title='Continuar'}};
+window.klkReopenStatusEditor=()=>{if(!items.length)return;window.klkStatusEditedFiles=[];window.klkStatusPhotoCaptions=null;modal.classList.add('open');render()};
+document.addEventListener('klk-status-published',()=>{stopPreview();items.forEach(dispose);items=[]})}if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init()})();</script>
 <style id="klk-touch-crop-css">
 #klkCropOverlay{position:fixed;inset:0;z-index:1000002;background:#101115;color:white;display:none;flex-direction:column;padding:calc(12px + env(safe-area-inset-top)) 12px calc(12px + env(safe-area-inset-bottom));font-family:Arial,sans-serif}
 #klkCropOverlay.open{display:flex}#klkCropOverlay button{width:auto;margin:0;padding:10px 13px;border-radius:12px;background:#30343a;color:white}
@@ -8227,6 +8420,7 @@ function init(){
  }
  function close(){overlay.classList.remove('open');pointers.clear();gesture=null;source=null}
  button.addEventListener('click',e=>{
+  if(editor.dataset.media==='video')return;
   e.preventDefault();e.stopImmediatePropagation();
   const selected=editor.querySelector('.klkEditStrip button.active img');if(!selected)return;
   active=Array.from(editor.querySelectorAll('.klkEditStrip button')).findIndex(b=>b.classList.contains('active'));
@@ -8897,7 +9091,7 @@ html body #chat.room-open .chatTop .muted,html body #chat.room-open .chatTop .kl
 #klkStatusEditor #klkEditText{order:0!important;flex:1 1 0!important;min-width:0!important;width:auto!important;min-height:46px!important;max-height:112px!important;resize:none!important;overflow-y:auto!important;margin:0!important;padding:12px 15px!important;border:0!important;border-radius:23px!important;background:#24222b!important;color:white!important;font:16px/22px system-ui,sans-serif!important}
 #klkStatusEditor #klkEditText::placeholder{color:#aaa6b1}
 #klkStatusEditor #klkEditDone{flex:0 0 48px!important;display:grid!important;place-items:center!important;width:48px!important;height:48px!important;min-height:48px!important;margin:0!important;padding:0!important;border:0!important;border-radius:50%!important;background:#9236ef!important;color:#fff!important}
-.klkStoryCaption{white-space:pre-wrap;overflow-wrap:anywhere}
+#klkStatusEditor .klkEditOptions,#klkStatusEditor .klkEditVideoTools{order:2;display:flex;flex:0 0 auto;align-items:center;gap:8px;flex-wrap:wrap;padding:6px;background:#211b2c;border-radius:14px;font:12px system-ui;color:#eee}#klkStatusEditor .klkEditVideoTools[hidden]{display:none!important}#klkStatusEditor .klkEditOptions label,#klkStatusEditor .klkEditVideoTools label{display:flex;align-items:center;gap:5px;flex:1 1 100px}#klkStatusEditor .klkEditOptions select,#klkStatusEditor #klkEditOverlayText{min-width:0;max-width:100%;flex:1 1 110px;padding:8px!important;margin:0!important;border:1px solid #65527d!important;background:#30263e!important;color:#fff!important;border-radius:10px!important;font:13px system-ui!important}#klkStatusEditor .klkEditVideoTools input{min-width:0;width:100%;padding:0;margin:0;accent-color:#b58bff}#klkStatusEditor .klkEditVideoTools button,#klkStatusEditor #klkEditReset{min-height:36px;padding:7px 10px;margin:0;background:#6e42b5}#klkStatusEditor .klkEditVideoTools span{width:100%;text-align:center}#klkStatusEditor #klkEditExportStatus{order:3;flex:none;margin:0;padding:8px 10px;background:#332449;color:#f1e7ff;border-radius:12px;font:13px system-ui;text-align:center}#klkStatusEditor #klkEditExportStatus[hidden]{display:none!important}#klkStatusEditor .klkEditBottom{order:4!important}.klkStoryCaption{white-space:pre-wrap;overflow-wrap:anywhere}
 </style>
 <link rel="stylesheet" href="./status-touch-ui.css?v=440">
 <script src="./status-music-picker.js?v=451"></script>
@@ -9985,4 +10179,66 @@ html[data-theme="dark"] :is(#toolsPanel,#settingsPanel.klkScopedSettings){--kt-p
  if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",init,{once:true});else init();
 })();
 </script>
-</body></html>
+<style id="klk-basic-stickers-3d-clean">
+/* Keep sticker content independent of the regular message bubble. */
+html body #chat #messages>.msg:is(.stickerMedia,:has(>.stickerMessage),:has(>.klkMessageSticker),:has(>.klkOriginalMessage),:has(>.klkAnimatedSticker)){
+ background:transparent!important;border:0!important;border-radius:0!important;box-shadow:none!important;padding:0!important;min-height:0!important;
+}
+html body #chat #messages>.msg:is(.stickerMedia,:has(>.stickerMessage),:has(>.klkMessageSticker),:has(>.klkOriginalMessage),:has(>.klkAnimatedSticker))::before,
+html body #chat #messages>.msg:is(.stickerMedia,:has(>.stickerMessage),:has(>.klkMessageSticker),:has(>.klkOriginalMessage),:has(>.klkAnimatedSticker))::after{display:none!important}
+html body #chat.room-open #messages>.msg:is(.stickerMedia,:has(.stickerMessage),:has(.klkOriginalMessage),:has(.klkAnimatedSticker))>.messageMeta{
+ background:transparent!important;box-shadow:none!important;border:0!important;padding:0 3px!important;margin:2px 0 0 auto!important;
+}
+html body #chat #messages .stickerMessage:not(.klkAnimatedSticker):not(.klkOriginalMessage):not(.klkMessageSticker):not(.klk3DMessage){
+ display:grid!important;place-items:center;width:clamp(92px,30vw,124px)!important;min-height:clamp(92px,30vw,124px)!important;
+ font-size:clamp(76px,23vw,100px)!important;line-height:1.12!important;margin:0!important;padding:5px!important;
+ filter:drop-shadow(0 3px 2px #0002);transform-origin:50% 80%;animation:klkBasicStickerPop 720ms cubic-bezier(.18,.7,.22,1) both;
+}
+html body #chat #messages .klkMessageSticker:not(.klkOriginalMessage){background:transparent!important;box-shadow:none!important;border:0!important;animation:klkBasicStickerPop 720ms cubic-bezier(.18,.7,.22,1) both;transform-origin:50% 80%}
+html body #chat #messages .klkMessageSticker:not(.klkOriginalMessage) .klkStickerMood{font-size:clamp(46px,16vw,64px)!important}
+html body #chat #messages .klk3DSticker,html body #chat #stickersPanel .klk3DSticker{background:transparent!important;box-shadow:none!important;border:0!important;border-radius:0!important}
+html body #chat #messages .klk3DSticker>span{font-size:clamp(76px,23vw,100px)!important}
+html body #chat #messages .klk3DSticker{animation:klkBasicStickerPop 720ms cubic-bezier(.18,.7,.22,1) both}
+html body #chat #stickersPanel .stickerChoice[data-sticker]:not([data-sticker^="KLK:"]),html body #chat #stickersPanel .klkStickerChoice{
+ background:transparent!important;border:0!important;box-shadow:none!important;transform-origin:50% 80%;
+}
+html body #chat #stickersPanel .stickerChoice[data-sticker]:not([data-sticker^="KLK:"]):active,html body #chat #stickersPanel .klkStickerChoice:active{
+ transform:perspective(420px) rotateY(-14deg) rotateX(9deg) scale(.9)!important;
+}
+@keyframes klkBasicStickerPop{
+ 0%{transform:perspective(600px) rotateY(-24deg) rotateX(12deg) scale(.78)}
+ 38%{transform:perspective(600px) rotateY(12deg) rotateX(-6deg) translateY(-4px) scale(1.08)}
+ 72%{transform:perspective(600px) rotateY(-5deg) rotateX(2deg) scale(.98)}
+ 100%{transform:none}
+}
+@media(prefers-reduced-motion:reduce){
+ html body #chat #messages .stickerMessage,html body #chat #messages .klk3DSticker{animation:none!important;transform:none!important}
+ html body #chat #stickersPanel .stickerChoice:active{transform:none!important}
+}
+</style>
+<script id="klk-basic-sticker-replay">
+(function(){
+ const selector="#messages .stickerMessage:not(.klkAnimatedSticker):not(.klkOriginalMessage)";
+ const running=new WeakMap();
+ document.addEventListener("click",event=>{
+  const sticker=event.target.closest?.(selector);
+  if(!sticker||typeof sticker.animate!=="function")return;
+  try{if(JSON.parse(localStorage.getItem("klk-settings")||"{}").reduceMotion)return}catch(_){}
+  if(window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches)return;
+  const target=sticker.querySelector(".klk3DSticker")||sticker;
+  running.get(target)?.cancel();
+  running.set(target,target.animate([{transform:"perspective(600px) rotateY(-22deg) scale(.87)"},{transform:"perspective(600px) rotateY(13deg) translateY(-4px) scale(1.07)",offset:.42},{transform:"none"}],{duration:640,easing:"ease-out"}));
+ });
+})();
+</script>
+<style id="klk-final-status-review-css">
+#klkFinalStatusReview[hidden],#klkFinalStatusReview [hidden]{display:none!important}
+#klkFinalStatusReview{position:fixed;inset:0;z-index:1000090;display:flex;flex-direction:column;gap:10px;background:#08080c;color:white;padding:calc(8px + env(safe-area-inset-top,0px)) 12px calc(12px + env(safe-area-inset-bottom,0px));box-sizing:border-box;font:15px system-ui}
+#klkFinalStatusReview header{position:static;background:none;color:white;box-shadow:none;padding:0;display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:16px}
+#klkFinalStatusReview button{width:auto;margin:0;padding:10px 12px;border:0;border-radius:16px;background:#30263c;color:white;font:600 14px system-ui}
+#klkFinalStatusReview .klkFinalReviewStage{flex:1 1 0;min-height:0;display:grid;place-items:center;background:#08080c;overflow:hidden}
+#klkFinalStatusReview .klkFinalReviewStage :is(img,video){width:100%;height:100%;min-height:0;max-height:100%;object-fit:contain;display:block}
+#klkFinalStatusReview .klkFinalReviewCaption{white-space:pre-wrap;overflow-wrap:anywhere;max-height:80px;overflow:auto;margin:0;text-align:center}
+#klkFinalStatusReview .klkFinalReviewNav{display:flex;justify-content:space-between;gap:8px}
+#klkFinalStatusReview #klkFinalStatusContinue{width:100%;background:#8b3ce0;min-height:48px}
+</style></body></html>

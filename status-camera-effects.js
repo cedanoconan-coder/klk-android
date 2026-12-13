@@ -26,6 +26,21 @@
   ctx.translate(target.width/2,target.height/2);ctx.rotate(turn*Math.PI/180);
   ctx.drawImage(source,-source.width*scale/2,-source.height*scale/2,source.width*scale,source.height*scale);ctx.restore();
  }
+ // Match the centered object-fit:cover preview, baking the selfie mirror into the JPEG.
+ function klkPhotoPreviewPlan(width,height,viewWidth,viewHeight){
+  if(![width,height,viewWidth,viewHeight].every(n=>Number.isFinite(n)&&n>0))return null;
+  const scale=Math.max(viewWidth/width,viewHeight/height);
+  const sw=Math.min(width,viewWidth/scale),sh=Math.min(height,viewHeight/scale);
+  return {sx:(width-sw)/2,sy:(height-sh)/2,sw,sh,width:Math.max(1,Math.round(sw)),height:Math.max(1,Math.round(sh))};
+ }
+ function klkPaintPreviewPhoto(target,source,plan,mirror){
+  target.width=plan.width;target.height=plan.height;
+  const ctx=target.getContext('2d');
+  if(!ctx)return false;
+  if(mirror){ctx.translate(target.width,0);ctx.scale(-1,1)}
+  ctx.drawImage(source,plan.sx,plan.sy,plan.sw,plan.sh,0,0,target.width,target.height);
+  return true;
+ }
  function init(){
   const trigger=document.getElementById('statusCameraButton'),input=document.getElementById('statusPhoto');
   if(!trigger||!input||document.getElementById('klkStatusCamera'))return;
@@ -391,7 +406,7 @@
   const review=document.createElement('div');
   review.className='klkVideoReview';
   review.hidden=true;
-  review.innerHTML='<div class="klkReviewTop"><button type="button" data-review="cancel" aria-label="Cancelar">×</button><strong>Vista previa</strong><button type="button" data-review="retake" aria-label="Grabar de nuevo">↻</button></div><div class="klkReviewStage"><video controls playsinline preload="auto" aria-label="Vista previa del video grabado"></video><div class="klkReviewHint" role="status"></div></div><div class="klkVideoReviewActions"><textarea data-review-caption rows="1" maxlength="500" placeholder="Añade un comentario…" aria-label="Comentario del estado"></textarea><button type="button" data-review="continue" aria-label="Publicar video" title="Publicar video">➤</button></div>';
+  review.innerHTML='<div class="klkReviewTop"><button type="button" data-review="cancel" aria-label="Cancelar">×</button><strong>Vista previa</strong><button type="button" data-review="retake" aria-label="Grabar de nuevo">↻</button></div><div class="klkReviewStage"><video controls playsinline preload="auto" aria-label="Vista previa del video grabado"></video><div class="klkReviewHint" role="status"></div></div><div class="klkVideoReviewActions"><textarea data-review-caption rows="1" maxlength="500" placeholder="Añade un comentario…" aria-label="Comentario del estado"></textarea><button type="button" data-review="continue" aria-label="Editar video" title="Editar video">➤</button></div>';
   panel.appendChild(review);
   const reviewStyle=document.createElement('style');
   reviewStyle.textContent=`
@@ -428,7 +443,7 @@
   }
   review.querySelector('[data-review="cancel"]').onclick=()=>{clearReview();close()};
   review.querySelector('[data-review="retake"]').onclick=()=>{clearReview();message.textContent='Mantén pulsado para grabar otro video'};
-  reviewSend.onclick=()=>{if(!reviewFile||reviewSend.disabled)return;const file=reviewFile,caption=reviewCaption.value;clearReview();const inputText=document.getElementById('statusText');if(inputText)inputText.value=caption;attach(file);document.getElementById('publishStatus')?.click();};
+  reviewSend.onclick=()=>{if(!reviewFile||reviewSend.disabled)return;const file=reviewFile,caption=reviewCaption.value;clearReview();const inputText=document.getElementById('statusText');if(inputText)inputText.value=caption;attach(file);};
   let flashMode='off';
   const flashButton=panel.querySelector('[data-cam="flash"]');
   const flashScreen=document.createElement('div');
@@ -483,7 +498,7 @@
     ctx.drawImage(overlay,sx,sy,sw,sh,0,0,canvas.width,canvas.height);
     ctx.restore();
   }
-  async function takePhoto(){if(!video.videoWidth){message.textContent='La cámara aún no está lista.';return}if((eyeColor!=='none'||skinSmooth>0||faceLook!=='none'||manLook!=='none')&&!landmarker){message.textContent='Activa el seguimiento facial antes de capturar.';return}const blob=await withFlash(()=>new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.9)));if(blob)attach(new File([blob],'estado-foto.jpg',{type:'image/jpeg'}))}
+  async function takePhoto(){if(!video.videoWidth){message.textContent='La cámara aún no está lista.';return}if((eyeColor!=='none'||skinSmooth>0||faceLook!=='none'||manLook!=='none')&&!landmarker){message.textContent='Activa el seguimiento facial antes de capturar.';return}const rect=canvas.getBoundingClientRect(),plan=klkPhotoPreviewPlan(canvas.width,canvas.height,rect.width,rect.height),mirror=front;if(!plan){message.textContent='La cámara aún no está lista.';return}shutter.disabled=true;try{const blob=await withFlash(()=>{const photo=document.createElement('canvas');if(!klkPaintPreviewPhoto(photo,canvas,plan,mirror))return null;return new Promise(resolve=>photo.toBlob(resolve,'image/jpeg',.94))});if(blob&&!closed)attach(new File([blob],'estado-foto.jpg',{type:'image/jpeg'}));else if(!closed)message.textContent='No se pudo guardar la foto. Intenta de nuevo.'}catch(error){if(!closed)message.textContent='No se pudo capturar la foto. Intenta de nuevo.'}finally{shutter.disabled=false}}
   async function selectEyeColor(color){eyeColor=color;facePoints=null;panel.querySelectorAll('[data-eye-color]').forEach(button=>{const active=button.dataset.eyeColor===color;button.classList.toggle('active',active);button.setAttribute('aria-pressed',String(active))});if(color==='none'){shutter.disabled=false;message.textContent='Color natural · Elige un filtro para tu selfie';return}shutter.disabled=true;message.textContent='Cargando seguimiento facial…';try{await ensureLandmarker();if(closed)return;shutter.disabled=false;message.textContent='Ojos '+({blue:'azules',green:'verdes',hazel:'color miel',violet:'violeta',gray:'grises'}[color]||'con color')+' activados · seguimiento facial en vivo'}catch(error){eyeColor='none';shutter.disabled=false;panel.querySelectorAll('[data-eye-color]').forEach(button=>{const active=button.dataset.eyeColor==='none';button.classList.toggle('active',active);button.setAttribute('aria-pressed',String(active))});message.textContent='No se pudo cargar el seguimiento facial: '+error.message}}
   function selectSelfieFilter(filter){selfieFilter=filter;panel.querySelectorAll('[data-selfie-filter]').forEach(button=>{const active=button.dataset.selfieFilter===filter;button.classList.toggle('active',active);button.setAttribute('aria-pressed',String(active))});message.textContent='Filtro '+({normal:'natural',warm:'cálido',cool:'frío',glow:'brillo',vintage:'vintage',mono:'blanco y negro',rose:'rosa',cinematic:'cine',dream:'sueño',vivid:'vibrante'}[filter]||'natural')+' activado'}
   function startRecording(){if(stream&&!stream.getAudioTracks().some(t=>t.readyState==='live'&&t.enabled)){message.textContent='Activa el permiso del micrófono y vuelve a abrir la cámara para grabar con voz.';recordingByHold=true;return;}window.klkStatusPauseMusicPreview?.();if(!pressed||!stream||typeof MediaRecorder==='undefined'){message.textContent='La grabación no está disponible en este navegador.';return}if((eyeColor!=='none'||manLook!=='none')&&!landmarker){message.textContent='Espera a que se active el seguimiento facial.';return}const preferred=['video/mp4;codecs=avc1.42E01E,mp4a.40.2','video/mp4','video/webm;codecs=vp8,opus','video/webm'],chosen=preferred.find(type=>MediaRecorder.isTypeSupported(type));try{stopOutput();if(!video.videoWidth||!canvas.width||!canvas.height)throw new Error('La cámara aún no está lista.');recordPlan=klkLandscapePlan(canvas.width,canvas.height,captureAngle());recordCanvas=document.createElement('canvas');recordCanvas.width=recordPlan.width;recordCanvas.height=recordPlan.height;klkPaintRecordingFrame(recordCanvas,canvas,recordPlan);const canvasStream=recordCanvas.captureStream(24);outputStream=new MediaStream([...canvasStream.getVideoTracks(),...stream.getAudioTracks().map(track=>track.clone())]);chunks=[];discardRecording=false;recorder=new MediaRecorder(outputStream,{...(chosen?{mimeType:chosen}:{}),videoBitsPerSecond:1600000,audioBitsPerSecond:128000});recorder.ondataavailable=event=>{if(event.data.size)chunks.push(event.data)};recorder.onstop=()=>{window.klkStatusPauseMusicPreview?.();clearTimeout(recordTimer);stopOutput();resetElapsed();shutter.classList.remove('recording');if(discardRecording)return;const blob=new Blob(chunks,{type:recorder.mimeType||'video/webm'});if(blob.size>52428800){message.textContent='Video demasiado grande. Graba uno más corto.';return}if(blob.size)showVideoReview(new File([blob],'estado-video.'+(blob.type.includes('mp4')?'mp4':'webm'),{type:blob.type}));else message.textContent='La grabación quedó vacía. Intenta otra vez.'};recorder.start(250);window.klkStatusStartRecordingMusic?.();recordStartedAt=performance.now();timerDisplay.classList.add('visible');progress.parentElement.style.display='block';updateElapsed();clearInterval(elapsedTimer);elapsedTimer=setInterval(updateElapsed,100);recordingByHold=true;shutter.classList.add('recording');message.textContent=(eyeColor!=='none'?'Grabando con ojos '+({blue:'azules',green:'verdes',hazel:'miel',violet:'violetas',gray:'grises'}[eyeColor]||'con efecto')+' · ':'')+(selfieFilter!=='normal'?'filtro '+selfieFilter+' · ':'')+'Suelta para terminar (máximo 30 segundos)';recordTimer=setTimeout(()=>{if(recorder&&recorder.state==='recording'){updateElapsed();recorder.stop()}},30000)}catch(error){recordingByHold=false;stopOutput();message.textContent='No se pudo iniciar grabación: '+error.message}}

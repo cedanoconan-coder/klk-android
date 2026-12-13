@@ -107,3 +107,111 @@ test("video drag faces use decoded pixels instead of a native video element",()=
  assert.ok(drag.includes("media=klkStoryVideoFrame(media);if(!media)return;"));
  assert.ok(drag.includes("stage.append(media)"));
 });
+
+test("all native videos receive a neutral poster without replacing authored thumbnails",()=>{
+ const start=html.indexOf('<script id="klk-video-poster-policy">'),end=html.indexOf("</script>",start);
+ assert.ok(start>=0&&end>start);
+ const callbacks={},window={},doc={documentElement:{},querySelectorAll:()=>[],addEventListener:(event,cb)=>callbacks[event]=cb};
+ let observer;
+ class MutationObserver{constructor(fn){observer=fn}observe(){}}
+ vm.runInNewContext(html.slice(html.indexOf(">",start)+1,end),{window,document:doc,MutationObserver});
+ function video(initial){
+  let poster=initial;const events={};return {tagName:"VIDEO",nodeType:1,events,getAttribute:()=>poster,setAttribute:(_,value)=>poster=value,addEventListener:(name,fn)=>events[name]=fn,querySelectorAll:()=>[]};
+ }
+ const plain=video(null),custom=video("real-thumbnail.jpg");
+ window.klkPrepareVideo(plain);assert.match(plain.getAttribute("poster"),/^data:image\/svg\+xml,/);
+ window.klkPrepareVideo(custom);assert.equal(custom.getAttribute("poster"),"real-thumbnail.jpg");
+ const dynamic=video(null);observer([{type:"childList",addedNodes:[dynamic]}]);assert.equal(dynamic.getAttribute("poster"),plain.getAttribute("poster"));
+ const lazy=video(null);callbacks.loadstart({target:lazy});assert.equal(lazy.getAttribute("poster"),plain.getAttribute("poster"));
+ assert.ok(html.includes("canvas=klkStoryVideoFrame(media);if(!canvas)return null;"));
+ assert.ok(html.includes('video::-webkit-media-controls-overlay-play-button'));
+});
+
+test("photo policy hides pending and failed native artwork, then reveals real images",()=>{
+ const start=html.indexOf('<script id="klk-photo-display-policy">'),end=html.indexOf("</script>",start);
+ assert.ok(start>=0&&end>start);
+ const callbacks={},doc={documentElement:{},querySelectorAll:()=>[],addEventListener:(event,cb)=>callbacks[event]=cb};
+ let observer;
+ class MutationObserver{constructor(fn){observer=fn}observe(){}}
+ vm.runInNewContext(html.slice(html.indexOf(">",start)+1,end),{document:doc,MutationObserver});
+ const img={tagName:"IMG",nodeType:1,dataset:{},complete:false,naturalWidth:0,getAttribute:name=>name==="src"?"photo.jpg":null,querySelectorAll:()=>[]};
+ observer([{type:"childList",addedNodes:[img]}]);assert.equal(img.dataset.klkPhotoState,"pending");
+ img.complete=true;callbacks.error({target:img});assert.equal(img.dataset.klkPhotoState,"error");
+ img.complete=false;observer([{type:"attributes",target:img}]);assert.equal(img.dataset.klkPhotoState,"pending");
+ img.complete=true;img.naturalWidth=800;callbacks.load({target:img});assert.equal(img.dataset.klkPhotoState,"ready");
+ assert.ok(html.includes('img[data-klk-photo-state="pending"],img[data-klk-photo-state="error"]{opacity:0!important}'));
+});
+
+test("video editor validates a real trim range and preserves original files without edits",()=>{
+ const start=html.indexOf('<script id="klk-status-video-export">'),end=html.indexOf("</script>",start);
+ assert.ok(start>=0&&end>start);
+ const window={};
+ vm.runInNewContext(html.slice(html.indexOf(">",start)+1,end),{window});
+ const plan=window.klkStatusVideoEditPlan;
+ assert.equal(plan(90,10,35).start,10);assert.equal(plan(90,10,35).end,35);
+ for(const args of [[90,0,61],[10,0,11],[10,5,5],[10,-1,5],[Infinity,0,5]])assert.throws(()=>plan(...args));
+ assert.ok(html.includes("source.connect(destination);destination.stream.getAudioTracks().forEach(track=>stream.addTrack(track))"));
+ assert.ok(html.includes("file=await window.klkExportStatusVideo(it,paint)"));
+ assert.ok(html.includes("if(editor.dataset.media==='video')return;"));
+ const camera=readFileSync(new URL("../status-camera-effects.js",import.meta.url),"utf8");
+ assert.ok(camera.includes("inputText.value=caption;attach(file);};"));
+ assert.ok(!camera.includes("attach(file);document.getElementById('publishStatus')?.click();"));
+});
+
+test("basic stickers have lightweight 3D replay without bubbles or changes to message payloads",()=>{
+ const start=html.indexOf('<style id="klk-basic-stickers-3d-clean">'),end=html.indexOf("</style>",start),css=html.slice(start,end);
+ assert.ok(start>=0&&end>start);
+ assert.ok(css.includes("@keyframes klkBasicStickerPop"));
+ assert.ok(css.includes("background:transparent!important;border:0!important"));
+ assert.ok(css.includes("rotateY(-24deg)"));
+ assert.ok(css.includes("prefers-reduced-motion:reduce"));
+ assert.ok(html.includes('const stickerPayload={type:"sticker",text:sticker}'));
+ const jsStart=html.indexOf('<script id="klk-basic-sticker-replay">'),jsEnd=html.indexOf("</script>",jsStart);
+ const handler=html.slice(html.indexOf(">",jsStart)+1,jsEnd);
+ let listener,plays=0,cancels=0,reduced=false;
+ const document={addEventListener:(event,fn)=>{listener=fn}};
+ const sticker={querySelector:()=>null,animate:()=>{plays++;return {cancel:()=>{cancels++}}}};
+ vm.runInNewContext(handler,{document,localStorage:{getItem:()=>JSON.stringify({reduceMotion:reduced})},window:{matchMedia:()=>({matches:false})}});
+ const event={target:{closest:()=>sticker}};
+ listener(event);listener(event);assert.equal(plays,2);assert.equal(cancels,1);
+ reduced=true;listener(event);assert.equal(plays,2);
+});
+
+test("final status preview is local and allows returning to the editor before publishing",()=>{
+ const start=html.indexOf(" // Review actual local output"),end=html.indexOf(' let statusAudience=',start);
+ assert.ok(start>=0&&end>start);
+ const review=html.slice(start,end);
+ assert.ok(review.includes('URL.createObjectURL(file)'));
+ assert.ok(review.includes('URL.revokeObjectURL(reviewUrl)'));
+ assert.ok(review.includes('video.controls=true'));
+ assert.ok(review.includes('reviewBack.onclick=()=>{dismissFinalReview();window.klkReopenStatusEditor?.();}'));
+ assert.ok(review.includes('reviewPublish.disabled=true'));
+ assert.ok(review.includes('void openPrivacy(true)'));
+ assert.ok(!review.includes('void publish('));
+ assert.ok(html.includes('if(files.length){openFinalReview(files);return;}void openPrivacy(true)'));
+ assert.ok(html.includes('if(now){dismissFinalReview();void publish({mode,audience});}'));
+ assert.ok(html.includes("window.klkReopenStatusEditor=()=>{if(!items.length)return;"));
+ const back=readFileSync(new URL("../android-back-navigation.js",import.meta.url),"utf8");
+ assert.ok(back.includes('#klkFinalStatusReview:not([hidden]) #klkFinalStatusBack'));
+});
+
+test("video preview and editor reject foreign or executable URLs and preserve local blob playback",()=>{
+ const previewStart=html.indexOf("   const localUrl=new URL(reviewUrl);");
+ const previewEnd=html.indexOf("   window.klkPrepareVideo?.(video);",previewStart);
+ const editorStart=html.indexOf(" const localUrl=new URL(url);");
+ const editorEnd=html.indexOf(" window.klkPrepareVideo?.(element);",editorStart);
+ assert.ok(previewStart>=0&&previewEnd>previewStart&&editorStart>=0&&editorEnd>editorStart);
+ const location={origin:"https://localhost"};
+ const preview=vm.runInNewContext("(reviewUrl,video,reviewCaption)=>{"+html.slice(previewStart,previewEnd)+"}",{URL,location});
+ const editor=vm.runInNewContext("(url,element,bad)=>{"+html.slice(editorStart,editorEnd)+"}",{URL,location});
+ const local="blob:https://localhost/9e2b0eae-4337-4763-997f-69edbbd2c7a1";
+ const video={},element={},caption={hidden:true};let failures=0;
+ preview(local,video,caption);editor(local,element,()=>failures++);
+ assert.equal(video.src,local);assert.equal(element.src,local);
+ for(const invalid of ["https://localhost/video.mp4","blob:https://other.example/id","javascript:alert(1)"]){
+  const v={},e={},feedback={hidden:true};
+  preview(invalid,v,feedback);editor(invalid,e,()=>failures++);
+  assert.equal(v.src,undefined);assert.equal(e.src,undefined);assert.equal(feedback.hidden,false);
+ }
+ assert.equal(failures,3);
+});
