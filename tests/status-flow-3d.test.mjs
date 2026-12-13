@@ -151,7 +151,8 @@ test("video editor validates a real trim range and preserves original files with
  assert.equal(plan(90,10,35).start,10);assert.equal(plan(90,10,35).end,35);
  for(const args of [[90,0,61],[10,0,11],[10,5,5],[10,-1,5],[Infinity,0,5]])assert.throws(()=>plan(...args));
  assert.ok(html.includes("source.connect(destination);destination.stream.getAudioTracks().forEach(track=>stream.addTrack(track))"));
- assert.ok(html.includes("file=await window.klkExportStatusVideo(it,paint)"));
+ assert.ok(html.includes("file=await window.klkExportStatusVideo(it,paint,editorLimit())"));
+ assert.ok(html.includes("const editorLimit=()=>chatSession?90:60"));
  assert.ok(html.includes("if(editor.dataset.media==='video')return;"));
  const camera=readFileSync(new URL("../status-camera-effects.js",import.meta.url),"utf8");
  assert.ok(camera.includes("inputText.value=caption;attach(file);};"));
@@ -190,7 +191,7 @@ test("final status preview is local and allows returning to the editor before pu
  assert.ok(!review.includes('void publish('));
  assert.ok(html.includes('if(files.length){openFinalReview(files);return;}void openPrivacy(true)'));
  assert.ok(html.includes('if(now){dismissFinalReview();void publish({mode,audience});}'));
- assert.ok(html.includes("window.klkReopenStatusEditor=()=>{if(!items.length)return;"));
+ assert.ok(html.includes("window.klkReopenStatusEditor=()=>{if(chatSession||!items.length)return;"));
  const back=readFileSync(new URL("../android-back-navigation.js",import.meta.url),"utf8");
  assert.ok(back.includes('#klkFinalStatusReview:not([hidden]) #klkFinalStatusBack'));
 });
