@@ -107,3 +107,22 @@ test("video drag faces use decoded pixels instead of a native video element",()=
  assert.ok(drag.includes("media=klkStoryVideoFrame(media);if(!media)return;"));
  assert.ok(drag.includes("stage.append(media)"));
 });
+
+test("all native videos receive a neutral poster without replacing authored thumbnails",()=>{
+ const start=html.indexOf('<script id="klk-video-poster-policy">'),end=html.indexOf("</script>",start);
+ assert.ok(start>=0&&end>start);
+ const callbacks={},window={},doc={documentElement:{},querySelectorAll:()=>[],addEventListener:(event,cb)=>callbacks[event]=cb};
+ let observer;
+ class MutationObserver{constructor(fn){observer=fn}observe(){}}
+ vm.runInNewContext(html.slice(html.indexOf(">",start)+1,end),{window,document:doc,MutationObserver});
+ function video(initial){
+  let poster=initial;const events={};return {tagName:"VIDEO",nodeType:1,events,getAttribute:()=>poster,setAttribute:(_,value)=>poster=value,addEventListener:(name,fn)=>events[name]=fn,querySelectorAll:()=>[]};
+ }
+ const plain=video(null),custom=video("real-thumbnail.jpg");
+ window.klkPrepareVideo(plain);assert.match(plain.getAttribute("poster"),/^data:image\/svg\+xml,/);
+ window.klkPrepareVideo(custom);assert.equal(custom.getAttribute("poster"),"real-thumbnail.jpg");
+ const dynamic=video(null);observer([{type:"childList",addedNodes:[dynamic]}]);assert.equal(dynamic.getAttribute("poster"),plain.getAttribute("poster"));
+ const lazy=video(null);callbacks.loadstart({target:lazy});assert.equal(lazy.getAttribute("poster"),plain.getAttribute("poster"));
+ assert.ok(html.includes("canvas=klkStoryVideoFrame(media);if(!canvas)return null;"));
+ assert.ok(html.includes('video::-webkit-media-controls-overlay-play-button'));
+});
