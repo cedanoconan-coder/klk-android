@@ -734,3 +734,35 @@ test("invitation anti-spam: atomic guard, sixty-second cooldown and admin-only e
   await testEnv.withSecurityRulesDisabled(async ctx=>setDoc(doc(ctx.firestore(),"abuseGuards/"+owner+"/actions/invite"),{target:"RATECODE01",at:Timestamp.fromMillis(Date.now()-70000)}));
   await assertSucceeds(create("RATECODE02"));
 });
+
+
+test("E2EE obligatorio: bloquea nuevas escrituras en claro sin perder historial ni acceso cifrado", async () => {
+  await seedConversation();
+  const db = testEnv.authenticatedContext("member-1").firestore();
+  const other = testEnv.authenticatedContext("member-2").firestore();
+  const outsider = testEnv.authenticatedContext("outsider").firestore();
+  const cid = "member-1__member-2";
+  const base = "conversations/" + cid + "/messages/";
+  const plain = () => ({type:"text", uid:"member-1", text:"legado", createdAt:serverTimestamp()});
+  const encrypted = () => ({
+    type:"encrypted", uid:"member-1", encryptionVersion:1, deviceId:"DEVICE1",
+    encryptedContent:{protocol:"klk-e2ee-v1",room_id:"!room:klk.local",event_type:"m.room.encrypted",
+      content:{algorithm:"m.megolm.v1.aes-sha2",ciphertext:"opaque-ciphertext",sender_key:"opaque-sender-key"}},
+    createdAt:serverTimestamp()
+  });
+  const config = "securityConfig/dmE2EE";
+  await assertSucceeds(setDoc(doc(db,base+"legacy"),plain()));
+  await assertFails(setDoc(doc(db,config),{enforced:true}));
+  await testEnv.withSecurityRulesDisabled(async ctx => setDoc(doc(ctx.firestore(),config),{enforced:true}));
+  await assertFails(setDoc(doc(db,base+"plain"),plain()));
+  await assertFails(setDoc(doc(db,base+"location"),{type:"location",uid:"member-1",latitude:18,longitude:-70,createdAt:serverTimestamp()}));
+  await assertFails(setDoc(doc(db,base+"attachment"),{type:"image",uid:"member-1",storagePath:"dm/"+cid+"/legacy/photo.png",conversationId:cid,mimeType:"image/png",size:100,createdAt:serverTimestamp()}));
+  await assertSucceeds(setDoc(doc(db,base+"encrypted"),encrypted()));
+  await assertSucceeds(getDoc(doc(other,base+"legacy")));
+  await assertSucceeds(getDoc(doc(other,base+"encrypted")));
+  await assertFails(getDoc(doc(outsider,base+"encrypted")));
+  await assertFails(setDoc(doc(db,config),{enforced:false}));
+  await assertFails(getDoc(doc(db,config)));
+  await testEnv.withSecurityRulesDisabled(async ctx => setDoc(doc(ctx.firestore(),config),{enforced:false}));
+  await assertSucceeds(setDoc(doc(db,base+"rollback"),plain()));
+});
