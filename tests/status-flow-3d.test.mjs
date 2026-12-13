@@ -40,8 +40,10 @@ test("Flow 3D skips motion on reduced-motion, expiration, unsupported animation 
   }
 });
 test("manual and automatic navigation pass a direction without changing quoted status entry",()=>{
-  assert.equal(html.split("renderViewerAt(klkViewerIndex+1,1)").length-1,3);
-  assert.ok(html.includes("renderViewerAt(klkViewerIndex-1,-1)"));
+  assert.equal(html.split("klkNextStory();").length-1,5); // manual and automatic forward navigation use the shared helper
+  assert.ok(html.includes("klkAdjacentStoryIndex(klkViewerIndex,1)"));
+  assert.ok(html.includes("renderViewerAt(next,1)"));
+  assert.ok(html.includes("renderViewerAt(previous,-1)"));
   assert.ok(html.includes("currentStatuses=[item];await renderViewerAt(0)"));
 });
 
