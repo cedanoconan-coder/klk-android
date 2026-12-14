@@ -18,7 +18,7 @@ test("avatar cache is cleared at session reset",async()=>{
  const f=fixture(),path="avatars/a/uuid.jpg";await f.api.get(path);f.api.clear();await f.api.get(path);assert.equal(f.calls(),2);
 });
 test("status music signing happens on opening rather than feed construction",()=>{
- assert.match(section("async function renderViewerAt","async function view(item)"),/if\(item\.musicStoragePath\)\{try\{item\.musicUrl=await getMediaUrl/);
+ assert.match(section("async function renderViewerAt","async function view(item)"),/if\(item\.musicStoragePath\)\{try\{item\.musicUrl=await klkStoryNetworkDeadline\(\(\)=>getMediaUrl\(item\.musicStoragePath,null,item\.id\),2500\)/);
  assert.doesNotMatch(html,/await klkBoundedMap\(items,4,async item=>[^\n]*musicStoragePath/);
  assert.doesNotMatch(html,/klkWarmNextStory\(currentStatuses\[index\+1\]\)/);
 });
