@@ -5513,7 +5513,9 @@ function syncComposerMode(){
  const hasText=$("message").value.trim().length>0;
  $("message").closest(".composer").classList.toggle("klkComposerHasText",hasText);
  klkResizeComposer();
- ["pickPhoto","takePhoto","recordAudio"].forEach(id=>{const control=$(id);if(control)control.disabled=hasText||sending;});
+ // Keep original attachment and camera controls usable while a text draft exists.
+ ["pickPhoto","takePhoto"].forEach(id=>{const control=$(id);if(control)control.disabled=sending;});
+ $("recordAudio").disabled=hasText||sending;
  $("send").disabled=!hasText||klkTextSending;
  $("send").setAttribute("aria-disabled",String(!hasText||klkTextSending));
  klkRefreshVoiceRetry();
