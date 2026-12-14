@@ -766,3 +766,50 @@ test("E2EE obligatorio: bloquea nuevas escrituras en claro sin perder historial 
   await testEnv.withSecurityRulesDisabled(async ctx => setDoc(doc(ctx.firestore(),config),{enforced:false}));
   await assertSucceeds(setDoc(doc(db,base+"rollback"),plain()));
 });
+
+
+test("push registration: only activated owner, server timestamp, no token reads or deletes", async () => {
+  const owner = testEnv.authenticatedContext("member-1").firestore();
+  const other = testEnv.authenticatedContext("member-2").firestore();
+  const pending = testEnv.authenticatedContext("pending-push").firestore();
+  const anonymous = testEnv.unauthenticatedContext().firestore();
+  const key = "users/member-1/pushTokens/" + "a".repeat(64);
+  const data = () => ({token:"x".repeat(100),platform:"android",updatedAt:serverTimestamp()});
+  await assertSucceeds(setDoc(doc(owner,key),data()));
+  await assertSucceeds(setDoc(doc(owner,key),{...data(),platform:"web",userAgent:"test"},{merge:true}));
+  await assertFails(setDoc(doc(owner,key),{...data(),updatedAt:Timestamp.fromMillis(1)}));
+  await assertFails(setDoc(doc(owner,key),{...data(),updatedAt:"invalid"}));
+  await assertFails(setDoc(doc(owner,key),{...data(),platform:"unsupported"}));
+  await assertFails(setDoc(doc(owner,key),{...data(),extra:"private"}));
+  await assertFails(setDoc(doc(other,key),data()));
+  await assertFails(setDoc(doc(pending,"users/pending-push/pushTokens/test"),data()));
+  await assertFails(setDoc(doc(anonymous,key),data()));
+  await assertFails(getDoc(doc(owner,key)));
+  await assertFails(getDoc(doc(other,key)));
+  await assertFails(getDocs(collection(owner,"users/member-1/pushTokens")));
+  await assertFails(deleteDoc(doc(owner,key)));
+});
+
+test("group access: only activated members can read or send, no sender impersonation", async () => {
+  const a=testEnv.authenticatedContext("member-1").firestore();
+  const b=testEnv.authenticatedContext("member-2").firestore();
+  const outsider=testEnv.authenticatedContext("outsider").firestore();
+  const pending=testEnv.authenticatedContext("pending-group").firestore();
+  const anonymous=testEnv.unauthenticatedContext().firestore();
+  const group="klkGroups/security-test";
+  await assertSucceeds(setDoc(doc(a,group),{name:"Test group",members:["member-1","member-2","pending-group"],admin:"member-1",createdAt:serverTimestamp()}));
+  const path=group+"/messages/";
+  const message=uid=>({uid,text:"synthetic test",createdAt:serverTimestamp()});
+  await assertSucceeds(setDoc(doc(a,path+"first"),message("member-1")));
+  await assertSucceeds(setDoc(doc(b,path+"second"),message("member-2")));
+  await assertSucceeds(getDoc(doc(b,path+"first")));
+  await assertFails(getDoc(doc(outsider,group)));
+  await assertFails(getDocs(collection(outsider,path.slice(0,-1))));
+  for(const db of [outsider,pending,anonymous]){
+    await assertFails(getDoc(doc(db,path+"first")));
+    await assertFails(setDoc(doc(db,path+"blocked"),message("member-1")));
+  }
+  await assertFails(setDoc(doc(b,path+"spoof"),message("member-1")));
+  await assertFails(setDoc(doc(b,path+"first"),message("member-2")));
+  await assertFails(deleteDoc(doc(a,path+"first")));
+});
