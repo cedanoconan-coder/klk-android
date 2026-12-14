@@ -1,0 +1,92 @@
+// Device-local encrypted drafts. This is distinct from the E2EE wire envelope:
+ // the latter is generated only after checking the current conversation and devices.
+const DB="klk-durable-sends-v1",ROWS="pending",KEYS="keys";
+const LIMIT=100*1024*1024,COUNT=100;
+const req=r=>new Promise((ok,no)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error);});
+const done=t=>new Promise((ok,no)=>{t.oncomplete=ok;t.onabort=t.onerror=()=>no(t.error||Error("No se guardó el envío."));});
+const id=v=>typeof v==="string"&&/^[A-Za-z0-9_-]{1,256}$/.test(v);
+const keyOf=(uid,cid,mid)=>JSON.stringify([uid,cid,mid]);
+const aad=(r,part)=>new TextEncoder().encode(JSON.stringify([r.uid,r.cid,r.mid,r.at,part]));
+async function seal(crypto,key,r,part,bytes){
+ const iv=crypto.getRandomValues(new Uint8Array(12));
+ return {iv,cipher:await crypto.subtle.encrypt({name:"AES-GCM",iv,additionalData:aad(r,part)},key,bytes)};
+}
+async function unseal(crypto,key,r,part,value){
+ return crypto.subtle.decrypt({name:"AES-GCM",iv:value.iv,additionalData:aad(r,part)},key,value.cipher);
+}
+export function createDurableSendStore({indexedDB=globalThis.indexedDB,crypto=globalThis.crypto}={}){
+ let opening;
+ const open=()=>opening||(opening=new Promise((ok,no)=>{
+  if(!indexedDB||!crypto?.subtle){no(Error("Almacenamiento protegido no disponible."));return;}
+  const r=indexedDB.open(DB,1);
+  r.onupgradeneeded=()=>{const db=r.result;db.createObjectStore(ROWS,{keyPath:"key"}).createIndex("uid","uid");db.createObjectStore(KEYS);};
+  r.onsuccess=()=>{r.result.onversionchange=()=>{r.result.close();opening=null;};ok(r.result);};
+  r.onerror=()=>{opening=null;no(r.error);};r.onblocked=()=>{opening=null;no(Error("Cierra otra pestaña de KLK."));};
+ }));
+ async function tx(name,mode,fn){
+  const db=await open(),t=db.transaction(name,mode),end=done(t);end.catch(()=>{});
+  try{const result=await fn(t.objectStore(name));await end;return result;}catch(e){try{t.abort();}catch{}await end.catch(()=>{});throw e;}
+ }
+ async function getKey(uid,create=false){
+  let key=await tx(KEYS,"readonly",s=>req(s.get(uid)));
+  if(key||!create)return key;
+  const candidate=await crypto.subtle.generateKey({name:"AES-GCM",length:256},false,["encrypt","decrypt"]);
+  return tx(KEYS,"readwrite",async s=>{
+   const existing=await req(s.get(uid));if(existing)return existing;
+   await req(s.add(candidate,uid));return candidate;
+  });
+ }
+ async function raw(uid,cid,mid){return tx(ROWS,"readonly",s=>req(s.get(keyOf(uid,cid,mid))));}
+ async function decode(r){
+  const key=await getKey(r.uid);if(!key)throw Error("Falta la clave local de los envíos.");
+  const meta=JSON.parse(new TextDecoder().decode(await unseal(crypto,key,r,"meta",r.meta)));
+  const bytes=r.file?await unseal(crypto,key,r,"file",r.file):null;
+  return {uid:r.uid,cid:r.cid,mid:r.mid,at:r.at,meta,bytes};
+ }
+ return {
+  async enqueue({uid,cid,mid,meta,file=null}){
+   if(!id(uid)||!id(mid)||typeof cid!=="string"||cid.length>512||!cid.split("__").includes(uid)||!meta||!["text","media"].includes(meta.kind))throw Error("Envío no válido.");
+   if(![0,24,168,2160].includes(meta.hours))throw Error("Privacidad no válida.");
+   if((meta.kind==="media")!==!!file||file&&(!(file instanceof Blob)||!file.size||file.size>20*1024*1024))throw Error("Archivo no válido o demasiado grande.");
+   const r={key:keyOf(uid,cid,mid),uid,cid,mid,at:Date.now(),size:(file?.size||0)};
+   const key=await getKey(uid,true),encoded=new TextEncoder().encode(JSON.stringify(meta));
+   if(encoded.byteLength>256*1024)throw Error("Mensaje demasiado grande.");
+   r.size+=encoded.byteLength;r.meta=await seal(crypto,key,r,"meta",encoded);
+   if(file)r.file=await seal(crypto,key,r,"file",await file.arrayBuffer());
+   await tx(ROWS,"readwrite",async s=>{
+    const rows=await req(s.getAll());if(rows.some(x=>x.key===r.key))throw Error("El envío ya está guardado.");
+    if(rows.length>=COUNT||rows.reduce((n,x)=>n+x.size,0)+r.size>LIMIT)throw Error("La cola local está llena (100 MB).");
+    await req(s.add(r));
+   });return mid;
+  },
+  async list(uid){if(!id(uid))return [];const rows=await tx(ROWS,"readonly",s=>req(s.index("uid").getAll(uid)));return rows.filter(r=>r.uid===uid).sort((a,b)=>a.at-b.at).map(({uid,cid,mid,at})=>({uid,cid,mid,at}));},
+  async read(uid,cid,mid){const r=await raw(uid,cid,mid);return r&&r.uid===uid?decode(r):null;},
+  async stage(uid,cid,mid,fields){
+   const r=await raw(uid,cid,mid);if(!r||r.uid!==uid)throw Error("Envío no disponible.");
+   const key=await getKey(uid),meta=JSON.parse(new TextDecoder().decode(await unseal(crypto,key,r,"meta",r.meta)));
+   meta.stage=fields;const sealed=await seal(crypto,key,r,"meta",new TextEncoder().encode(JSON.stringify(meta)));
+   await tx(ROWS,"readwrite",async s=>{const current=await req(s.get(r.key));if(!current||current.at!==r.at)throw Error("Envío no disponible.");current.meta=sealed;await req(s.put(current));});
+  },
+  async remove(uid,cid,mid){await tx(ROWS,"readwrite",s=>req(s.delete(keyOf(uid,cid,mid))));}
+ };
+}
+// Use one cross-tab lock per account. Keep pending data on every ambiguous error.
+export async function drainDurableSends({store,uid,locks,valid,send,onSettled=()=>{}}){
+ if(!locks?.request||!valid())return false;
+ return locks.request("klk-durable-sends:"+uid,{mode:"exclusive",ifAvailable:true},async lock=>{
+  if(!lock||!valid())return false;
+  for(const row of await store.list(uid)){
+   if(!valid())break;
+   try{
+    const draft=await store.read(uid,row.cid,row.mid);
+    if(!draft||!valid())continue;
+    const result=await send(draft,valid);
+    if(result==="confirmed"||result==="expired"){
+     await store.remove(uid,row.cid,row.mid);
+     await onSettled(row,result);
+    }
+   }catch(error){if(!valid())break;console.warn("KLK: envío conservado para reintentar",error?.code||error?.name||"error");}
+  }
+  return true;
+ });
+}
