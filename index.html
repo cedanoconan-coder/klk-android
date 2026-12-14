@@ -6458,7 +6458,7 @@ window.addEventListener("online",()=>{
     media.addEventListener(item.type==="video"?"loadeddata":"load",ready,{once:true});
     if(item.type==="video"){media.addEventListener("canplay",ready,{once:true});media.addEventListener("seeked",ready);}
     media.addEventListener("error",()=>{if(epoch===klkStoryWarmEpoch)klkClearStoryWarm();},{once:true});
-    if(item.type==="video"){media.preload="auto";media.muted=true;media.playsInline=true;media.controls=false;}
+    if(item.type==="video"){const net=navigator.connection;media.preload=net&&(/^(slow-2g|2g|3g)$/.test(net.effectiveType)||net.downlink>0&&net.downlink<1.5)?"metadata":"auto";media.muted=true;media.playsInline=true;media.controls=false;}
     media.src=url;
     if(item.type==="video")media.load();else if(media.decode)void media.decode().catch(()=>{});
    }catch(_){if(epoch===klkStoryWarmEpoch)klkStoryWarmKey="";}
@@ -6530,6 +6530,7 @@ window.addEventListener("online",()=>{
  function klkScheduleAdvance(){if(klkViewerStarted)return;klkDrawProgress();if(klkViewerPaused||klkVideoWaiting||!$("statusViewer").classList.contains("visible"))return;klkViewerStarted=performance.now();const epoch=klkViewerEpoch;const frame=()=>{if(epoch!==klkViewerEpoch||!klkViewerStarted)return;klkDrawProgress();klkViewerFrame=requestAnimationFrame(frame)};klkViewerFrame=requestAnimationFrame(frame);window.__klkStatusAdvanceTimer=setTimeout(()=>{if(epoch!==klkViewerEpoch)return;klkStopAdvance();klkNextStory();},klkViewerRemaining);}
  function klkPauseViewer(){if(!$("statusViewer").classList.contains("visible")||klkViewerPaused)return;klkStopAdvance();klkViewerPaused=true;}
  function klkResumeViewer(){if(!klkViewerPaused)return;klkViewerPaused=false;klkScheduleAdvance();}
+ async function klkStoryNetworkDeadline(operation,ms){let timer;try{return await Promise.race([Promise.resolve().then(operation),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error("Conexión lenta")),ms);})]);}finally{clearTimeout(timer);}}
  async function renderViewerAt(index,direction=0){
   const item=currentStatuses[index];if(!klkStatusLive(item)){const next=klkAdjacentStoryIndex(index,1);if(next>=0)return renderViewerAt(next);$("closeStatusViewer").click();return;}klkArmViewerExpiry(item);klkDropStoryDrag(klkStoryGesture);klkStoryGesture=null;klkStopAdvance();const viewerEpoch=++klkViewerEpoch;klkViewerIndex=index;klkViewerTotal=klkViewerRemaining=5000;klkViewerPaused=false;klkVideoWaiting=item.type==="video";$("statusViewer").classList.remove("klkViewsDesign");
   const box=$("statusViewerContent"),viewerRoot=$("statusViewer");
@@ -6559,7 +6560,7 @@ window.addEventListener("online",()=>{
   const storyReady=()=>{if(viewerEpoch!==klkViewerEpoch)return;if(stage.dataset.klkReady!=="1"){stage.dataset.klkReady="1";clearTimeout(retainedTimeout);queueMicrotask(()=>{if(viewerEpoch===klkViewerEpoch)klkFlowStoryTransition(stage,retained,direction);else retained?.remove();});}klkMarkStorySeen(item,storyViewerUid);};
   const storyFailed=()=>{if(viewerEpoch===klkViewerEpoch){clearTimeout(retainedTimeout);retained?.remove();}};
   const actions=document.createElement("div");actions.className="klkStoryActions";
-  if(item.musicStoragePath){try{item.musicUrl=await getMediaUrl(item.musicStoragePath,null,item.id);}catch(e){item.musicUrl="";}}
+  if(item.musicStoragePath){try{item.musicUrl=await klkStoryNetworkDeadline(()=>getMediaUrl(item.musicStoragePath,null,item.id),2500);}catch(e){item.musicUrl="";}}
    if(viewerEpoch!==klkViewerEpoch||!klkStatusLive(item)||window.auth?.currentUser?.uid!==storyViewerUid){clearTimeout(retainedTimeout);retained?.remove();return;}
    const musicSeconds=Number(item.musicDuration),hasMusic=!!item.musicUrl&&Number.isFinite(musicSeconds)&&musicSeconds>0;let syncVideoMusic=null,stopVideoMusic=null,statusVideo=null;
   if(hasMusic){
@@ -6597,7 +6598,7 @@ window.addEventListener("online",()=>{
   if(item.type==="video"&&(item.storagePath||item.url)){
    const video=window.klkPrepareVideo(document.createElement("video"));video.controls=false;video.autoplay=true;video.volume=1;video.muted=false;statusVideo=video;video.playsInline=true;video.preload="auto";video.disablePictureInPicture=true;video.disableRemotePlayback=true;video.style.cssText="max-width:100%;max-height:58vh;object-fit:contain;visibility:hidden";
    const feedback=document.createElement("p");feedback.className="statusViewerText";feedback.hidden=true;
-   const retry=document.createElement("button");retry.type="button";retry.textContent="Reintentar video";retry.hidden=true;
+   const retry=document.createElement("button");retry.type="button";retry.textContent="Reintentar video";retry.dataset.klkNetworkRetry="1";retry.hidden=true;
    stage.classList.add("klkStoryVideo");stage.append(video,feedback,retry);const videoTap=document.createElement("div");videoTap.className="klkStoryVideoTap";videoTap.setAttribute("aria-hidden","true");stage.appendChild(videoTap);
    let attempts=0,loading=false,timeout;
    const active=()=>viewerEpoch===klkViewerEpoch&&video.isConnected;
@@ -6609,9 +6610,9 @@ window.addEventListener("online",()=>{
     if(!active()||loading)return;loading=true;attempts++;retry.hidden=true;feedback.hidden=true;
     klkVideoWaiting=true;klkStopAdvance();
     try{
-     const url=item.storagePath?await getMediaUrl(item.storagePath,null,item.id,force):item.url;
+     const url=item.storagePath?await klkStoryNetworkDeadline(()=>getMediaUrl(item.storagePath,null,item.id,force),30000):item.url;
      if(!active())return;if(!url)throw new Error("Video no disponible");
-     item.url=url;video.src=url;video.load();clearTimeout(timeout);timeout=setTimeout(failed,18000);
+     item.url=url;video.src=url;video.load();clearTimeout(timeout);timeout=setTimeout(failed,45000);
     }catch(error){failed();}finally{loading=false;}
    }
    video.addEventListener("error",()=>{if(!active())return;clearTimeout(timeout);if(attempts<2&&item.storagePath){void load(true);}else failed();});
@@ -6630,11 +6631,11 @@ window.addEventListener("online",()=>{
    void load();
   }else if(item.type==="image"&&(item.storagePath||item.url)){
    const img=document.createElement("img"),feedback=document.createElement("p"),retry=document.createElement("button");
-   stage.classList.add("klkStoryPhoto");img.alt="Foto del estado";img.hidden=true;feedback.className="statusViewerText";feedback.hidden=true;retry.type="button";retry.textContent="Reintentar foto";retry.hidden=true;
+   stage.classList.add("klkStoryPhoto");img.alt="Foto del estado";img.hidden=true;feedback.className="statusViewerText";feedback.hidden=true;retry.type="button";retry.textContent="Reintentar foto";retry.dataset.klkNetworkRetry="1";retry.hidden=true;
    stage.append(img,feedback,retry);let attempts=0,loading=false,photoTimeout=null;const active=()=>viewerEpoch===klkViewerEpoch&&img.isConnected;
    function failed(){if(!active())return;clearTimeout(photoTimeout);img.hidden=true;klkVideoWaiting=true;klkStopAdvance();storyFailed();feedback.textContent="No se pudo abrir la foto.";feedback.hidden=false;retry.hidden=false;}
-   async function load(force=false){if(loading||!active())return;loading=true;attempts++;clearTimeout(photoTimeout);img.hidden=true;klkVideoWaiting=true;klkStopAdvance();retry.hidden=true;feedback.hidden=true;photoTimeout=setTimeout(failed,18000);
-    try{const url=item.storagePath?await getMediaUrl(item.storagePath,null,item.id,force):item.url;if(!active())return;if(!url)throw Error("Foto no disponible");item.url=url;img.src=url;}catch(e){failed();}finally{loading=false;}
+   async function load(force=false){if(loading||!active())return;loading=true;attempts++;clearTimeout(photoTimeout);img.hidden=true;klkVideoWaiting=true;klkStopAdvance();retry.hidden=true;feedback.hidden=true;photoTimeout=setTimeout(failed,45000);
+    try{const url=item.storagePath?await klkStoryNetworkDeadline(()=>getMediaUrl(item.storagePath,null,item.id,force),30000):item.url;if(!active())return;if(!url)throw Error("Foto no disponible");item.url=url;img.src=url;}catch(e){failed();}finally{loading=false;}
    }
    img.onload=()=>{if(!active())return;clearTimeout(photoTimeout);img.hidden=false;storyReady();feedback.hidden=true;retry.hidden=true;klkVideoWaiting=false;klkScheduleAdvance();};
    img.onerror=()=>{if(!active())return;clearTimeout(photoTimeout);img.hidden=true;if(attempts<2&&item.storagePath)void load(true);else failed();};
@@ -6850,6 +6851,7 @@ function klkConfirmDeleteStatus(){
 
  $("closeStatusViewer").addEventListener("click",()=>{klkClearViewerExpiry();klkClearStoryWarm();klkFlowStoryTransition.cleanup?.();$("statusViewer").querySelectorAll(".klkStoryRetainedFrame").forEach(n=>n.remove());klkDropStoryDrag(klkStoryGesture);++klkViewerEpoch;klkStoryGesture=null;klkStopAdvance();klkVideoWaiting=false;$("statusViewerContent").querySelectorAll("audio,video").forEach(media=>{media.pause();media.removeAttribute("src");media.load()});$("statusViewer").classList.remove("visible","klkViewsDesign");});
  $("statusViewer").addEventListener("click",e=>{if(e.target===$("statusViewer"))$("closeStatusViewer").click();});
+ window.addEventListener("online",()=>{const viewer=$("statusViewer");if(!viewer.classList.contains("visible")||!klkStatusLive(currentStatuses[klkViewerIndex]))return;viewer.querySelector("button[data-klk-network-retry]:not([hidden])")?.click();});
  async function refresh(){const user=window.auth&&window.auth.currentUser,feed=$("statusesFeed");if(!user||!feed)return;const epoch=++klkStatusRefreshEpoch;const current=()=>epoch===klkStatusRefreshEpoch&&window.auth?.currentUser?.uid===user.uid;if(!feed.children.length)feed.innerHTML='<p class="hint">Cargando estados...</p>';try{
   // Firestore rules require each query to target one authorized author.
   const allowedAuthors=new Set([user.uid]);
@@ -6882,15 +6884,13 @@ function klkConfirmDeleteStatus(){
    const item=group[0],preview=group[group.length-1];
    if(item.uid!==user.uid&&!contactSectionAdded){const heading=document.createElement("h3");heading.className="klkStatusSectionTitle";heading.textContent="Actualizaciones recientes";nextFeed.appendChild(heading);contactSectionAdded=true;}
    const card=document.createElement("article");card.className="statusCard";const avatar=document.createElement("div");avatar.className="statusAvatar";avatar.textContent="◉";
-   let cachedProfile=typeof peopleCache!=="undefined"?peopleCache.get(item.uid):null;
-   if(item.uid===user.uid&&!cachedProfile){try{cachedProfile=await klkReadContactProfile(user.uid,user.uid)}catch(e){console.warn("No se pudo cargar el perfil propio para estados",e)}}
-   let avatarUrl=cachedProfile&&(cachedProfile.photoURL||cachedProfile.photoUrl||cachedProfile.avatarUrl);
-   const photoPath=cachedProfile?.photoPath;
-   if(!avatarUrl&&photoPath){try{avatarUrl=await klkGetProfileImage(photoPath)}catch(e){console.warn("No se pudo cargar la foto de perfil del estado",e)}}
-   if(!current())return;
-   if(!avatarUrl&&item.uid===user.uid)avatarUrl=user.photoURL||"";if(avatarUrl)group.forEach(s=>s.klkAvatarUrl=avatarUrl);
-   if(avatarUrl){const im=document.createElement("img");im.src=avatarUrl;im.decoding="async";im.alt="Foto de perfil de "+(item.uid===user.uid?"mi cuenta":item.displayName||"contacto");im.onerror=()=>{avatar.replaceChildren();avatar.textContent=(item.uid===user.uid?"YO":(item.displayName||"?").slice(0,1).toUpperCase())};avatar.replaceChildren(im)}
-   else avatar.textContent=item.uid===user.uid?"YO":(item.displayName||"?").slice(0,1).toUpperCase();
+   const cachedProfile=typeof peopleCache!=="undefined"?peopleCache.get(item.uid):null;
+   const fallbackAvatar=item.uid===user.uid?"YO":(item.displayName||"?").slice(0,1).toUpperCase();
+   avatar.textContent=fallbackAvatar;
+   const paintAvatar=url=>{if(!url||!current()||!group.some(klkStatusLive))return;group.forEach(s=>s.klkAvatarUrl=url);const im=document.createElement("img");im.src=url;im.decoding="async";im.alt="Foto de perfil de "+(item.uid===user.uid?"mi cuenta":item.displayName||"contacto");im.onerror=()=>{if(current()){avatar.replaceChildren();avatar.textContent=fallbackAvatar;}};avatar.replaceChildren(im);};
+   const immediateAvatar=cachedProfile&&(cachedProfile.photoURL||cachedProfile.photoUrl||cachedProfile.avatarUrl)|| (item.uid===user.uid?user.photoURL:"");
+   if(immediateAvatar)paintAvatar(immediateAvatar);
+   else void (async()=>{try{let profile=cachedProfile;if(item.uid===user.uid&&!profile)profile=await klkReadContactProfile(user.uid,user.uid);if(!current())return;const url=profile&&(profile.photoURL||profile.photoUrl||profile.avatarUrl)||(profile?.photoPath?await klkGetProfileImage(profile.photoPath):"");paintAvatar(url);}catch(e){console.debug("Foto de perfil de estado no disponible",e);}})();
    const body=document.createElement("div");body.className="statusCardBody";const title=document.createElement("strong");title.textContent=(item.uid===user.uid?"Mi estado":item.displayName||"Contacto");
    const desc=document.createElement("p");desc.textContent=age(preview.createdAt)+(group.length>1?" · "+group.length+" estados":"");body.append(title,desc);card.append(avatar,body);
    card.setAttribute("role","button");card.tabIndex=0;card.setAttribute("aria-label","Ver estados de "+title.textContent);const firstToView=()=>{const live=group.filter(klkStatusLive);return item.uid===user.uid?live[0]:live.find(s=>!klkSeenFor(user.uid).has(klkSeenKey(s)))||live[0];};card.onclick=()=>view(firstToView());card.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();view(firstToView());}};const entry={group,avatar,desc,card,title,baseDesc:desc.textContent};nextCards.set(item.uid,entry);klkPaintSeenCard(entry,user.uid);
