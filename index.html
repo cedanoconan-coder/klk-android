@@ -1845,8 +1845,8 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
    <details><summary>Fotos, archivos y estados</summary><p>Comprueba la conexión, los permisos de archivos y el formato del contenido. Si el problema continúa, explica qué estabas intentando hacer.</p></details>
    <details><summary>Seguridad y privacidad</summary><p>Consulta Privacidad y seguridad en Herramientas. Para bloquear o denunciar una cuenta, usa las opciones de su perfil. No compartas claves privadas, contraseñas ni conversaciones sensibles.</p></details>
   </section>
-  <section class="klkSupportCard"><h3>Comprobar mi teléfono</h3><p>Revisa conexión, sesión y compatibilidad del dispositivo. No se envían los resultados a inteligencia artificial.</p>
-   <button id="klkSupportCheck" type="button" class="secondary">Realizar comprobación</button><p id="klkSupportCheckResult" class="klkSupportResult" role="status" aria-live="polite"></p>
+  <section class="klkSupportCard"><h3>Comprobar mi teléfono</h3><p>Mide la respuesta del servicio de cuenta, fluidez de la pantalla y almacenamiento local. El diagnóstico se muestra únicamente aquí: no envía métricas, conversaciones ni claves a soporte.</p>
+   <button id="klkSupportCheck" type="button" class="secondary">Realizar diagnóstico</button><p id="klkSupportCheckResult" class="klkSupportResult" role="status" aria-live="polite"></p>
   </section>
   <section class="klkSupportCard"><h3>Contactar con soporte</h3><p>Envía una incidencia o sugerencia. El equipo autorizado puede revisarla. Solo se permite una solicitud activa por cuenta.</p>
    <div id="klkSupportCurrent" class="klkSupportResult" aria-live="polite"></div>
@@ -8016,9 +8016,10 @@ document.querySelectorAll("[data-tool-action]").forEach(button=>button.addEventL
   button.disabled=true;output.textContent="Comprobando…";
   const lines=["Internet: "+(navigator.onLine?"conectado":"sin conexión"),"Sesión: "+(user?"activa":"no iniciada"),"Micrófono: "+(navigator.mediaDevices?.getUserMedia?"compatible":"no disponible"),"Videollamadas: "+(window.RTCPeerConnection?"compatible":"no disponible")];
   let timer;
-  try{if(user&&window.db&&navigator.onLine){await Promise.race([window.db.collection("users").doc(user.uid).get({source:"server"}),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error("timeout")),6000)})]);lines.push("Servicio de cuenta: respondió.");}}
+  const health=import("./klk-device-health.mjs?v=1").then(async m=>m.formatDeviceHealth(await m.collectDeviceHealth())).catch(()=>["Mediciones locales: no disponibles."]);
+  try{if(user&&window.db&&navigator.onLine){const started=performance.now();await Promise.race([window.db.collection("users").doc(user.uid).get({source:"server"}),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error("timeout")),6000)})]);lines.push("Servicio de cuenta: respondió en "+Math.round(performance.now()-started)+" ms.");}else{lines.push("Servicio de cuenta: no comprobado.");}}
   catch(_){lines.push("Servicio de cuenta: no se pudo comprobar.");}
-  finally{clearTimeout(timer);if(generation===epoch){output.textContent=lines.join("\n")+"\nComprobación básica; no verifica todas las funciones.";button.disabled=false;}}
+  finally{clearTimeout(timer);const local=await health;if(generation===epoch){output.textContent=[...lines,...local,"Diagnóstico puntual; no certifica la velocidad de Internet ni todas las funciones. No se envía el resultado."].join("\n");button.disabled=false;}}
  });
  window.auth?.onAuthStateChanged(()=>{generation++;busy=false;send.disabled=false;refresh.disabled=false;by("klkSupportCheck").disabled=false;message.value="";current.textContent="";status.textContent="";by("klkSupportCheckResult").textContent="";});
 })();
