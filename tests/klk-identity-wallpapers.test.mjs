@@ -7,7 +7,7 @@ test("four KLK identity wallpapers have selector, preset and offline assets",()=
   const path="assets/klk-doodle-"+i+".webp",b=readFileSync(path);
   assert.equal(b.subarray(0,4).toString(),"RIFF");assert.equal(b.subarray(8,12).toString(),"WEBP");
   assert.equal(html.split('data-room-wallpaper="klkdoodle'+i+'"').length,2);
-  assert.ok(html.includes('klkdoodle'+i+':{image:"url('+path+')")); 
+  assert.ok(html.includes('klkdoodle'+i+':{image:"url('+path+')"')); 
  }
  assert.ok(sw.includes('Array.from({length:4},(_,i)=>\x60./assets/klk-doodle-\x24{i+1}.webp\x60)'));
  assert.ok(sw.includes('klk-doodle-[1-4]'));
