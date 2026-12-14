@@ -4,11 +4,15 @@ on:
   pull_request:
     branches: ["main"]
   push:
-    branches: ["main", "market-readiness", "integrar-supabase-storage", "features/notificaciones-ajustes", "build/klk-ajustes-apk", "feature/complete-interface-settings", "feature/invitation-only-registration", "fix/integral-klk-reliability", "fix/remove-klk-puente", "fix/android-back-button", "fix/call-captions-remote-audio", "fix/three-session-presence-chat-adjustments-20261209", "klk/google-auth-no-sms"]
+    branches: ["main", "market-readiness", "integrar-supabase-storage", "features/notificaciones-ajustes", "build/klk-ajustes-apk", "feature/complete-interface-settings", "feature/invitation-only-registration", "fix/integral-klk-reliability", "fix/remove-klk-puente", "fix/android-back-button", "fix/call-captions-remote-audio", "fix/three-session-presence-chat-adjustments-20261209", "klk/google-auth-no-sms", "market/play-legal-readiness-20261214"]
   workflow_dispatch:
     inputs:
       publish_update:
         description: 'Publicar actualización oficial después de todas las pruebas'
+        type: boolean
+        default: false
+      play_candidate:
+        description: Generar AAB de prueba (sin publicar)
         type: boolean
         default: false
 
@@ -191,6 +195,25 @@ jobs:
 
       - name: Generar proyecto Android
         run: npx cap add android
+
+      - name: Configurar SDK 36 para candidato Play aislado
+        if: (github.event_name == 'push' && github.ref == 'refs/heads/market/play-legal-readiness-20261214') || (github.event_name == 'workflow_dispatch' && inputs.play_candidate)
+        run: |
+          set -euo pipefail
+          if [ ! -d "$ANDROID_HOME/platforms/android-36" ]; then
+            sdkmanager "platforms;android-36"
+          fi
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p = Path('android/variables.gradle')
+          text = p.read_text()
+          for name in ('compileSdkVersion', 'targetSdkVersion'):
+              text, count = re.subn(r'(\b' + name + r'\s*=\s*)\d+', lambda m: m.group(1) + '36', text)
+              if count != 1:
+                  raise SystemExit('No se encontró variable única: ' + name)
+          p.write_text(text)
+          PY
 
       - name: Configurar Firebase y Google Services para Android
         run: |
@@ -500,6 +523,47 @@ jobs:
           cat SHA256SUMS.txt
 
 
+      - name: Generar AAB firmado de prueba para Play
+        if: (github.event_name == 'push' && github.ref == 'refs/heads/market/play-legal-readiness-20261214') || (github.event_name == 'workflow_dispatch' && inputs.play_candidate)
+        working-directory: android
+        run: bash ../scripts/gradle-download-retry.sh bundleRelease
+
+      - name: Comprobar estructura, firma y API del candidato
+        if: (github.event_name == 'push' && github.ref == 'refs/heads/market/play-legal-readiness-20261214') || (github.event_name == 'workflow_dispatch' && inputs.play_candidate)
+        run: |
+          set -euo pipefail
+          bundle=android/app/build/outputs/bundle/release/app-release.aab
+          test -s "$bundle"
+          jarsigner -verify "$bundle"
+          keytool -printcert -jarfile "$bundle"
+          python3 - <<'PY'
+          from zipfile import ZipFile
+          from pathlib import Path
+          p = Path('android/app/build/outputs/bundle/release/app-release.aab')
+          with ZipFile(p) as z:
+              names = set(z.namelist())
+              assert 'BundleConfig.pb' in names and 'base/manifest/AndroidManifest.xml' in names
+              assert 'base/assets/public/index.html' in names
+              assert any(n.startswith('META-INF/') and n.endswith(('.RSA','.DSA','.EC')) for n in names)
+          PY
+          aapt="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -1)"
+          test -x "$aapt"
+          "$aapt" dump badging android/app/build/outputs/apk/release/app-release.apk > /tmp/klk-badging.txt
+          grep -F "package: name='com.klk.familia'" /tmp/klk-badging.txt
+          grep -F "targetSdkVersion:'36'" /tmp/klk-badging.txt
+          (cd "$(dirname "$bundle")" && sha256sum app-release.aab > SHA256SUMS.txt)
+
+      - name: Guardar candidato AAB (no publicar en Play)
+        if: (github.event_name == 'push' && github.ref == 'refs/heads/market/play-legal-readiness-20261214') || (github.event_name == 'workflow_dispatch' && inputs.play_candidate)
+        uses: actions/upload-artifact@v4
+        with:
+          name: klk-familia-play-candidate
+          path: |
+            android/app/build/outputs/bundle/release/app-release.aab
+            android/app/build/outputs/bundle/release/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Guardar APK instalable con firma persistente
         if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
@@ -516,7 +580,7 @@ jobs:
   publish-official-update:
     needs: build-apk
     if: >-
-      github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && inputs.publish_update) || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'KLK_RELEASE_OFFICIAL: ')))
+      github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && inputs.publish_update && !inputs.play_candidate) || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'KLK_RELEASE_OFFICIAL: ')))
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -554,7 +618,7 @@ jobs:
   notify-official-update:
     needs: [build-apk, publish-official-update]
     if: >-
-      github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && inputs.publish_update) || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'KLK_RELEASE_OFFICIAL: '))) && vars.KLK_UPDATE_WIF_PROVIDER != '' && vars.KLK_UPDATE_SERVICE_ACCOUNT != ''
+      github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && inputs.publish_update && !inputs.play_candidate) || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'KLK_RELEASE_OFFICIAL: '))) && vars.KLK_UPDATE_WIF_PROVIDER != '' && vars.KLK_UPDATE_SERVICE_ACCOUNT != ''
     runs-on: ubuntu-24.04
     permissions:
       contents: read
