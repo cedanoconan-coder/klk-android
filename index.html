@@ -293,6 +293,9 @@ html[data-density="comfortable"] .chatRow,html[data-density="comfortable"] #peop
 .contactMediaTabs button{margin:0;padding:10px 8px;flex:1;border-radius:10px 10px 0 0;background:transparent!important;color:var(--klk-muted);font-size:13px}
 .contactMediaTabs button.active{background:var(--klk-soft)!important;color:var(--klk-accent)}
 .contactSharedMedia{padding:14px 0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;min-height:72px}
+.contactMediaTabs{overflow-x:auto;gap:3px}.contactMediaTabs button{flex:1 0 auto!important;min-width:0!important;padding:9px 8px!important;font-size:12px!important;white-space:nowrap}
+.klkProfileMediaCard{display:flex;flex-direction:column;gap:5px;min-width:0;border:1px solid #ddd2e9;border-radius:12px;padding:8px;color:var(--klk-text);background:var(--klk-surface,#fff)}
+.klkProfileMediaCard small{overflow-wrap:anywhere;font-size:11px}.klkProfileMediaCard button{background:#efe5f8!important;color:#663098!important;font-size:12px;padding:8px}.klkProfileMediaCard video,.klkProfileMediaCard audio{width:100%;max-width:100%}.klkProfileMediaCard a{font-size:12px;padding:6px}.klkProfileMediaCard img.klkProfileMediaExpanded{height:220px;object-fit:contain}
 .contactSharedMedia img{width:100%;height:104px;object-fit:cover;border-radius:8px;background:var(--klk-message-bg)}
 .contactSharedMedia a{grid-column:1/-1;color:var(--klk-accent);overflow-wrap:anywhere;padding:13px;background:var(--klk-message-bg);border-radius:10px;text-decoration:none}
 .contactInfoRow{display:flex;align-items:flex-start;gap:14px;padding:13px 0;border-bottom:1px solid var(--klk-line)}
@@ -1676,7 +1679,7 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
 <button id="contactProfileShare" type="button"><span><svg viewBox="0 0 24 24" width="29" height="29" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.7 10.7 6.6-4.4M8.7 13.3l6.6 4.4"/></svg></span><span>Compartir</span></button>
 </div>
 <div class="contactProfileSection" id="contactSafetySection"><h3>Privacidad y seguridad</h3><button id="contactChatEncryption" class="profileAction" type="button" hidden style="display:none"><span><strong>Cifrado de la conversación</strong><small>Consultar seguridad y verificar identidad.</small></span><span>›</span></button><button id="contactBlockButton" class="profileAction" type="button"><span><strong>🚫 Bloquear contacto</strong><small>Esta persona no podrá enviarte mensajes ni llamarte.</small></span><span>›</span></button><p id="contactBlockStatus" class="hint" role="status" aria-live="polite"></p><button id="contactReportButton" class="profileAction" type="button"><span><strong>🚩 Reportar cuenta</strong><small>Enviar una denuncia privada al equipo de KLK.</small></span><span>›</span></button><p id="contactReportStatus" class="hint" role="status" aria-live="polite"></p></div>
-<div class="contactProfileSection"><h3>Archivos, enlaces y contenido multimedia</h3><button id="roomMediaToggle" class="contactMediaGalleryButton" type="button" hidden>▧ Abrir galería de fotos y videos</button><div class="contactMediaTabs"><button type="button" data-media-tab="image" class="active">Fotos</button><button type="button" data-media-tab="file">Documentos</button><button type="button" data-media-tab="all">Todo</button></div><div id="contactSharedMedia" class="contactSharedMedia">Selecciona una conversación.</div></div>
+<div class="contactProfileSection"><h3>Archivos, enlaces y contenido multimedia</h3><button id="roomMediaToggle" class="contactMediaGalleryButton" type="button" hidden>▧ Abrir galería de fotos y videos</button><div class="contactMediaTabs"><button type="button" data-media-tab="image" class="active">Fotos</button><button type="button" data-media-tab="video">Videos</button><button type="button" data-media-tab="audio">Audios</button><button type="button" data-media-tab="file">Documentos</button><button type="button" data-media-tab="all">Todo</button></div><div id="contactSharedMedia" class="contactSharedMedia">Selecciona una conversación.</div></div>
 <div class="contactProfileSection"><h3>Información</h3><div class="contactInfoRow"><span class="contactInfoIcon">ℹ</span><div class="contactInfoText"><small>Info. / Acerca de</small><strong id="contactProfileAboutDetail">Miembro de klk</strong></div></div></div>
 <p class="contactProfileInfo">Este es el perfil de contacto de klk. Aquí puedes iniciar una conversación, llamar y consultar el contenido compartido.</p><p id="contactProfileStatus" class="hint" role="status" aria-live="polite"></p></section>
  <section id="callsPanel" aria-label="Historial de llamadas"><div class="klkCallsHeading"><h2>Llamadas</h2><h3>Recientes</h3></div><div id="callContacts" class="hint">Cargando historial...</div><div class="callDiagnosticsBox"><button id="callDiagnostics" class="secondary" type="button">Comprobar cámara, micrófono y conexión</button><pre id="callDiagnosticsStatus" class="hint" role="status" aria-live="polite" style="white-space:pre-line;margin:8px 0"></pre></div><p id="callsStatus" class="hint" role="status" aria-live="polite"></p></section>
@@ -3567,11 +3570,11 @@ $("profilePhotoInput").addEventListener("change",event=>{
  const file=event.target.files?.[0];event.target.value="";if(file)klkEditProfilePhoto(file);
 });
 let activeContactProfileUid=null,contactProfileReturnTo="people";
-function closeContactProfile(){ $("contactProfilePanel").hidden=true; $("contactProfilePanel").style.display="none"; if(contactProfileReturnTo==="chat"&&activeConversationId){$("chat").classList.add("room-open");$("peopleList").style.display="none";}else{$("chat").classList.remove("room-open");$("peopleList").style.display="";document.querySelectorAll(".homeFilters").forEach(el=>el.style.display="");} }
+function closeContactProfile(){ klkClearProfileMedia(); $("contactProfilePanel").hidden=true; $("contactProfilePanel").style.display="none"; if(contactProfileReturnTo==="chat"&&activeConversationId){$("chat").classList.add("room-open");$("peopleList").style.display="none";}else{$("chat").classList.remove("room-open");$("peopleList").style.display="";document.querySelectorAll(".homeFilters").forEach(el=>el.style.display="");} }
 async function openContactProfile(uid,person,returnTo="people"){
  if(window.klkNavigateTab)window.klkNavigateTab(returnTo==="chat"?"chats":"contacts");
  else $("homeView").dataset.klkTab=returnTo==="chat"?"chats":"contacts";
- klkPushView("contact-profile");activeContactProfileUid=uid;contactProfileReturnTo=returnTo;const encryptionShortcut=$("contactChatEncryption");const canInspectEncryption=returnTo==="chat"&&!!activeConversationId&&activeConversationPeerUid===uid;if(encryptionShortcut){encryptionShortcut.hidden=!canInspectEncryption;encryptionShortcut.style.display=canInspectEncryption?"":"none";encryptionShortcut.onclick=()=>{if(activeContactProfileUid!==uid||activeConversationPeerUid!==uid||!activeConversationId)return;$("e2eeSecurityToggle").click();};}const galleryShortcut=$("roomMediaToggle");if(galleryShortcut)galleryShortcut.hidden=!(returnTo==="chat"&&!!activeConversationId);
+ klkClearProfileMedia();klkPushView("contact-profile");activeContactProfileUid=uid;contactProfileReturnTo=returnTo;const encryptionShortcut=$("contactChatEncryption");const canInspectEncryption=returnTo==="chat"&&!!activeConversationId&&activeConversationPeerUid===uid;if(encryptionShortcut){encryptionShortcut.hidden=!canInspectEncryption;encryptionShortcut.style.display=canInspectEncryption?"":"none";encryptionShortcut.onclick=()=>{if(activeContactProfileUid!==uid||activeConversationPeerUid!==uid||!activeConversationId)return;$("e2eeSecurityToggle").click();};}const galleryShortcut=$("roomMediaToggle");if(galleryShortcut)galleryShortcut.hidden=true;
  $("homeProfilePanel").style.display="none";$("peopleList").style.display="none";
  document.querySelectorAll(".homeFilters").forEach(el=>el.style.display="none");
  $("contactProfilePanel").hidden=false;$("contactProfilePanel").style.display="block";
@@ -3628,7 +3631,118 @@ async function openContactProfile(uid,person,returnTo="people"){
  await renderContactSharedMedia("image");
  $("contactProfilePanel").scrollIntoView({block:"start",behavior:"smooth"});
 }
-async function renderContactSharedMedia(type){document.querySelectorAll(".contactMediaTabs button").forEach(b=>b.classList.toggle("active",b.dataset.mediaTab===type));const box=$("contactSharedMedia");if(!activeContactProfileUid||!auth.currentUser||!isAcceptedContact(activeContactProfileUid)){box.textContent="Abre primero una conversación privada con este miembro para consultar el contenido compartido.";return;}box.textContent="Cargando contenido...";const cid=[auth.currentUser.uid,activeContactProfileUid].sort().join("__");try{const snap=await db.collection("conversations").doc(cid).collection("messages").orderBy("createdAt","desc").limit(100).get();box.innerHTML="";const data=snap.docs.map(d=>d.data()).filter(d=>d.type==="image"||d.type==="file").filter(d=>type==="all"||d.type===type);if(!data.length){box.textContent=type==="image"?"No hay fotos compartidas.":type==="file"?"No hay documentos compartidos.":"No hay contenido compartido.";return;}for(const item of data){try{const url=await getMediaUrl(item.storagePath,cid);if(item.type==="image"){const img=document.createElement("img");img.src=url;img.alt=item.fileName||"Foto compartida";img.loading="lazy";img.onclick=()=>window.open(url,"_blank","noopener");box.append(img);}else{const a=document.createElement("a");a.href=url;a.target="_blank";a.rel="noopener";a.textContent="📄 "+(item.fileName||"Documento");box.append(a);}}catch(e){const p=document.createElement("p");p.textContent="Archivo no disponible";box.append(p);}}}catch(e){box.textContent="No se pudo consultar el contenido: "+e.message;}}
+let klkProfileMediaEpoch=0,klkProfileMediaUrls=new Set();
+function klkClearProfileMedia(){
+ ++klkProfileMediaEpoch;
+ for(const url of klkProfileMediaUrls)URL.revokeObjectURL(url);
+ klkProfileMediaUrls.clear();$("contactSharedMedia")?.replaceChildren();
+}
+function klkProfileMediaVisible(data,uid,cid,now=Date.now()){
+ if(!data||!uid||!cid||data.deletedFor?.includes(uid)||data.expiresAt||data.viewOnceOpenedAt||data.viewOnce||data.once||String(data.attachmentStoragePath||data.storagePath||"").startsWith("once/"))return false;
+ if(data.type==="encrypted")return typeof data.attachmentStoragePath==="string"&&data.attachmentStoragePath.startsWith("dm/"+cid+"/");
+ return ["image","audio","file"].includes(data.type)&&typeof data.storagePath==="string"&&!!data.storagePath;
+}
+function klkProfileMediaKind(mime,type){
+ return mime.startsWith("image/")||type==="image"?"image":mime.startsWith("video/")?"video":mime.startsWith("audio/")||type==="audio"?"audio":"file";
+}
+function klkProfileMediaMatches(kind,tab){return tab==="all"||kind===tab;}
+async function klkProfileMediaMetadata(doc,uid,cid,engine){
+ const raw=doc.data();
+ if(!klkProfileMediaVisible(raw,uid,cid))return null;
+ if(raw.type!=="encrypted"){
+  const mime=String(raw.mimeType||"").toLowerCase();
+  return {kind:klkProfileMediaKind(mime,raw.type),mime,name:String(raw.fileName||"Archivo").slice(0,255),raw};
+ }
+ const decoded=await engine.decryptRoomContent({scope:{scopeType:"dm",scopeId:cid},senderUid:raw.uid,encryptedContent:raw.encryptedContent?.content,eventId:doc.id,originServerTs:raw.createdAt?.toMillis?.()||0});
+ if(decoded.eventType!=="com.klk.attachment"||decoded.senderDevice&&String(decoded.senderDevice)!==raw.deviceId)return null;
+ const m=decoded.payload;
+ if(!m||m.version!==1||m.algorithm!=="AES-256-GCM"||!Number.isSafeInteger(m.size)||m.size<1||m.size>20*1024*1024)return null;
+ const mime=String(m.mimeType||"application/octet-stream").toLowerCase().slice(0,128);
+ return {kind:klkProfileMediaKind(mime),mime,name:String(m.name||"Archivo").slice(0,255),raw};
+}
+async function renderContactSharedMedia(type){
+ klkClearProfileMedia();
+ const epoch=klkProfileMediaEpoch,owner=auth?.currentUser,uid=owner?.uid,peer=activeContactProfileUid,box=$("contactSharedMedia"),panel=$("contactProfilePanel");
+ document.querySelectorAll(".contactMediaTabs button").forEach(b=>b.classList.toggle("active",b.dataset.mediaTab===type));
+ const cid=[uid,peer].sort().join("__");
+ const current=()=>epoch===klkProfileMediaEpoch&&auth?.currentUser===owner&&activeContactProfileUid===peer&&!panel.hidden&&panel.style.display!=="none"&&!document.hidden&&$("biometricLock").style.display==="none"&&isAcceptedContact(peer)&&!blockedUsers.has(peer)&&(!klkIsPrivateChat(peer)||klkPrivateUnlocked());
+ const notice=text=>{const p=document.createElement("p");p.style.gridColumn="1/-1";p.textContent=text;return p;};
+ if(!uid||!peer||peer===uid||!current()){box.append(notice("Abre una conversación autorizada para consultar sus archivos."));return;}
+ const conversation=db.collection("conversations").doc(cid);
+ let engine=null,cursor=null,more=true,busy=false,shown=0,failed=0,footer=null;
+ const guard=()=>{if(!current())throw Error("La sesión o el perfil cambió.");};
+ const ensureEngine=async()=>{if(!engine){const prepared=await klkPrepareDmE2EE(cid,{allowInboxFailure:true});guard();if(!prepared.security.members.includes(peer))throw Error("Conversación no autorizada.");engine=prepared.engine;}return engine;};
+ const addCard=(doc,item)=>{
+  const card=document.createElement("div");card.className="klkProfileMediaCard";if(item.kind!=="image")card.style.gridColumn="1/-1";
+  const button=document.createElement("button");button.type="button";button.className="klkProfileMediaOpen";
+  button.textContent=({image:"▧ Ver foto",video:"▶ Ver video",audio:"♫ Escuchar audio",file:"📄 Abrir archivo"})[item.kind];
+  const name=document.createElement("small");name.textContent=item.name;card.append(button,name);box.append(card);shown++;
+  button.onclick=async()=>{
+   if(button.disabled||!current())return;button.disabled=true;
+   const old=button.textContent;button.textContent="Abriendo…";
+   try{
+    const live=await doc.ref.get({source:"server"});guard();
+    if(!live.exists||!klkProfileMediaVisible(live.data(),uid,cid))throw Error("El archivo ya no está disponible.");
+    const raw=live.data(),meta=await klkProfileMediaMetadata(live,uid,cid,raw.type==="encrypted"?await ensureEngine():null);guard();
+    if(!meta||meta.kind!==item.kind)throw Error("El archivo cambió.");
+    let blob;
+    if(raw.type==="encrypted"){
+     const path=raw.attachmentStoragePath,signed=await getMediaUrl(path,cid,null,true);guard();
+     const transfer=await klkGetCipherBlob(path,cid,signed,{isCurrent:current});guard();
+     const decrypted=await engine.decryptAttachment({scope:{scopeType:"dm",scopeId:cid},senderUid:raw.uid,encryptedContent:raw.encryptedContent?.content,ciphertext:transfer.blob,eventId:live.id,originServerTs:raw.createdAt?.toMillis?.()||0});guard();
+     if(decrypted.senderDevice&&String(decrypted.senderDevice)!==raw.deviceId)throw Error("Identidad del archivo no válida.");
+     blob=decrypted.blob;
+    }else{
+     const signed=await getMediaUrl(raw.storagePath,cid,null,true);guard();
+     const response=await fetch(signed,{credentials:"omit"});if(!response.ok)throw Error("Archivo no disponible.");blob=await response.blob();guard();
+    }
+    // Never navigate directly to an untrusted decrypted HTML/SVG blob.
+    const safeImage=/^image\/(jpeg|png|webp|gif|bmp|avif)$/.test(meta.mime),safeVideo=/^video\/(mp4|webm|ogg|quicktime|3gpp)$/.test(meta.mime),safeAudio=/^audio\/(mpeg|mp4|webm|ogg|wav|aac|x-wav|3gpp|amr|flac)$/.test(meta.mime);
+    const previewable=safeImage||safeVideo||safeAudio;
+    const url=URL.createObjectURL(new Blob([blob],{type:previewable?meta.mime:"application/octet-stream"}));klkProfileMediaUrls.add(url);
+    if(previewable){
+     const media=document.createElement(safeImage?"img":safeVideo?"video":"audio");media.src=url;
+     if(safeImage){media.alt=meta.name;media.loading="lazy";media.onclick=()=>{if(current())media.classList.toggle("klkProfileMediaExpanded");};}
+     else{media.controls=true;media.preload="metadata";if(safeVideo)media.playsInline=true;}
+     card.insertBefore(media,button);button.remove();
+    }else{
+     button.remove();
+     if(meta.mime==="application/pdf"){
+      const pdfUrl=URL.createObjectURL(new Blob([blob],{type:"application/pdf"}));klkProfileMediaUrls.add(pdfUrl);
+      const open=document.createElement("button");open.type="button";open.textContent="Abrir PDF";open.onclick=event=>{if(current())void klkHandleNativePdf(event,pdfUrl,meta.name,false);};card.append(open);
+     }
+    }
+    const save=document.createElement("a");save.textContent="Guardar";save.href=url;save.download=meta.name.replace(/[\\/]/g,"_");save.onclick=event=>{if(!current())event.preventDefault();};card.append(save);
+   }catch(error){if(current()){button.textContent="Reintentar";button.disabled=false;}}
+   finally{if(button.isConnected&&button.disabled){button.disabled=false;button.textContent=old;}}
+  };
+ };
+ const load=async()=>{
+  if(busy||!more||!current())return;busy=true;footer?.remove();footer=notice("Buscando archivos compartidos…");box.append(footer);
+  try{
+   const membership=await conversation.get({source:"server"});guard();
+   const members=membership.data()?.members;
+   if(!membership.exists||!Array.isArray(members)||members.length!==2||!members.includes(uid)||!members.includes(peer))throw Error("Conversación no disponible.");
+   let query=conversation.collection("messages").orderBy("createdAt","desc").limit(100);if(cursor)query=query.startAfter(cursor);
+   const snap=await query.get({source:"server"});guard();
+   more=snap.docs.length===100;cursor=snap.docs.at(-1)||cursor;
+   footer.remove();
+   for(const doc of snap.docs){
+    guard();const raw=doc.data();if(!klkProfileMediaVisible(raw,uid,cid))continue;
+    try{const item=await klkProfileMediaMetadata(doc,uid,cid,raw.type==="encrypted"?await ensureEngine():null);guard();if(item&&klkProfileMediaMatches(item.kind,type))addCard(doc,item);}catch(error){guard();failed++;}
+   }
+   footer=notice(!shown?(failed?"Hay archivos que no se pudieron descifrar.":"No se encontraron archivos de esta categoría en las páginas consultadas."):failed?"Algunos archivos no están disponibles.":"");
+   if(footer.textContent)box.append(footer);
+   if(more){const next=document.createElement("button");next.type="button";next.textContent="Ver archivos anteriores";next.onclick=()=>{next.remove();void load();};next.style.gridColumn="1/-1";box.append(next);}
+  }catch(error){if(current()){footer?.remove();footer=notice("No se pudo consultar el contenido compartido. Revisa tu conexión e inténtalo de nuevo.");box.append(footer);const retry=document.createElement("button");retry.type="button";retry.textContent="Reintentar";retry.onclick=()=>{retry.remove();void load();};box.append(retry);}}
+  finally{busy=false;}
+ };
+ await load();
+}
+auth?.onAuthStateChanged(klkClearProfileMedia);
+document.addEventListener("visibilitychange",()=>{if(document.hidden)klkClearProfileMedia();else if(!$("contactProfilePanel").hidden&&$("contactProfilePanel").style.display!=="none")void renderContactSharedMedia(document.querySelector(".contactMediaTabs button.active")?.dataset.mediaTab||"image");});
+new MutationObserver(()=>{const p=$("contactProfilePanel");if(p.hidden||p.style.display==="none")klkClearProfileMedia();}).observe($("contactProfilePanel"),{attributes:true,attributeFilter:["hidden","style"]});
+
 $("contactProfileBack").addEventListener("click",closeContactProfile);/* El título usa el único controlador openActiveContactProfile definido más abajo. */document.querySelectorAll(".contactMediaTabs button").forEach(b=>b.addEventListener("click",()=>renderContactSharedMedia(b.dataset.mediaTab)));
 
 function klkRetryProfileImage(img,path,onSuccess){
@@ -3847,7 +3961,7 @@ const klkPrivateKey=uid=>"klk-private-chat-verifier-v1-"+uid;
 function klkPrivateUnlocked(){return !!klkPrivateOwner&&klkPrivateOwner===auth?.currentUser?.uid&&!document.hidden&&$("biometricLock").style.display==="none";}
 function klkIsPrivateChat(uid){return klkChatPrefs()[uid]?.private===true;}
 function klkPrivateLock(closeRoom=false){
- ++klkPrivateEpoch;klkPrivateOwner=null;
+ ++klkPrivateEpoch;klkPrivateOwner=null;klkClearProfileMedia();
  if(klkPrivatePrompt)klkPrivatePrompt.cancel();
  if(klkChatFilter==="Privados"){
   klkChatFilter="Chats";klkSelectedChats.clear();document.getElementById("klkChatActionMenu")?.remove();

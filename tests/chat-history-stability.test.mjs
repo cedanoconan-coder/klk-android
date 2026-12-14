@@ -126,3 +126,15 @@ test("call cards survive message reconciliation without moving existing message 
  const {list,moves,pane,node}=fixture(["a","b"]);const [a,b]=list;const call=node("call","klkRoomCall");list.splice(1,0,call);const fresh=node("new");
  klkReconcileRoomNodes(pane,[a,b,fresh]);assert.deepEqual(list.map(x=>x.name),["a","call","b","new"]);assert.deepEqual(moves,["new"]);
 });
+
+
+test("profile gallery recognizes encrypted attachments and excludes private one-view, temporary and removed items",()=>{
+ const start=html.indexOf("function klkProfileMediaVisible("),end=html.indexOf("async function klkProfileMediaMetadata(",start);
+ const {visible,kind,matches}=vm.runInNewContext(html.slice(start,end)+";({visible:klkProfileMediaVisible,kind:klkProfileMediaKind,matches:klkProfileMediaMatches})");
+ const base={type:"encrypted",attachmentStoragePath:"dm/a__b/photo"};
+ assert.equal(visible(base,"a","a__b"),true);
+ for(const extra of [{deletedFor:["a"]},{expiresAt:100},{viewOnce:true},{viewOnceOpenedAt:1},{attachmentStoragePath:"once/photo"},{attachmentStoragePath:"dm/a__c/photo"}])assert.equal(visible({...base,...extra},"a","a__b"),false);
+ assert.equal(visible({type:"audio",storagePath:"legacy/audio"},"a","a__b"),true);
+ assert.equal(visible({type:"text",text:"hello"},"a","a__b"),false);
+ assert.equal(kind("video/mp4","file"),"video");assert.equal(kind("audio/webm"),"audio");assert.equal(kind("application/pdf"),"file");assert.equal(matches("audio","all"),true);assert.equal(matches("audio","image"),false);
+});
