@@ -1,0 +1,94 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import vm from "node:vm";
+const read=p=>readFileSync(new URL("../"+p,import.meta.url),"utf8");
+const html=read("index.html"),sw=read("sw.js");
+function extract(start,end){
+ const a=html.indexOf(start),b=html.indexOf(end,a+start.length);
+ assert.ok(a>=0&&b>a,start);return html.slice(a,b);
+}
+function avatarFixture(){
+ const stores=new Map();
+ const caches={
+  async open(name){
+   if(!stores.has(name))stores.set(name,new Map());
+   const map=stores.get(name);
+   const key=req=>typeof req==="string"?req:req.url;
+   return {async match(req){return map.get(key(req))?.clone()},async put(req,response){map.set(key(req),response.clone())},async delete(req){return map.delete(key(req))},async keys(){return Array.from(map.keys())}};
+  },
+  async keys(){return Array.from(stores.keys())},async delete(name){return stores.delete(name)}
+ };
+ const auth={currentUser:{uid:"a"}};
+ let now=1000000;
+ class Clock extends Date {static now(){return now}}
+ const context={URL,Response,Blob,Date:Clock,location:{href:"https://example.org/klk/index.html"},caches,auth,conversationCache:new Map(),scheduleConversationRender(){},activeConversationId:null,$(){return null}};
+ const api=vm.runInNewContext(extract("const klkAvatarBytes=new Map()","// Use only already authorized profile pixels")+";({klkWriteOfflineAvatar,klkReadOfflineAvatar,klkReadCachedAvatarForDisplay,klkForgetOfflineAvatar,klkClearAvatarCache,klkAvatarDiskJob})",context);
+ return {api,auth,caches,setNow(value){now=value}};
+}
+test("offline avatar storage is viewer-scoped, time bounded and cleared on logout",async()=>{
+ const {api,auth,setNow,caches}=avatarFixture();
+ const path="avatars/peer/photo.jpg",blob=new Blob(["image"],{type:"image/jpeg"});
+ await api.klkWriteOfflineAvatar("a",path,blob,()=>true);
+ assert.equal((await api.klkReadOfflineAvatar("a",path)).blob.size,5);
+ assert.equal(await api.klkReadOfflineAvatar("b",path),null);
+ assert.ok((await api.klkReadCachedAvatarForDisplay("a",path)).startsWith("blob:"));
+ auth.currentUser={uid:"b"};
+ assert.equal(await api.klkReadCachedAvatarForDisplay("a",path),"");
+ auth.currentUser={uid:"a"};
+ setNow(1000000+24*60*60*1000+1);
+ assert.equal(await api.klkReadOfflineAvatar("a",path),null);
+ assert.equal(await api.klkReadCachedAvatarForDisplay("a",path),"");
+ await api.klkWriteOfflineAvatar("a",path,blob,()=>true);
+ api.klkForgetOfflineAvatar("a",path);
+ assert.equal(await api.klkReadOfflineAvatar("a",path),null);
+ await api.klkWriteOfflineAvatar("a",path,blob,()=>true);
+ api.klkClearAvatarCache();
+ await api.klkAvatarDiskJob(async()=>{});
+ assert.equal((await caches.keys()).length,0);
+});
+test("offline history validates cached membership and never synchronizes remote keys",async()=>{
+ const user={uid:"owner"},calls=[];
+ let members=["owner","peer"];
+ const ctx={auth:{currentUser:user},db:{collection(){return {doc(){return {async get(options){calls.push(options?.source||"network");return {exists:true,data:()=>({members})}}}}}}},window:{async klkEnsureE2EEEngine(options){calls.push(options.localHistory?"local-engine":"online-engine");return {async processToDeviceInbox(){calls.push("inbox")}}}},klkSyncHistoryInbox:async()=>{calls.push("inbox")},console};
+ const prepare=vm.runInNewContext(extract("async function klkPrepareDmE2EE(","async function klkEncryptDmMessage(")+";klkPrepareDmE2EE",ctx);
+ const result=await prepare("room",{localHistory:true,allowInboxFailure:true});
+ assert.deepEqual(Array.from(result.security.members),["owner","peer"]);
+ assert.deepEqual(calls,["cache","local-engine"]);
+ members=["other","peer"];
+ await assert.rejects(prepare("room",{localHistory:true}),/participantes/);
+});
+test("an offline engine must publish keys before the normal online path returns it",async()=>{
+ const user={uid:"owner"},engine={},calls=[],local=new WeakSet();
+ const win={async klkGetBackgroundE2EEPassphrase(){return "local-passphrase"},async klkCreateE2EECryptoEngine(options){calls.push(options.localHistory?"local":"normal");if(options.localHistory)local.add(engine);win.klkE2EECryptoEngine=engine;return engine;},async klkGetE2EEKeyTransport(){return {}}};
+ const ctx={window:win,auth:{currentUser:user},klkLocalReadEngines:local,klkE2EEPublishPromise:null,klkPublishOpenedEngine:async()=>{calls.push("publish")}};
+ const ensure=vm.runInNewContext(extract("let klkE2EEInitPromise=null;","const KLK_VAPID_PUBLIC_KEY")+";window.klkEnsureE2EEEngine",ctx);
+ assert.equal(await ensure({localHistory:true}),engine);
+ assert.deepEqual(calls,["local"]);
+ await Promise.all([ensure(),ensure()]);
+ assert.deepEqual(calls,["local","publish"]);
+ assert.equal(local.has(engine),false);
+});
+test("cold boot bundles all script entry points and retains authoritative profile denial",()=>{
+ const urls=Array.from(html.matchAll(/<script[^>]+src=["']([^"']+)["']/g),m=>m[1]);
+ assert.ok(urls.length>10);
+ for(const url of urls){assert.ok(url.startsWith("./"),url);assert.ok(sw.includes(JSON.stringify(url)),url);}
+ assert.match(html,/if\(entry\.profile===undefined&&snapshot\.exists&&klkProfileGrant\(owner,uid,snapshot\.data\(\)\)\)apply\(snapshot\.data\(\)\)/);
+ assert.match(html,/permission-denied"\|\|error\?\.code==="unauthenticated"\)\{klkProfileGrant\(owner,uid,null,true\);apply\(null\)/);
+ assert.match(html,/if\(localHistory\|\|stage!=="descifrar con la clave de sala"/);
+ assert.match(html,/lastRenderedFingerprint=pendingEncryptedCount\?null:renderFingerprint/);
+});
+
+test("a cached profile requires a current server grant for the exact viewer and path",()=>{
+ const grants=new Map();const ctx={localStorage:{getItem:k=>grants.get(k)||null,setItem:(k,v)=>grants.set(k,v),removeItem:k=>grants.delete(k)}};
+ const grant=vm.runInNewContext(extract('const KLK_PROFILE_GRANT_PREFIX=','function klkWatchChatProfile(')+';klkProfileGrant',ctx);
+ const profile={directoryVisible:true,photoPath:"avatars/peer/photo"};
+ assert.equal(grant("owner","peer",profile),false);
+ grant("owner","peer",profile,true);
+ assert.equal(grant("owner","peer",profile),true);
+ assert.equal(grant("another","peer",profile),false);
+ assert.equal(grant("owner","peer",{...profile,photoPath:"new"}),false);
+ assert.equal(grant("owner","peer",{...profile,directoryVisible:false}),false);
+ grant("owner","peer",null,true);
+ assert.equal(grant("owner","peer",profile),false);
+});

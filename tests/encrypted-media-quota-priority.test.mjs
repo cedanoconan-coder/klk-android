@@ -5,8 +5,8 @@ const html=readFileSync(new URL("../index.html",import.meta.url),"utf8");
 const section=(a,b)=>{const start=html.indexOf(a),end=html.indexOf(b,start);assert.ok(start>=0&&end>start);return html.slice(start,end);};
 function fixture(){
  const auth={currentUser:{uid:"u"}};let signed="url1",allow=true,calls=0;
- const api=new Function("auth","getMediaUrl","fetch","URL","AbortSignal","klkCountQuotaActivity","klkRecordDataUsage","klkNativeCallBridge",section("const klkAvatarBytes=new Map()","function klkLoadPhotoWhenVisible")+"\nreturn {get:klkGetProfileImage,clear:klkClearAvatarCache};")(
- auth,async()=>{if(!allow)throw Error("denied");return signed},async()=>{calls++;return {ok:true,headers:{get:()=>"image/jpeg"},blob:async()=>({size:100})}}, {createObjectURL:()=>"blob:"+calls,revokeObjectURL:()=>{}},{timeout:()=>null},()=>{},()=>{},()=>null);
+ const api=new Function("auth","getMediaUrl","fetch","URL","AbortSignal","klkCountQuotaActivity","klkRecordDataUsage","klkNativeCallBridge","navigator","caches",section("const klkAvatarBytes=new Map()","function klkLoadPhotoWhenVisible")+"\nreturn {get:klkGetProfileImage,clear:klkClearAvatarCache};")(
+ auth,async()=>{if(!allow)throw Error("denied");return signed},async()=>{calls++;return {ok:true,headers:{get:()=>"image/jpeg"},blob:async()=>new Blob([new Uint8Array(100)],{type:"image/jpeg"})}}, {createObjectURL:()=>"blob:"+calls,revokeObjectURL:()=>{}},{timeout:()=>null},()=>{},()=>{},()=>null,{onLine:true},undefined);
  return {api,renew:()=>{signed="url2"},deny:()=>{allow=false},calls:()=>calls};
 }
 test("avatar signed URL renewal reuses bytes, while authorization is still required",async()=>{

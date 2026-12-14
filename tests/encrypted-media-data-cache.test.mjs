@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import vm from "node:vm";
 const html=readFileSync(new URL("../index.html",import.meta.url),"utf8");
-const start=html.indexOf("const klkCipherCache=new Map()"),end=html.indexOf("// Profile images are cached",start);
+const start=html.indexOf("const klkCipherCache=new Map()"),end=html.indexOf("const klkAvatarBytes=new Map()",start);
 assert.ok(start>=0&&end>start);
 function fixture(fetch){
  const user={uid:"u"},auth={currentUser:user},records=[];
