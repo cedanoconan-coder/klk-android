@@ -31,6 +31,13 @@ test("administrative deletion rehearsal: revoke, disable, remove owned records, 
   await db.doc("contactPrivacy/"+uid).set({synthetic:true});
   await db.doc("abuseGuards/"+uid+"/actions/invite").set({synthetic:true});
   await db.doc("users/"+other).set({uid:other,synthetic:true});
+  await db.doc("qrContacts/"+uid+"/members/"+other).set({uid:other});
+  await db.doc("qrContacts/"+other+"/members/"+uid).set({uid});
+  await db.doc("userBlocks/"+uid+"/blocked/"+other).set({blockedUid:other});
+  await db.doc("klkStories/"+uid+"/posts/test").set({authorUid:uid,text:"Synthetic"});
+  await db.doc("klkStories/"+uid+"/posts/test/reactions/"+other).set({synthetic:true});
+  await db.doc("klkStories/"+other+"/posts/keep").set({authorUid:other,text:"Keep"});
+  await db.doc("userBlocks/"+other+"/blocked/"+uid).set({blockedUid:uid});
   await db.doc("accountDeletionRequests/"+uid).set({uid,status:"pending"});
   await a.revokeRefreshTokens(uid);
   await a.updateUser(uid,{disabled:true});
@@ -38,7 +45,7 @@ test("administrative deletion rehearsal: revoke, disable, remove owned records, 
   await signOut(auth);
   await assert.rejects(signInWithEmailAndPassword(auth,email,password));
   // This is a bounded rehearsal, not the full production deletion process.
-  for(const path of ["users/"+uid,"abuseGuards/"+uid]){
+  for(const path of ["users/"+uid,"abuseGuards/"+uid,"qrContacts/"+uid,"userBlocks/"+uid,"klkStories/"+uid]){
    await db.recursiveDelete(db.doc(path));
   }
   for(const path of ["publicProfiles/"+uid,"contactPrivacy/"+uid]){
@@ -47,7 +54,15 @@ test("administrative deletion rehearsal: revoke, disable, remove owned records, 
   for(const path of ["users/"+uid,"users/"+uid+"/pushTokens/test","users/"+uid+"/privateData/declaredPhone","publicProfiles/"+uid,"contactPrivacy/"+uid,"abuseGuards/"+uid+"/actions/invite"]){
    assert.equal((await db.doc(path).get()).exists,false,path);
   }
-  assert.equal((await db.doc("users/"+other).get()).exists,true);
+  for(const path of ["qrContacts/"+uid+"/members/"+other,"userBlocks/"+uid+"/blocked/"+other,"klkStories/"+uid+"/posts/test","klkStories/"+uid+"/posts/test/reactions/"+other]){
+   assert.equal((await db.doc(path).get()).exists,false,path);
+  }
+  // A repeated cleanup of the same owned paths must be harmless.
+  for(const path of ["users/"+uid,"abuseGuards/"+uid,"qrContacts/"+uid,"userBlocks/"+uid,"klkStories/"+uid])await db.recursiveDelete(db.doc(path));
+  // Other users' records and shared references are not removed by this bounded test.
+  for(const path of ["users/"+other,"qrContacts/"+other+"/members/"+uid,"userBlocks/"+other+"/blocked/"+uid,"klkStories/"+other+"/posts/keep"]){
+   assert.equal((await db.doc(path).get()).exists,true,path);
+  }
   await a.deleteUser(uid);
   await assert.rejects(a.getUser(uid),e=>e.code==="auth/user-not-found");
   await db.doc("accountDeletionRequests/"+uid).delete();
@@ -56,10 +71,10 @@ test("administrative deletion rehearsal: revoke, disable, remove owned records, 
  }finally{
   if(uid){
    await a.deleteUser(uid).catch(()=>{});
-   for(const path of ["users/"+uid,"abuseGuards/"+uid])await db.recursiveDelete(db.doc(path)).catch(()=>{});
+   for(const path of ["users/"+uid,"abuseGuards/"+uid,"qrContacts/"+uid,"userBlocks/"+uid,"klkStories/"+uid])await db.recursiveDelete(db.doc(path)).catch(()=>{});
    for(const path of ["publicProfiles/"+uid,"contactPrivacy/"+uid,"accountDeletionRequests/"+uid])await db.doc(path).delete().catch(()=>{});
   }
-  await db.doc("users/"+other).delete().catch(()=>{});
+  for(const path of ["users/"+other,"qrContacts/"+other,"userBlocks/"+other,"klkStories/"+other])await db.recursiveDelete(db.doc(path)).catch(()=>{});
   await signOut(auth).catch(()=>{});
   await deleteApp(client);
   await db.terminate();
