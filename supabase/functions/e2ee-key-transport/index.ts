@@ -1,3 +1,4 @@
+import { memberAccess } from "../_shared/member-access.mjs";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { createRemoteJWKSet, jwtVerify } from "npm:jose@5";
 
@@ -564,6 +565,11 @@ Deno.serve(async (request) => {
   if (!user) return reply(401, { error: "Sesión de Firebase no válida." });
   const body = await readBody(request);
   if (!body) return reply(400, { error: "Solicitud inválida o demasiado grande." });
+  // Allow authenticated owner-scoped device revocation even during account closure.
+  if (body.action !== "revoke-device") {
+    const access = await memberAccess({projectId:PROJECT_ID,uid:user.uid,token:user.token});
+    if (access !== 200) return reply(access, {error:"No se pudo autorizar el transporte de claves."});
+  }
 
   const admin = createAdmin();
   const { error: pruneError } = await admin.rpc("prune_e2ee_key_transport");
