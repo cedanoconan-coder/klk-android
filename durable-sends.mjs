@@ -3,6 +3,7 @@
 const DB="klk-durable-sends-v1",ROWS="pending",KEYS="keys";
 const LIMIT=100*1024*1024,COUNT=100;
 const req=r=>new Promise((ok,no)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error);});
+const walk=(source,visit,query)=>new Promise((ok,no)=>{const r=source.openCursor(query);r.onerror=()=>no(r.error);r.onsuccess=()=>{const cursor=r.result;if(!cursor){ok();return;}try{visit(cursor.value);cursor.continue();}catch(e){no(e);}};});
 const done=t=>new Promise((ok,no)=>{t.oncomplete=ok;t.onabort=t.onerror=()=>no(t.error||Error("No se guardó el envío."));});
 const id=v=>typeof v==="string"&&/^[A-Za-z0-9_-]{1,256}$/.test(v);
 const keyOf=(uid,cid,mid)=>JSON.stringify([uid,cid,mid]);
@@ -54,12 +55,13 @@ export function createDurableSendStore({indexedDB=globalThis.indexedDB,crypto=gl
    r.size+=encoded.byteLength;r.meta=await seal(crypto,key,r,"meta",encoded);
    if(file)r.file=await seal(crypto,key,r,"file",await file.arrayBuffer());
    await tx(ROWS,"readwrite",async s=>{
-    const rows=await req(s.getAll());if(rows.some(x=>x.key===r.key))throw Error("El envío ya está guardado.");
-    if(rows.length>=COUNT||rows.reduce((n,x)=>n+x.size,0)+r.size>LIMIT)throw Error("La cola local está llena (100 MB).");
+    if(await req(s.get(r.key)))throw Error("El envío ya está guardado.");
+    let count=0,total=0;await walk(s,x=>{count++;total+=x.size;});
+    if(count>=COUNT||total+r.size>LIMIT)throw Error("La cola local está llena (100 MB).");
     await req(s.add(r));
    });return mid;
   },
-  async list(uid){if(!id(uid))return [];const rows=await tx(ROWS,"readonly",s=>req(s.index("uid").getAll(uid)));return rows.filter(r=>r.uid===uid).sort((a,b)=>a.at-b.at).map(({uid,cid,mid,at})=>({uid,cid,mid,at}));},
+  async list(uid){if(!id(uid))return [];const rows=[];await tx(ROWS,"readonly",s=>walk(s.index("uid"),r=>{if(r.uid===uid)rows.push({uid:r.uid,cid:r.cid,mid:r.mid,at:r.at});},uid));return rows.sort((a,b)=>a.at-b.at);},
   async read(uid,cid,mid){const r=await raw(uid,cid,mid);return r&&r.uid===uid?decode(r):null;},
   async stage(uid,cid,mid,fields){
    const r=await raw(uid,cid,mid);if(!r||r.uid!==uid)throw Error("Envío no disponible.");
@@ -71,15 +73,16 @@ export function createDurableSendStore({indexedDB=globalThis.indexedDB,crypto=gl
  };
 }
 // Use one cross-tab lock per account. Keep pending data on every ambiguous error.
-export async function drainDurableSends({store,uid,locks,valid,send,onSettled=()=>{}}){
+export async function drainDurableSends({store,uid,locks,valid,eligible=()=>true,send,onSettled=()=>{}}){
  if(!locks?.request||!valid())return false;
  return locks.request("klk-durable-sends:"+uid,{mode:"exclusive",ifAvailable:true},async lock=>{
   if(!lock||!valid())return false;
   for(const row of await store.list(uid)){
    if(!valid())break;
+   if(!eligible(row))continue;
    try{
     const draft=await store.read(uid,row.cid,row.mid);
-    if(!draft||!valid())continue;
+    if(!draft||!valid()||!eligible(row))continue;
     const result=await send(draft,valid);
     if(result==="confirmed"||result==="expired"){
      await store.remove(uid,row.cid,row.mid);
