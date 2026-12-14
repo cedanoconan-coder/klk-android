@@ -35,3 +35,6 @@ jobs:
       - run: npm install --no-package-lock
       - name: Test Firestore rules against emulator
         run: npm run test:rules
+
+      - name: Probar registro y recuperación con Auth y Firestore
+        run: npx firebase emulators:exec --only auth,firestore --project demo-klk "node --test tests/market-auth-lifecycle.test.mjs"
