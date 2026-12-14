@@ -515,6 +515,11 @@ jobs:
         timeout-minutes: 20
         run: bash scripts/run-android-upgrade-emulator.sh 35
 
+      - name: Probar actualización desde versión anterior en Android 16
+        if: github.ref == 'refs/heads/market/play-legal-readiness-20261214' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.play_candidate))
+        timeout-minutes: 25
+        run: bash scripts/run-android-upgrade-emulator.sh 36
+
       - name: Generar huella de descarga de APK
         if: github.event_name != 'pull_request'
         run: |
