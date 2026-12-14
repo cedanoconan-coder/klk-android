@@ -1,4 +1,5 @@
 import { createE2EEOperationQueue } from "./e2ee-operation-queue.mjs";
+import { preflightGroupKeyShares } from "./group-e2ee-share-preflight.mjs";
 
 import {
   initAsync,
@@ -69,8 +70,12 @@ export async function createKlkE2EECryptoEngine({
   firebaseUid,
   storePassphrase,
   keyTransport,
-  deviceId = currentDeviceId(firebaseUid)
+  deviceId,
+  groupPilotOnly = false
 }) {
+  // Staging only. A distinct store/device avoids draining pending group shares through DM.
+  if (groupPilotOnly) requireValue(typeof deviceId === "string" && /^KLK-PILOT-[A-Z0-9]{12,64}$/.test(deviceId), "El piloto requiere un dispositivo de pruebas dedicado.");
+  else if (deviceId === undefined) deviceId = currentDeviceId(firebaseUid);
   requireValue(typeof firebaseUid === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(firebaseUid), "Sesión KLK no válida.");
   requireValue(typeof storePassphrase === "string" && storePassphrase.length >= 12, "Desbloquea el almacén cifrado con tu clave local.");
   requireValue(typeof deviceId === "string" && /^[A-Za-z0-9._=:-]{1,128}$/.test(deviceId), "Identificador de dispositivo no válido.");
@@ -83,7 +88,7 @@ export async function createKlkE2EECryptoEngine({
   const machine = await OlmMachine.initialize(
     new UserId(account),
     new DeviceId(deviceId),
-    STORE_PREFIX + ":" + firebaseUid + ":" + deviceId,
+    STORE_PREFIX + (groupPilotOnly ? ":group-pilot:" : ":") + firebaseUid + ":" + deviceId,
     storePassphrase
   );
   // Recover Megolm room keys if an initial to-device share was missed.
@@ -102,7 +107,8 @@ export async function createKlkE2EECryptoEngine({
   requireValue(/^[A-Za-z0-9._=:-]{1,128}$/.test(deviceId),
     "El almacén cifrado devolvió un identificador de dispositivo no válido.");
   // Persist an explicitly rotated device ID only after its fresh encrypted store opens.
-  const deviceStorageKey = DEVICE_STORAGE_PREFIX + ":" + firebaseUid;
+  if (groupPilotOnly) requireValue(deviceId === requestedDeviceId, "Identidad de piloto inesperada.");
+  const deviceStorageKey = DEVICE_STORAGE_PREFIX + (groupPilotOnly ? ":group-pilot:" : ":") + firebaseUid;
   if (deviceId === requestedDeviceId && localStorage.getItem(deviceStorageKey) !== requestedDeviceId) {
     localStorage.setItem(deviceStorageKey, requestedDeviceId);
   }
@@ -138,7 +144,8 @@ export async function createKlkE2EECryptoEngine({
         requireValue(/^[A-Za-z0-9._=:-]{1,128}$/.test(currentDeviceId),
           "El almacén cifrado devolvió un identificador de dispositivo no válido.");
         deviceId = currentDeviceId;
-        localStorage.setItem(DEVICE_STORAGE_PREFIX + ":" + firebaseUid, deviceId);
+        if (groupPilotOnly) requireValue(deviceId === requestedDeviceId, "Identidad de piloto inesperada.");
+        localStorage.setItem(deviceStorageKey, deviceId);
       } finally {
         if (currentDevice && typeof currentDevice.free === "function") currentDevice.free();
       }
@@ -210,6 +217,7 @@ export async function createKlkE2EECryptoEngine({
     // history. Relay only Olm-encrypted key shares; discard unsupported control
     // events left in the local queue so they cannot block verification or new chats.
     if (request.event_type !== "m.room.encrypted") return {};
+    requireValue(!groupPilotOnly && scope.scopeType !== "group", "Las claves de grupos solo pueden salir mediante un lote aprobado.");
     const payload = parseJson(request.body, "El sobre entre dispositivos no es válido.");
     const recipients = payload.messages || {};
     for (const [matrixId, devices] of Object.entries(recipients)) {
@@ -230,6 +238,7 @@ export async function createKlkE2EECryptoEngine({
   }
 
   async function dispatchRequest(request, scope) {
+    if (groupPilotOnly && scope) requireValue(scope.scopeType === "group", "El piloto no admite operaciones de chat directo.");
     let response;
     switch (request.type) {
       case RequestType.KeysUpload:
@@ -300,6 +309,7 @@ export async function createKlkE2EECryptoEngine({
         typeof row.scope_id === "string" && row.scope_id.length > 0 &&
         typeof row.id === "string" && row.id.length > 0,
         "La bandeja contiene una clave sin una conversación válida.");
+      if (groupPilotOnly && row.scope_type !== "group") { deferredCount++; continue; }
       const rowScope = { scopeType: row.scope_type, scopeId: row.scope_id };
       const event = {
         type: row.event_type,
@@ -362,6 +372,7 @@ export async function createKlkE2EECryptoEngine({
     requireValue(scope && (scope.scopeType === "dm" || scope.scopeType === "group"),
       "Tipo de conversación no válido.");
     requireValue(Array.isArray(memberUids), "Falta la lista actual de participantes.");
+    if (groupPilotOnly) requireValue(scope.scopeType === "group", "El piloto no admite chats directos.");
     const members = [...new Set(memberUids)];
     const validCount = scope.scopeType === "dm"
       ? members.length === 2
@@ -546,8 +557,10 @@ export async function createKlkE2EECryptoEngine({
     return { verifiedCount, code: actual };
   }
 
-  async function prepareRoom({ scope, memberUids, rotate = false, forceRefresh = false }) {
+  async function prepareRoom({ scope, memberUids, rotate = false, forceRefresh = false, expectedGroupCode = null }) {
     ensureOpen();
+    const group = scope?.scopeType === "group";
+    if (group) requireValue(groupPilotOnly && rotate && typeof expectedGroupCode === "string" && /^[A-F0-9]{32}$/.test(expectedGroupCode), "Se requiere piloto aislado, rotación y código de seguridad aprobado.");
     const members = normalizeMembers(scope, memberUids);
     const room = await createRoomId(scope);
     const roomKey = String(room);
@@ -598,6 +611,12 @@ export async function createKlkE2EECryptoEngine({
         stage = "comprobar dispositivos confiables";
         await assertTrustedParticipants(members);
 
+        // Re-read the actual SDK identities before generating the whole batch.
+        const approvedDevices = group ? await collectConversationDevices(scope, members) : null;
+        if (group) {
+          const actual = await verificationCodeForDevices(approvedDevices);
+          requireValue(actual.replace(/\s/g, "") === expectedGroupCode, "Cambió el conjunto de dispositivos aprobado.");
+        }
         const shareUsers = members.map((uid) => new UserId(matrixUserId(uid)));
         const settings = new EncryptionSettings();
         try {
@@ -609,12 +628,26 @@ export async function createKlkE2EECryptoEngine({
           stage = "compartir la clave de la conversación";
           const requests = await machine.shareRoomKey(room, shareUsers, settings);
           try {
-            for (const request of requests) {
+            if (group) {
+              // Validate all encrypted destinations before the first relay call.
               try {
-                stage = "enviar una clave cifrada al dispositivo";
-                await dispatchRequest(request, scope);
+                const batch = preflightGroupKeyShares({approvedDevices,memberUids:members,senderUid:firebaseUid,senderDeviceId:deviceId,requests:requests.map(request=>{
+                  requireValue(request.type === RequestType.ToDevice, "Solicitud de piloto no admitida.");
+                  return {eventType:request.event_type,transactionId:request.id,messages:parseJson(request.body,"Solicitud inválida.").messages};
+                })});
+                for (const entry of batch) await keyTransport.sendToDevice({scopeType:scope.scopeType,scopeId:scope.scopeId,senderDeviceId:deviceId,...entry});
+                for (const request of requests) await markSent(request,{});
               } finally {
-                if (typeof request.free === "function") request.free();
+                for (const request of requests) if (typeof request.free === "function") request.free();
+              }
+            } else {
+              for (const request of requests) {
+                try {
+                  stage = "enviar una clave cifrada al dispositivo";
+                  await dispatchRequest(request, scope);
+                } finally {
+                  if (typeof request.free === "function") request.free();
+                }
               }
             }
           } catch (error) {
@@ -645,12 +678,12 @@ export async function createKlkE2EECryptoEngine({
   }
 
   // Rotate before every outgoing event and share the new room key to all active devices. This lets a newly provisioned phone receive new messages even when it lacks an older room key; older history still needs its original key.
-  async function encryptRoomContent({ scope, memberUids, eventType = "com.klk.message", content, rotate = true }) {
+  async function encryptRoomContent({ scope, memberUids, eventType = "com.klk.message", content, rotate = true, expectedGroupCode = null }) {
     requireValue(typeof eventType === "string" && /^[A-Za-z0-9._-]{1,128}$/.test(eventType), "Tipo de contenido no válido.");
     requireValue(content && typeof content === "object" && !Array.isArray(content), "El contenido del mensaje no es válido.");
     const plaintext = JSON.stringify(content);
     requireValue(plaintext.length <= 256 * 1024, "El contenido cifrado supera el límite permitido.");
-    await prepareRoom({ scope, memberUids, rotate });
+    await prepareRoom({ scope, memberUids, rotate, expectedGroupCode });
     const room = await createRoomId(scope);
     try {
       const encrypted = await machine.encryptRoomEvent(room, eventType, plaintext);
@@ -804,6 +837,7 @@ export async function createKlkE2EECryptoEngine({
 
   async function decryptRoomContent({ scope, senderUid, encryptedContent, eventId, originServerTs }) {
     ensureOpen();
+    if (groupPilotOnly) requireValue(scope?.scopeType === "group", "El piloto no admite chats directos.");
     let stage = "validar el sobre Megolm";
     requireValue(encryptedContent && typeof encryptedContent === "object" &&
       encryptedContent.algorithm === "m.megolm.v1.aes-sha2" &&

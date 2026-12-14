@@ -18,7 +18,7 @@ test("prepares only a ciphertext envelope using group scope and rotated engine s
  const f=fixture();const result=await f.api.prepareText(input);
  assert.deepEqual(Object.keys(result).sort(),["deviceId","encryptedContent","encryptionVersion","type","uid"]);
  assert.equal(result.encryptedContent.content.ciphertext,"opaque");assert.equal(JSON.stringify(result).includes("hello"),false);
- assert.deepEqual(f.calls[0].scope,{scopeType:"group",scopeId:"g"});assert.equal(f.calls[0].rotate,true);
+ assert.deepEqual(f.calls[0].scope,{scopeType:"group",scopeId:"g"});assert.equal(f.calls[0].rotate,true);assert.equal(f.calls[0].expectedGroupCode,expectedCode);
 });
 test("refuses legacy groups, outsiders and mismatched device codes without encryption",async()=>{
  const f=fixture();f.setGroup({members:["a","b"]});await assert.rejects(f.api.prepareText(input));

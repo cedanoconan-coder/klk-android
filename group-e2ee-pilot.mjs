@@ -44,7 +44,7 @@ export function createGroupE2EEPilot({currentSession,loadGroupFromServer,getEngi
   // snapshot. Engine-level trust/race review remains required before activation.
   const verified=await engine.getConversationVerificationCode({scope,memberUids:members});check(session);
   fail(code(verified)===code(expectedCode),"El conjunto de dispositivos cambió.");
-  const envelope=await engine.encryptRoomContent({scope,memberUids:members,eventType:EVENT,content:{text},rotate:true});check(session);
+  const envelope=await engine.encryptRoomContent({scope,memberUids:members,eventType:EVENT,content:{text},rotate:true,expectedGroupCode:code(expectedCode)});check(session);
   const room=await roomId(groupId);check(session);
   validateEnvelope(envelope,engine.deviceId,room);
   const after=await engine.getConversationVerificationCode({scope,memberUids:members});check(session);
