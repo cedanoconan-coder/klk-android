@@ -24,6 +24,9 @@ export function createPilotPolicy(enabled,config){
  const requestAllowed=(body,user)=>{
   if(!body||typeof body!=="object")return false;
   const {action,scopeType,scopeId}=body;
+  // Revocation must remain possible after a pilot closes or a user loses eligibility.
+  // The handler authenticates the caller and scopes the mutation to their own UID.
+  if(action==="revoke-device"&&isPilotDevice(body.deviceId))return validPilotDevice(body.deviceId)&&uid(user);
   const ids=action==="claim-one-time-key"?[body.deviceId,body.claimingDeviceId]:action==="send-to-device"?[body.senderDeviceId,body.recipientDeviceId]:action==="list-device-keys"?[]:[body.deviceId];
   if(["claim-one-time-key","send-to-device","list-device-keys"].includes(action)){
    if(scopeType==="group")return allowedGroup(scopeId,user)&&ids.every(validPilotDevice);
