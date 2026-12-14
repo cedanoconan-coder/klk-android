@@ -865,3 +865,29 @@ test("group E2EE pilot: disabled by default, admin allowlist, immutable protocol
   await assertSucceeds(getDoc(doc(b,p+"ok")));
   await assertSucceeds(setDoc(doc(a,legacy+"/messages/still-works"),plain("member-1")));
 });
+
+
+test("eliminación de cuenta: petición cerrada por defecto, autorización reciente y estado inmutable",async()=>{
+ const fresh=Math.floor(Date.now()/1000)-2;
+ const owner=testEnv.authenticatedContext("member-1",{auth_time:fresh}).firestore();
+ const stale=testEnv.authenticatedContext("member-1",{auth_time:fresh-600}).firestore();
+ const other=testEnv.authenticatedContext("member-2",{auth_time:fresh}).firestore();
+ const anon=testEnv.unauthenticatedContext().firestore();
+ const request=()=>({uid:"member-1",status:"pending",createdAt:serverTimestamp()});
+ const path="accountDeletionRequests/member-1";
+ await assertFails(setDoc(doc(owner,path),request()));
+ await assertFails(setDoc(doc(owner,"accountDeletionConfig/current"),{enabled:true}));
+ await testEnv.withSecurityRulesDisabled(async ctx=>setDoc(doc(ctx.firestore(),"accountDeletionConfig/current"),{enabled:true}));
+ await assertSucceeds(getDoc(doc(owner,"accountDeletionConfig/current")));
+ await assertFails(getDoc(doc(anon,"accountDeletionConfig/current")));
+ await assertFails(setDoc(doc(stale,path),request()));
+ await assertFails(setDoc(doc(other,path),request()));
+ await assertFails(setDoc(doc(owner,path),{...request(),status:"completed"}));
+ await assertFails(setDoc(doc(owner,path),{...request(),privateData:"not allowed"}));
+ await assertSucceeds(setDoc(doc(owner,path),request()));
+ await assertSucceeds(getDoc(doc(owner,path)));
+ await assertFails(getDoc(doc(other,path)));
+ await assertFails(getDocs(collection(owner,"accountDeletionRequests")));
+ await assertFails(setDoc(doc(owner,path),{...request(),status:"processing"}));
+ await assertFails(deleteDoc(doc(owner,path)));
+});

@@ -1242,6 +1242,33 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // Admin-controlled deletion intake. A request does not delete the account.
+    match /accountDeletionConfig/{id} {
+      allow get: if signedIn() && id == 'current';
+      allow list, create, update, delete: if false;
+    }
+    match /accountDeletionRequests/{uid} {
+      function deletionEnabled() {
+        let path = /databases/$(database)/documents/accountDeletionConfig/current;
+        return exists(path) && get(path).data.enabled == true;
+      }
+      function recentlyAuthenticated() {
+        return request.auth.token.auth_time is int
+          && request.auth.token.auth_time * 1000 <= request.time.toMillis()
+          && request.time.toMillis() - request.auth.token.auth_time * 1000 <= 300000;
+      }
+      allow get: if authenticated() && request.auth.uid == uid;
+      allow list: if false;
+      allow create: if signedIn() && request.auth.uid == uid && deletionEnabled()
+        && recentlyAuthenticated()
+        && request.resource.data.keys().hasOnly(['uid','status','createdAt'])
+        && request.resource.data.keys().hasAll(['uid','status','createdAt'])
+        && request.resource.data.uid == uid
+        && request.resource.data.status == 'pending'
+        && request.resource.data.createdAt == request.time;
+      allow update, delete: if false;
+    }
+
     // The legacy global /messages collection is intentionally inaccessible.
     match /messages/{messageId} {
       allow read, write: if false;
