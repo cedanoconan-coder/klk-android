@@ -23,3 +23,15 @@ test("device namespace cannot cross DM/group or enroll an outsider",()=>{
  assert.equal(p.requestAllowed({...body,deviceId:dm,recipientDeviceId:dm},"a"),false);
  assert.equal(p.requestAllowed({...body,scopeType:"dm",deviceId:dm,claimingDeviceId:dm,senderDeviceId:dm,recipientDeviceId:dm},"a"),true);}
 });
+
+test("pilot shutdown and loss of eligibility still permit owner-scoped revocation, not key access",()=>{
+ for(const [q,user] of [[createPilotPolicy("false",raw),"a"],[p,"x"]]){
+  assert.equal(q.requestAllowed({action:"revoke-device",deviceId:d},user),true);
+  for(const action of ["register-device","upload-one-time-keys","upload-fallback-key","get-key-counts","poll-inbox","ack-inbox"]){
+   assert.equal(q.requestAllowed({action,deviceId:d},user),false,action);
+  }
+  assert.equal(q.requestAllowed({action:"list-device-keys",scopeType:"group",scopeId:"g"},user),false);
+  assert.equal(q.requestAllowed({action:"revoke-device",deviceId:"KLK-PILOT-invalid"},user),false);
+  assert.equal(q.requestAllowed({action:"revoke-device",deviceId:d},""),false);
+ }
+});
