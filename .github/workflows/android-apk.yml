@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: ["main"]
   push:
-    branches: ["main", "market-readiness", "integrar-supabase-storage", "features/notificaciones-ajustes", "build/klk-ajustes-apk", "feature/complete-interface-settings", "feature/invitation-only-registration", "fix/integral-klk-reliability", "fix/remove-klk-puente", "fix/android-back-button", "fix/call-captions-remote-audio", "fix/three-session-presence-chat-adjustments-20261209", "klk/google-auth-no-sms"]
+    branches: ["test/unified-apk-20261214", "main", "market-readiness", "integrar-supabase-storage", "features/notificaciones-ajustes", "build/klk-ajustes-apk", "feature/complete-interface-settings", "feature/invitation-only-registration", "fix/integral-klk-reliability", "fix/remove-klk-puente", "fix/android-back-button", "fix/call-captions-remote-audio", "fix/three-session-presence-chat-adjustments-20261209", "klk/google-auth-no-sms"]
   workflow_dispatch:
     inputs:
       publish_update:
@@ -505,7 +505,7 @@ jobs:
         if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ github.ref == 'refs/heads/klk/google-auth-no-sms' && 'klk-familia-google-prueba-firmada' || 'klk-familia-android-firmada' }}
+          name: ${{ github.ref == 'refs/heads/klk/google-auth-no-sms' && 'klk-familia-google-prueba-firmada' || (github.ref == 'refs/heads/test/unified-apk-20261214' && 'klk-familia-unificada-prueba-firmada' || 'klk-familia-android-firmada') }}
           path: |
             android/app/build/outputs/apk/release/app-release.apk
             android/app/build/outputs/apk/release/SHA256SUMS.txt
