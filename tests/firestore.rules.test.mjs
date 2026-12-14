@@ -891,3 +891,26 @@ test("eliminación de cuenta: petición cerrada por defecto, autorización recie
  await assertFails(setDoc(doc(owner,path),{...request(),status:"processing"}));
  await assertFails(deleteDoc(doc(owner,path)));
 });
+
+
+test("eliminación de cuenta: un token de miembro previo pierde acceso al retirar el perfil, sin borrar el chat del otro miembro",async()=>{
+ const former=testEnv.authenticatedContext("member-1").firestore();
+ const remaining=testEnv.authenticatedContext("member-2").firestore();
+ await seedConversation();
+ await seedPublicProfile("member-2",true);
+ const chat="conversations/member-1__member-2";
+ await assertSucceeds(getDoc(doc(former,chat)));
+ await assertSucceeds(getDoc(doc(remaining,chat)));
+ await assertSucceeds(getDoc(doc(former,"publicProfiles/member-2")));
+ await testEnv.withSecurityRulesDisabled(async ctx=>{
+  await deleteDoc(doc(ctx.firestore(),"users/member-1"));
+ });
+ // Keep the same authenticated test context to model a previously issued token.
+ await assertFails(getDoc(doc(former,chat)));
+ await assertFails(getDoc(doc(former,"publicProfiles/member-2")));
+ await assertFails(setDoc(doc(former,"users/member-1"),{
+  uid:"member-1",displayName:"Former",updatedAt:serverTimestamp()
+ }));
+ await assertSucceeds(getDoc(doc(remaining,chat)));
+ await assertSucceeds(getDoc(doc(remaining,"users/member-2")));
+});
