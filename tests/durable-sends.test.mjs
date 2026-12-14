@@ -1,0 +1,42 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {drainDurableSends} from "../durable-sends.mjs";
+const html=readFileSync(new URL("../index.html",import.meta.url),"utf8");
+const fixture=()=>{
+ let held=false,valid=true;
+ const rows=new Map([["m1",{uid:"owner",cid:"owner__peer",mid:"m1"}],["m2",{uid:"owner",cid:"owner__private",mid:"m2"}]]);
+ const reads=[],sent=[],removed=[];
+ const store={list:async uid=>Array.from(rows.values()).filter(x=>x.uid===uid),read:async(uid,cid,mid)=>{reads.push(mid);return rows.get(mid)},remove:async(uid,cid,mid)=>{removed.push(mid);rows.delete(mid);}};
+ const locks={async request(name,opts,fn){assert.equal(name,"klk-durable-sends:owner");assert.equal(opts.ifAvailable,true);if(held)return fn(null);held=true;try{return await fn({});}finally{held=false;}}};
+ const args={store,uid:"owner",locks,valid:()=>valid,eligible:r=>r.mid!=="m2",send:async d=>{sent.push(d.mid);return "confirmed";}};
+ return {rows,reads,sent,removed,args,setValid:v=>{valid=v;}};
+};
+test("offline or locked sessions do not decrypt or publish; private chats stay unopened",async()=>{
+ const f=fixture();f.setValid(false);assert.equal(await drainDurableSends(f.args),false);assert.deepEqual(f.reads,[]);
+ f.setValid(true);await drainDurableSends(f.args);
+ assert.deepEqual(f.reads,["m1"]);assert.deepEqual(f.sent,["m1"]);assert.deepEqual(f.removed,["m1"]);assert.ok(f.rows.has("m2"));
+});
+test("concurrent drains and lost confirmations keep one stable pending message",async()=>{
+ const f=fixture();let attempts=0;
+ f.args.send=async d=>{assert.equal(d.mid,"m1");attempts++;await new Promise(r=>setTimeout(r,10));if(attempts===1)throw Error("confirmation lost");return "confirmed";};
+ await Promise.all([drainDurableSends(f.args),drainDurableSends(f.args)]);
+ assert.equal(attempts,1);assert.ok(f.rows.has("m1"));
+ await drainDurableSends(f.args);assert.equal(attempts,2);assert.equal(f.rows.has("m1"),false);
+});
+test("normal sends persist before clearing the text or acknowledging a voice draft",()=>{
+ const text=html.slice(html.indexOf('$("send").onclick = async () => {'),html.indexOf("// Fondos guardados por conversación"));
+ assert.ok(text.indexOf("await klkDurableQueue")>=0);
+ assert.ok(text.indexOf("await klkDurableQueue")<text.indexOf('input.value=""'));
+ const media=html.slice(html.indexOf("async function uploadMedia("),html.indexOf('$("pickPhoto").onclick'));
+ assert.match(media,/if\(!viewOnce&&klkDurableSupported\(\)\)/);
+ assert.match(media,/await klkDurableQueue\([\s\S]*?klkScheduleDurableSends\(\);\s*return messageRef.id/);
+});
+test("replay reserves the exact encrypted envelope before transactional publication",()=>{
+ const src=html.slice(html.indexOf("async function klkPublishDurableDraft"),html.indexOf("function klkScheduleDurableSends"));
+ assert.match(src,/ref.get\(\{source:"server"\}\)/);
+ assert.ok(src.indexOf("await store.stage")<src.indexOf("await expiry.publishEncryptedMedia"));
+ assert.match(src,/if\(existing.exists\)\{if\(!matches\(existing.data\(\)\)\)throw Error/);
+ assert.match(src,/initialHours:meta.hours/);
+ assert.match(src,/if\(meta.hours&&Date.now\(\)>=at\+meta.hours\*3600000\)return "expired"/);
+});

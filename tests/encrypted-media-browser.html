@@ -2,6 +2,8 @@
 <html lang="es"><head><meta charset="utf-8"><title>KLK — prueba de persistencia cifrada</title></head>
 <body><pre id="result">Ejecutando…</pre><script type="module">
 import {createEncryptedMediaOutbox} from "../encrypted-media-outbox.mjs";
+import {createDurableSendStore,drainDurableSends} from "../durable-sends.mjs";
+const durable=createDurableSendStore();
 import {createMediaRecoveryController} from "../encrypted-media-recovery-controller.mjs";
 const phase=new URLSearchParams(location.search).get("phase");
 const assert=(ok,message)=>{if(!ok)throw Error(message);};
@@ -23,6 +25,15 @@ try{
   assert(await store.markPublishing(...ids),"No se guardó la marca de publicación");
   assert(!(await store.markPublishing(...ids)),"La publicación se reservó dos veces");
   await store.put(input({messageId:"m3",createdAt:2}));
+  await durable.enqueue({uid:"a",cid:"a__b",mid:"drafttext",meta:{kind:"text",hours:0,payload:{type:"text",text:"Mensaje offline privado"}}});
+  await durable.enqueue({uid:"a",cid:"a__b",mid:"draftvoice",meta:{kind:"media",hours:0,type:"audio",name:"nota.webm",mime:"audio/webm"},file:new Blob([new Uint8Array([1,2,3,4])],{type:"audio/webm"})});
+  await durable.enqueue({uid:"b",cid:"b__c",mid:"draftother",meta:{kind:"text",hours:0,payload:{type:"text",text:"Otra cuenta"}}});
+  await reject(()=>durable.enqueue({uid:"a",cid:"a__b",mid:"drafttext",meta:{kind:"text",hours:0,payload:{text:"duplicado"}}}),"Se sustituyó un borrador");
+  const rawDb=await new Promise((resolve,reject)=>{const request=indexedDB.open("klk-durable-sends-v1",1);request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);});
+  const raw=await new Promise((resolve,reject)=>{const request=rawDb.transaction("pending").objectStore("pending").get(JSON.stringify(["a","a__b","drafttext"]));request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);});
+  assert(raw.meta.cipher instanceof ArrayBuffer&&!JSON.stringify(raw).includes("Mensaje offline privado"),"El texto quedó sin cifrar");
+  rawDb.close();
+  await durable.stage("a","a__b","drafttext",{type:"encrypted",uid:"a",deviceId:"d1",encryptedContent:{content:{ciphertext:"already-staged"}}});
   await finish(true,"Persistencia inicial, aislamiento y reserva verificados.");
  }else if(phase==="read"){
   const recovered=await store.get(...ids);
@@ -78,7 +89,22 @@ try{
   assert(attempts.some(r=>r.status==="confirmed"),"No se confirmó la recuperación");
   assert(await store.get(...nextIds)===null,"El envío confirmado sigue en la cola");
   assert((await store.list("b","b__c","d2")).length===1,"Se alteró la cola de otra cuenta");
-  await finish(true,"Reapertura real, reconexión simulada con IndexedDB/Web Locks reales, publicación única y aislamiento verificados.");
+  const text=await durable.read("a","a__b","drafttext");
+  assert(text.meta.payload.text==="Mensaje offline privado"&&text.meta.stage.encryptedContent.content.ciphertext==="already-staged","Texto o reserva perdidos al cerrar el navegador");
+  const voice=await durable.read("a","a__b","draftvoice");
+  assert(new Uint8Array(voice.bytes).join(",")==="1,2,3,4"&&voice.meta.name==="nota.webm","Nota de voz no conservada");
+  assert(await durable.read("b","a__b","drafttext")===null,"Se mezclaron cuentas");
+  let connected=false,sendCount=0;
+  const delivered=new Set();
+  const args={store:durable,uid:"a",locks:navigator.locks,valid:()=>connected,send:async d=>{sendCount++;await new Promise(r=>setTimeout(r,25));if(!delivered.has(d.mid)){delivered.add(d.mid);throw Error("Confirmación perdida");}return "confirmed";}};
+  await drainDurableSends(args);assert(sendCount===0,"Intento sin conexión");
+  connected=true;
+  await Promise.all([drainDurableSends(args),drainDurableSends(args)]);
+  assert(sendCount===2&&delivered.size===2&&(await durable.list("a")).length===2,"Duplicación o pérdida ante confirmación ambigua");
+  await drainDurableSends(args);
+  assert(sendCount===4&&delivered.size===2&&(await durable.list("a")).length===0,"Recuperación no idempotente");
+  assert((await durable.list("b")).length===1,"Se alteró la otra cuenta");
+  await finish(true,"Reapertura real, reconexión simulada con IndexedDB/Web Locks reales, borradores cifrados, publicación única y aislamiento verificados.");
  }else throw Error("Fase desconocida");
 }catch(error){await finish(false,error.stack||String(error));}
 </script></body></html>
