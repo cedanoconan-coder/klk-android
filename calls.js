@@ -147,6 +147,7 @@
  let callPeople=new Map(), callDirectoryPeople=new Map(), callConversationPeople=new Map();
  let callPeopleUnsub=null, callConversationUnsub=null;
  let callRole=null, callMode="audio", callState=null, callStarting=false, remoteCandidatesUnsub=null, localCandidatesUnsub=null, queuedCandidates=[];
+ let cameraSwitchOperation=null;
  let incomingCall=null, incomingDocUnsub=null, ringTimeout=null, muted=false, cameraOff=false, cameraFacingMode="user", ending=false, pendingLocalCandidates=[];
  const overlay=$("callOverlay");
  let klkVoiceAttachedCallId=null;
@@ -724,6 +725,7 @@
   $("localVideo").style.display=callMode==="video"?"block":"none";klkUpdateMirrorPreview();
  }
  function cleanup(){
+  cameraSwitchOperation=null;$("switchCameraCall").disabled=false;
   groupAdd.hidden=true;
   if(window.KlkVoiceTranslation)window.KlkVoiceTranslation.stop();remoteAudioTrack=null;klkVoiceAttachedCallId=null;
   klkRestore();
@@ -975,28 +977,83 @@
   if(!localStream)return;cameraOff=!cameraOff;localStream.getVideoTracks().forEach(t=>t.enabled=!cameraOff);
   $("cameraCall").textContent=cameraOff?"Activar cámara":"Apagar cámara";$("cameraCall").classList.toggle("camera-off",cameraOff);
  });
+ // Some Android camera HALs cannot open two lenses simultaneously.
+ async function klkOpenCallCamera(facing,deviceId,stillCurrent){
+  const exact={facingMode:{exact:facing}};
+  const attempts=[...(deviceId?[{deviceId:{exact:deviceId}}]:[]),{...klkCallVideoConstraints(facing),...exact},exact,{facingMode:{ideal:facing}}];
+  let lastError;
+  for(let i=0;i<attempts.length;i++){
+   if(!stillCurrent())throw new Error("Llamada finalizada");
+   let acquired=null;
+   try{
+    acquired=await navigator.mediaDevices.getUserMedia({video:attempts[i],audio:false});
+    const track=acquired.getVideoTracks()[0],settings=track?.getSettings?.()||{};
+    if(!stillCurrent())throw new Error("Llamada finalizada");
+    if(!track||track.readyState==="ended"||(settings.facingMode&&settings.facingMode!==facing)||(!settings.facingMode&&i===attempts.length-1))throw new Error("La cámara solicitada no está disponible");
+    return acquired;
+   }catch(error){
+    acquired?.getTracks().forEach(track=>track.stop());
+    lastError=error;
+    if(!stillCurrent()||error.name==="NotAllowedError"||error.name==="SecurityError")throw error;
+    if(i<attempts.length-1)await new Promise(resolve=>setTimeout(resolve,180));
+   }
+  }
+  throw lastError||new Error("Cámara no disponible");
+ }
  $("switchCameraCall").addEventListener("click",async()=>{
-  if(!localStream||!peer||callMode!=="video"||!navigator.mediaDevices?.getUserMedia)return;
-  const nextFacing=cameraFacingMode==="user"?"environment":"user";
-  let replacementStream=null;
+  const button=$("switchCameraCall");
+  if(button.disabled||!localStream||!peer||callMode!=="video"||!navigator.mediaDevices?.getUserMedia)return;
+  const stream=localStream,connection=peer;
+  const sender=connection.getSenders().find(item=>item.track?.kind==="video");
+  if(!sender)return;
+  const previousTracks=stream.getVideoTracks(),settings=previousTracks.find(t=>t.readyState==="live")?.getSettings?.()||{};
+  const previousFacing=["user","environment"].includes(settings.facingMode)?settings.facingMode:cameraFacingMode;
+  const nextFacing=previousFacing==="user"?"environment":"user";
+  const operation={};cameraSwitchOperation=operation;
+  const stillCurrent=()=>cameraSwitchOperation===operation&&peer===connection&&localStream===stream&&callMode==="video";
+  button.disabled=true;
+  let acquired=null;
+  async function install(facing,deviceId){
+   acquired=await klkOpenCallCamera(facing,deviceId,stillCurrent);
+   const track=acquired.getVideoTracks()[0];
+   track.enabled=!cameraOff;
+   await klkTuneCallVideo(track);
+   if(!stillCurrent())throw new Error("Llamada finalizada");
+   track.enabled=!cameraOff;
+   await sender.replaceTrack(track);
+   if(!stillCurrent())throw new Error("Llamada finalizada");
+   stream.getVideoTracks().forEach(old=>{stream.removeTrack(old);old.stop()});
+   track.enabled=!cameraOff;
+   stream.addTrack(track);
+   acquired=null;
+   cameraFacingMode=facing;klkUpdateMirrorPreview();
+   $("localVideo").srcObject=stream;
+   Promise.resolve(klkTuneCallSender(sender)).catch(()=>{});
+  }
   try{
-   $("switchCameraCall").disabled=true;
-   replacementStream=await navigator.mediaDevices.getUserMedia({video:klkCallVideoConstraints(nextFacing),audio:false});
-   const nextTrack=replacementStream.getVideoTracks()[0];
-   const sender=peer.getSenders().find(item=>item.track&&item.track.kind==="video");
-   if(!nextTrack||!sender)throw new Error("No se pudo encontrar la cámara activa.");
-   await klkTuneCallVideo(nextTrack);await sender.replaceTrack(nextTrack);await klkTuneCallSender(sender);
-   const previousTracks=localStream.getVideoTracks();
-   previousTracks.forEach(track=>localStream.removeTrack(track));
-   localStream.addTrack(nextTrack);nextTrack.enabled=!cameraOff;
-   $("localVideo").srcObject=localStream;
+   // Stop only video; the audio track and WebRTC connection remain untouched.
    previousTracks.forEach(track=>track.stop());
-   cameraFacingMode=nextFacing;klkUpdateMirrorPreview();
+   await new Promise(resolve=>setTimeout(resolve,180));
+   if(!stillCurrent())return;
+   await install(nextFacing);
    $("callStatus").textContent=nextFacing==="environment"?"Cámara trasera activa":"Cámara frontal activa";
   }catch(error){
-   if(replacementStream)replacementStream.getTracks().forEach(track=>track.stop());
-   $("callStatus").textContent="No se pudo cambiar de cámara: "+(error.message||"dispositivo no disponible");
-  }finally{$("switchCameraCall").disabled=false;}
+   acquired?.getTracks().forEach(track=>track.stop());acquired=null;
+   if(!stillCurrent())return;
+   console.warn("Cambio de cámara no disponible",error);
+   try{
+    await install(previousFacing,settings.deviceId);
+    $("callStatus").textContent="No se pudo cambiar de cámara. Se recuperó la anterior.";
+   }catch(recoveryError){
+    acquired?.getTracks().forEach(track=>track.stop());acquired=null;
+    if(stillCurrent()){
+     console.warn("Recuperación de cámara no disponible",recoveryError);
+     $("callStatus").textContent="Cámara no disponible. El audio sigue activo. Intenta cambiar de cámara otra vez.";
+    }
+   }
+  }finally{
+   if(cameraSwitchOperation===operation){cameraSwitchOperation=null;button.disabled=false;}
+  }
  });
  const klkVideoStage=$("callVideoStage");if(klkVideoStage){klkVideoStage.addEventListener("click",event=>{if(callMode!=="video"||!overlay.classList.contains("visible")||!$("remoteVideo").srcObject||!$("localVideo").srcObject)return;if(event.target===$("localVideo")||event.target===$("remoteVideo")||event.target===klkVideoStage)klkVideoStage.classList.toggle("klkCallSwapped")})}
  document.querySelectorAll('.homeBottom button').forEach(button=>{
