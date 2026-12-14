@@ -3888,6 +3888,22 @@ function refreshConversationProfilesFromPeople(){
   klkApplyConversationProfile(id,cached,klkChatProfile(conversationSubscriptions.get(id),cached.uid));
  }
 }
+// Firestore persistence is shared by the browser origin. Require a recent,
+ // server-confirmed grant for this particular viewer before painting a cached profile.
+const KLK_PROFILE_GRANT_PREFIX="klk-profile-grant-v1:";
+function klkProfileGrantKey(owner,peer){return KLK_PROFILE_GRANT_PREFIX+encodeURIComponent(owner)+":"+encodeURIComponent(peer);}
+function klkProfileGrant(owner,peer,profile,write=false){
+ try{
+  const key=klkProfileGrantKey(owner,peer);
+  if(write){
+   if(profile?.directoryVisible===true)localStorage.setItem(key,JSON.stringify({until:Date.now()+86400000,path:profile.photoPath||""}));
+   else localStorage.removeItem(key);
+   return false;
+  }
+  const grant=JSON.parse(localStorage.getItem(key)||"null");
+  return profile?.directoryVisible===true&&grant?.until>Date.now()&&grant.path===(profile.photoPath||"");
+ }catch{return false;}
+}
 function klkWatchChatProfile(id,uid,entry,owner){
  const current=()=>auth?.currentUser?.uid===owner&&conversationSubscriptions.get(id)===entry;
  const apply=profile=>{
@@ -3908,14 +3924,16 @@ function klkWatchChatProfile(id,uid,entry,owner){
   // A positive local snapshot can paint an existing chat while offline.
   // A cache miss cannot revoke a profile; a server denial remains authoritative.
   if(snapshot.metadata.fromCache){
-   if(entry.profile===undefined&&snapshot.exists)apply(snapshot.data());
+   if(entry.profile===undefined&&snapshot.exists&&klkProfileGrant(owner,uid,snapshot.data()))apply(snapshot.data());
    return;
   }
-  apply(snapshot.exists?snapshot.data():null);
+  const profile=snapshot.exists?snapshot.data():null;
+  klkProfileGrant(owner,uid,profile,true);
+  apply(profile);
  },error=>{
   if(!current())return;
   // A revoked or denied profile must not be recovered from the address-book cache.
-  if(error?.code==="permission-denied"||error?.code==="unauthenticated")apply(null);
+  if(error?.code==="permission-denied"||error?.code==="unauthenticated"){klkProfileGrant(owner,uid,null,true);apply(null);}
   else console.warn("KLK: perfil de chat temporalmente no disponible");
  });
 }
@@ -4285,6 +4303,7 @@ function klkRememberAvatarBytes(key,blob,signed,until){
 function klkClearAvatarCache(){
  for(const entry of klkAvatarBytes.values())URL.revokeObjectURL(entry.url);
  klkAvatarBytes.clear();klkAvatarPending.clear();klkAvatarCacheBytes=0;++klkAvatarEpoch;
+ try{for(let i=localStorage.length-1;i>=0;i--){const key=localStorage.key(i);if(key?.startsWith("klk-profile-grant-v1:"))localStorage.removeItem(key);}}catch{}
  void klkAvatarDiskJob(async()=>{if(globalThis.caches)for(const name of await caches.keys())if(name.startsWith(KLK_OFFLINE_AVATAR_PREFIX))await caches.delete(name);});
 }
 // Use only already authorized profile pixels; no extra storage requests for incoming-call thumbnails.
