@@ -1,7 +1,24 @@
+function klkNotificationTarget(value, scope) {
+  const base = new URL(scope);
+  try {
+    const url = new URL(typeof value === "string" && value ? value : "./", base);
+    if (url.origin !== base.origin || url.username || url.password) return base.href;
+    if (!url.pathname.startsWith(base.pathname)) {
+      if (url.pathname === "/" || url.pathname === "/index.html") {
+        const repaired = new URL(base.href);
+        repaired.search = url.search;
+        repaired.hash = url.hash;
+        return repaired.href;
+      }
+      return base.href;
+    }
+    return url.href;
+  } catch (_) { return base.href; }
+}
 self.addEventListener("notificationclick", event => {
   event.notification.close();
   const info = event.notification.data || {};
-  const target = new URL(info.url || "./", self.location.origin).href;
+  const target = klkNotificationTarget(info.url, self.registration.scope);
   if (event.action === "decline") return;
   event.waitUntil((async () => {
     const clientsList = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
@@ -54,7 +71,7 @@ messaging.onBackgroundMessage(payload => {
     vibrate: [180, 80, 180]
   });
 });
-const CACHE_NAME = "klk-shell-weak-network-v1";
+const CACHE_NAME = "klk-shell-weak-network-notification-v2";
 // Only bound network-first requests when a same-version shell fallback exists.
 async function klkShellNetwork(request, cached){
   const controller=new AbortController();
