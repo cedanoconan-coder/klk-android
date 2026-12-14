@@ -7,6 +7,8 @@ on:
       - 'functions/account-deletion-media-plan.mjs'
       - 'functions/account-deletion-owned-data.mjs'
       - 'functions/account-deletion-reviewed-media.mjs'
+      - 'functions/account-deletion-relay.mjs'
+      - 'tests/account-deletion-relay.test.mjs'
       - 'tests/account-deletion-reviewed-media.test.mjs'
       - 'supabase/functions/_shared/member-access.mjs'
       - 'supabase/functions/media/index.ts'
@@ -34,6 +36,6 @@ jobs:
       - run: npm install --no-package-lock
       - run: npm install --prefix functions --no-package-lock
       - name: Validate media ownership inventory (no storage mutations)
-        run: node --test tests/account-deletion-media-plan.test.mjs tests/account-deletion-member-access.test.mjs tests/account-deletion-reviewed-media.test.mjs
+        run: node --test tests/account-deletion-media-plan.test.mjs tests/account-deletion-member-access.test.mjs tests/account-deletion-reviewed-media.test.mjs tests/account-deletion-relay.test.mjs
       - name: Rehearse deletion of synthetic account only
         run: npx firebase emulators:exec --config firebase.deletion-emulator.json --only auth,firestore --project demo-klk "node --test tests/market-account-deletion-rehearsal.test.mjs"
