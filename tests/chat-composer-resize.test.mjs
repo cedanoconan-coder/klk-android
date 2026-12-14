@@ -34,3 +34,18 @@ test("approved chat layout preserves text sizing, existing handlers and one visi
  assert.match(html,/\.klkCompactText>\.messageMeta\{[^}]*position:static!important/);
  assert.match(html,/var\(--klk-chat-text-size,15px\)/);
 });
+
+test("original composer controls remain usable with a draft, but lock during media upload",()=>{
+ const start=html.indexOf("function syncComposerMode(){"),end=html.indexOf('$("message").addEventListener("input",syncComposerMode);',start);
+ assert.ok(start>=0&&end>start);
+ const controls=Object.fromEntries(["pickPhoto","takePhoto","recordAudio","send"].map(id=>[id,{disabled:false,setAttribute(key,value){this[key]=value;}}]));
+ controls.message={value:"",closest(){return {classList:{toggle(){}}};}};
+ const context=vm.createContext({$:id=>controls[id],sending:false,klkTextSending:false,klkResizeComposer(){},klkRefreshVoiceRetry(){}});
+ const sync=vm.runInContext(html.slice(start,end)+";syncComposerMode",context);
+ const state=()=>["pickPhoto","takePhoto","recordAudio","send"].map(id=>controls[id].disabled);
+ sync();assert.deepEqual(state(),[false,false,false,true]);
+ controls.message.value="Test draft";sync();assert.deepEqual(state(),[false,false,true,false]);
+ context.sending=true;sync();assert.deepEqual(state(),[true,true,true,false]);
+ context.sending=false;context.klkTextSending=true;sync();assert.deepEqual(state(),[false,false,true,true]);
+ context.klkTextSending=false;controls.message.value="   ";sync();assert.deepEqual(state(),[false,false,false,true]);
+});
