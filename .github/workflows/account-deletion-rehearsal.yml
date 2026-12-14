@@ -1,0 +1,41 @@
+name: Account deletion rehearsal
+on:
+  pull_request:
+    paths:
+      - 'tests/market-account-deletion-rehearsal.test.mjs'
+      - 'tests/account-deletion-media-plan.test.mjs'
+      - 'functions/account-deletion-media-plan.mjs'
+      - 'functions/account-deletion-owned-data.mjs'
+      - 'functions/account-deletion-reviewed-media.mjs'
+      - 'functions/account-deletion-relay.mjs'
+      - 'tests/account-deletion-relay.test.mjs'
+      - 'tests/account-deletion-reviewed-media.test.mjs'
+      - 'supabase/functions/_shared/member-access.mjs'
+      - 'supabase/functions/media/index.ts'
+      - 'supabase/functions/e2ee-key-transport/index.ts'
+      - 'tests/account-deletion-member-access.test.mjs'
+      - 'firebase.deletion-emulator.json'
+      - 'firestore.rules'
+      - '.github/workflows/account-deletion-rehearsal.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  deletion-emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm install --no-package-lock
+      - run: npm install --prefix functions --no-package-lock
+      - name: Validate media ownership inventory (no storage mutations)
+        run: node --test tests/account-deletion-media-plan.test.mjs tests/account-deletion-member-access.test.mjs tests/account-deletion-reviewed-media.test.mjs tests/account-deletion-relay.test.mjs
+      - name: Rehearse deletion of synthetic account only
+        run: npx firebase emulators:exec --config firebase.deletion-emulator.json --only auth,firestore --project demo-klk "node --test tests/market-account-deletion-rehearsal.test.mjs"
