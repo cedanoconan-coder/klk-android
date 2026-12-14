@@ -1,5 +1,6 @@
 // This integration test is deliberately restricted to local emulators and synthetic users.
 import {test} from "node:test";
+import {removeOwnedFirestoreData} from "../functions/account-deletion-owned-data.mjs";
 import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
 import {createRequire} from "node:module";
@@ -39,18 +40,17 @@ test("administrative deletion rehearsal: revoke, disable, remove owned records, 
   await db.doc("klkStories/"+other+"/posts/keep").set({authorUid:other,text:"Keep"});
   await db.doc("userBlocks/"+other+"/blocked/"+uid).set({blockedUid:uid});
   await db.doc("accountDeletionRequests/"+uid).set({uid,status:"pending"});
-  await a.revokeRefreshTokens(uid);
-  await a.updateUser(uid,{disabled:true});
+  // Exercise the actual administrative module, not a duplicate cleanup algorithm.
+  await assert.rejects(removeOwnedFirestoreData({auth:a,db,uid}),/execution disabled/);
+  assert.equal((await a.getUser(uid)).disabled,false);
+  await db.doc("accountDeletionConfig/current").set({enabled:true,executionEnabled:true});
+  await assert.rejects(removeOwnedFirestoreData({auth:a,db,uid:other}),/No authorized deletion request/);
+  assert.equal((await db.doc("users/"+other).get()).exists,true);
+  assert.deepEqual(await removeOwnedFirestoreData({auth:a,db,uid}),{stage:"owned-data-removed",identityDeleted:false});
   assert.equal((await a.getUser(uid)).disabled,true);
+  assert.equal((await db.doc("accountDeletionRequests/"+uid).get()).data().stage,"owned-data-removed");
   await signOut(auth);
   await assert.rejects(signInWithEmailAndPassword(auth,email,password));
-  // This is a bounded rehearsal, not the full production deletion process.
-  for(const path of ["users/"+uid,"abuseGuards/"+uid,"qrContacts/"+uid,"userBlocks/"+uid,"klkStories/"+uid]){
-   await db.recursiveDelete(db.doc(path));
-  }
-  for(const path of ["publicProfiles/"+uid,"contactPrivacy/"+uid]){
-   await db.doc(path).delete();
-  }
   for(const path of ["users/"+uid,"users/"+uid+"/pushTokens/test","users/"+uid+"/privateData/declaredPhone","publicProfiles/"+uid,"contactPrivacy/"+uid,"abuseGuards/"+uid+"/actions/invite"]){
    assert.equal((await db.doc(path).get()).exists,false,path);
   }
@@ -58,7 +58,7 @@ test("administrative deletion rehearsal: revoke, disable, remove owned records, 
    assert.equal((await db.doc(path).get()).exists,false,path);
   }
   // A repeated cleanup of the same owned paths must be harmless.
-  for(const path of ["users/"+uid,"abuseGuards/"+uid,"qrContacts/"+uid,"userBlocks/"+uid,"klkStories/"+uid])await db.recursiveDelete(db.doc(path));
+  assert.deepEqual(await removeOwnedFirestoreData({auth:a,db,uid}),{stage:"owned-data-removed",identityDeleted:false});
   // Other users' records and shared references are not removed by this bounded test.
   for(const path of ["users/"+other,"qrContacts/"+other+"/members/"+uid,"userBlocks/"+other+"/blocked/"+uid,"klkStories/"+other+"/posts/keep"]){
    assert.equal((await db.doc(path).get()).exists,true,path);
@@ -69,6 +69,7 @@ test("administrative deletion rehearsal: revoke, disable, remove owned records, 
   assert.equal((await db.doc("accountDeletionRequests/"+uid).get()).exists,false);
   console.log("KLK_DELETION_REHEARSAL: synthetic account and owned fixtures removed; other profile preserved.");
  }finally{
+  await db.doc("accountDeletionConfig/current").delete().catch(()=>{});
   if(uid){
    await a.deleteUser(uid).catch(()=>{});
    for(const path of ["users/"+uid,"abuseGuards/"+uid,"qrContacts/"+uid,"userBlocks/"+uid,"klkStories/"+uid])await db.recursiveDelete(db.doc(path)).catch(()=>{});
