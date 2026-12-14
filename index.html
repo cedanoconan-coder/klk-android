@@ -2237,10 +2237,10 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
   });
 })();
 </script>
-<script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-app-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-auth-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-messaging-compat.js"></script>
+<script src="./klk-vendor-firebase-app.js"></script>
+<script src="./klk-vendor-firebase-auth.js"></script>
+<script src="./klk-vendor-firebase-firestore.js"></script>
+<script src="./klk-vendor-firebase-messaging.js"></script>
 <script>
 window.klkLoadSupabaseFallback=function(){
  const fallback=document.createElement("script");
@@ -2250,8 +2250,8 @@ window.klkLoadSupabaseFallback=function(){
  document.head.appendChild(fallback);
 };
 </script>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" onerror="window.klkLoadSupabaseFallback()"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="./klk-vendor-supabase.js" onerror="window.klkLoadSupabaseFallback()"></script>
+<script src="./klk-vendor-qrcode.js"></script>
 <script>
 // Selector global disponible antes de ejecutar cualquier módulo clásico de KLK.
 window.$ = function(id) { return document.getElementById(id); };
@@ -2737,8 +2737,9 @@ try {
 } catch (error) { firebaseInitError = error; window.__klkBootComplete=true;clearTimeout(window.__klkBootFallbackTimer);const loading=$("klkSessionLoading");loading.style.display="block";loading.textContent="No se pudo recuperar la sesión. Comprueba tu conexión.";const retry=document.createElement("button");retry.type="button";retry.textContent="Reintentar";retry.onclick=()=>window.location.reload();loading.appendChild(retry);console.warn("Inicio de Firebase:",error); }
 // Compartir Firebase con los módulos externos de KLK.
 window.auth = auth || null;
-if(auth)auth.onAuthStateChanged(user=>{if(!user){window.klkDecryptedMessageCache?.clear();if(window.klkE2EECryptoEngine){window.klkE2EECryptoEngine.close();window.klkE2EECryptoEngine=null;window.klkE2EEAutoInitError=null;}}if(user&&window.klkEnsureE2EEEngine)window.klkEnsureE2EEEngine({localHistory:true}).catch(error=>console.warn("Preparación automática E2EE pendiente:",error));const allowed=user?.uid==="BMJ63X7P9oSvv9NuxtNogZ20FIH2";const panel=document.getElementById("klkDataPanel");if(panel)panel.hidden=!allowed;const payments=document.getElementById("klkAdminPayments"),paymentsFrame=document.getElementById("klkAdminPaymentsFrame");if(payments){payments.hidden=!allowed;if(!allowed){payments.open=false;if(paymentsFrame){paymentsFrame.hidden=true;paymentsFrame.removeAttribute("srcdoc");}}}if(allowed)klkRenderDataUsage();for(const id of ["klkAdminRegistrationLink"]){const el=document.getElementById(id);if(el)el.style.display=allowed?"block":"none";}});
+if(auth)auth.onAuthStateChanged(user=>{if(!user){window.klkDecryptedMessageCache?.clear();if(window.klkE2EECryptoEngine){window.klkE2EECryptoEngine.close();window.klkE2EECryptoEngine=null;window.klkE2EEAutoInitError=null;}}if(user&&window.klkEnsureE2EEEngine)window.klkEnsureE2EEEngine({localHistory:true}).then(()=>{if(navigator.onLine&&auth?.currentUser===user)return window.klkEnsureE2EEEngine();}).catch(error=>console.warn("Preparación automática E2EE pendiente:",error));const allowed=user?.uid==="BMJ63X7P9oSvv9NuxtNogZ20FIH2";const panel=document.getElementById("klkDataPanel");if(panel)panel.hidden=!allowed;const payments=document.getElementById("klkAdminPayments"),paymentsFrame=document.getElementById("klkAdminPaymentsFrame");if(payments){payments.hidden=!allowed;if(!allowed){payments.open=false;if(paymentsFrame){paymentsFrame.hidden=true;paymentsFrame.removeAttribute("srcdoc");}}}if(allowed)klkRenderDataUsage();for(const id of ["klkAdminRegistrationLink"]){const el=document.getElementById(id);if(el)el.style.display=allowed?"block":"none";}});
 window.db = db || null;
+window.addEventListener("online",()=>{if(auth?.currentUser)void window.klkEnsureE2EEEngine().catch(error=>console.warn("Sincronización de claves pendiente:",error));});
 $("authForm").addEventListener("submit", async event => {
  event.preventDefault(); $("status").textContent = "";
  if (!auth) { $("status").textContent = "Firebase no está disponible. " + (firebaseInitError && firebaseInitError.message ? firebaseInitError.message : "Comprueba tu conexión a Internet y vuelve a abrir klk."); return; }
@@ -3249,8 +3250,8 @@ async function klkRequireLegacyDmRoute(conversationId) {
 }
 
 async function klkRefreshE2EESecurityModal() {
- let engine=window.klkE2EECryptoEngine;
- if(!engine){try{engine=await window.klkEnsureE2EEEngine();}catch(error){window.klkE2EEAutoInitError=error;}}
+ let engine=null;
+ try{engine=await window.klkEnsureE2EEEngine();}catch(error){window.klkE2EEAutoInitError=error;}
  const panel=$("e2eeVerificationPanel"),passphrase=$("e2eeLocalPassphrase");
  if(!activeConversationId){$("e2eeVaultStatus").textContent="Abre primero un chat directo.";panel.hidden=true;return;}
  let security;
@@ -3867,6 +3868,14 @@ function klkApplyConversationProfile(id,cached,profile){
  if(!path||cached.profilePhotoPath!==path)cached.photoUrl=directUrl;
  cached.profilePhotoPath=path;
  if(path){
+  if(!cached.photoUrl&&path.startsWith("avatars/")){
+   void klkReadCachedAvatarForDisplay(owner,path).then(url=>{
+    if(url&&auth?.currentUser?.uid===owner&&conversationCache.get(id)===cached&&cached.profileGeneration===generation&&!cached.photoUrl){
+     cached.photoUrl=url;scheduleConversationRender();
+     if(activeConversationId===id&&activeConversationPeerUid===cached.uid)$( "roomAvatar").src=url;
+    }
+   });
+  }
   resolveContactPhoto(profile).then(url=>{
    if(auth?.currentUser?.uid===owner&&conversationCache.get(id)===cached&&cached.profileGeneration===generation&&url&&cached.photoUrl!==url){
     cached.photoUrl=url;scheduleConversationRender();
@@ -3899,7 +3908,7 @@ function klkWatchChatProfile(id,uid,entry,owner){
   // A positive local snapshot can paint an existing chat while offline.
   // A cache miss cannot revoke a profile; a server denial remains authoritative.
   if(snapshot.metadata.fromCache){
-   if(entry.profile===undefined&&snapshot.exists&&!navigator.onLine)apply(snapshot.data());
+   if(entry.profile===undefined&&snapshot.exists)apply(snapshot.data());
    return;
   }
   apply(snapshot.exists?snapshot.data():null);
@@ -3925,7 +3934,7 @@ function syncConversationListeners(){
   if(snapshot.metadata.fromCache&&snapshot.empty&&conversationCache.size)return;
   const wanted=new Set(snapshot.docs.map(doc=>doc.id));
   for(const [id,entry] of conversationSubscriptions){
-   if(!wanted.has(id)){
+   if(!wanted.has(id)&&!snapshot.metadata.fromCache){
     if(entry.messages)entry.messages();
     if(entry.conversation)entry.conversation();
     conversationSubscriptions.delete(id);conversationCache.delete(id);klkRoomViews.delete(id);
@@ -3942,6 +3951,7 @@ function syncConversationListeners(){
    if(entry.messages)continue;
    entry.messages=db.collection("conversations").doc(id).collection("messages").orderBy("createdAt","desc").limit(20).onSnapshot(messages=>{
     if(auth?.currentUser?.uid!==user.uid||conversationSubscriptions.get(id)!==entry)return;
+    if(messages.metadata.fromCache&&messages.empty&&conversationCache.has(id))return;
     const lastDoc=messages.empty?null:messages.docs[0];
     const last=lastDoc?lastDoc.data():null;
     if(entry.messagesInitialized&&lastDoc&&lastDoc.id!==entry.lastMessageId&&last&&last.uid!==user.uid){
@@ -4244,12 +4254,23 @@ function klkWriteOfflineAvatar(uid,path,blob,valid){
   while(entries.length>128||total>20*1024*1024){const old=entries.shift();await store.delete(old.req);total-=old.size;}
  });
 }
+async function klkReadCachedAvatarForDisplay(uid,path){
+ const user=auth?.currentUser,epoch=klkAvatarEpoch,key=uid+"|"+path;
+ const valid=()=>!!uid&&auth?.currentUser===user&&user?.uid===uid&&klkAvatarEpoch===epoch;
+ if(!valid())return "";
+ const prior=klkAvatarBytes.get(key);if(prior&&prior.until>Date.now())return prior.url;
+ const disk=await klkReadOfflineAvatar(uid,path);
+ if(!valid()||!disk)return "";
+ const existing=klkAvatarBytes.get(key);if(existing&&existing.until>Date.now())return existing.url;
+ return klkRememberAvatarBytes(key,disk.blob,"",disk.until);
+}
 function klkForgetOfflineAvatar(uid,path){
  if(!uid||!path)return;
  ++klkAvatarEpoch;
  const key=uid+"|"+path,entry=klkAvatarBytes.get(key);
  if(entry){URL.revokeObjectURL(entry.url);klkAvatarCacheBytes-=entry.size;klkAvatarBytes.delete(key);}
  klkAvatarPending.delete(key);
+ if(auth?.currentUser?.uid===uid){for(const item of conversationCache.values())if(item.profilePhotoPath===path)item.photoUrl=null;scheduleConversationRender();if(conversationCache.get(activeConversationId)?.profilePhotoPath===path){const avatar=$("roomAvatar");if(avatar)avatar.removeAttribute("src");}}
  void klkAvatarDiskJob(async()=>{if(globalThis.caches){const store=await caches.open(klkAvatarDiskName(uid));await store.delete(klkAvatarDiskKey(path));}});
 }
 function klkRememberAvatarBytes(key,blob,signed,until){
@@ -4289,14 +4310,7 @@ async function klkGetProfileImage(path,force=false){
  const key=uid+"|"+path;
  // Only reuse locally downloaded pixels offline for this authenticated viewer.
  // Never treat the cached image as permission to fetch a remote object.
- if(!navigator.onLine){
-  const memory=klkAvatarBytes.get(key);
-  if(memory&&memory.until>Date.now()&&valid())return memory.url;
-  const disk=await klkReadOfflineAvatar(uid,path);
-  if(!valid()||!disk)return "";
-  const existing=klkAvatarBytes.get(key);if(existing&&existing.until>Date.now())return existing.url;
-  return klkRememberAvatarBytes(key,disk.blob,"",disk.until);
- }
+ if(!navigator.onLine)return klkReadCachedAvatarForDisplay(uid,path);
  // Online authorization remains authoritative; deny instead of falling back on a 403.
  let signed;
  try{signed=await getMediaUrl(path,null,null,force);}catch(error){if(error?.status===403)klkForgetOfflineAvatar(uid,path);throw error;}
@@ -4310,7 +4324,7 @@ async function klkGetProfileImage(path,force=false){
    if(!force){
     const disk=await klkReadOfflineAvatar(uid,path);
     if(!valid())return "";
-    if(disk){void klkWriteOfflineAvatar(uid,path,disk.blob,valid);klkCountQuotaActivity("avatarHits",1);return klkRememberAvatarBytes(key,disk.blob,signed,Date.now()+KLK_OFFLINE_AVATAR_TTL);}
+    if(disk){void klkWriteOfflineAvatar(uid,path,disk.blob,valid);klkCountQuotaActivity("avatarHits",1);const existing=klkAvatarBytes.get(key);if(existing){existing.until=Date.now()+KLK_OFFLINE_AVATAR_TTL;existing.signed=signed;return existing.url;}return klkRememberAvatarBytes(key,disk.blob,signed,Date.now()+KLK_OFFLINE_AVATAR_TTL);}
    }
    const response=await fetch(signed,{credentials:"omit",signal:AbortSignal.timeout(10000)});
    if(!response.ok||!response.headers.get("content-type")?.startsWith("image/"))return valid()?signed:"";
