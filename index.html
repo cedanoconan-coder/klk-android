@@ -1893,6 +1893,10 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
 <button type="button" data-room-wallpaper="nature"><span class="wallpaperPreview wp-nature"></span><small>Naturaleza</small></button>
 <button type="button" data-room-wallpaper="night"><span class="wallpaperPreview wp-night"></span><small>Noche</small></button>
 <button type="button" data-room-wallpaper="minimal"><span class="wallpaperPreview wp-minimal"></span><small>Minimalista</small></button> <button type="button" data-room-wallpaper="klk1"><span class="wallpaperPreview wp-klk1"></span><small>KLK 1</small></button> <button type="button" data-room-wallpaper="klk2"><span class="wallpaperPreview wp-klk2"></span><small>KLK 2</small></button> <button type="button" data-room-wallpaper="klk3"><span class="wallpaperPreview wp-klk3"></span><small>KLK 3</small></button>
+<button type="button" data-room-wallpaper="klkdoodle1"><span class="wallpaperPreview"></span><small>Dominicana</small></button>
+<button type="button" data-room-wallpaper="klkdoodle2"><span class="wallpaperPreview"></span><small>KLK original</small></button>
+<button type="button" data-room-wallpaper="klkdoodle3"><span class="wallpaperPreview"></span><small>Familia unida</small></button>
+<button type="button" data-room-wallpaper="klkdoodle4"><span class="wallpaperPreview"></span><small>KLK futuro</small></button>
 </div><p id="roomWallpaperStatus" role="status" aria-live="polite"></p></section>
 <section id="roomMediaGallery" hidden aria-label="Fotos y videos de esta conversación">
  <div class="roomMediaHead"><strong>Fotos y videos del chat</strong><button id="closeRoomMedia" type="button" aria-label="Cerrar">×</button></div>
@@ -1912,17 +1916,17 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
   <div id="klkEncryptedPendingList"></div>
   <button type="button" id="klkEncryptedPendingRetry">Reintentar pendientes</button>
  </details>
- <button id="stickersToggle" class="stickersToggle" type="button" aria-label="Abrir emojis y stickers" aria-expanded="false" title="Emojis y stickers">😊</button>
  <div class="messageInputShell">
+  <button id="stickersToggle" class="stickersToggle" type="button" aria-label="Abrir emojis y stickers" aria-expanded="false" title="Emojis y stickers"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M8 14q4 5 8 0M9 9h.1M15 9h.1"/></svg></button>
   <textarea id="message" rows="1" wrap="soft" maxlength="2000" placeholder="Mensaje" autocomplete="off" enterkeyhint="enter" aria-label="Escribe un mensaje"></textarea>
-  <button id="pickPhoto" class="iconBtn" type="button" aria-label="Abrir opciones para adjuntar" aria-expanded="false" title="Adjuntar">📎</button>
+  <button id="pickPhoto" class="iconBtn" type="button" aria-label="Abrir opciones para adjuntar" aria-expanded="false" title="Adjuntar"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13.5V6.8a4 4 0 0 1 8 0v10a5 5 0 0 1-10 0v-9M12 7v9a1 1 0 0 0 2 0V8"/></svg></button>
   <button id="takePhoto" type="button" aria-label="Abrir cámara para tomar una foto o grabar un video" title="Cámara">
    <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 7.5h3l1.7-2.3h6.6L17 7.5h3a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 20 19.5H4A1.5 1.5 0 0 1 2.5 18V9A1.5 1.5 0 0 1 4 7.5Z"/><circle cx="12" cy="13.2" r="3.4"/></svg>
   </button>
  </div>
  <button id="send" type="button" aria-label="Enviar mensaje" title="Enviar"><svg class="sendGlyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3.4 20.1 21 12 3.4 3.9l.1 6.3 11.1 1.8-11.1 1.8-.1 6.3Z" fill="currentColor" stroke="currentColor" stroke-linejoin="round" stroke-width="1.1"/></svg></button>
  <span id="voiceTimer" class="voiceTimer" aria-live="off" hidden>00:00</span>
- <button id="recordAudio" type="button" aria-label="Mantén presionado para grabar una nota de voz" title="Mantén presionado para grabar">🎙</button>
+ <button id="recordAudio" type="button" aria-label="Mantén presionado para grabar una nota de voz" title="Mantén presionado para grabar"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11v1a7 7 0 0 0 14 0v-1M12 19v3M9 22h6"/></svg></button>
 </div><div id="klkVoiceLockControls" hidden><span id="klkVoiceLockLabel">🔴 Grabando nota de voz…</span><button id="klkVoiceCancel" type="button">Cancelar</button><button id="klkVoiceSend" type="button">Enviar audio ➤</button></div>
 <section id="stickersPanel" aria-label="Emojis, GIF y stickers" aria-hidden="true">
  <div class="stickerSheetHandle" aria-hidden="true"><span></span></div>
@@ -4129,7 +4133,11 @@ const roomWallpaperChoices={
  minimal:{image:"linear-gradient(145deg,#fafafa,#e8e7ee 65%,#f5f3f7)",color:"#eef0f2",size:"cover"},
  klk1:{image:"url(assets/klk-fondo-1.webp)",color:"#f4eafa",size:"cover"},
  klk2:{image:"url(assets/klk-fondo-2.webp)",color:"#f6ecfc",size:"cover"},
- klk3:{image:"url(assets/klk-fondo-3.webp)",color:"#efdaf9",size:"cover"}
+ klk3:{image:"url(assets/klk-fondo-3.webp)",color:"#efdaf9",size:"cover"},
+ klkdoodle1:{image:"url(assets/klk-doodle-1.webp)",color:"#fcf2f2",size:"cover"},
+ klkdoodle2:{image:"url(assets/klk-doodle-2.webp)",color:"#f6f3fc",size:"cover"},
+ klkdoodle3:{image:"url(assets/klk-doodle-3.webp)",color:"#fcf4ef",size:"cover"},
+ klkdoodle4:{image:"url(assets/klk-doodle-4.webp)",color:"#faf5fa",size:"cover"}
 };
 const disappearingDurations={0:"desactivados",24:"24 horas",168:"7 días",2160:"90 días"};
 let disappearingSettingsUnsubscribe=null,activeDisappearingHours=0;
@@ -4567,7 +4575,7 @@ function formatMessageTime(value) {
 }
 function klkShowOptimisticText(conversationId,text) {
  if(activeConversationId!==conversationId)return null;
- const item=document.createElement("div");item.className="msg mine";item.dataset.localPendingMessage="true";
+ const item=document.createElement("div");item.className="msg mine klkCompactText";item.dataset.localPendingMessage="true";
  const body=document.createElement("p");body.textContent=text;item.appendChild(body);
  const meta=document.createElement("div");meta.className="messageMeta";
  const time=document.createElement("time");const now=new Date();time.dateTime=now.toISOString();time.textContent=formatMessageTime(now);
@@ -5250,6 +5258,7 @@ function loadMessages(retryAttempt=0) {
        }
       }else{body.textContent=normalized;}
      }
+     if((data.type==="text"||!data.type)&&!data.replyTo&&!body.className&&body.textContent.trim())item.classList.add("klkCompactText");
      item.appendChild(body);
    }
    if (data.type === "location" && Number.isFinite(data.latitude) && Number.isFinite(data.longitude)) {
@@ -5501,9 +5510,12 @@ function klkResizeComposer(){
  if(wasAtBottom)messages.scrollTop=messages.scrollHeight;
 }
 function syncComposerMode(){
- klkResizeComposer();
  const hasText=$("message").value.trim().length>0;
- ["pickPhoto","takePhoto","recordAudio"].forEach(id=>{const control=$(id);if(control)control.disabled=hasText||sending;});
+ $("message").closest(".composer").classList.toggle("klkComposerHasText",hasText);
+ klkResizeComposer();
+ // Keep original attachment and camera controls usable while a text draft exists.
+ ["pickPhoto","takePhoto"].forEach(id=>{const control=$(id);if(control)control.disabled=sending;});
+ $("recordAudio").disabled=hasText||sending;
  $("send").disabled=!hasText||klkTextSending;
  $("send").setAttribute("aria-disabled",String(!hasText||klkTextSending));
  klkRefreshVoiceRetry();
@@ -10851,5 +10863,31 @@ html body #chat #stickersPanel .stickerChoice[data-sticker]:not([data-sticker^="
 #klkStatusEditor #klkEditDone{background:linear-gradient(145deg,#b17bff,#6925cf)!important}
 #klkStatusEditor #klkEditText{background:#160e22dd!important;border:1px solid #ae8ae48c!important}
 @media(max-width:420px){#klkStatusEditor .klkEditControls{gap:2px!important}#klkStatusEditor .klkEditControls button{width:36px!important;min-width:36px!important;height:40px!important;flex-basis:36px!important}}
+</style>
+
+<style id="klk-approved-chat-design-v2">
+/* Compact text only; leave quotes, contacts, media, receipts and encryption intact. */
+html body #chat.room-open #messages>.msg.klkCompactText{display:flex!important;flex-flow:row wrap!important;align-items:baseline!important;column-gap:9px!important;row-gap:2px!important;box-sizing:border-box;max-width:89%!important;min-width:0!important;padding:6px 10px!important;margin:3px 0!important;border-radius:15px 15px 15px 5px!important;box-shadow:0 1px 2px #32264312!important}
+html body #chat.room-open #messages>.msg.klkCompactText.mine{margin-left:auto!important;border-radius:15px 15px 5px 15px!important;background:var(--klk-outgoing-bg,#d9fdd3)!important}
+html body #chat.room-open #messages>.msg.klkCompactText>p{flex:0 1 auto!important;min-width:0;max-width:100%;margin:0!important;padding:0!important;line-height:1.4!important;overflow-wrap:anywhere!important;white-space:pre-wrap!important}
+html body #chat.room-open #messages>.msg.klkCompactText>.messageMeta{display:inline-flex!important;position:static!important;flex:0 0 auto!important;min-height:0!important;width:auto!important;max-width:100%;white-space:nowrap;align-items:center!important;margin:0 0 0 auto!important;padding:0!important;gap:3px!important;line-height:1.2!important;box-shadow:none!important;background:transparent!important}
+html body #chat.room-open #messages>.msg.klkCompactText>.messageMeta time{font-size:11px!important}
+html body #chat.room-open #messages>.msg.klkCompactText .messageTick.read{color:#783ac3!important}
+html body #chat.room-open #messages>.klkMessageDateDivider{background:#eadcfb!important;color:#6436a0!important;border-radius:20px!important;box-shadow:none!important}
+html body #chat.room-open .composer{background:#f4eafa!important;border-top:1px solid #dfd1ed!important;gap:6px!important;padding-top:6px!important;min-height:0!important}
+html body #chat.room-open .composer .messageInputShell{background:#fff!important;border-radius:26px!important;border:1px solid #e1d5ed!important;box-shadow:0 1px 4px #523a7810!important;padding:0 2px!important;align-items:flex-end!important}
+html body #chat.room-open .composer .messageInputShell :is(#stickersToggle,#pickPhoto,#takePhoto){display:grid!important;place-items:center!important;background:transparent!important;box-shadow:none!important;border:0!important;color:#7438b3!important;flex:0 0 var(--klk-inline-control)!important;width:var(--klk-inline-control)!important;min-width:var(--klk-inline-control)!important;height:var(--klk-control)!important;min-height:var(--klk-control)!important;border-radius:50%!important;padding:0!important;margin:0!important}
+html body #chat.room-open .composer .messageInputShell :is(#stickersToggle,#pickPhoto,#takePhoto) svg{width:23px!important;height:23px!important;display:block!important}
+html body #chat.room-open .composer .messageInputShell #message{padding-inline:4px!important;color:#29232f!important}
+html body #chat.room-open .composer #send,html body #chat.room-open .composer #recordAudio{border-radius:50%!important;background:#221d29!important;color:#fff!important;box-shadow:0 2px 5px #35264526!important;border:0!important;display:grid!important;place-items:center!important}
+html body #chat.room-open .composer #recordAudio svg{width:24px!important;height:24px!important}
+html body #chat.room-open .composer:not(.klkComposerHasText) #send{display:none!important}
+html body #chat.room-open .composer.klkComposerHasText:not(:has(#recordAudio.recording)) #recordAudio{display:none!important}
+html body #chat.room-open .composer:has(#recordAudio.recording) #send{display:none!important}
+html body #chat.room-open .composer #recordAudio.recording{background:#d93025!important}
+html body #chat.room-open .composer #send:disabled{opacity:.48!important}
+html body #chat.room-open #messages .msg .voiceMessageAvatar{border-radius:50%!important}
+html body #chat.room-open #messages .msg:has(.voiceMessageLayout){box-shadow:0 1px 2px #32264312!important}
+@media(max-width:360px){html body #chat.room-open #messages>.msg.klkCompactText{max-width:94%!important;padding:5px 8px!important;column-gap:6px!important}html body #chat.room-open .composer{gap:3px!important}html body #chat.room-open .composer .messageInputShell :is(#stickersToggle,#pickPhoto,#takePhoto) svg{width:20px!important;height:20px!important}}
 </style>
 </body></html>

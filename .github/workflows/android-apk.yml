@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: ["main"]
   push:
-    branches: ["main", "market-readiness", "integrar-supabase-storage", "features/notificaciones-ajustes", "build/klk-ajustes-apk", "feature/complete-interface-settings", "feature/invitation-only-registration", "fix/integral-klk-reliability", "fix/remove-klk-puente", "fix/android-back-button", "fix/call-captions-remote-audio", "fix/three-session-presence-chat-adjustments-20261209", "klk/google-auth-no-sms"]
+    branches: ["main", "market-readiness", "integrar-supabase-storage", "features/notificaciones-ajustes", "build/klk-ajustes-apk", "feature/complete-interface-settings", "feature/invitation-only-registration", "fix/integral-klk-reliability", "fix/remove-klk-puente", "fix/android-back-button", "fix/call-captions-remote-audio", "fix/three-session-presence-chat-adjustments-20261209", "klk/google-auth-no-sms", "test/unified-wallpapers-20261214"]
   workflow_dispatch:
     inputs:
       publish_update:
@@ -143,6 +143,8 @@ jobs:
           test -s www/navigation.js
           test -s www/e2ee-crypto-wasm-bg.wasm
 
+      - name: Verificar fondos KLK y disponibilidad offline
+        run: node --test tests/klk-identity-wallpapers.test.mjs
       - name: Verificar sintaxis JavaScript
         run: |
           python3 - <<'PY'
