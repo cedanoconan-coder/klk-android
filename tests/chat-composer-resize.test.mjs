@@ -21,3 +21,16 @@ test("observer tracks stable width and schedules layout changes",()=>{
  assert.ok(html.includes('<textarea id="message"'));
  assert.ok(html.includes('id="klk-chat-keyboard-controller"'));
 });
+
+test("approved chat layout preserves text sizing, existing handlers and one visible action",()=>{
+ assert.match(html,/item\.className="msg mine klkCompactText"/);
+ assert.match(html,/item\.classList\.add\("klkCompactText"\)/);
+ assert.match(html,/classList\.toggle\("klkComposerHasText",hasText\)/);
+ assert.match(html,/\.composer:not\(\.klkComposerHasText\) #send\{display:none!important\}/);
+ assert.match(html,/\.composer\.klkComposerHasText:not\(:has\(#recordAudio\.recording\)\) #recordAudio\{display:none!important\}/);
+ assert.match(html,/\.composer:has\(#recordAudio\.recording\) #send\{display:none!important\}/);
+ for(const id of ["stickersToggle","pickPhoto","takePhoto","message","send","recordAudio"])assert.equal(html.split('id="'+id+'"').length,2);
+ assert.match(html,/<div class="messageInputShell">\s*<button id="stickersToggle"/);
+ assert.match(html,/\.klkCompactText>\.messageMeta\{[^}]*position:static!important/);
+ assert.match(html,/var\(--klk-chat-text-size,15px\)/);
+});
