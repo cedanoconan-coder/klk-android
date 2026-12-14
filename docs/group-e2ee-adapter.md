@@ -8,3 +8,6 @@ Integración experimental de la frontera del motor: modo explícito groupPilotOn
 
 
 Prueba de integración experimental: Chromium carga Matrix Rust Crypto WASM 19.1.0 y crea tres almacenes de identidades sintéticas, con relay simulado en memoria (sin credenciales ni backend). Intenta publicar claves, comparar códigos, repartir sesiones Olm, cifrar/descifrar Megolm en ambas direcciones y rechazar códigos, salas e identidades incorrectas. El resultado se exige en CI de Android de esta rama; hasta que termine no se afirma éxito. No sustituye validación del relay desplegado, reinicio, revocación, dispositivos físicos ni revisión criptográfica. No activar producción.
+
+
+Laboratorio manual exclusivamente local: tests/group-e2ee-lab.html permite iniciar tres identidades sintéticas, comparar el código, seleccionar emisor y enviar frases de ejemplo, ver confirmaciones de descifrado y cerrar los almacenes. Usa el mismo relay en memoria de la prueba, no autentica cuentas ni conecta teléfonos distintos. Las identidades se crean con sufijo aleatorio; los almacenes quedan en el perfil local de pruebas, no usar un perfil personal. Ejecutar con los assets WASM preparados y servidor HTTP en localhost; CI ejecuta modo lab automatizado. No se copia a www ni se activa en la aplicación. La prueba física sigue pendiente.

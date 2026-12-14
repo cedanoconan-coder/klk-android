@@ -38,7 +38,7 @@ async function run(phase){
  await rm(join(profile,"DevToolsActivePort"),{force:true});
  let resolveResult;const result=new Promise(r=>resolveResult=r);
  receiver=r=>{if(r.phase===phase)resolveResult(r);};
- const child=spawn(browser,["--headless","--no-sandbox","--disable-dev-shm-usage","--disable-popup-blocking","--remote-debugging-port=0","--no-first-run","--no-default-browser-check","--user-data-dir="+profile,"http://127.0.0.1:"+port+"/tests/group-e2ee-wasm-browser.html?phase="+phase],{stdio:"ignore"});
+ const child=spawn(browser,["--headless","--no-sandbox","--disable-dev-shm-usage","--disable-popup-blocking","--remote-debugging-port=0","--no-first-run","--no-default-browser-check","--user-data-dir="+profile,"http://127.0.0.1:"+port+"/tests/"+(phase==="lab"?"group-e2ee-lab.html":"group-e2ee-wasm-browser.html")+"?phase="+phase],{stdio:"ignore"});
  const closed=new Promise(r=>{child.once("exit",r);child.once("error",r);});
  let timer;
  try{
@@ -47,5 +47,5 @@ async function run(phase){
   console.log(phase+": "+outcome.message);
  }finally{clearTimeout(timer);receiver=null;await closeBrowser(child,closed);}
 }
-try{await run("group");console.log("Prueba de motor WASM para grupos completada.");}
+try{await run("group");await run("lab");console.log("Prueba de motor WASM para grupos completada.");}
 finally{server.close();await rm(profile,{recursive:true,force:true,maxRetries:3,retryDelay:200});}
