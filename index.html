@@ -4093,8 +4093,13 @@ function renderDisappearingSettings(hours){
 function watchDisappearingSettings(){
  if(disappearingSettingsUnsubscribe){disappearingSettingsUnsubscribe();disappearingSettingsUnsubscribe=null;}
  if(!activeConversationId)return;
+ const cid=activeConversationId,owner=auth?.currentUser?.uid;renderDisappearingSettings(0);
+ try{const saved=localStorage.getItem("klk-disappearing-confirmed-v1:"+owner+":"+cid);if(saved!==null&&[0,24,168,2160].includes(Number(saved)))renderDisappearingSettings(Number(saved));}catch{}
  disappearingSettingsUnsubscribe=disappearingSettingsRef().onSnapshot(snapshot=>{
+  if(activeConversationId!==cid||auth?.currentUser?.uid!==owner)return;
+  if(snapshot.metadata.fromCache&&!snapshot.exists)return;
   const data=snapshot.exists?snapshot.data():{};
+  if(!snapshot.metadata.fromCache)try{localStorage.setItem("klk-disappearing-confirmed-v1:"+owner+":"+cid,String(data.durationHours||0));}catch{}
   renderDisappearingSettings(data.durationHours||0);
  },error=>{showError("disappearingStatus",error);});
 }
@@ -5463,7 +5468,7 @@ new MutationObserver(()=>{if(klkReplyTarget)klkEnsureReplyVisible()}).observe($(
 
 window.klkSetReply=function(item){if(!item||item.conversationId!==activeConversationId)return;const d=item.data||{};klkReplyTarget={id:item.id,conversationId:item.conversationId,uid:d.uid||"",name:d.displayName||"Contacto",text:(d.text||({"image":"📷 Foto","audio":"🎤 Audio","file":"📎 Archivo","sticker":"Sticker"}[d.type])||"Mensaje").slice(0,180)};klkReplyPreview.querySelector(".klkReplyName").textContent="Responder a "+klkReplyTarget.name;klkReplyPreview.querySelector(".klkReplyText").textContent=klkReplyTarget.text;klkReplyPreview.hidden=false;klkReplyPreview.style.setProperty("display","flex","important");klkReplyPreview.style.setProperty("visibility","visible","important");klkReplyPreview.style.setProperty("opacity","1","important");klkSaveReplyDraft();klkEnsureReplyVisible();};
 // Durable normal sends: store locally before clearing the composer or a voice draft.
-let klkDurableModule=null,klkDurableStore=null,klkDurableRunning=false,klkDurableTimer=null;
+let klkDurableModule=null,klkDurableStore=null,klkDurableRunning=false,klkDurableTimer=null,klkDurableDue=0;
 const klkDurableSupported=()=>!!(window.indexedDB&&window.crypto?.subtle&&navigator.locks?.request);
 async function klkGetDurableStore(){
  if(!klkDurableSupported())throw Error("El dispositivo no admite la cola local protegida.");
@@ -5516,19 +5521,21 @@ async function klkPublishDurableDraft(draft,valid,store){
  check();
  const conversation=db.collection("conversations").doc(cid),ref=conversation.collection("messages").doc(mid),settingsRef=disappearingSettingsRef(cid);
  const peer=klkDurablePeer(cid,uid);
- const existing=await ref.get({source:"server"});check();
+ const existing=await klkHistoryWithTimeout(ref.get({source:"server"}),12000);check();
  const matches=data=>!!meta.stage&&data?.uid===uid&&data.type==="encrypted"&&data.deviceId===meta.stage.deviceId&&data.encryptedContent?.content?.ciphertext===meta.stage.encryptedContent?.content?.ciphertext&&(data.attachmentStoragePath||"")===(meta.stage.attachmentStoragePath||"");
  if(existing.exists){if(!matches(existing.data()))throw Error("Conflicto de identificador. No se sobrescribió el mensaje.");return "confirmed";}
  if(meta.hours&&Date.now()>=at+meta.hours*3600000)return "expired";
- const membership=await conversation.get({source:"server"});check();
+ const membership=await klkHistoryWithTimeout(conversation.get({source:"server"}),12000);check();
  if(!membership.exists||membership.data().members?.length!==2||!membership.data().members.includes(uid)||!membership.data().members.includes(peer))throw Error("Conversación no autorizada.");
- const blocked=await blockedUsersRef(uid).doc(peer).get({source:"server"});check();if(blocked.exists)throw Error("Contacto bloqueado.");
+ const blocked=await klkHistoryWithTimeout(blockedUsersRef(uid).doc(peer).get({source:"server"}),12000);check();if(blocked.exists)throw Error("Contacto bloqueado.");
  const expiry=await import("./encrypted-media-expiry.mjs");
- const currentSettings=await settingsRef.get({source:"server"});check();
+ const currentSettings=await klkHistoryWithTimeout(settingsRef.get({source:"server"}),12000);check();
  const hours=expiry.mediaDisappearingDuration(currentSettings);
  if(meta.hours>0&&(hours===0||hours>meta.hours))throw Error("La duración de mensajes cambió; revisa la privacidad.");
+ const {engine,security}=await klkHistoryWithTimeout(klkPrepareDmE2EE(cid),30000);check();
+ const expectedUser="@klk_"+Array.from(new TextEncoder().encode(uid),b=>b.toString(16).padStart(2,"0")).join("")+":klk.local";
+ if(engine.userId!==expectedUser||(meta.stage&&meta.stage.deviceId!==engine.deviceId))throw Error("El dispositivo de cifrado cambió; revisa el envío.");
  if(!meta.stage){
-  const {engine,security}=await klkPrepareDmE2EE(cid);check();
   const scope={scopeType:"dm",scopeId:cid};
   let fields;
   if(meta.kind==="text"){
@@ -5562,8 +5569,9 @@ async function klkPublishDurableDraft(draft,valid,store){
  return "confirmed";
 }
 function klkScheduleDurableSends(delay=0){
- if(klkDurableTimer!==null)return;
- klkDurableTimer=setTimeout(()=>{klkDurableTimer=null;void klkDrainDurableSends();},delay);
+ const due=Date.now()+delay;
+ if(klkDurableTimer!==null){if(klkDurableDue<=due)return;clearTimeout(klkDurableTimer);}
+ klkDurableDue=due;klkDurableTimer=setTimeout(()=>{klkDurableTimer=null;void klkDrainDurableSends();},delay);
 }
 async function klkDrainDurableSends(){
  const user=auth?.currentUser,uid=user?.uid;
@@ -5572,19 +5580,87 @@ async function klkDrainDurableSends(){
  klkDurableRunning=true;
  try{
   const store=await klkGetDurableStore(),module=await klkDurableModule;
-  await module.drainDurableSends({store,uid,locks:navigator.locks,valid,send:(draft,guard)=>klkPublishDurableDraft(draft,guard,store),onSettled:(row,result)=>{
+  await module.drainDurableSends({store,uid,locks:navigator.locks,valid,eligible:row=>klkDurableAllowed(uid,row.cid),send:(draft,guard)=>klkPublishDurableDraft(draft,guard,store),onSettled:(row,result)=>{
    if(auth?.currentUser!==user)return;
    klkDropPendingMedia(row.mid);
    if(result==="expired"&&activeConversationId===row.cid)$("chatStatus").textContent="Un envío temporal venció antes de conectarse.";
   }});
-  if(valid()&&(await store.list(uid)).length)klkScheduleDurableSends(30000);
+  if(valid()&&(await store.list(uid)).some(row=>klkDurableAllowed(uid,row.cid)))klkScheduleDurableSends(30000);
  }catch(error){if(valid())klkScheduleDurableSends(30000);}
  finally{klkDurableRunning=false;}
 }
 window.addEventListener("online",()=>klkScheduleDurableSends());
 document.addEventListener("visibilitychange",()=>{if(!document.hidden){klkScheduleDurableSends();if(activeConversationId)void klkRestoreDurablePending(activeConversationId);}});
 let klkTextSending=false;
+async function klkSendTextWithoutDurableStore(){
+ const input=$("message"), text=input.value.trim(), user=auth&&auth.currentUser;
+ if (!user || !activeConversationId) { $("chatStatus").textContent = "Abre una conversación privada antes de enviar mensajes."; return; }
+ if (!text || klkTextSending) return;
+ const conversationId=activeConversationId;
+ const expiresAtMs=activeDisappearingHours?Date.now()+activeDisappearingHours*3600000:null;
+ const sameSession=()=>auth?.currentUser?.uid===user.uid;
+ const sameChat=()=>sameSession()&&activeConversationId===conversationId;
+ const reply=klkReplyTarget&&klkReplyTarget.conversationId===conversationId?{...klkReplyTarget}:null;
+ const optimisticMessage=klkShowOptimisticText(conversationId,text);
+ klkTextSending=true;
+ $("chatStatus").textContent=navigator.onLine?"":"Sin conexión. Guardando mensaje en este teléfono...";
+ try {
+  const messageRef=db.collection("conversations").doc(conversationId).collection("messages").doc();
+  input.value="";
+  if(klkActivityTimeout){clearTimeout(klkActivityTimeout);klkActivityTimeout=null;}klkLastActivitySent=0;void klkPublishActivity("idle");
+  syncComposerMode();
+  // Deja que WebView pinte el eco local antes de iniciar operaciones criptográficas.
+  await new Promise(resolve=>{const timer=setTimeout(resolve,100);requestAnimationFrame(()=>requestAnimationFrame(()=>{clearTimeout(timer);resolve();}));});
+  if(!sameSession())throw new Error("La sesión cambió durante el envío.");
+  // Enviar el mensaje a Firebase.
+  const messagePayload={type:"text",text,...(reply?{replyTo:reply}:{})};
+  const encrypted=await klkEncryptDmMessage(conversationId,messagePayload);
+  if(!sameSession()||!encrypted||encrypted.type!=="encrypted"||encrypted.uid!==user.uid)throw new Error("El cifrado no preparó el mensaje; no se envió texto claro.");
+  if(expiresAtMs!==null&&expiresAtMs<=Date.now())throw new Error("El mensaje temporal venció antes de enviarse.");
+  const messageData={...encrypted,createdAt:firebase.firestore.FieldValue.serverTimestamp(),...(expiresAtMs!==null?{expiresAt:firebase.firestore.Timestamp.fromMillis(expiresAtMs)}:{})};
+  const pendingWrite=messageRef.set(messageData);
+  // navigator.onLine puede estar activo aunque no exista internet real.
+  // No bloquear indefinidamente el botón Enviar esperando al servidor de Firebase.
+  const confirmation=pendingWrite.then(()=>({ok:true}),error=>({ok:false,error}));
+  const result=navigator.onLine
+   ?await Promise.race([confirmation,new Promise(resolve=>setTimeout(()=>resolve(null),2500))])
+   :null;
+  if(result===null){
+   void confirmation.then(outcome=>{
+    if(!sameSession())return;
+    if(outcome.ok){void sendKlkPushForMessage(conversationId,messageRef.id);if(sameChat()&&$("chatStatus").textContent==="Mensaje pendiente: esperando Firebase")$("chatStatus").textContent="";}
+    else if(sameChat()){
+     if(!input.value.trim())input.value=text;
+     showError("chatStatus",outcome.error);syncComposerMode();
+    }else console.error("Envío pendiente rechazado",outcome.error);
+   });
+   if(sameChat()&&reply&&klkReplyTarget&&klkReplyTarget.conversationId===conversationId&&klkReplyTarget.id===reply.id)klkClearReply();
+   if(sameChat())$("chatStatus").textContent="Mensaje pendiente: esperando Firebase";
+   return;
+  }
+  if(!result.ok)throw result.error;
+  if(!sameSession())return;
+  if(sameChat()&&reply&&klkReplyTarget&&klkReplyTarget.conversationId===conversationId&&klkReplyTarget.id===reply.id)klkClearReply();
+  void sendKlkPushForMessage(conversationId,messageRef.id);
+  if(sameChat()){const notice="🔒 Mensaje cifrado. Verificación de identidad opcional.";const status=$("chatStatus");status.textContent=notice;setTimeout(()=>{if(sameChat()&&status.textContent===notice)status.textContent="";},6000);}
+ } catch(error) {
+  // No perder el texto cuando Firestore rechaza o no puede completar el envío.
+  if(optimisticMessage)optimisticMessage.remove();
+  if(sameChat()){
+   if(!input.value.trim())input.value=text;
+   showError("chatStatus",error);
+  } else {
+   console.error("No se pudo enviar el mensaje:",error);
+  }
+ } finally {
+  klkTextSending=false;
+  syncComposerMode();
+  if(sameChat())input.focus({preventScroll:true});
+ }
+}
+
 $("send").onclick = async () => {
+ if(!klkDurableSupported()){if(navigator.onLine)return klkSendTextWithoutDurableStore();$("chatStatus").textContent="Este dispositivo no permite guardar mensajes pendientes sin conexión.";return;}
  const input=$("message"),text=input.value.trim(),user=auth?.currentUser,cid=activeConversationId;
  if(!user||!cid||!text||klkTextSending)return;
  const sameChat=()=>auth?.currentUser===user&&activeConversationId===cid;
@@ -6117,13 +6193,17 @@ async function uploadMedia(file, type, durationSeconds = null, options = {}) {
  syncComposerMode(); $("pickPhoto").disabled = true; $("takePhoto").disabled = true; $("recordAudio").disabled = true; $("sendAudio").disabled = true;
  if(pending&&typeof options.onLocalPreview==="function"){try{options.onLocalPreview();}catch(error){console.warn("KLK: vista local",error);}}
  try {
-  if(!viewOnce){
+  if(!viewOnce&&klkDurableSupported()){
    const sticker=isSticker||await klkIsAnimatedWebp(normalizedFile);
    if(!sameChat())throw Error("El chat cambió.");
-   await klkDurableQueue(user.uid,conversationId,messageRef.id,{kind:"media",hours:activeDisappearingHours,type,name:normalizedFile.name||"archivo",mime:detectedMime,duration:durationSeconds,caption,sticker,documentScan:!!options.documentScan},normalizedFile);
+   const hours=activeDisappearingHours;
+   const localFile=type==="image"&&!sticker&&!options.documentScan?await compressImage(normalizedFile):normalizedFile;
+   if(!sameChat())throw Error("El chat cambió.");
+   await klkDurableQueue(user.uid,conversationId,messageRef.id,{kind:"media",hours,type,name:localFile.name||"archivo",mime:localFile.type||detectedMime,duration:durationSeconds,caption,sticker,documentScan:true},localFile);
    klkScheduleDurableSends();
    return messageRef.id;
   }
+  if(!navigator.onLine)throw Error(viewOnce?"La vista única requiere conexión.":"Este dispositivo no permite guardar archivos pendientes sin conexión.");
   if(voiceDraft){
    if(voiceDraft.attempted){const existing=await messageRef.get({source:"server"});if(!sameSession())throw Error("La sesión cambió durante el envío.");if(existing.exists){const value=existing.data();if(value.uid!==user.uid||value.type!=="encrypted")throw Error("No se pudo verificar la nota pendiente.");klkDropPendingMedia(messageRef.id);return messageRef.id;}}
    voiceDraft.attempted=true;
