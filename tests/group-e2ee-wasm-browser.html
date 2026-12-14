@@ -1,0 +1,65 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><title>KLK — piloto criptográfico aislado</title><pre id="result">Ejecutando…</pre>
+<script type="module">
+import {createKlkE2EECryptoEngine} from "../e2ee-crypto-engine.js";
+import {createGroupE2EEPilot} from "../group-e2ee-pilot.mjs";
+const assert=(ok,msg)=>{if(!ok)throw Error(msg);};
+async function rejects(fn,msg){let failed=false;try{await fn();}catch{failed=true;}assert(failed,msg);}
+const members=["pilot_a","pilot_b","pilot_c"],groupId="isolated_group",scope={scopeType:"group",scopeId:groupId};
+const devices=new Map(),oneTime=new Map(),fallback=new Map(),inbox=new Map(),sent=[];
+const k=(u,d)=>JSON.stringify([u,d]);
+const clones=x=>structuredClone(x);
+function transport(uid){
+ const own=d=>k(uid,d);
+ function authorized(s){assert(s.scopeType==="group"&&s.scopeId===groupId&&members.includes(uid),"Relay simulado: fuera del grupo");}
+ return {
+  registerDevice:async({deviceId,deviceKeys})=>{devices.set(own(deviceId),clones(deviceKeys));return {};},
+  uploadOneTimeKeys:async({deviceId,oneTimeKeys})=>{const map=oneTime.get(own(deviceId))||new Map();for(const [id,data] of Object.entries(oneTimeKeys))map.set(id,clones(data));oneTime.set(own(deviceId),map);return {};},
+  uploadFallbackKey:async({deviceId,keyId,keyData})=>{fallback.set(own(deviceId),{key_id:keyId,key_data:clones(keyData)});return {};},
+  getKeyCounts:async({deviceId})=>({one_time_key_counts:{signed_curve25519:oneTime.get(own(deviceId))?.size||0},unused_fallback_key_types:fallback.has(own(deviceId))?["signed_curve25519"]:[]}),
+  listDeviceKeys:async s=>{authorized(s);const result={};for(const [id,keys] of devices){const [u,d]=JSON.parse(id);if(members.includes(u))(result[u]??={})[d]=clones(keys);}return {member_uids:[...members],device_keys:result};},
+  claimOneTimeKey:async s=>{authorized(s);assert(members.includes(s.ownerUid)&&devices.has(own(s.claimingDeviceId)),"Reclamación no autorizada");const id=k(s.ownerUid,s.deviceId),map=oneTime.get(id);const first=map?.entries().next();if(first&&!first.done){const [key_id,key_data]=first.value;map.delete(key_id);return {one_time_key:{key_id,key_data:clones(key_data)}};}return {one_time_key:clones(fallback.get(id)||null)};},
+  sendToDevice:async s=>{authorized(s);assert(members.includes(s.recipientUid)&&devices.has(k(s.recipientUid,s.recipientDeviceId))&&devices.has(own(s.senderDeviceId)),"Destino no autorizado");const key=k(s.recipientUid,s.recipientDeviceId),rows=inbox.get(key)||[];const row={id:crypto.randomUUID(),scope_type:s.scopeType,scope_id:s.scopeId,sender_uid:uid,event_type:"m.room.encrypted",encrypted_content:clones(s.encryptedContent)};rows.push(row);inbox.set(key,rows);sent.push({uid,recipient:s.recipientUid,device:s.recipientDeviceId,content:row.encrypted_content});return {};},
+  pollInbox:async({deviceId,limit})=>({events:clones((inbox.get(own(deviceId))||[]).slice(0,limit))}),
+  acknowledgeInbox:async({deviceId,ids})=>{inbox.set(own(deviceId),(inbox.get(own(deviceId))||[]).filter(row=>!ids.includes(row.id)));return {};}
+ };
+}
+const engines=[],sessions=members.map(uid=>({uid}));
+let stage="initialization";
+const finish=async(ok,message)=>{document.getElementById("result").textContent=message;await fetch("/__result",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({phase:"group",ok,message})});};
+try{
+ for(let i=0;i<3;i++){
+  const engine=await createKlkE2EECryptoEngine({firebaseUid:members[i],deviceId:"KLK-PILOT-"+String(i+1).repeat(16),storePassphrase:"isolated-fixture-passphrase-"+i,keyTransport:transport(members[i]),groupPilotOnly:true});
+  engines.push(engine);await engine.publishInitialKeys();
+ }
+ assert(devices.size===3,"No se publicaron tres dispositivos");
+ stage="verification";
+ const codes=[];for(const engine of engines)codes.push(await engine.getConversationVerificationCode({scope,memberUids:members}));
+ assert(codes.every(c=>c===codes[0]),"Los códigos de dispositivos no coinciden");
+ const apis=engines.map((engine,i)=>createGroupE2EEPilot({currentSession:()=>sessions[i],loadGroupFromServer:async id=>id===groupId?{encryptionVersion:1,members:[...members]}:null,getEngine:async()=>engine}));
+ const text="KLK piloto — texto sintético privado "+crypto.randomUUID();
+ stage="encryption";
+ const message=await apis[0].prepareText({groupId,text,expectedCode:codes[0]});
+ assert(!JSON.stringify(message).includes(text),"El mensaje contiene texto claro");
+ assert(sent.length===2&&sent.every(x=>x.uid===members[0]&&members.slice(1).includes(x.recipient)),"Distribución inicial incorrecta");
+ stage="decryption";
+ for(const i of [1,2]){
+  await engines[i].processToDeviceInbox({scope});
+  const opened=await apis[i].decryptText({groupId,message,eventId:"pilot_event_1",originServerTs:1});
+  assert(opened===text,"El destinatario no recuperó el mensaje");
+ }
+ stage="negative";
+ const prior=sent.length;
+ const changed=codes[0].replace(/^[A-F0-9]/,x=>x==="A"?"B":"A");
+ await rejects(()=>apis[0].prepareText({groupId,text,expectedCode:changed}),"Aceptó código de seguridad incorrecto");
+ assert(sent.length===prior,"Se distribuyeron claves con código incorrecto");
+ await rejects(()=>apis[1].decryptText({groupId,message:{...message,deviceId:"WRONG"},eventId:"pilot_event_2",originServerTs:2}),"Aceptó identidad incorrecta");
+ await rejects(()=>apis[1].decryptText({groupId,message:{...message,encryptedContent:{...message.encryptedContent,room_id:"!other:klk.local"}},eventId:"pilot_event_3",originServerTs:3}),"Aceptó otra sala");
+ stage="reverse";
+ const reply="Respuesta sintética del segundo dispositivo";
+ const replyMessage=await apis[1].prepareText({groupId,text:reply,expectedCode:codes[1]});
+ for(const i of [0,2]){await engines[i].processToDeviceInbox({scope});assert(await apis[i].decryptText({groupId,message:replyMessage,eventId:"pilot_reply",originServerTs:3})===reply,"No se pudo descifrar la respuesta");}
+ stage="close";
+ for(const engine of engines)await engine.close();
+ await finish(true,"Tres almacenes WASM reales, claves Olm, texto Megolm bidireccional y rechazos comprobados con relay local simulado.");
+}catch(error){await finish(false,stage+": "+(error?.message||String(error))); }
+</script></html>
