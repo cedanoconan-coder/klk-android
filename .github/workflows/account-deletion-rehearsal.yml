@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'tests/market-account-deletion-rehearsal.test.mjs'
+      - 'tests/account-deletion-media-plan.test.mjs'
       - 'firebase.deletion-emulator.json'
       - 'firestore.rules'
       - '.github/workflows/account-deletion-rehearsal.yml'
@@ -24,5 +25,7 @@ jobs:
           java-version: '21'
       - run: npm install --no-package-lock
       - run: npm install --prefix functions --no-package-lock
+      - name: Validate media ownership inventory (no storage mutations)
+        run: node --test tests/account-deletion-media-plan.test.mjs
       - name: Rehearse deletion of synthetic account only
         run: npx firebase emulators:exec --config firebase.deletion-emulator.json --only auth,firestore --project demo-klk "node --test tests/market-account-deletion-rehearsal.test.mjs"
