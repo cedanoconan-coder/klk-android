@@ -36,7 +36,7 @@ test("offline avatar storage is viewer-scoped, time bounded and cleared on logou
  auth.currentUser={uid:"b"};
  assert.equal(await api.klkReadCachedAvatarForDisplay("a",path),"");
  auth.currentUser={uid:"a"};
- setNow(1000000+24*60*60*1000+1);
+ setNow(1000000+7*24*60*60*1000+1);
  assert.equal(await api.klkReadOfflineAvatar("a",path),null);
  assert.equal(await api.klkReadCachedAvatarForDisplay("a",path),"");
  await api.klkWriteOfflineAvatar("a",path,blob,()=>true);
