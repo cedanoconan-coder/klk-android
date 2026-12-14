@@ -691,6 +691,20 @@ export async function createKlkE2EECryptoEngine({
    * non-sensitive file metadata inside the room's Megolm event. Only ciphertext
    * bytes are returned for upload; the server never receives the AES key.
    */
+  async function klkEncryptedVideoThumbnail(file,mimeType){
+    if(!String(mimeType||"").startsWith("video/")||typeof document==="undefined"||typeof URL.createObjectURL!=="function")return "";
+    let video,url,timer;
+    try{
+      video=document.createElement("video");video.muted=true;video.playsInline=true;video.preload="auto";url=URL.createObjectURL(file);
+      const ready=new Promise(resolve=>{video.onloadeddata=()=>resolve(true);video.onerror=()=>resolve(false);timer=setTimeout(()=>resolve(false),1200);});
+      video.src=url;if(!await ready||!video.videoWidth||!video.videoHeight)return "";
+      const canvas=document.createElement("canvas"),scale=Math.min(1,180/Math.max(video.videoWidth,video.videoHeight));
+      canvas.width=Math.max(1,Math.round(video.videoWidth*scale));canvas.height=Math.max(1,Math.round(video.videoHeight*scale));
+      const ctx=canvas.getContext("2d");if(!ctx)return "";ctx.drawImage(video,0,0,canvas.width,canvas.height);
+      const thumbnail=canvas.toDataURL("image/jpeg",.45);
+      return thumbnail.length<=9000&&thumbnail.startsWith("data:image/jpeg;base64,")?thumbnail:"";
+    }catch{return "";}finally{clearTimeout(timer);if(video){video.onloadeddata=null;video.onerror=null;video.removeAttribute("src");try{video.load();}catch{}}if(url)URL.revokeObjectURL(url);}
+  }
   async function encryptAttachment({ scope, memberUids, file, metadata = {}, rotate = false }) {
     ensureOpen();
     requireValue(file && typeof file.arrayBuffer === "function" && Number.isSafeInteger(file.size),
@@ -711,6 +725,7 @@ export async function createKlkE2EECryptoEngine({
         ...(Number.isFinite(metadata.duration) && metadata.duration >= 0 ? { duration: metadata.duration } : {}),
         ...(typeof metadata.caption === "string" && metadata.caption.trim() ? { caption: metadata.caption.trim().slice(0, 500) } : {})
       };
+      const thumbnail=await klkEncryptedVideoThumbnail(file,safeMetadata.mimeType);
       const keyEnvelope = await encryptRoomContent({
         scope,
         memberUids,
@@ -721,7 +736,8 @@ export async function createKlkE2EECryptoEngine({
           key: bytesToBase64(keyBytes),
           iv: bytesToBase64(iv),
           sha256: bytesToBase64(digest),
-          ...safeMetadata
+          ...safeMetadata,
+          ...(thumbnail?{thumbnail}:{})
         },
         rotate
       });

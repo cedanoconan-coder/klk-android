@@ -2320,7 +2320,7 @@ window.klkCreateE2EECryptoEngine = async function({storePassphrase, deviceId, lo
  try{
   const [transport, cryptoModule] = await Promise.all([
    window.klkGetE2EEKeyTransport(),
-   import("./e2ee-crypto-engine.js?v=198")
+   import("./e2ee-crypto-engine.js?v=199")
   ]);
   stage="abrir el almacén cifrado";
   engine=await cryptoModule.createKlkE2EECryptoEngine({
@@ -2503,7 +2503,7 @@ function klkCollectRoomView(pane,records,id,uid,validMedia){
  const nodes=[],safeRecords=new Map();
  for(const node of pane.children){
   const messageId=node.dataset?.messageId,record=messageId&&records.get(messageId),data=record?.data;
-  if(!node.classList.contains("msg")||node.hidden||node.dataset.klkMediaFailed||node.querySelector(".klkOnceBubble")||!data||record.conversationId!==id||data.expiresAt||data.deletedFor?.includes(uid)||String(data.attachmentStoragePath||data.storagePath||"").startsWith("once/")||data.viewOnceOpenedAt||(data.localMediaUrl&&!validMedia.has(data.localMediaUrl)))continue;
+  if(!node.classList.contains("msg")||node.hidden||node.dataset.klkMediaFailed||node.querySelector(".klkOnceBubble")||!data||record.conversationId!==id||data.klkDeferredAttachment||data.expiresAt||data.deletedFor?.includes(uid)||String(data.attachmentStoragePath||data.storagePath||"").startsWith("once/")||data.viewOnceOpenedAt||(data.localMediaUrl&&!validMedia.has(data.localMediaUrl)))continue;
   nodes.push(node);safeRecords.set(messageId,record);
  }
  return {nodes,records:safeRecords};
@@ -4205,7 +4205,7 @@ async function klkCachedPhotoUrl(path, conversationId, fallbackUrl){
 }
 // Only ciphertext, in bounded session memory. Every caller must first obtain an authorized URL.
 // One-view attachments use their separate non-cached download flow.
-const klkCipherCache=new Map(),klkCipherPending=new Map();
+const klkCipherCache=new Map(),klkCipherPending=new Map(),klkExplicitMediaRequests=new Set();
 const KLK_CIPHER_CACHE_LIMIT=64*1024*1024,KLK_CIPHER_DISK_LIMIT=256*1024*1024,KLK_CIPHER_DISK_TTL=30*24*60*60*1000;
 const KLK_CIPHER_DISK_PREFIX="klk-offline-cipher-v1-";
 let klkCipherDiskQueue=Promise.resolve();
@@ -4231,7 +4231,7 @@ function klkWriteCipherDisk(uid,path,blob,valid){return klkCipherDiskJob(async()
 function klkCipherPersistentAllowed(data,peer){return !data.expiresAt&&!data.viewOnceOpenedAt&&!klkIsPrivateChat(peer);}
 
 let klkCipherBytes=0,klkCipherEpoch=0;
-function klkClearCipherCache(){klkCipherCache.clear();klkCipherPending.clear();klkCipherBytes=0;++klkCipherEpoch;void klkCipherDiskJob(async()=>{if(globalThis.caches)for(const name of await caches.keys())if(name.startsWith(KLK_CIPHER_DISK_PREFIX))await caches.delete(name);});}
+function klkClearCipherCache(){klkExplicitMediaRequests.clear();klkCipherCache.clear();klkCipherPending.clear();klkCipherBytes=0;++klkCipherEpoch;void klkCipherDiskJob(async()=>{if(globalThis.caches)for(const name of await caches.keys())if(name.startsWith(KLK_CIPHER_DISK_PREFIX))await caches.delete(name);});}
 async function klkGetCipherBlob(path,conversationId,signedUrl,{persistent=false,offlineAuthorized=false,isCurrent=()=>true}={}){
  const user=auth?.currentUser,epoch=klkCipherEpoch;
  const valid=()=>auth?.currentUser===user&&epoch===klkCipherEpoch&&isCurrent();
@@ -5026,6 +5026,14 @@ function loadMessages(retryAttempt=0) {
      }else if(decoded.eventType==="com.klk.attachment"){
       const path=data.attachmentStoragePath;
       if(typeof path!=="string"||!path.startsWith("dm/"+conversationId+"/"))throw new Error("Falta la ruta privada del archivo.");
+      const attachmentMeta=decoded.payload;
+      if(!attachmentMeta||attachmentMeta.version!==1||attachmentMeta.algorithm!=="AES-256-GCM"||!Number.isSafeInteger(attachmentMeta.size)||attachmentMeta.size<1||attachmentMeta.size>20*1024*1024)throw Error("Metadatos cifrados no válidos.");
+      const deferredMime=typeof attachmentMeta.mimeType==="string"?attachmentMeta.mimeType.slice(0,128):"application/octet-stream",deferredName=typeof attachmentMeta.name==="string"?attachmentMeta.name.slice(0,255):"archivo";
+      const requestKey=JSON.stringify([auth.currentUser.uid,conversationId,doc.id]);
+      if(!deferredMime.startsWith("image/")&&!klkExplicitMediaRequests.has(requestKey)){
+       const thumbnail=attachmentMeta.thumbnail;
+       data={...data,type:deferredMime.startsWith("audio/")?"audio":"file",storagePath:path,conversationId,mimeType:deferredMime,fileName:deferredName,size:attachmentMeta.size,caption:typeof attachmentMeta.caption==="string"?attachmentMeta.caption.slice(0,500):"",klkDeferredAttachment:true,klkThumbnail:typeof thumbnail==="string"&&thumbnail.length<=9000&&/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(thumbnail)?thumbnail:""};
+      }else{
       const persistent=klkCipherPersistentAllowed(data,activeConversationPeerUid),offline=!navigator.onLine,mediaOwner=auth.currentUser;
       const signedUrl=offline&&persistent?"":await klkHistoryWithTimeout(getMediaUrl(path,conversationId),10000);
       if(!current())return;
@@ -5046,9 +5054,17 @@ function loadMessages(retryAttempt=0) {
       klkEncryptedMediaObjectUrls.add(attachmentUrl);
       const type=mimeType.startsWith("image/")?"image":mimeType.startsWith("audio/")?"audio":"file";
       data={...data,type,isSticker,storagePath:path,conversationId,mimeType,fileName:decrypted.metadata.name,size:decrypted.metadata.size,...(decrypted.metadata.duration===undefined?{}:{duration:decrypted.metadata.duration}),localMediaUrl:attachmentUrl,caption:decrypted.metadata.caption||""};
+      klkExplicitMediaRequests.delete(requestKey);
+      }
      }else throw new Error("Tipo de evento cifrado no admitido.");
     }catch(error){
-     const detail=(error&&error.message?String(error.message):"Error interno del motor criptográfico").slice(0,180);
+     const requestKey=JSON.stringify([auth.currentUser?.uid,conversationId,doc.id]);
+      if(klkExplicitMediaRequests.has(requestKey)&&rawMessageData.attachmentStoragePath){
+       klkExplicitMediaRequests.delete(requestKey);const failed=document.createElement("div");failed.className="msg"+(rawMessageData.uid===auth.currentUser?.uid?" mine":"");failed.dataset.messageId=doc.id;failed.dataset.klkMediaFailed="true";
+       const retry=document.createElement("button");retry.type="button";retry.className="klkFileOpen";retry.textContent=navigator.onLine?"Reintentar archivo":"Archivo no guardado · reintentar";
+       retry.onclick=()=>{if(activeConversationId===conversationId&&lastRoomSnapshot)void renderRoomSnapshot(lastRoomSnapshot,true);};failed.append(retry);renderedMessages.append(failed);continue;
+      }
+      const detail=(error&&error.message?String(error.message):"Error interno del motor criptográfico").slice(0,180);
      const stage=error&&error.klkE2EEStage?String(error.klkE2EEStage):"sin etapa reportada";
      const failureKey=stage+"|"+detail;
      console.warn("Fallo E2EE al abrir mensaje cifrado:",{stage,message:detail,error});
@@ -5060,7 +5076,7 @@ function loadMessages(retryAttempt=0) {
     }
    }
    if(data.localMediaUrl)activeEncryptedMediaUrls.add(data.localMediaUrl);
-   if(isEncryptedMessage){
+   if(isEncryptedMessage&&!data.klkDeferredAttachment){
     const cache=window.klkDecryptedMessageCache;
     cache.set(encryptedCacheKey,{fingerprint:encryptedFingerprint,data});
     if(cache.size>300)cache.delete(cache.keys().next().value);
@@ -5089,7 +5105,21 @@ function loadMessages(retryAttempt=0) {
      const mediaConversationId = data.storagePath && data.storagePath.startsWith("dm/") ? (data.conversationId || activeConversationId) : null;
       const isSound=data.mimeType==="application/vnd.klk.sound-sticker";
       const isPhoto = !isSound&&(isStickerMedia||(data.type === "image" && !(data.mimeType||"").startsWith("video/")));
-      if(isSound&&data.localMediaUrl&&window.klkSoundStickers){placeholder.remove();item.appendChild(window.klkSoundStickers.render(data.localMediaUrl));}
+      if(data.klkDeferredAttachment){
+       placeholder.remove();
+       const button=document.createElement("button");button.type="button";button.className="klkFileOpen";button.style.cssText="display:flex;flex-direction:column;align-items:center;gap:8px;padding:12px;min-width:112px;max-width:100%;";
+       const video=data.mimeType.startsWith("video/");
+       if(video&&data.klkThumbnail){const preview=document.createElement("img");preview.src=data.klkThumbnail;preview.alt="Vista previa cifrada";preview.style.cssText="width:100%;max-width:220px;border-radius:9px;";button.append(preview);}
+       const label=document.createElement("span");label.textContent=video?"▶ Abrir video":data.type==="audio"?"▶ Abrir audio":isSound?"▶ Abrir sticker sonoro":"↓ Abrir "+data.fileName;button.append(label);
+       const owner=auth.currentUser;
+       button.onclick=()=>{
+        if(!button.isConnected||auth.currentUser!==owner||activeConversationId!==conversationId||!lastRoomSnapshot||data.expiresAt?.toMillis?.()<=Date.now()||data.deletedFor?.includes(owner.uid)||klkIsPrivateChat(activeConversationPeerUid)&&!klkPrivateUnlocked())return;
+        const live=lastRoomSnapshot.docs.find(d=>d.id===doc.id)?.data();if(!live||live.deletedFor?.includes(owner.uid)||live.expiresAt?.toMillis?.()<=Date.now())return;
+        const key=JSON.stringify([owner.uid,conversationId,doc.id]);klkExplicitMediaRequests.add(key);button.disabled=true;label.textContent="Abriendo…";item.dataset.klkMediaFailed="true";
+        void renderRoomSnapshot(lastRoomSnapshot,true).finally(()=>{klkExplicitMediaRequests.delete(key);if(button.isConnected){button.disabled=false;label.textContent="Reintentar archivo";}});
+       };
+       item.append(button);
+      }else if(isSound&&data.localMediaUrl&&window.klkSoundStickers){placeholder.remove();item.appendChild(window.klkSoundStickers.render(data.localMediaUrl));}
       else if(isPhoto){
        placeholder.remove();
        const img=document.createElement("img");img.alt=isStickerMedia?"Sticker compartido":"Foto compartida";img.loading="lazy";img.decoding="async";if(isStickerMedia)img.className="messageStickerImage";else{img.style.minHeight="80px";img.style.setProperty("margin-top","0","important");}item.appendChild(img);
