@@ -29,6 +29,8 @@ jobs:
           fi
       - name: Preparar motor E2EE aislado
         run: bash scripts/prepare-e2ee-prototype.sh
+      - name: Empaquetar SDK locales para arranque offline
+        run: bash scripts/prepare-offline-firebase.sh
       - run: npm run test:rules
       - name: Probar estabilidad de chats y deduplicación de llamadas
         run: node --test tests/chat-history-stability.test.mjs tests/incoming-call-avatar-dedup.test.mjs
