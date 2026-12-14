@@ -42,8 +42,24 @@ try{
  const reply="Respuesta sintética del segundo dispositivo";
  const replyMessage=await apis[1].prepareText({groupId,text:reply,expectedCode:codes[1]});
  for(const i of [0,2]){await engines[i].processToDeviceInbox({scope});assert(await apis[i].decryptText({groupId,message:replyMessage,eventId:"pilot_reply",originServerTs:3})===reply,"No se pudo descifrar la respuesta");}
+ stage="device-set-change";
+ // Add a fourth real WASM identity to an existing synthetic group member.
+ const added=await createKlkE2EECryptoEngine({firebaseUid:members[2],deviceId:"KLK-PILOT-4444444444444444",storePassphrase:"isolated-fixture-passphrase-4",keyTransport:transport(members[2]),groupPilotOnly:true});
+ engines.push(added);
+ await added.publishInitialKeys();
+ const beforeChange=sent.length;
+ assert(devices.size===4,"New device missing");
+ const expandedCode=await engines[0].getConversationVerificationCode({scope,memberUids:members});
+ assert(expandedCode!==codes[0],"Device addition did not invalidate code");
+ await rejects(()=>apis[0].prepareText({groupId,text,expectedCode:codes[0]}),"Accepted old code after device addition");
+ assert(sent.length===beforeChange,"Shared keys before new device verification");
+ // Simulate server-side revocation in the local relay (not a production operation).
+ devices.delete(JSON.stringify([members[1],"KLK-PILOT-"+String(2).repeat(16)]));
+ const revokedCount=sent.length;
+ await rejects(()=>apis[0].prepareText({groupId,text,expectedCode:expandedCode}),"Accepted old code after device removal");
+ assert(sent.length===revokedCount,"Shared keys after membership device set changed");
  stage="close";
  for(const engine of engines)await engine.close();
- await finish(true,"Tres almacenes WASM reales, claves Olm, texto Megolm bidireccional y rechazos comprobados con relay local simulado.");
+ await finish(true,"Tres miembros y un dispositivo adicional WASM real, claves Olm, texto Megolm bidireccional y rechazo de códigos antiguos tras cambios de dispositivos con relay local simulado.");
 }catch(error){await finish(false,stage+": "+(error?.message||String(error))); }
 </script></html>
