@@ -225,7 +225,12 @@ service cloud.firestore {
       allow read: if authenticated() && (request.auth.uid == userId || (signedIn() && request.auth.uid == 'BMJ63X7P9oSvv9NuxtNogZ20FIH2'));
 
       // New profiles may contain only fields managed by klk.
-      allow create: if validUserProfile(userId)
+      // A previously issued token must not recreate a profile during administrative deletion.
+      function deletionInProgress() {
+        let p = /databases/$(database)/documents/accountDeletionRequests/$(userId);
+        return exists(p) && get(p).data.get('status', '') == 'processing';
+      }
+      allow create: if validUserProfile(userId) && !deletionInProgress()
         && request.auth.token.get('email_verified', false) == true
         && validInvitationForProfile()
         && request.resource.data.keys().hasOnly(['uid','email','displayName','photoPath','coverPath','about','mood','directoryVisible','updatedAt','inviteCode','invitedBy'])
