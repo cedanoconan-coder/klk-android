@@ -98,6 +98,8 @@ jobs:
         run: node --check sw.js && node --check durable-sends.mjs && node --test tests/durable-sends.test.mjs tests/notification-pages-path.test.mjs tests/weak-network-resilience.test.mjs tests/offline-local-first.test.mjs
       - name: Probar diagnóstico local del dispositivo
         run: node --check klk-device-health.mjs && node --test tests/klk-device-health.test.mjs
+      - name: Probar ahorro de recursos en segundo plano
+        run: node --test tests/foreground-resource-budget.test.mjs
       - name: Probar gestos de navegación principal
         run: node --check navigation.js && node --test tests/fluid-home-navigation.test.mjs
       - name: Test sound stickers

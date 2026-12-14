@@ -2532,9 +2532,11 @@ const klkActivityBubble=document.createElement("div");
 klkActivityBubble.id="klkPeerAnimation";klkActivityBubble.setAttribute("role","status");klkActivityBubble.setAttribute("aria-live","polite");
 klkActivityBubble.innerHTML='<span class="klkActivityWriting" aria-hidden="true"><i></i><span>✍️</span></span><span class="klkActivitySpeaking" aria-hidden="true"><svg viewBox="0 0 44 32" width="35" height="27"><path d="M3 15 Q13 3 22 12 Q31 3 41 15 Q23 34 3 15Z" fill="#d96387"/><ellipse cx="22" cy="16" rx="12" ry="5" fill="#772844"/></svg><b><i></i><i></i><i></i></b></span>';
 function klkRenderPeerAnimation(){
- const pane=document.getElementById("messages"),room=document.getElementById("chat");let newest=0;
- if(activeConversationId&&renderedMessagesConversationId===activeConversationId)for(const record of window.klkMessageRecords?.values()||[]){if(record.conversationId===activeConversationId&&record.data?.uid===activeConversationPeerUid)newest=Math.max(newest,record.data.createdAt?.toMillis?.()||0);}
- const kind=!document.hidden&&activeConversationId&&room?.classList.contains("room-open")?klkPeerAnimationKind(klkPeerActivityState,Date.now(),newest):"";
+ const pane=document.getElementById("messages"),room=document.getElementById("chat"),now=Date.now();let newest=0;
+ // The common idle case must not traverse the entire message history.
+ const candidate=!document.hidden&&activeConversationId&&room?.classList.contains("room-open")?klkPeerAnimationKind(klkPeerActivityState,now):"";
+ if(candidate&&renderedMessagesConversationId===activeConversationId)for(const record of window.klkMessageRecords?.values()||[]){if(record.conversationId===activeConversationId&&record.data?.uid===activeConversationPeerUid){newest=Math.max(newest,record.data.createdAt?.toMillis?.()||0);if(newest>=(klkPeerActivityState?.updatedAt?.toMillis?.()||0))break;}}
+ const kind=candidate?klkPeerAnimationKind(klkPeerActivityState,now,newest):"";
  if(!kind||!pane){if(klkActivityBubble.isConnected)klkActivityBubble.remove();return;}
  if(klkActivityBubble.dataset.kind!==kind){klkActivityBubble.dataset.kind=kind;klkActivityBubble.setAttribute("aria-label",kind==="typing"?"El contacto está escribiendo":"El contacto está grabando una nota de voz");}
  if(klkActivityBubble.parentNode!==pane){pane.append(klkActivityBubble);klkScheduleLatest();}
@@ -3736,8 +3738,15 @@ function klkRefreshCalendarLabels(){
  const day=klkLocalDay(new Date());if(day===klkLastCalendarDay)return;klkLastCalendarDay=day;
  if(auth?.currentUser){renderConversations();klkQueueMessageDates();}
 }
-document.addEventListener("visibilitychange",()=>{if(!document.hidden)klkRefreshCalendarLabels();});
-setInterval(klkRefreshCalendarLabels,60000);
+let klkCalendarTimer=null;
+function klkSyncCalendarTimer(){
+ if(klkCalendarTimer!==null){clearInterval(klkCalendarTimer);klkCalendarTimer=null;}
+ if(document.hidden)return;
+ klkRefreshCalendarLabels();
+ klkCalendarTimer=setInterval(()=>{if(!document.hidden)klkRefreshCalendarLabels();},60000);
+}
+document.addEventListener("visibilitychange",klkSyncCalendarTimer);
+klkSyncCalendarTimer();
 function formatConversationTime(value) {
  if (!value || typeof value.toDate !== "function") return "";
  return value.toDate().toLocaleString("es-DO",{hour:"2-digit",minute:"2-digit",day:"2-digit",month:"short"});
@@ -8203,9 +8212,17 @@ async function klkForwardEncrypted(items,status,onSuccess,options={}){
    owner=null;controller=null;busy=false;
   }
  }
- document.addEventListener("visibilitychange",()=>{if(!document.hidden)void poll();});
- window.addEventListener("focus",()=>void poll());
- setInterval(()=>void poll(),1000);
+ // Keep foreground share discovery responsive, but never poll a hidden WebView.
+ let sharePollTimer=null;
+ function syncSharePoll(){
+  if(sharePollTimer!==null){clearInterval(sharePollTimer);sharePollTimer=null;}
+  if(document.hidden||unsupported)return;
+  void poll();
+  sharePollTimer=setInterval(()=>{if(unsupported||document.hidden){syncSharePoll();return;}void poll();},1000);
+ }
+ document.addEventListener("visibilitychange",syncSharePoll);
+ window.addEventListener("focus",()=>{if(!document.hidden)void poll();});
+ syncSharePoll();
 })();
 
 
@@ -9627,7 +9644,13 @@ html body #chat.room-open .chatTop .muted,html body #chat.room-open .chatTop .kl
 #klkStatusEditor #klkEditDone{background:#8849df!important;border-radius:17px!important;touch-action:manipulation;transition:none!important}
 </style>
 <script src="./status-music-picker.js?v=451"></script>
-<link rel="stylesheet" href="./klk-live-wallpapers.css?v=2">
+<link rel="stylesheet" href="./klk-live-wallpapers.css?v=3">
+<script>
+(function(){
+ const sync=()=>document.documentElement.classList.toggle("klk-document-hidden",document.hidden);
+ document.addEventListener("visibilitychange",sync);sync();
+})();
+</script>
 <script src="./klk-language.js?v=5"></script>
 <script src="./klk-drive-backup.js?v=3"></script>
 <script src="./klk-recovery-backup.js?v=2"></script>
