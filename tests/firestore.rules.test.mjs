@@ -914,3 +914,22 @@ test("eliminación de cuenta: un token de miembro previo pierde acceso al retira
  await assertSucceeds(getDoc(doc(remaining,chat)));
  await assertSucceeds(getDoc(doc(remaining,"users/member-2")));
 });
+
+test("deletion in progress prevents invitation reactivation by an old token without blocking new users",async()=>{
+ const owner="deletion-invite-owner", former="deletion-former", fresh="deletion-fresh", code="DELETERACE01";
+ await seedInviteOwner(owner);
+ const creator=verifiedInviteUser(owner);
+ await assertSucceeds(setDoc(doc(creator,"invitations/"+code),permanentInvite(owner,2)));
+ await testEnv.withSecurityRulesDisabled(async ctx=>{
+  const db=ctx.firestore();
+  await setDoc(doc(db,"accountDeletionRequests/"+former),{uid:former,status:"processing",stage:"owned-data-removed"});
+ });
+ await assertFails(inviteRedemption(verifiedInviteUser(former),former,code,owner,1));
+ await assertSucceeds(inviteRedemption(verifiedInviteUser(fresh),fresh,code,owner,1));
+ await testEnv.withSecurityRulesDisabled(async ctx=>{
+  const db=ctx.firestore();
+  assert.equal((await getDoc(doc(db,"users/"+former))).exists(),false);
+  assert.equal((await getDoc(doc(db,"invitations/"+code+"/registrations/"+former))).exists(),false);
+  assert.equal((await getDoc(doc(db,"invitations/"+code))).data().uses,1);
+ });
+});
