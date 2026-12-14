@@ -2757,6 +2757,13 @@ let invitationActivationInProgress = false;
 let klkGoogleBusy=false;
 const inviteParams = new URLSearchParams(window.location.search);
 const inviteFromUrl = inviteParams.get("invite") || new URLSearchParams((window.location.hash || "").replace(/^#/,"")).get("invite");
+function klkIsAndroidBrowser(){
+ return !window.Capacitor?.isNativePlatform?.()&&(/Android/i.test(navigator.userAgent||"")||navigator.userAgentData?.platform==="Android");
+}
+function klkMarkNewAndroidRegistration(uid){
+ if(!uid||!klkIsAndroidBrowser())return;
+ try{sessionStorage.setItem("klkNewAndroidRegistration",uid)}catch(_){}
+}
 const registrationLabels=["Validando invitación","Creando o recuperando cuenta","Confirmando correo","Activando perfil","Entrando a KLK"];
 function registrationStep(index, message){
  const panel=$("registrationProgress"),list=$("registrationSteps");panel.hidden=false;
@@ -2841,6 +2848,7 @@ $("register").addEventListener("click", async () => {
    });
   });
   invitationActivationInProgress = false;
+  klkMarkNewAndroidRegistration(newUser.uid);
   registrationStep(4,"¡Bienvenido! Abriendo KLK…");
   window.history.replaceState({},document.title,window.location.pathname);
   window.location.reload();
@@ -2889,16 +2897,18 @@ $("register").addEventListener("click", async () => {
    if(!profile.exists){
     const inviteRef=await klkValidateGoogleInvite(code);
     await user.getIdToken(true);
-    await db.runTransaction(async tx=>{
+    const created=await db.runTransaction(async tx=>{
      const invitation=await tx.get(inviteRef),existing=await tx.get(profileRef);
      if(auth.currentUser?.uid!==user.uid)throw Error("La sesión cambió.");
-     if(existing.exists)return;
+     if(existing.exists)return false;
      if(!invitation.exists||!klkInvitationAvailable(invitation.data()))throw Error("La invitación ya no está disponible.");
      const name=String(user.displayName||user.email.split("@")[0]).trim().slice(0,100)||"Miembro";
      klkConsumeInvitation(tx,inviteRef,invitation.data(),user.uid,name);
      tx.set(profileRef,{uid:user.uid,email:user.email,displayName:name,inviteCode:code,invitedBy:invitation.data().createdBy,directoryVisible:true,updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
      if(phone)tx.set(klkPhonePrivateRef(user.uid),{number:phone,updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
+     return true;
     });
+    if(created)klkMarkNewAndroidRegistration(user.uid);
    }
    active=true;
    sessionStorage.removeItem("klkPendingInvite");localStorage.removeItem("klkPendingInvite");
@@ -2989,6 +2999,7 @@ $("verifyInviteEmail").addEventListener("click",async()=>{
    klkConsumeInvitation(tx,invitationRef,invitation.data(),user.uid,user.displayName||user.email.split("@")[0]);
    tx.set(profileRef,{uid:user.uid,email:user.email,displayName:user.displayName||user.email.split("@")[0],inviteCode:code,invitedBy:invitation.data().createdBy,directoryVisible:true,updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
   });
+  klkMarkNewAndroidRegistration(user.uid);
   sessionStorage.removeItem("klkPendingInvite");localStorage.removeItem("klkPendingInvite");registrationStep(4,"Cuenta activada. Entrando a KLK…");window.location.reload();
  }catch(e){status.textContent=e.message||"No se pudo activar la invitación."}
  finally { klkInviteVerificationBusy = false; }
@@ -7357,29 +7368,49 @@ window.KLK_SUPABASE_PUBLISHABLE_KEY = "sb_publishable_mV8KjGyjKOd6rDLTtNUBnQ_dvU
 if ("serviceWorker" in navigator) window.addEventListener("load", async () => { try { const registration = await navigator.serviceWorker.register("./sw.js", {updateViaCache:"none"}); await registration.update(); let lastCheck=Date.now(); document.addEventListener("visibilitychange",()=>{if(!document.hidden&&Date.now()-lastCheck>60000){lastCheck=Date.now();registration.update().catch(()=>{});}}); window.addEventListener("online",()=>registration.update().catch(()=>{})); } catch(error) { console.error("Service worker:", error); } });
 </script>
 <script>
-let pendingInstall = null;
-window.addEventListener("beforeinstallprompt", event => {
- event.preventDefault();
- pendingInstall = event;
- document.getElementById("installApp").hidden = false;
-});
-document.getElementById("installApp").addEventListener("click", async () => {
- if (!pendingInstall) {
-  document.getElementById("status").textContent = "Para instalar: abre el menú ⋮ de Chrome y elige Instalar aplicación o Añadir a pantalla de inicio.";
-  return;
+(function(){
+ const apkUrl="https://github.com/cedanoconan-coder/klk-android/releases/latest/download/klk-manin.apk";
+ const button=document.getElementById("installApp");
+ const native=!!window.Capacitor?.isNativePlatform?.();
+ const androidBrowser=klkIsAndroidBrowser();
+ let pendingInstall=null;
+ const standalone=window.matchMedia("(display-mode: standalone)").matches||window.navigator.standalone;
+ if(androidBrowser)button.textContent="Descargar KLK Familia para Android";
+ window.addEventListener("beforeinstallprompt",event=>{
+  event.preventDefault();
+  if(native||androidBrowser||standalone)return;
+  pendingInstall=event;button.hidden=false;
+ });
+ button.addEventListener("click",async()=>{
+  if(native)return;
+  if(androidBrowser){window.location.assign(apkUrl);return;}
+  if(!pendingInstall)return;
+  const prompt=pendingInstall;pendingInstall=null;
+  try{await prompt.prompt();const choice=await prompt.userChoice;if(choice?.outcome==="accepted")button.hidden=true;}catch(_){}
+ });
+ window.addEventListener("appinstalled",()=>{button.hidden=true;pendingInstall=null;});
+ if(native||standalone)button.hidden=true;
+ function showNewRegistration(user){
+  if(!androidBrowser||!user?.uid)return;
+  let registered;try{registered=sessionStorage.getItem("klkNewAndroidRegistration")}catch(_){return;}
+  if(registered!==user.uid||document.getElementById("klkAndroidWelcome"))return;
+  const card=document.createElement("section");card.id="klkAndroidWelcome";card.setAttribute("role","region");card.setAttribute("aria-label","Descargar aplicación Android");
+  card.style.cssText="position:fixed;bottom:calc(76px + env(safe-area-inset-bottom,0px));left:12px;right:12px;margin:auto;max-width:400px;box-sizing:border-box;z-index:99999;background:#fff;color:#332348;padding:18px;border:1px solid #e1c9f6;border-radius:20px;box-shadow:0 8px 30px #36204d38;font:15px system-ui";
+  const title=document.createElement("strong");title.textContent="¡Bienvenido a KLK Familia!";title.style.cssText="display:block;font-size:19px;color:#7135a5";
+  const message=document.createElement("p");message.textContent="Tu cuenta está lista. Descarga la aplicación oficial para Android y entra con la misma cuenta. No necesitas registrarte otra vez.";message.style.cssText="margin:8px 0 12px;line-height:1.45";
+  const link=document.createElement("a");link.href=apkUrl;link.textContent="Descargar aplicación Android";link.style.cssText="display:block;padding:14px;border-radius:12px;background:#793bb1;color:white;text-align:center;font-weight:700;text-decoration:none";
+  const hint=document.createElement("p");hint.textContent="Android te pedirá confirmar la instalación.";hint.style.cssText="font-size:12px;color:#66548c;margin:8px 0";
+  const later=document.createElement("button");later.type="button";later.textContent="Continuar en el navegador";later.style.cssText="width:100%;padding:10px;border:0;background:transparent;color:#654780";
+  const dismiss=()=>{try{sessionStorage.removeItem("klkNewAndroidRegistration")}catch(_){}card.remove();};
+  later.addEventListener("click",dismiss);link.addEventListener("click",dismiss);
+  card.append(title,message,link,hint,later);document.body.append(card);
+  button.hidden=false;
  }
- pendingInstall.prompt();
- const choice = await pendingInstall.userChoice;
- if (choice && choice.outcome === "accepted") document.getElementById("installApp").hidden = true;
- pendingInstall = null;
-});
-window.addEventListener("appinstalled", () => {
- document.getElementById("installApp").hidden = true;
- pendingInstall = null;
-});
-if (window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone) {
- document.getElementById("installApp").hidden = true;
-}
+ if(androidBrowser&&window.auth?.onAuthStateChanged)window.auth.onAuthStateChanged(user=>{
+  if(user)showNewRegistration(user);
+  else document.getElementById("klkAndroidWelcome")?.remove();
+ });
+})();
 </script>
 <script>
 (function(){
