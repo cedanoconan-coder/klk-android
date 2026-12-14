@@ -3854,6 +3854,8 @@ function klkWatchChatProfile(id,uid,entry,owner){
  const current=()=>auth?.currentUser?.uid===owner&&conversationSubscriptions.get(id)===entry;
  const apply=profile=>{
   if(!current())return;
+  const oldPath=entry.profile?.photoPath;
+  if(oldPath&&oldPath!==profile?.photoPath)klkForgetOfflineAvatar(owner,oldPath);
   entry.profile=profile;
   const cached=conversationCache.get(id);
   if(cached){klkApplyConversationProfile(id,cached,profile);scheduleConversationRender();}
@@ -3864,7 +3866,13 @@ function klkWatchChatProfile(id,uid,entry,owner){
   }
  };
  return db.collection("publicProfiles").doc(uid).onSnapshot({includeMetadataChanges:true},snapshot=>{
-  if(!current()||snapshot.metadata.fromCache)return;
+  if(!current())return;
+  // A positive local snapshot can paint an existing chat while offline.
+  // A cache miss cannot revoke a profile; a server denial remains authoritative.
+  if(snapshot.metadata.fromCache){
+   if(entry.profile===undefined&&snapshot.exists&&!navigator.onLine)apply(snapshot.data());
+   return;
+  }
   apply(snapshot.exists?snapshot.data():null);
  },error=>{
   if(!current())return;
@@ -3885,6 +3893,7 @@ function syncConversationListeners(){
   if(auth?.currentUser?.uid!==user.uid)return;
   window.klkCallConversationOwner=user.uid;window.klkCallConversationPeers=new Map(snapshot.docs.flatMap(doc=>{const peer=(doc.data().members||[]).find(member=>member!==user.uid);return peer?[[peer,{displayName:"Contacto"}]]:[]}));
   window.klkRefreshCallContacts?.();
+  if(snapshot.metadata.fromCache&&snapshot.empty&&conversationCache.size)return;
   const wanted=new Set(snapshot.docs.map(doc=>doc.id));
   for(const [id,entry] of conversationSubscriptions){
    if(!wanted.has(id)){
@@ -3941,7 +3950,8 @@ async function klkReadContactProfile(uid,ownerUid){
  const key=ownerUid+"|"+uid,prior=klkProfileReads.get(key);
  if(prior&&prior.until>Date.now()){klkCountQuotaActivity("profileHits",1);return prior.promise;}
  klkCountQuotaActivity("profileRequests",1);
- const promise=db.collection("publicProfiles").doc(uid).get().then(profile=>profile.exists?profile.data():{displayName:"Contacto KLK"});
+ const ref=db.collection("publicProfiles").doc(uid);
+ const promise=(navigator.onLine?ref.get():ref.get({source:"cache"})).then(profile=>profile.exists?profile.data():{displayName:"Contacto KLK"});
  const entry={until:Date.now()+300000,promise};klkProfileReads.set(key,entry);
  while(klkProfileReads.size>256)klkProfileReads.delete(klkProfileReads.keys().next().value);
  try{return await promise;}catch(error){if(klkProfileReads.get(key)===entry)klkProfileReads.delete(key);throw error;}
@@ -3991,7 +4001,7 @@ async function respondToContactRequest() {
 async function updateRoomAvatar(otherUid) {
  const avatar=$("roomAvatar"); if(!avatar)return;
  const fallback="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 64 64%27%3E%3Crect width=%2764%27 height=%2764%27 rx=%2732%27 fill=%27%23e8efec%27/%3E%3Ctext x=%2732%27 y=%2743%27 text-anchor=%27middle%27 font-size=%2732%27%3E%F0%9F%91%A4%3C/text%3E%3C/svg%3E";
- avatar.src=fallback; avatar.alt="Foto de perfil del contacto";
+ avatar.src=conversationCache.get(activeConversationId)?.photoUrl||fallback; avatar.alt="Foto de perfil del contacto";
  const owner=auth?.currentUser?.uid,room=activeConversationId,entry=conversationSubscriptions.get(room);
  const person=klkChatProfile(entry,otherUid);
  if(!person)return;
@@ -4167,12 +4177,65 @@ function klkForgetCipherBlob(path,conversationId){
  const key=JSON.stringify([auth?.currentUser?.uid,conversationId,path]),blob=klkCipherCache.get(key);
  if(blob){klkCipherBytes-=blob.size;klkCipherCache.delete(key);}
 }
-// Profile images are cached only in this session, under the authenticated viewer.
+// Previously authorized profile pixels are cached by viewer, for bounded offline access only.
 const klkAvatarBytes=new Map(),klkAvatarPending=new Map();
 let klkAvatarCacheBytes=0,klkAvatarEpoch=0;
+const KLK_OFFLINE_AVATAR_TTL=24*60*60*1000;
+const KLK_OFFLINE_AVATAR_PREFIX="klk-offline-avatars-v1-";
+let klkAvatarDiskQueue=Promise.resolve();
+function klkAvatarDiskJob(fn){const task=klkAvatarDiskQueue.then(fn);klkAvatarDiskQueue=task.catch(()=>{});return task.catch(()=>null);}
+function klkAvatarDiskName(uid){return KLK_OFFLINE_AVATAR_PREFIX+encodeURIComponent(uid);}
+function klkAvatarDiskKey(path){return new URL("./__klk_local_avatar__/"+encodeURIComponent(path),location.href).href;}
+async function klkReadOfflineAvatar(uid,path){
+ return klkAvatarDiskJob(async()=>{
+  if(!globalThis.caches)return null;
+  const store=await caches.open(klkAvatarDiskName(uid)),key=klkAvatarDiskKey(path),entry=await store.match(key);
+  if(!entry)return null;
+  const until=Number(entry.headers.get("x-klk-until"));
+  if(!Number.isFinite(until)||until<=Date.now()){await store.delete(key);return null;}
+  const blob=await entry.blob();
+  if(!blob.type.startsWith("image/")||!blob.size||blob.size>5*1024*1024){await store.delete(key);return null;}
+  return {blob,until};
+ });
+}
+function klkWriteOfflineAvatar(uid,path,blob,valid){
+ return klkAvatarDiskJob(async()=>{
+  if(!globalThis.caches||!valid()||!blob.type.startsWith("image/")||!blob.size||blob.size>5*1024*1024)return;
+  const store=await caches.open(klkAvatarDiskName(uid)),key=klkAvatarDiskKey(path);
+  if(!valid())return;
+  await store.delete(key);
+  await store.put(key,new Response(blob,{headers:{"content-type":blob.type,"x-klk-until":String(Date.now()+KLK_OFFLINE_AVATAR_TTL),"x-klk-size":String(blob.size)}}));
+  const entries=[];let total=0;
+  for(const req of await store.keys()){
+   const entry=await store.match(req),until=Number(entry?.headers.get("x-klk-until")),size=Number(entry?.headers.get("x-klk-size"));
+   if(!until||until<=Date.now()||!size){await store.delete(req);continue;}
+   entries.push({req,until,size});total+=size;
+  }
+  entries.sort((a,b)=>a.until-b.until);
+  while(entries.length>128||total>20*1024*1024){const old=entries.shift();await store.delete(old.req);total-=old.size;}
+ });
+}
+function klkForgetOfflineAvatar(uid,path){
+ if(!uid||!path)return;
+ ++klkAvatarEpoch;
+ const key=uid+"|"+path,entry=klkAvatarBytes.get(key);
+ if(entry){URL.revokeObjectURL(entry.url);klkAvatarCacheBytes-=entry.size;klkAvatarBytes.delete(key);}
+ klkAvatarPending.delete(key);
+ void klkAvatarDiskJob(async()=>{if(globalThis.caches){const store=await caches.open(klkAvatarDiskName(uid));await store.delete(klkAvatarDiskKey(path));}});
+}
+function klkRememberAvatarBytes(key,blob,signed,until){
+ const previous=klkAvatarBytes.get(key);
+ if(previous){klkAvatarBytes.delete(key);klkAvatarCacheBytes-=previous.size;URL.revokeObjectURL(previous.url);}
+ while(klkAvatarBytes.size>=128||klkAvatarCacheBytes+blob.size>20*1024*1024){
+  const oldest=klkAvatarBytes.keys().next().value;if(!oldest)break;
+  const entry=klkAvatarBytes.get(oldest);klkAvatarBytes.delete(oldest);klkAvatarCacheBytes-=entry.size;URL.revokeObjectURL(entry.url);
+ }
+ const url=URL.createObjectURL(blob);klkAvatarBytes.set(key,{url,signed,size:blob.size,until});klkAvatarCacheBytes+=blob.size;return url;
+}
 function klkClearAvatarCache(){
  for(const entry of klkAvatarBytes.values())URL.revokeObjectURL(entry.url);
  klkAvatarBytes.clear();klkAvatarPending.clear();klkAvatarCacheBytes=0;++klkAvatarEpoch;
+ void klkAvatarDiskJob(async()=>{if(globalThis.caches)for(const name of await caches.keys())if(name.startsWith(KLK_OFFLINE_AVATAR_PREFIX))await caches.delete(name);});
 }
 // Use only already authorized profile pixels; no extra storage requests for incoming-call thumbnails.
 async function klkCacheNativeCallAvatar(owner,path,blob){
@@ -4194,16 +4257,31 @@ async function klkGetProfileImage(path,force=false){
  const user=auth?.currentUser,uid=user?.uid,epoch=klkAvatarEpoch;
  const valid=()=>auth?.currentUser===user&&epoch===klkAvatarEpoch;
  if(!uid||typeof path!=="string"||!path.startsWith("avatars/"))return getMediaUrl(path,null,null,force);
- // Obtain an authorized URL first; never use cached pixels as authorization.
- const signed=await getMediaUrl(path,null,null,force);
+ const key=uid+"|"+path;
+ // Only reuse locally downloaded pixels offline for this authenticated viewer.
+ // Never treat the cached image as permission to fetch a remote object.
+ if(!navigator.onLine){
+  const memory=klkAvatarBytes.get(key);
+  if(memory&&memory.until>Date.now()&&valid())return memory.url;
+  const disk=await klkReadOfflineAvatar(uid,path);
+  if(!valid()||!disk)return "";
+  return klkRememberAvatarBytes(key,disk.blob,"",disk.until);
+ }
+ // Online authorization remains authoritative; deny instead of falling back on a 403.
+ let signed;
+ try{signed=await getMediaUrl(path,null,null,force);}catch(error){if(error?.status===403)klkForgetOfflineAvatar(uid,path);throw error;}
  if(!signed||!valid())return "";
- // Avatar paths are immutable UUIDs; URL renewal must not force another byte download.
- const key=uid+"|"+path,prior=klkAvatarBytes.get(key);
+ const prior=klkAvatarBytes.get(key);
  if(prior&&!force){klkAvatarBytes.delete(key);klkAvatarBytes.set(key,prior);klkCountQuotaActivity("avatarHits",1);return prior.url;}
  const pendingKey=key;
  if(klkAvatarPending.has(pendingKey)){const url=await klkAvatarPending.get(pendingKey);if(valid()&&url&&url!==signed)klkCountQuotaActivity("avatarHits",1);return valid()?url:"";}
  const task=(async()=>{
   try{
+   if(!force){
+    const disk=await klkReadOfflineAvatar(uid,path);
+    if(!valid())return "";
+    if(disk){void klkWriteOfflineAvatar(uid,path,disk.blob,valid);klkCountQuotaActivity("avatarHits",1);return klkRememberAvatarBytes(key,disk.blob,signed,Date.now()+KLK_OFFLINE_AVATAR_TTL);}
+   }
    const response=await fetch(signed,{credentials:"omit",signal:AbortSignal.timeout(10000)});
    if(!response.ok||!response.headers.get("content-type")?.startsWith("image/"))return valid()?signed:"";
    const blob=await response.blob();
@@ -4213,12 +4291,8 @@ async function klkGetProfileImage(path,force=false){
    const storageKey=key;
    const previous=klkAvatarBytes.get(storageKey);
    if(previous&&!force){klkCountQuotaActivity("avatarHits",1);return previous.url;}
-   if(previous){klkAvatarBytes.delete(storageKey);klkAvatarCacheBytes-=previous.size;URL.revokeObjectURL(previous.url);}
-   while(klkAvatarBytes.size>=128||klkAvatarCacheBytes+blob.size>20*1024*1024){
-    const oldest=klkAvatarBytes.keys().next().value;if(!oldest)break;
-    const entry=klkAvatarBytes.get(oldest);klkAvatarBytes.delete(oldest);klkAvatarCacheBytes-=entry.size;URL.revokeObjectURL(entry.url);
-   }
-   const url=URL.createObjectURL(blob);klkAvatarBytes.set(storageKey,{url,signed,size:blob.size});klkAvatarCacheBytes+=blob.size;klkCountQuotaActivity("avatarDownloads",1);klkRecordDataUsage("downloads",blob.size);return url;
+   void klkWriteOfflineAvatar(uid,path,blob,valid);
+   const url=klkRememberAvatarBytes(storageKey,blob,signed,Date.now()+KLK_OFFLINE_AVATAR_TTL);klkCountQuotaActivity("avatarDownloads",1);klkRecordDataUsage("downloads",blob.size);return url;
   }catch{return valid()?signed:"";}
  })();
  klkAvatarPending.set(pendingKey,task);
@@ -4327,7 +4401,7 @@ async function getMediaUrl(path, conversationId = null, statusId = null, forceRe
     else if (response.status === 429 || response.status === 503) {mediaUrlRetryAfter.set(key, Date.now() + 120000);if(result.code==="FIRESTORE_QUOTA")klkMediaQuotaUntil=Date.now()+120000;}
    else if (response.status === 403) mediaUrlRetryAfter.set(key, Date.now() + 120000);
    klkBoundMediaCache(mediaUrlRetryAfter);
-   throw new Error(result.error || "No se pudo abrir el archivo multimedia.");
+   const failure=new Error(result.error || "No se pudo abrir el archivo multimedia.");failure.status=response.status;throw failure;
   }
   if(auth?.currentUser?.uid!==user.uid)return "";
   mediaUrlRetryAfter.delete(key);
