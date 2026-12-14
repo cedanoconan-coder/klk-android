@@ -2484,7 +2484,10 @@ function klkNearLatest(p){return p.scrollHeight-p.clientHeight-p.scrollTop<=80;}
 function klkKeepLatest(force=false){
  const p=klkLatestPane();if(force){klkLatestPinned=true;klkLatestUserUntil=0;}
  if(!p||!klkLatestPinned||!document.getElementById("chat")?.classList.contains("room-open"))return;
- p.style.overflowAnchor="none";p.scrollTop=p.scrollHeight;klkLatestExpectedTop=p.scrollTop;
+ if(p.style.overflowAnchor!=="none")p.style.overflowAnchor="none";
+ const target=Math.max(0,p.scrollHeight-p.clientHeight);
+ if(Math.abs(p.scrollTop-target)>1)p.scrollTop=target;
+ klkLatestExpectedTop=p.scrollTop;
 }
 function klkScheduleLatest(){if(!klkLatestPinned||klkLatestFrame)return;const id=activeConversationId;klkLatestFrame=requestAnimationFrame(()=>{klkLatestFrame=0;if(activeConversationId===id)klkKeepLatest();});}
 function klkUnpinLatest(){klkLatestPinned=false;const p=klkLatestPane();if(p)p.style.overflowAnchor="auto";}
@@ -4877,6 +4880,13 @@ function klkMessageContentFingerprint(data){
  const {readBy,createdAt,...content}=data;
  return JSON.stringify(content);
 }
+// Deferred attachment cards have authenticated metadata but intentionally no decrypted-media cache entry.
+function klkCanReuseRoomMessage(old,valid,prior,raw,rawFingerprint,cached,fp,explicitRequest){
+ if(!old||old.dataset.klkMediaFailed||!valid||explicitRequest)return false;
+ if(raw.type!=="encrypted")return prior.rawFingerprint===rawFingerprint;
+ if(prior.data?.klkDeferredAttachment)return prior.rawFingerprint===rawFingerprint;
+ return cached?.fingerprint===fp;
+}
 function klkPrioritizeRoomText(docs){
  const text=[],media=[];
  for(const doc of docs){
@@ -4995,7 +5005,9 @@ function loadMessages(retryAttempt=0) {
    const old=existingNodes.get(doc.id),cached=window.klkDecryptedMessageCache.get(conversationId+":"+doc.id);
    const fp=JSON.stringify({uid:raw.uid,deviceId:raw.deviceId,encryptionVersion:raw.encryptionVersion,encryptedContent:raw.encryptedContent,attachmentStoragePath:raw.attachmentStoragePath});
    const prior=existingRecords.get(doc.id);const valid=prior?.conversationId===conversationId&&(!prior.data?.localMediaUrl||klkEncryptedMediaObjectUrls.has(prior.data.localMediaUrl));
-   const rawFingerprint=klkMessageContentFingerprint(raw);const reuse=old&&!old.dataset.klkMediaFailed&&valid&&(raw.type==="encrypted"?cached?.fingerprint===fp:prior.rawFingerprint===rawFingerprint);
+   const rawFingerprint=klkMessageContentFingerprint(raw);
+   const explicitRequest=klkExplicitMediaRequests.has(JSON.stringify([auth.currentUser?.uid,conversationId,doc.id]));
+   const reuse=klkCanReuseRoomMessage(old,valid,prior,raw,rawFingerprint,cached,fp,explicitRequest);
    if(reuse){
     klkStampMessageDate(old,doc.data({serverTimestamps:"estimate"}).createdAt);slots.set(doc.id,old);desiredNodes.push(old);reusedIds.add(doc.id);
     const data={...prior.data,createdAt:raw.createdAt,readBy:raw.readBy,expiresAt:raw.expiresAt,deletedFor:raw.deletedFor};nextRecords.set(doc.id,{ref:doc.ref,data,conversationId,rawFingerprint});

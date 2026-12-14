@@ -88,3 +88,25 @@ test("text rendering is prioritized without changing chronological slot placemen
  assert.deepEqual(Array.from(prioritize(docs),d=>d.id),["new-text","old-text","new-audio","old-photo"]);
  assert.deepEqual(docs.map(d=>d.id),["new-audio","new-text","old-photo","old-text"]);
 });
+
+
+test("deferred encrypted audio cards survive unrelated snapshots but not explicit opens or changed content",()=>{
+ const reuse=vm.runInNewContext(source+";klkCanReuseRoomMessage");
+ const old={dataset:{}},raw={type:"encrypted"},prior={data:{klkDeferredAttachment:true},rawFingerprint:"same"};
+ assert.equal(reuse(old,true,prior,raw,"same",undefined,"fp",false),true);
+ assert.equal(reuse(old,true,prior,raw,"changed",undefined,"fp",false),false);
+ assert.equal(reuse(old,true,prior,raw,"same",undefined,"fp",true),false);
+ assert.equal(reuse(old,false,prior,raw,"same",undefined,"fp",false),false);
+ assert.equal(reuse({dataset:{klkMediaFailed:"true"}},true,prior,raw,"same",undefined,"fp",false),false);
+ assert.equal(reuse(old,true,{data:{},rawFingerprint:"same"},raw,"same",undefined,"fp",false),false);
+ assert.equal(reuse(old,true,{data:{},rawFingerprint:"same"},raw,"same",{fingerprint:"fp"},"fp",false),true);
+});
+test("pinned chat avoids redundant scroll writes and respects reading older messages",()=>{
+ const start=html.indexOf("function klkKeepLatest("),end=html.indexOf("function klkScheduleLatest(",start);
+ assert.ok(start>=0&&end>start);let writes=0,top=300;
+ const pane={style:{overflowAnchor:"none"},scrollHeight:500,clientHeight:200,get scrollTop(){return top},set scrollTop(v){top=v;writes++}};
+ const ctx={klkLatestPane:()=>pane,klkLatestPinned:true,klkLatestUserUntil:0,klkLatestExpectedTop:0,document:{getElementById:()=>({classList:{contains:()=>true}})}};
+ const keep=vm.runInNewContext(html.slice(start,end)+";klkKeepLatest",ctx);
+ keep();assert.equal(writes,0);pane.scrollHeight=550;keep();assert.equal(top,350);assert.equal(writes,1);keep();assert.equal(writes,1);
+ ctx.klkLatestPinned=false;top=100;keep();assert.equal(top,100);assert.equal(writes,1);
+});
