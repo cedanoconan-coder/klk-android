@@ -14,6 +14,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Empaquetar SDK locales para arranque offline
+        run: bash scripts/prepare-offline-firebase.sh
       - name: Package static web app
         run: |
           zip -qr klk-familia-web-preview.zip . -x '.git/*' 'node_modules/*' 'functions/node_modules/*'
