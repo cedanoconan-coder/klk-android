@@ -3,6 +3,8 @@ on:
   pull_request:
     paths:
       - 'functions/account-deletion-firebase-profiles.mjs'
+      - 'functions/account-deletion-owned-data.mjs'
+      - 'tests/account-deletion-profile-integration.test.mjs'
       - 'tests/account-deletion-firebase-profiles.test.mjs'
       - 'tests/storage-deletion-candidate.rules'
       - 'tests/storage-deletion-candidate.test.mjs'
@@ -27,7 +29,10 @@ jobs:
           distribution: temurin
           java-version: '21'
       - run: npm install --no-package-lock
+      - run: npm install --prefix functions --no-package-lock
       - name: Test reviewed profile cleanup with simulated storage
         run: node --test tests/account-deletion-firebase-profiles.test.mjs
       - name: Rehearse candidate rules on local emulators only
         run: npx firebase emulators:exec --config firebase.storage-deletion-emulator.json --only firestore,storage --project demo-klk "node --test tests/storage-deletion-candidate.test.mjs"
+      - name: Exercise actual administrative modules with local Auth Firestore and Storage
+        run: npx firebase emulators:exec --config firebase.storage-deletion-emulator.json --only auth,firestore,storage --project demo-klk "node --test tests/account-deletion-profile-integration.test.mjs"
