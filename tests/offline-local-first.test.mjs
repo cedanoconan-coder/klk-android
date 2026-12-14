@@ -73,8 +73,22 @@ test("cold boot bundles all script entry points and retains authoritative profil
  const urls=Array.from(html.matchAll(/<script[^>]+src=["']([^"']+)["']/g),m=>m[1]);
  assert.ok(urls.length>10);
  for(const url of urls){assert.ok(url.startsWith("./"),url);assert.ok(sw.includes(JSON.stringify(url)),url);}
- assert.match(html,/if\(entry\.profile===undefined&&snapshot\.exists\)apply\(snapshot\.data\(\)\)/);
- assert.match(html,/permission-denied"\|\|error\?\.code==="unauthenticated"\)apply\(null\)/);
+ assert.match(html,/if\(entry\.profile===undefined&&snapshot\.exists&&klkProfileGrant\(owner,uid,snapshot\.data\(\)\)\)apply\(snapshot\.data\(\)\)/);
+ assert.match(html,/permission-denied"\|\|error\?\.code==="unauthenticated"\)\{klkProfileGrant\(owner,uid,null,true\);apply\(null\)/);
  assert.match(html,/if\(localHistory\|\|stage!=="descifrar con la clave de sala"/);
  assert.match(html,/lastRenderedFingerprint=pendingEncryptedCount\?null:renderFingerprint/);
+});
+
+test("a cached profile requires a current server grant for the exact viewer and path",()=>{
+ const grants=new Map();const ctx={localStorage:{getItem:k=>grants.get(k)||null,setItem:(k,v)=>grants.set(k,v),removeItem:k=>grants.delete(k)}};
+ const grant=vm.runInNewContext(extract('const KLK_PROFILE_GRANT_PREFIX=','function klkWatchChatProfile(')+';klkProfileGrant',ctx);
+ const profile={directoryVisible:true,photoPath:"avatars/peer/photo"};
+ assert.equal(grant("owner","peer",profile),false);
+ grant("owner","peer",profile,true);
+ assert.equal(grant("owner","peer",profile),true);
+ assert.equal(grant("another","peer",profile),false);
+ assert.equal(grant("owner","peer",{...profile,photoPath:"new"}),false);
+ assert.equal(grant("owner","peer",{...profile,directoryVisible:false}),false);
+ grant("owner","peer",null,true);
+ assert.equal(grant("owner","peer",profile),false);
 });
