@@ -1594,14 +1594,10 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),textarea,se
 window.__klkBootComplete=false;
 window.__klkBootFallbackTimer=setTimeout(()=>{
  if(window.__klkBootComplete)return;
+ // A slow restoration is not a signed-out session. Wait for Firebase's
+ // first auth observer result; never show the login form based on a timer.
  const loading=document.getElementById("klkSessionLoading");
- const login=document.getElementById("login");
- const chat=document.getElementById("chat");
- const status=document.getElementById("status");
- if(loading)loading.style.display="none";
- if(login)login.style.display="block";
- if(chat)chat.style.display="none";
- if(status&&!status.textContent)status.textContent="KLK está tardando en recuperar la sesión. Comprueba tu conexión; solo inicia sesión si hace falta.";
+ if(loading){loading.style.display="block";loading.textContent="Recuperando tu sesión…";}
 },8000);
 </script>
 <section id="login" class="card" style="display:none">
@@ -2710,7 +2706,7 @@ try {
   console.warn("No se pudo activar el almacenamiento sin conexión de Firestore:", error);
   return false;
  });
-} catch (error) { firebaseInitError = error; $("klkSessionLoading").style.display="none"; $("login").style.display="block"; $("status").textContent = "No se pudo iniciar Firebase. Comprueba la conexión a Internet y vuelve a abrir klk. Detalle: " + error.message; }
+} catch (error) { firebaseInitError = error; window.__klkBootComplete=true;clearTimeout(window.__klkBootFallbackTimer);const loading=$("klkSessionLoading");loading.style.display="block";loading.textContent="No se pudo recuperar la sesión. Comprueba tu conexión.";const retry=document.createElement("button");retry.type="button";retry.textContent="Reintentar";retry.onclick=()=>window.location.reload();loading.appendChild(retry);console.warn("Inicio de Firebase:",error); }
 // Compartir Firebase con los módulos externos de KLK.
 window.auth = auth || null;
 if(auth)auth.onAuthStateChanged(user=>{if(!user){window.klkDecryptedMessageCache?.clear();if(window.klkE2EECryptoEngine){window.klkE2EECryptoEngine.close();window.klkE2EECryptoEngine=null;window.klkE2EEAutoInitError=null;}}if(user&&window.klkEnsureE2EEEngine)window.klkEnsureE2EEEngine().catch(error=>console.warn("Preparación automática E2EE pendiente:",error));const allowed=user?.uid==="BMJ63X7P9oSvv9NuxtNogZ20FIH2";const panel=document.getElementById("klkDataPanel");if(panel)panel.hidden=!allowed;const payments=document.getElementById("klkAdminPayments"),paymentsFrame=document.getElementById("klkAdminPaymentsFrame");if(payments){payments.hidden=!allowed;if(!allowed){payments.open=false;if(paymentsFrame){paymentsFrame.hidden=true;paymentsFrame.removeAttribute("srcdoc");}}}if(allowed)klkRenderDataUsage();for(const id of ["klkAdminRegistrationLink"]){const el=document.getElementById(id);if(el)el.style.display=allowed?"block":"none";}});
@@ -3055,7 +3051,10 @@ async function unlockKlkBiometric(){
 $("enableBiometric").addEventListener("click",()=>{let saved=null;try{saved=JSON.parse(localStorage.getItem(KLK_BIOMETRIC_KEY)||"null");}catch(e){}if(saved){if(window.confirm("¿Quieres desactivar el bloqueo biométrico de este teléfono?")){localStorage.removeItem(KLK_BIOMETRIC_KEY);$("enableBiometric").textContent="Activar";$("biometricStatus").textContent="Bloqueo biométrico desactivado en este teléfono."}}else enableKlkBiometric();});
 $("unlockBiometric").addEventListener("click",unlockKlkBiometric);
 try{const savedBiometric=JSON.parse(localStorage.getItem(KLK_BIOMETRIC_KEY)||"null");if(savedBiometric)$("enableBiometric").textContent="Activada";}catch(e){}
+let klkAuthViewGeneration=0;
 auth && auth.onAuthStateChanged(async user => {
+ const generation=++klkAuthViewGeneration;
+ const stillCurrent=()=>generation===klkAuthViewGeneration&&(auth.currentUser?.uid||null)===(user?.uid||null);
  if(!user&&klkNativeCallBridge())klkNativeCallBridge().clear().catch(console.warn);
  window.klkShareProfileReady=null;
  klkMediaRecoveryScopeChanged();
@@ -3067,11 +3066,13 @@ auth && auth.onAuthStateChanged(async user => {
  $("chat").style.display = user ? "block" : "none";
  if (user && !invitationActivationInProgress) {
   const activated = await klkAutoActivateVerifiedInvite(user);
+  if(!stillCurrent())return;
   if (activated) { $("login").style.display="block"; $("chat").style.display="none"; return; }
  }
  if(user&&!invitationActivationInProgress&&!user.emailVerified){
   try{
    const existingProfile=await db.collection("users").doc(user.uid).get();
+   if(!stillCurrent())return;
    if(!existingProfile.exists){
     $("login").style.display="block";$("chat").style.display="none";
     $("status").textContent="Cuenta pendiente: confirma tu correo. KLK intentará activar tu invitación automáticamente al regresar.";
@@ -3079,6 +3080,7 @@ auth && auth.onAuthStateChanged(async user => {
    }
   }catch(error){console.warn("No se pudo comprobar el perfil al iniciar sesión:",error)}
  }
+ if(!stillCurrent())return;
  if (user && invitationActivationInProgress) { $("login").style.display="block"; $("chat").style.display="none"; $("klkSessionLoading").style.display="none"; $("status").textContent="Tu cuenta sigue activándose. Mantén KLK abierto un momento."; return; }
  $("login").style.display = user ? "none" : "block";
  $("chat").style.display = user ? "block" : "none";
@@ -3095,11 +3097,18 @@ auth && auth.onAuthStateChanged(async user => {
   $("chatTitle").textContent = "👨‍👩‍👧‍👦 Familia klk"; $("dmPanel").style.display = "none"; $("messages").style.display = "block";
   try {
    await authPersistenceReady;
+   if(!stillCurrent())return;
    // La sincronización de mensajes no debe esperar a escrituras de perfil ni a la caché offline.
    syncConversationListeners(); loadPeople(); loadContactRequests(); loadMyProfile(); setHomeTab("chats");
    firestorePersistenceReady.then(enabled=>{if(!enabled)console.warn("Caché offline de Firestore no disponible.");}).catch(console.warn);
    const profileRef = db.collection("users").doc(user.uid);
    const profileSnapshot = await profileRef.get();
+   if(!stillCurrent())return;
+   if (!profileSnapshot.exists && profileSnapshot.metadata?.fromCache) {
+    // A cache miss cannot establish that an activated account lost its profile.
+    console.warn("Perfil KLK pendiente de confirmación del servidor.");
+    return;
+   }
    if (!profileSnapshot.exists) {
     // Conservar la sesion autenticada; no saltar la proteccion por invitacion.
     $("login").style.display="block"; $("chat").style.display="none";
@@ -3113,7 +3122,7 @@ auth && auth.onAuthStateChanged(async user => {
  if(privateProfile.photoPath)publicProfile.photoPath=privateProfile.photoPath;
  await db.collection("publicProfiles").doc(user.uid).set(publicProfile,{merge:true});
   } catch(error) {
-   showError("chatStatus",error);
+   if(stillCurrent())showError("chatStatus",error);
   }
  } else {
   hideKlkBiometricLock();
