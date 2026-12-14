@@ -110,3 +110,19 @@ test("pinned chat avoids redundant scroll writes and respects reading older mess
  keep();assert.equal(writes,0);pane.scrollHeight=550;keep();assert.equal(top,350);assert.equal(writes,1);keep();assert.equal(writes,1);
  ctx.klkLatestPinned=false;top=100;keep();assert.equal(top,100);assert.equal(writes,1);
 });
+
+
+test("chat call history is participant-scoped, terminal, chronological and correctly labeled",()=>{
+ const begin=html.indexOf("function klkRoomCallEntries("),end=html.indexOf("function klkSyncRoomCalls(",begin);
+ assert.ok(begin>=0&&end>begin);
+ const entries=vm.runInNewContext(html.slice(begin,end)+";klkRoomCallEntries",{klkDateValue:v=>v==null?null:new Date(v)});
+ const make=(id,extra={})=>({id,data:{conversationId:"a__b",callerUid:"a",calleeUid:"b",createdAt:1000,mode:"audio",status:"ended",...extra}});
+ const list=[make("sent",{connectedAt:2000,endedAt:65000}),make("missed",{callerUid:"b",calleeUid:"a",createdAt:2000}),make("incoming",{callerUid:"b",calleeUid:"a",createdAt:3000,connectedAt:4000,endedAt:6000,mode:"video"}),make("rejected",{createdAt:4000,status:"rejected"}),make("ringing",{status:"ringing"}),make("foreign",{calleeUid:"c"}),make("wrongRoom",{conversationId:"a__c"})];
+ const result=entries(new Map(list.map(r=>[r.id,r])),"a","b","a__b");
+ assert.deepEqual(Array.from(result,r=>[r.id,r.outcome,r.duration,r.video]),[["sent","Realizada","1:03",false],["missed","Perdida","",false],["incoming","Recibida","0:02",true],["rejected","Rechazada","",false]]);
+ assert.equal(entries(new Map(list.map(r=>[r.id,r])),"c","b","a__b").length,0);
+});
+test("call cards survive message reconciliation without moving existing message nodes",()=>{
+ const {list,moves,pane,node}=fixture(["a","b"]);const [a,b]=list;const call=node("call","klkRoomCall");list.splice(1,0,call);const fresh=node("new");
+ klkReconcileRoomNodes(pane,[a,b,fresh]);assert.deepEqual(list.map(x=>x.name),["a","call","b","new"]);assert.deepEqual(moves,["new"]);
+});

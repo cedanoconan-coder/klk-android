@@ -3744,13 +3744,64 @@ function klkEnsureChatEncryptionNote(pane){
  const copy=document.createElement("span");copy.textContent="Los mensajes nuevos de este chat se cifran antes de enviarse. Solo los dispositivos autorizados de los participantes pueden leer su contenido.";
  note.append(heading,copy);pane.prepend(note);
 }
+function klkRoomCallEntries(history,uid,peer,cid){
+ if(!uid||!peer||uid===peer||cid!==[uid,peer].sort().join("__"))return [];
+ const rows=[];
+ for(const {id,data} of history?.values()||[]){
+  if(!data||data.conversationId!==cid||!((data.callerUid===uid&&data.calleeUid===peer)||(data.callerUid===peer&&data.calleeUid===uid))||!["ended","rejected"].includes(data.status)||!["audio","video"].includes(data.mode))continue;
+  const at=klkDateValue(data.createdAt);if(!at)continue;
+  const outgoing=data.callerUid===uid,connected=!!klkDateValue(data.connectedAt);
+  const outcome=connected?(outgoing?"Realizada":"Recibida"):data.status==="rejected"?"Rechazada":outgoing?"Sin respuesta":"Perdida";
+  const start=klkDateValue(data.connectedAt),end=klkDateValue(data.endedAt);
+  const seconds=start&&end&&end>=start?Math.floor((end-start)/1000):null;
+  const duration=connected&&seconds!==null?Math.floor(seconds/60)+":"+String(seconds%60).padStart(2,"0"):"";
+  rows.push({id,at:at.getTime(),outgoing,video:data.mode==="video",outcome,duration});
+ }
+ return rows.sort((a,b)=>a.at-b.at||String(a.id).localeCompare(String(b.id))).slice(-100);
+}
+function klkSyncRoomCalls(pane){
+ const uid=auth?.currentUser?.uid,peer=activeConversationPeerUid,cid=activeConversationId;
+ const allowed=uid&&window.klkCallHistoryOwner===uid&&(!klkIsPrivateChat(peer)||klkPrivateUnlocked());
+ const rows=allowed?klkRoomCallEntries(window.klkCallHistory,uid,peer,cid):[];
+ const old=new Map(Array.from(pane.querySelectorAll(":scope > .klkRoomCall"),n=>[n.dataset.callId,n]));
+ const wanted=new Set(rows.map(r=>r.id));
+ for(const [id,node] of old)if(!wanted.has(id)||node.dataset.callRoom!==cid||node.dataset.callOwner!==uid){node.remove();old.delete(id);}
+ if(!rows.length)return;
+ // Keep actual message nodes and their chronological order; only insert or move call cards.
+ const messages=Array.from(pane.children).filter(n=>n.classList.contains("msg")&&!n.hidden&&!n.dataset.klkLoadingMessage);
+ const stamped=messages.map(node=>({node,at:klkDateValue(node.dataset.klkDateStamp?Number(node.dataset.klkDateStamp):node.querySelector("time[datetime]")?.dateTime)?.getTime()??Infinity}));
+ const activity=pane.querySelector(":scope > #klkPeerAnimation");
+ let next=activity||null,j=stamped.length-1;
+ for(let i=rows.length-1;i>=0;i--){
+  const row=rows[i];
+  while(j>=0&&stamped[j].at>row.at){next=stamped[j].node;j--;}
+  let node=old.get(row.id);
+  if(!node){node=document.createElement("div");node.className="klkRoomCall";node.dataset.callId=row.id;node.dataset.callRoom=cid;node.dataset.callOwner=uid;}
+  const label=(row.video?"Videollamada":"Llamada de voz")+" · "+row.outcome;
+  const detail=(row.outgoing?"↗ Saliente":"↙ Entrante")+(row.duration?" · "+row.duration:"");
+  const fingerprint=JSON.stringify(row);
+  if(node.dataset.callFingerprint!==fingerprint){
+   const icon=document.createElement("span");icon.className="klkRoomCallIcon";icon.textContent=row.video?"▣":"☎";icon.setAttribute("aria-hidden","true");
+   const copy=document.createElement("div"),title=document.createElement("strong"),sub=document.createElement("small"),time=document.createElement("time");
+   title.textContent=label;sub.textContent=detail;time.dateTime=new Date(row.at).toISOString();time.textContent=formatMessageTime(new Date(row.at));
+   copy.append(title,sub);node.replaceChildren(icon,copy,time);node.dataset.callFingerprint=fingerprint;node.dataset.klkDateStamp=String(row.at);
+   node.classList.toggle("mine",row.outgoing);node.classList.toggle("klkRoomCallMissed",["Perdida","Rechazada","Sin respuesta"].includes(row.outcome));
+  }
+  let following=node.nextElementSibling;
+  while(following&&(following.classList.contains("klkMessageDateDivider")||following.hidden))following=following.nextElementSibling;
+  if(node.parentNode!==pane||following!==next)pane.insertBefore(node,next);
+  next=node;
+ }
+ for(const node of Array.from(pane.childNodes))if(node.nodeType===3&&node.textContent==="Todavía no hay mensajes. ¡Envía el primero!")node.remove();
+}
 function klkSyncMessageDates(){
  const pane=$("messages");if(!pane||!$("chat")?.classList.contains("room-open"))return;
  klkEnsureChatEncryptionNote(pane);
+ klkSyncRoomCalls(pane);
  let lastKey=null,header=null;const stale=new Set(pane.querySelectorAll(":scope > .klkMessageDateDivider"));
  for(const node of Array.from(pane.children)){
   if(node.classList.contains("klkMessageDateDivider")){header=node;continue;}
-  if(!node.classList.contains("msg")||node.hidden||node.dataset.klkLoadingMessage)continue;
+  if((!node.classList.contains("msg")&&!node.classList.contains("klkRoomCall"))||node.hidden||node.dataset.klkLoadingMessage)continue;
   const value=node.dataset.klkDateStamp?Number(node.dataset.klkDateStamp):node.querySelector("time[datetime]")?.dateTime;
   if(!klkDateValue(value))continue;
   const group=klkDateGroup(value,true);
@@ -3768,6 +3819,7 @@ function klkQueueMessageDates(){
  if(klkDateFrame)return;
  klkDateFrame=requestAnimationFrame(()=>{klkDateFrame=0;klkSyncMessageDates();klkScheduleLatest();});
 }
+window.addEventListener("klk-call-history-changed",klkQueueMessageDates);
 let klkLastCalendarDay=klkLocalDay(new Date());
 function klkRefreshCalendarLabels(){
  const day=klkLocalDay(new Date());if(day===klkLastCalendarDay)return;klkLastCalendarDay=day;
@@ -4867,7 +4919,7 @@ function klkHistoryWithTimeout(promise,ms){
 // Actualizar el historial sin desconectar los nodos de mensajes que no cambiaron.
 function klkReconcileRoomNodes(pane,desired){
  const keep=new Set(desired);
- const decoration=node=>node.classList.contains("klkChatEncryptionNote")||node.classList.contains("klkMessageDateDivider");
+ const decoration=node=>node.classList.contains("klkChatEncryptionNote")||node.classList.contains("klkMessageDateDivider")||node.classList.contains("klkRoomCall");
  for(const node of [...pane.childNodes])if(!keep.has(node)&&!(node.nodeType===1&&decoration(node)))node.remove();
  let cursor=pane.firstElementChild;
  for(const node of desired){
@@ -4991,7 +5043,7 @@ function loadMessages(retryAttempt=0) {
   const nextExpiry=snapshot.docs.map(doc=>doc.data().expiresAt).filter(value=>value&&typeof value.toDate==="function").map(value=>value.toDate().getTime()).filter(time=>time>Date.now()).sort((a,b)=>a-b)[0];
   if(nextExpiry)disappearingExpiryTimer=setTimeout(()=>{if(activeConversationId===conversationId&&loadEpoch===klkMessagesLoadEpoch&&lastRoomSnapshot)void renderRoomSnapshot(lastRoomSnapshot,true);},Math.min(nextExpiry-Date.now()+250,2147483000));
   const nextRecords=new Map();
-  if(snapshot.empty){clearTimeout(messagesLoadingTimeout);messagesLoadingTimeout=null;klkReleaseUnusedRoomMedia();window.klkMessageRecords=nextRecords;renderedMessagesConversationId=conversationId;lastRenderedFingerprint=renderFingerprint;inFlightFingerprint=null;$("messages").textContent="Todavía no hay mensajes. ¡Envía el primero!";klkEnsureChatEncryptionNote(pane);klkRestorePendingMedia(conversationId);return;}
+  if(snapshot.empty){clearTimeout(messagesLoadingTimeout);messagesLoadingTimeout=null;klkReleaseUnusedRoomMedia();window.klkMessageRecords=nextRecords;renderedMessagesConversationId=conversationId;lastRenderedFingerprint=renderFingerprint;inFlightFingerprint=null;$("messages").textContent="Todavía no hay mensajes. ¡Envía el primero!";klkEnsureChatEncryptionNote(pane);klkRestorePendingMedia(conversationId);klkQueueMessageDates();return;}
   const current=()=>activeConversationId===conversationId&&loadEpoch===klkMessagesLoadEpoch&&renderGeneration===messagesRenderGeneration;
   const visibleDocs=snapshot.docs.slice().reverse().filter(doc=>{
    const d=doc.data();return !(Array.isArray(d.deletedFor)&&d.deletedFor.includes(auth.currentUser?.uid))&&!(d.expiresAt?.toMillis?.()<=Date.now());
@@ -7418,7 +7470,15 @@ function klkConfirmDeleteStatus(){
 </script>
 
 <script src="./chat-camera.js?v=251"></script>
-<script src="./calls.js?v=245"></script>
+<style id="klk-room-call-style">
+#messages>.klkRoomCall{box-sizing:border-box;display:flex;align-items:center;gap:10px;width:fit-content;max-width:88%;margin:5px auto 5px 0;padding:9px 12px;border:1px solid #b99bd34d;border-radius:15px;background:var(--klk-surface,#fff);color:var(--klk-text,#24202a);box-shadow:0 1px 3px #00000012}
+#messages>.klkRoomCall.mine{margin-left:auto;margin-right:0;background:var(--klk-wa-out,#e9def7)}
+#messages>.klkRoomCall .klkRoomCallIcon{display:grid;place-items:center;flex:0 0 32px;height:32px;border-radius:50%;background:#e9dcf7;color:#6f35a0;font-size:19px}
+#messages>.klkRoomCall strong,#messages>.klkRoomCall small{display:block;line-height:1.3;overflow-wrap:anywhere}
+#messages>.klkRoomCall strong{font-size:13px}#messages>.klkRoomCall small,#messages>.klkRoomCall time{font-size:11px;opacity:.85}
+#messages>.klkRoomCall time{align-self:flex-end;white-space:nowrap}
+#messages>.klkRoomCallMissed .klkRoomCallIcon{background:#fbe4e6;color:#b52a45}
+</style><script src="./calls.js?v=246"></script>
 <script src="./group-calls.js?v=198" defer></script>
 <script>
 // Configuración compartida explícitamente entre scripts independientes.
