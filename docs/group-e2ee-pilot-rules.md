@@ -1,0 +1,8 @@
+# Piloto de grupos E2EE: fase de reglas
+Fecha 2026-12-14.
+Esta fase prepara exclusivamente la frontera de autorización Firestore. No crea un cliente cifrado, no cambia el relay ni inicia el piloto. Las pruebas usan sobres sintéticos, no demuestran criptografía.
+- Los grupos previos mantienen su formato y comportamiento. No existe migración en sitio ni cambio de miembros.
+- El nuevo campo inmutable encryptionVersion=1 identifica grupos de piloto de hasta cinco integrantes. El administrador del backend debe activar securityConfig/groupE2EE con enabled=true y allowedMembers (lista cerrada de cuentas de prueba). La configuración está cerrada a clientes. Ausente/desactivada, no se crean grupos de piloto ni se aceptan nuevos sobres; la lectura por miembros permanece posible. No activar en producción todavía.
+- Los grupos piloto solo admiten sobres del protocolo klk-e2ee-v1/Megolm con campos delimitados y ciphertext de hasta 32768 caracteres. No se permite texto en claro, adjuntos ni downgrade. El servidor no prueba el origen criptográfico ni vincula matemáticamente room_id al grupo; el cliente debe verificarlo con el motor y autenticar remitente/dispositivo.
+- Antes de habilitar: integrar cliente aislado para piloto, comprobar formato real de WASM, compatibilidad de versiones y allowlist, verificar transporte y confianza de dispositivos, prueba de tres cuentas y varios teléfonos con revocación, reconexión, reinicio, historial y errores sin fallback. No activar nuevos grupos en clientes antiguos: estos no saben descifrar. El control de creación no acredita capacidad por dispositivo; exigirla en la fase siguiente.
+No modificar claves, cuentas, historial, facturación ni activar configuración de producción con este cambio.
