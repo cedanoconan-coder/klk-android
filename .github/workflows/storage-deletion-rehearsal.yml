@@ -2,6 +2,8 @@ name: Profile storage deletion rehearsal
 on:
   pull_request:
     paths:
+      - 'functions/account-deletion-firebase-profiles.mjs'
+      - 'tests/account-deletion-firebase-profiles.test.mjs'
       - 'tests/storage-deletion-candidate.rules'
       - 'tests/storage-deletion-candidate.test.mjs'
       - 'firebase.storage-deletion-emulator.json'
@@ -25,5 +27,7 @@ jobs:
           distribution: temurin
           java-version: '21'
       - run: npm install --no-package-lock
+      - name: Test reviewed profile cleanup with simulated storage
+        run: node --test tests/account-deletion-firebase-profiles.test.mjs
       - name: Rehearse candidate rules on local emulators only
         run: npx firebase emulators:exec --config firebase.storage-deletion-emulator.json --only firestore,storage --project demo-klk "node --test tests/storage-deletion-candidate.test.mjs"
