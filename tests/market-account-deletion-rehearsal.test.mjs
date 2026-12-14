@@ -1,6 +1,7 @@
 // This integration test is deliberately restricted to local emulators and synthetic users.
 import {test} from "node:test";
 import {removeOwnedFirestoreData} from "../functions/account-deletion-owned-data.mjs";
+import {inventoryDeletionReferences} from "../functions/account-deletion-reference-review.mjs";
 import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
 import {createRequire} from "node:module";
@@ -80,5 +81,59 @@ test("administrative deletion rehearsal: revoke, disable, remove owned records, 
   await deleteApp(client);
   await db.terminate();
   await adminDelete(admin);
+ }
+});
+
+test("reference inventory queries real local Firestore without mutating shared data", {timeout:120000},async()=>{
+ const admin=adminInit({projectId},"reference-review-"+randomUUID());
+ const auth=adminAuth(admin),db=getFirestore(admin);
+ const uid="review-"+randomUUID(),other="other-"+randomUUID(),third="third-"+randomUUID();
+ const tag=randomUUID(),config=db.doc("accountDeletionConfig/current"),request=db.doc("accountDeletionRequests/"+uid);
+ const fixtures=[
+  ["conversations/"+tag+"-1",{members:[uid,other]}],
+  ["conversations/"+tag+"-2",{members:[uid,third]}],
+  ["conversations/"+tag+"-3",{members:[other,third]}],
+  ["klkGroups/"+tag,{members:[uid,other],admin:other}],
+  ["qrContactRequests/"+tag,{from:other,to:uid}],
+  ["statuses/"+tag,{uid:other,text:"Synthetic other owner"}],
+  ["restrictedStatuses/"+tag,{uid:other,audienceUids:[uid]}],
+  ["calls/"+tag,{callerUid:other,calleeUid:uid}],
+  ["groupCalls/"+tag,{hostUid:other,memberUids:[uid,other]}],
+  ["invitations/"+tag,{createdBy:other,redeemedBy:uid}],
+  ["supportTickets/"+uid,{message:"Synthetic ticket"}]
+ ];
+ const args={db,auth,uid,limit:1};
+ try{
+  await auth.createUser({uid});
+  await auth.createUser({uid:other});
+  await config.set({enabled:true,executionEnabled:true});
+  await request.set({uid,status:"processing",stage:"owned-data-removed"});
+  for(const [path,data] of fixtures)await db.doc(path).set(data);
+  await assert.rejects(inventoryDeletionReferences(args),/Account still active/);
+  await auth.updateUser(uid,{disabled:true});
+  const result=await inventoryDeletionReferences(args);
+  const counts=Object.fromEntries(result.results.map(x=>[x.category,x]));
+  assert.deepEqual(counts["conversations.members"],{category:"conversations.members",count:1,truncated:true});
+  for(const category of ["klkGroups.members","qrContactRequests.to","restrictedStatuses.audienceUids","calls.calleeUid","groupCalls.memberUids","invitations.redeemedBy","supportTickets"])assert.equal(counts[category].count,1,category);
+  for(const category of ["klkGroups.admin","statuses.uid","calls.callerUid","groupCalls.hostUid","invitations.createdBy"])assert.equal(counts[category].count,0,category);
+  assert.equal(result.identityDeletionAuthorized,false);
+  assert.equal(result.requiresFurtherReview,true);
+  assert.equal(JSON.stringify(result).includes(uid),false);
+  assert.equal(JSON.stringify(result).includes("Synthetic ticket"),false);
+  const second=await inventoryDeletionReferences({...args,limit:10});
+  assert.equal(second.results[0].count,2);
+  assert.equal(second.results[0].truncated,false);
+  for(const [path,data] of fixtures)assert.deepEqual((await db.doc(path).get()).data(),data,path);
+  assert.equal((await auth.getUser(other)).disabled,false);
+  assert.equal((await auth.getUser(uid)).disabled,true);
+  await config.update({executionEnabled:false});
+  await assert.rejects(inventoryDeletionReferences(args),/Review not authorized/);
+  console.log("KLK_REFERENCE_REVIEW: local queries, ownership isolation, read-only output and truncation verified.");
+ }finally{
+  for(const [path] of fixtures)await db.doc(path).delete().catch(()=>{});
+  await request.delete().catch(()=>{});
+  await config.delete().catch(()=>{});
+  for(const id of [uid,other])await auth.deleteUser(id).catch(()=>{});
+  await db.terminate();await adminDelete(admin);
  }
 });
