@@ -1,30 +1,7 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
 
-// A dry-run inventory classification only. No network, storage SDK or deletion.
-// Unknown or shared paths are never approved for automatic deletion.
-const segment=s=>typeof s==="string"&&/^[A-Za-z0-9_-]{1,128}$/.test(s);
-const file=s=>typeof s==="string"&&/^[A-Za-z0-9_-]+\.[A-Za-z0-9]{1,12}$/.test(s);
-function classify(uid,bucket,path){
- if(!segment(uid)||typeof path!=="string")return "review";
- const p=path.split("/");
- if(bucket==="firebase-profile"){
-  if(p.length!==4||p[0]!=="users"||!segment(p[1])||p[2]!=="profile"||!file(p[3]))return "review";
-  return p[1]===uid?"owned-profile":"other-owner";
- }
- if(bucket!=="Chat-media")return "review";
- if(p.length===3&&["avatars","covers","statuses"].includes(p[0])&&segment(p[1])&&file(p[2])){
-  return p[1]===uid?"owned-personal-review-references":"other-owner";
- }
- if(p.length===4&&p[0]==="dm"&&segment(p[1])&&segment(p[2])&&file(p[3])){
-  return p[2]===uid?"shared-review":"other-owner";
- }
- if(p.length===5&&p[0]==="once"&&segment(p[1])&&segment(p[2])&&segment(p[3])&&file(p[4])){
-  return p[2]===uid?"shared-review":"other-owner";
- }
- if(p.length===2&&segment(p[0])&&file(p[1]))return p[0]===uid?"legacy-review":"other-owner";
- return "review";
-}
+import {classify,planMediaInventory} from "../functions/account-deletion-media-plan.mjs";
 test("classify only exact account-owned storage paths; do not authorize deletion",()=>{
  const u="synthetic-owner";
  const cases=[
@@ -48,4 +25,15 @@ test("classify only exact account-owned storage paths; do not authorize deletion
  ];
  for(const [b,p,want] of cases)assert.equal(classify(u,b,p),want,b+":"+p);
  assert.equal(classify("../other","Chat-media","avatars/other/photo.jpg"),"review");
+});
+
+test("inventory is deduplicated, fail-closed, and review-only",()=>{
+ const entry={bucket:"Chat-media",path:"avatars/owner/photo.jpg"};
+ const result=planMediaInventory("owner",[entry,entry,{bucket:"Chat-media",path:"dm/chat/owner/file.bin"},{bucket:"Chat-media",path:"avatars/other/photo.jpg"}]);
+ assert.equal(result.mode,"review-only");
+ assert.equal(result.items.length,3);
+ assert.equal(result.counts["shared-review"],1);
+ assert.equal(result.counts["other-owner"],1);
+ assert.throws(()=>planMediaInventory("../other",[entry]));
+ assert.throws(()=>planMediaInventory("owner",[null]));
 });
