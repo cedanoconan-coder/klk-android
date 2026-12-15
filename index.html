@@ -4833,10 +4833,9 @@ function klkHistoryWithTimeout(promise,ms){
 }
 // Actualizar el historial sin desconectar los nodos de mensajes que no cambiaron.
 function klkRoomVisible(id){return !document.hidden&&activeConversationId===id&&$("chat")?.classList.contains("room-open");}
-function klkReconcileRoomNodes(pane,desired){
- const keep=new Set(desired);
+function klkReconcileRoomNodes(pane,desired,pendingNodes=[]){
  // Preserve optimistic bubbles until their confirmed replacement is actually inserted.
- for(const entry of klkPendingMedia.values())if(entry.uid===auth?.currentUser?.uid&&entry.conversationId===activeConversationId&&entry.node.parentNode===pane)keep.add(entry.node);
+ const keep=new Set([...desired,...pendingNodes]);
  const decoration=node=>node.classList.contains("klkChatEncryptionNote")||node.classList.contains("klkMessageDateDivider");
  for(const node of [...pane.childNodes])if(!keep.has(node)&&!(node.nodeType===1&&decoration(node)))node.remove();
  let cursor=pane.firstElementChild;
@@ -4995,7 +4994,8 @@ function loadMessages(retryAttempt=0) {
     slots.set(doc.id,slot);desiredNodes.push(slot);
    }
   }
-  klkReconcileRoomNodes(pane,desiredNodes);for(const doc of readReceipts){alertRenderedMessage(doc);acknowledgeRenderedMessage(doc);}klkRestorePendingMedia(conversationId);klkSyncMessageDates();klkKeepLatest();klkScheduleLatest();
+  const pendingNodes=[...klkPendingMedia.values()].filter(entry=>entry.uid===readOwner&&entry.conversationId===conversationId&&entry.node.parentNode===pane).map(entry=>entry.node);
+  klkReconcileRoomNodes(pane,desiredNodes,pendingNodes);for(const doc of readReceipts){alertRenderedMessage(doc);acknowledgeRenderedMessage(doc);}klkRestorePendingMedia(conversationId);klkSyncMessageDates();klkKeepLatest();klkScheduleLatest();
   renderedMessagesConversationId=conversationId;
   window.klkMessageRecords=nextRecords;
   const hasEncryptedDocs=visibleDocs.some(doc=>!reusedIds.has(doc.id)&&doc.data().type==="encrypted");
