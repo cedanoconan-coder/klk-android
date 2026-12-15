@@ -135,7 +135,7 @@ test("history recovery notice is separate from message bubbles and read receipts
  const source=extract("function loadMessages(","// Solicitar solo ubicación");
  assert.match(source,/function showHistoryRecovery\(\)/);
  assert.match(source,/pendingEncryptedCount\)showHistoryRecovery\(\)/);
- assert.match(source,/if\(receiptReady\)\{pane.querySelector\('\.klkHistoryRecovery'\)\?\.remove\(\);alertRenderedMessage/);
+ assert.match(source,/if\(receiptReady\)\{alertRenderedMessage\(doc\);acknowledgeRenderedMessage\(doc\);pane.querySelector\('\.klkHistoryRecovery'\)\?\.remove\(\)/);
 });
 
 test("key relay deadline releases stalled fetch and prevents a late token from sending",async()=>{

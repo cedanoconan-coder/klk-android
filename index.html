@@ -5520,7 +5520,7 @@ const meta=document.createElement("div");meta.className="messageMeta";
     if(preserveSlot&&current()&&slot?.parentNode===pane&&doc.data().attachmentStoragePath&&!klkPendingMedia.has(doc.id)){
      klkShowRoomAttachmentSlot(slot,klkRoomOrderTime(doc.data({serverTimestamps:"estimate"})),()=>{if(slot.isConnected)retryRoomAttachments();});
     }
-    if(!preserveSlot&&current()&&slot?.parentNode===pane){for(const node of renderedMessages.children){if(node.classList.contains("msg"))klkStampMessageDate(node,klkRoomOrderTime(doc.data({serverTimestamps:"estimate"})));}slot.replaceWith(renderedMessages);if(receiptReady){pane.querySelector('.klkHistoryRecovery')?.remove();alertRenderedMessage(doc);acknowledgeRenderedMessage(doc);}klkRestorePendingMedia(conversationId);klkQueueMessageDates();klkScheduleLatest();}
+    if(!preserveSlot&&current()&&slot?.parentNode===pane){for(const node of renderedMessages.children){if(node.classList.contains("msg"))klkStampMessageDate(node,klkRoomOrderTime(doc.data({serverTimestamps:"estimate"})));}slot.replaceWith(renderedMessages);if(receiptReady){alertRenderedMessage(doc);acknowledgeRenderedMessage(doc);pane.querySelector('.klkHistoryRecovery')?.remove();}klkRestorePendingMedia(conversationId);klkQueueMessageDates();klkScheduleLatest();}
    }
   };
   // Keep text responsive; attachments occupy stable slots and complete independently.
