@@ -334,7 +334,7 @@ html[data-density="comfortable"] .chatRow,html[data-density="comfortable"] #peop
 #chat.room-open .msg p{margin:2px 0 4px;white-space:pre-wrap;line-height:1.38;font-size:15px}
 #chat.room-open .msg img{max-width:min(100%,320px);max-height:360px;object-fit:contain}
 #chat.room-open .messageMeta{display:flex;justify-content:flex-end;align-items:center;gap:4px;min-height:14px;margin-top:2px;color:#66736f;font-size:10px;line-height:1}
-#chat.room-open .messageTick{color:#89969b;font-size:13px;font-weight:800;letter-spacing:-3px;margin-right:3px}#chat.room-open .messageTick.read{color:#1684c7}
+#chat.room-open .messageTick{color:#89969b;font-size:13px;font-weight:800;letter-spacing:-3px;margin-right:3px}#chat.room-open .messageTick.read{color:#1684c7}#chat.room-open .messageTick.klkReceiptPending{letter-spacing:0;margin-right:0}
 #chat.room-open .msg a{display:inline-block;margin:5px 0;color:#075e54;overflow-wrap:anywhere}
 \n/* Cabecera de conversación estilo WhatsApp, conservando los servicios reales de klk */\n#chat.room-open .chatTop{background:#075e54;color:#fff;padding:10px 12px;box-shadow:0 2px 5px #0002}\n#chat.room-open .chatHeading{display:flex;align-items:center;gap:8px;min-width:0}\n#chat.room-open .roomIdentity{flex:1;min-width:0}\n#chat.room-open .roomIdentity h2{margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#fff;font-size:16px;font-weight:650}\n#chat.room-open .roomIdentity #who{margin:3px 0 0;color:#d5eee8;font-size:11px}\n#chat.room-open .roomActions{display:flex;align-items:center;gap:2px}\n#chat.room-open .roomActions button,#chat.room-open .chatBack{width:38px;height:38px;min-width:38px;margin:0;padding:0;border-radius:50%;background:transparent;color:#fff;font-size:20px}\n#chat.room-open .settingsToggle{width:auto;margin:0;padding:8px 9px;border-radius:20px;background:#ffffff1c;color:#fff;font-size:13px}\n#chat.room-open #messages{min-height:180px}
 #chat.room-open .msg{position:relative;padding-right:38px}
@@ -4551,6 +4551,23 @@ function formatMessageTime(value) {
  if (Number.isNaN(date.getTime())) return "";
  return new Intl.DateTimeFormat("es-DO",{hour:"2-digit",minute:"2-digit"}).format(date);
 }
+function klkSetMessageReceipt(tick,pending,read=false){
+ if(!tick)return;
+ const state=pending?"pending":read?"read":"sent";
+ // A confirmed local receipt must never regress to pending on a stale snapshot.
+ const rank={pending:0,sent:1,read:2};
+ const previous=tick.dataset.klkReceipt;
+ if(previous&&rank[previous]>rank[state])return;
+ tick.dataset.klkReceipt=state;
+ tick.classList.toggle("read",state==="read");
+ tick.classList.toggle("klkReceiptPending",state==="pending");
+ tick.setAttribute("aria-label",state==="pending"?"Pendiente":state==="read"?"Leído":"Enviado");
+ tick.textContent=state==="pending"?"◷":state==="read"?"✓✓":"✓";
+}
+function klkSyncMessageReceipt(tick,doc,peerUid){
+ const data=doc.data();
+ klkSetMessageReceipt(tick,!!doc.metadata.hasPendingWrites,!!peerUid&&Array.isArray(data.readBy)&&data.readBy.includes(peerUid));
+}
 function klkShowOptimisticText(conversationId,text,sentAt=Date.now()) {
  if(activeConversationId!==conversationId)return null;
  const item=document.createElement("div");item.className="msg mine klkTextBubble";item.dataset.localPendingMessage="true";
@@ -4559,8 +4576,8 @@ function klkShowOptimisticText(conversationId,text,sentAt=Date.now()) {
  const time=document.createElement("time");const now=new Date(sentAt);time.dateTime=now.toISOString();time.textContent=formatMessageTime(now);klkStampMessageDate(item,now);
  const tick=document.createElement("span");tick.className="messageTick";tick.setAttribute("aria-label","Pendiente");
  // Avoid flashing a clock on fast online sends; never show a false sent receipt.
- if(!navigator.onLine)tick.textContent="…";
- else setTimeout(()=>{if(tick.getAttribute("aria-label")==="Pendiente"&&!tick.textContent)tick.textContent="…";},500);
+ if(!navigator.onLine)klkSetMessageReceipt(tick,true);
+ else setTimeout(()=>{if(tick.isConnected&&tick.getAttribute("aria-label")==="Pendiente"&&!tick.textContent)klkSetMessageReceipt(tick,true);},500);
  meta.append(time,tick);item.appendChild(meta);
  const pane=$("messages");pane.appendChild(item);klkSyncMessageDates();klkKeepLatest(true);klkScheduleLatest();
  return item;
@@ -4573,8 +4590,7 @@ function klkDropPendingMedia(id){
 function klkConfirmPendingMedia(id){
  const entry=klkPendingMedia.get(id);
  // Keep every outgoing attachment visible until the confirmed history node replaces it.
- if(entry?.type){entry.tick.textContent="✓";entry.tick.setAttribute("aria-label","Enviado");return;}
- klkDropPendingMedia(id);
+ if(entry)klkSetMessageReceipt(entry.tick,false);
 }
 function klkRestorePendingMedia(conversationId){
  if(activeConversationId!==conversationId)return;
@@ -4855,7 +4871,7 @@ function klkShowPendingMedia(id,conversationId,uid,file,type,duration,isSticker=
  const meta=document.createElement("div");meta.className="messageMeta";
  const now=new Date(sentAt),time=document.createElement("time");time.dateTime=now.toISOString();time.textContent=formatMessageTime(now);
  klkStampMessageDate(node,now);node.dataset.klkPendingId=id;
- const tick=document.createElement("span");tick.className="messageTick";tick.textContent="…";tick.setAttribute("aria-label","Pendiente");
+ const tick=document.createElement("span");tick.className="messageTick";klkSetMessageReceipt(tick,true);
  meta.append(time,tick);node.appendChild(meta);
  const entry={uid,conversationId,url,node,tick,type,file};klkPendingMedia.set(id,entry);
  klkRestorePendingMedia(conversationId);klkKeepLatest(true);klkScheduleLatest();
@@ -5002,7 +5018,7 @@ function loadMessages(retryAttempt=0) {
   }));
  }
  function acknowledgeRenderedMessage(doc){
-  if(!readOwner||auth.currentUser?.uid!==readOwner||activeConversationId!==conversationId||loadEpoch!==klkMessagesLoadEpoch||document.hidden||!$("chat")?.classList.contains("room-open"))return;
+  if(!readOwner||auth.currentUser!==roomOwner||activeConversationId!==conversationId||loadEpoch!==klkMessagesLoadEpoch||document.hidden||!$("chat")?.classList.contains("room-open")||(klkIsPrivateChat(activeConversationPeerUid)&&!klkPrivateUnlocked()))return;
   const data=doc.data();
   if(data.uid===readOwner||data.deletedFor?.includes(readOwner)||data.expiresAt?.toMillis?.()<=Date.now()||data.readBy?.includes(readOwner)||readPending.has(doc.id))return;
   readPending.add(doc.id);
@@ -5036,6 +5052,9 @@ function loadMessages(retryAttempt=0) {
     const record=window.klkMessageRecords&&window.klkMessageRecords.get(doc.id);
     if(record?.conversationId===conversationId)record.data={...record.data,createdAt:data.createdAt,readBy:Array.isArray(data.readBy)?data.readBy:[]};
     const item=messageElements.get(doc.id);
+    const pending=klkPendingMedia.get(doc.id);
+    const peerUid=activeConversationPeerUid||conversationId.split("__").find(uid=>uid!==readOwner);
+    if(pending?.uid===readOwner&&pending.conversationId===conversationId&&data.uid===readOwner&&!data.deletedFor?.includes(readOwner)&&!(data.expiresAt?.toMillis?.()<=Date.now()))klkSyncMessageReceipt(pending.tick,doc,peerUid);
     if(!item)continue;
     if(!item.dataset.klkMediaFailed&&(record?.conversationId===conversationId||item.querySelector(".klkOnceBubble")))acknowledgeRenderedMessage(doc);
     klkStampMessageDate(item,klkRoomOrderTime(data));
@@ -5043,7 +5062,7 @@ function loadMessages(retryAttempt=0) {
     klkUpdateRoomMessageTime(time,klkRoomOrderTime(data));
     if(item.classList.contains("mine")){
      const tick=item.querySelector(".messageTick");
-     if(tick){const peerUid=activeConversationPeerUid||activeConversationId.split("__").find(uid=>uid!==auth.currentUser.uid);const isRead=Array.isArray(data.readBy)&&data.readBy.includes(peerUid);tick.classList.toggle("read",isRead);tick.setAttribute("aria-label",doc.metadata.hasPendingWrites?"Pendiente":isRead?"Leído":"Enviado");tick.textContent=doc.metadata.hasPendingWrites?"…":isRead?"✓✓":"✓";}
+     if(tick)klkSyncMessageReceipt(tick,doc,peerUid);
     }
    }
    klkRestorePendingMedia(conversationId);klkQueueMessageDates();
@@ -5066,7 +5085,7 @@ function loadMessages(retryAttempt=0) {
   window.klkNotificationsReady=true;
   const chronologicalDocs=klkSortRoomDocs(snapshot.docs);
   const renderFingerprint=chronologicalDocs.map(doc=>{const data=doc.data({serverTimestamps:"estimate"});const deleted=Array.isArray(data.deletedFor)&&auth?.currentUser&&data.deletedFor.includes(auth.currentUser.uid);const expired=!!(data.expiresAt?.toMillis?.()<=Date.now());return doc.id+":"+(deleted?"deleted":"visible")+":"+(expired?"expired":"live")+":"+(data.viewOnceOpenedAt?"opened":"")+":"+(data.type==="encrypted"?(klkConfirmedRoomTimestamp(doc)===null?"pending-time":"confirmed-time"):"")}).join("\n");
-  if(!localRetry&&inFlightFingerprint===renderFingerprint){if(!snapshot.metadata.fromCache)lastRoomSnapshot=snapshot;return;}
+  if(!localRetry&&inFlightFingerprint===renderFingerprint){if(!snapshot.metadata.fromCache)lastRoomSnapshot=snapshot;syncRoomMetadata(snapshot);return;}
   if(!localRetry&&inFlightFingerprint===null&&lastRenderedFingerprint===renderFingerprint){syncRoomMetadata(snapshot);return;}
   if(roomRetryTimer){clearTimeout(roomRetryTimer);roomRetryTimer=null;}
   inFlightFingerprint=renderFingerprint;
@@ -5098,7 +5117,7 @@ function loadMessages(retryAttempt=0) {
     const data={...prior.data,createdAt:raw.createdAt,readBy:raw.readBy,expiresAt:raw.expiresAt,deletedFor:raw.deletedFor};nextRecords.set(doc.id,{ref:doc.ref,data,conversationId,rawFingerprint});
     if(data.localMediaUrl)activeEncryptedMediaUrls.add(data.localMediaUrl);
     klkUpdateRoomMessageTime(old.querySelector("time"),klkRoomOrderTime(doc.data({serverTimestamps:"estimate"})));
-    const tick=old.querySelector(".messageTick");if(tick){const read=Array.isArray(raw.readBy)&&raw.readBy.includes(activeConversationPeerUid);tick.classList.toggle("read",read);tick.textContent=doc.metadata.hasPendingWrites?"…":read?"✓✓":"✓";tick.setAttribute("aria-label",doc.metadata.hasPendingWrites?"Pendiente":read?"Leído":"Enviado");}
+    const tick=old.querySelector(".messageTick");if(tick)klkSyncMessageReceipt(tick,doc,activeConversationPeerUid||conversationId.split("__").find(uid=>uid!==readOwner));
     if(raw.uid!==auth.currentUser.uid&&(!Array.isArray(raw.readBy)||!raw.readBy.includes(auth.currentUser.uid)))readReceipts.push(doc);
    }else{
     // Allocate an invisible anchor only when new content actually needs rendering.
@@ -5402,7 +5421,7 @@ function loadMessages(retryAttempt=0) {
    if(!current())return;
 const meta=document.createElement("div");meta.className="messageMeta";
    const time=document.createElement("time");klkUpdateRoomMessageTime(time,klkRoomOrderTime(rawMessageData));meta.appendChild(time);
-   if(item.classList.contains("mine")){const tick=document.createElement("span");const peerUid=activeConversationPeerUid||activeConversationId.split("__").find(uid=>uid!==auth.currentUser.uid);const isRead=Array.isArray(data.readBy)&&data.readBy.includes(peerUid);tick.className="messageTick"+(isRead?" read":"");tick.setAttribute("aria-label",doc.metadata.hasPendingWrites?"Pendiente":isRead?"Leído":"Enviado");tick.textContent=doc.metadata.hasPendingWrites?"…":isRead?"✓✓":"✓";meta.appendChild(tick);}
+   if(item.classList.contains("mine")){const tick=document.createElement("span");tick.className="messageTick";const peerUid=activeConversationPeerUid||conversationId.split("__").find(uid=>uid!==readOwner);const latestDoc=lastRoomSnapshot?.docs.find(d=>d.id===doc.id)||doc;klkSyncMessageReceipt(tick,latestDoc,peerUid);meta.appendChild(tick);}
    item.appendChild(meta);
    renderedMessages.appendChild(item);
    receiptReady=!item.dataset.klkMediaFailed;
@@ -6545,7 +6564,7 @@ async function uploadMedia(file, type, durationSeconds = null, options = {}) {
    serverTimestamp:()=>firebase.firestore.FieldValue.serverTimestamp(),timestampFromMillis:ms=>firebase.firestore.Timestamp.fromMillis(ms)});
   if(!created){throw Error("El identificador de este archivo ya existe. No se sobrescribió el mensaje.");}
   if(!sameSession())return messageRef.id;
-  if(pending){pending.tick.textContent="✓";pending.tick.setAttribute("aria-label","Enviado");}
+  if(pending)klkSetMessageReceipt(pending.tick,false);
   if(type==="audio"&&!options.voiceDraft)void playVoiceFeedbackSound("sent");
   void sendKlkPushForMessage(conversationId,messageRef.id);
   if(sameChat())$("chatStatus").textContent="";
