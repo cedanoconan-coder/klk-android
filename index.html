@@ -6171,7 +6171,7 @@ let activeStickerMode="sticker",activeStickerCategory="recent",activeStickerPack
  const favoriteGrid=document.createElement("div");
  favoriteGrid.className="stickersGrid klkFavoriteGrid";favoriteGrid.hidden=true;
  favoriteGrid.setAttribute("aria-label","Stickers favoritos");stickerItemsGrid.after(favoriteGrid);
- let favoriteItems=[],favoriteOwner="",favoriteEpoch=0,favoriteDbPromise=null,favoriteUrls=[],favoriteSaving=false;
+ let favoriteItems=[],favoriteOwner="",favoriteEpoch=0,favoriteDbPromise=null,favoriteUrls=[],favoriteSaving=false,favoriteLoadState="idle";
  const favoriteMime=/^(?:image\/(png|jpeg|webp|gif)|application\/vnd\.klk\.sound-sticker)$/i;
  const favoriteStyle=document.createElement("style");
  favoriteStyle.textContent="#stickersPanel .klkFavoriteGrid[hidden]{display:none!important}#stickersPanel .klkFavoriteCard{position:relative;min-width:0;padding:0 0 26px}#stickersPanel .klkFavoriteRemove{position:absolute;bottom:0;right:2px;width:32px;height:28px;margin:0;padding:0;color:#743bb0;background:#f1e4fc;border-radius:10px;font-size:19px;line-height:1}#stickersPanel .klkFavoriteCard img{width:100%;height:auto;aspect-ratio:1;object-fit:contain}#stickersPanel [data-sticker-category=favorites].active{background:#f1e4fc;color:#743bb0}.klkMessageSelectionBar:has([data-action=favorite]:not([hidden])){flex-wrap:wrap}.klkMessageSelectionBar [data-action=favorite]{background:#eee0fc;color:#62299a}.klkMessageSelectionBar [data-action=favorite][hidden]{display:none!important}";
@@ -6214,10 +6214,11 @@ let activeStickerMode="sticker",activeStickerCategory="recent",activeStickerPack
  }
  async function loadFavoriteItems(){
   const uid=auth?.currentUser?.uid||"",epoch=++favoriteEpoch;
-  if(favoriteOwner!==uid){favoriteOwner=uid;favoriteItems=[];renderFavoriteGrid("");}
+  if(favoriteOwner!==uid){favoriteOwner=uid;favoriteItems=[];favoriteLoadState="idle";renderFavoriteGrid("");}
   if(!uid)return;
-  try{const entries=await readFavoriteItems(uid);if(epoch!==favoriteEpoch||!favoriteSession(uid))return;favoriteItems=entries.filter(x=>!x.soundPack);if(activeStickerCategory==="favorites")updateStickerPicker();}
-  catch(error){if(epoch===favoriteEpoch&&activeStickerCategory==="favorites")$("chatStatus").textContent="No se pudieron abrir los favoritos.";}
+  favoriteLoadState="loading";if(activeStickerCategory==="favorites")updateStickerPicker();
+  try{const entries=await readFavoriteItems(uid);if(epoch!==favoriteEpoch||!favoriteSession(uid))return;favoriteItems=entries.filter(x=>!x.soundPack);favoriteLoadState="ready";if(activeStickerCategory==="favorites")updateStickerPicker();}
+  catch(error){if(epoch===favoriteEpoch&&favoriteSession(uid)){favoriteLoadState="error";if(activeStickerCategory==="favorites")updateStickerPicker();}}
  }
  window.klkStickerScope=()=>({uid:auth?.currentUser?.uid||"",chat:activeConversationId||""});
  window.klkSoundPackList=async name=>{const uid=auth?.currentUser?.uid;if(!uid)return [];const items=await readFavoriteItems(uid);return favoriteSession(uid)?items.filter(x=>x.soundPack===name):[];};
@@ -6270,12 +6271,15 @@ let activeStickerMode="sticker",activeStickerCategory="recent",activeStickerPack
   let count=0;
   for(const entry of favoriteItems){
    const original=entry.value&&catalog.find(b=>b.dataset.sticker===entry.value);
-   if(!original&&!entry.blob)continue;
-   const label=original?(original.title||original.getAttribute("aria-label")||entry.value):"Sticker guardado";
+   if(!original&&!entry.blob&&!entry.value)continue;
+   const label=original?(original.title||original.getAttribute("aria-label")||entry.value):entry.value||"Sticker guardado";
    if(query&&!((label+" "+(entry.value||"")).toLocaleLowerCase().includes(query)))continue;
    const card=document.createElement("div");card.className="klkFavoriteCard";
    let button;
    if(original){button=original.cloneNode(true);button.hidden=false;button.disabled=false;}
+   else if(!entry.blob){
+    button=document.createElement("button");button.type="button";button.className="stickerChoice";button.disabled=true;button.textContent="Sticker guardado";button.title="Este diseño no está disponible en el catálogo actual.";button.setAttribute("aria-label",label+" · temporalmente no disponible");
+   }
    else{
     button=document.createElement("button");button.type="button";button.className="stickerChoice";button.setAttribute("aria-label",label);
     if(entry.blob.type==="application/vnd.klk.sound-sticker"&&window.klkSoundStickers){button.append(window.klkSoundStickers.render(entry.blob,true));}else{const img=document.createElement("img"),url=URL.createObjectURL(entry.blob);favoriteUrls.push(url);img.src=url;img.alt=label;button.append(img);}
@@ -6317,7 +6321,7 @@ function updateStickerPicker(){
  let empty=stickersPanel.querySelector(".stickerNoResults");
  if(!empty){empty=document.createElement("p");empty.className="stickerNoResults";empty.textContent="No hay stickers en esta categoría.";favoriteGrid.after(empty);}
  empty.hidden=(activeStickerMode!=="sticker"&&activeStickerMode!=="gif")||shown>0;
- if(activeStickerCategory==="favorites"&&!query)empty.textContent="Todavía no tienes stickers favoritos.";
+ if(activeStickerCategory==="favorites"&&!query)empty.textContent=favoriteLoadState==="error"?"No se pudieron cargar los favoritos. Vuelve a tocar la estrella para reintentar.":favoriteLoadState==="ready"?"Todavía no tienes stickers favoritos.":"Cargando favoritos…";
  else empty.textContent="No se encontraron stickers.";
 }
 stickerModeTabs.forEach(tab=>tab.addEventListener("click",()=>{activeStickerMode=tab.dataset.stickerMode;updateStickerPicker();}));
@@ -6325,7 +6329,7 @@ stickerCategoryButtons.forEach(button=>button.addEventListener("click",()=>{acti
 stickerPackButtons.forEach(button=>button.addEventListener("click",()=>{activeStickerPack=button.dataset.klkPack;activeStickerCategory="recent";updateStickerPicker();}));
 stickerSearch?.addEventListener("input",updateStickerPicker);
 updateStickerPicker();
-auth?.onAuthStateChanged(()=>{favoriteItems=[];favoriteOwner="";renderFavoriteGrid("");void loadFavoriteItems();});
+auth?.onAuthStateChanged(()=>{void loadFavoriteItems();});
 new MutationObserver(()=>{if(activeStickerCategory==="favorites")updateStickerPicker();}).observe(stickerItemsGrid,{childList:true});
 
 function closeStickersPanel(){if(!stickersPanel||!stickersToggle)return;stickersPanel.classList.remove("open");stickersPanel.setAttribute("aria-hidden","true");stickersToggle.setAttribute("aria-expanded","false");}
