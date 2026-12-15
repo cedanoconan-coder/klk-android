@@ -116,3 +116,25 @@ test("a pending voice preview follows its confirmed server anchor until replacem
  klkReconcileRoomNodes(pane,[old,confirmed,newer]);
  assert.deepEqual(list.map(x=>x.name),["old","confirmed","new"]);
 });
+
+
+test("bidirectional history converges with reversed arrival, delayed media and equal timestamps",()=>{
+ const sort=vm.runInNewContext(source+";klkSortRoomDocs");
+ const doc=(id,client,server)=>({id,data:()=>({clientSentAtMs:client,createdAt:{toMillis:()=>server}})});
+ const a=doc("a",1000,1000),b=doc("b",2000,9000),c=doc("c",3000,3000),d=doc("d",3000,3000);
+ const ids=items=>Array.from(sort(items),x=>x.id);
+ assert.deepEqual(ids([d,c,a,b]),["a","b","c","d"]);
+ assert.deepEqual(ids([b,a,d,c]),["a","b","c","d"]);
+ assert.deepEqual(ids([doc("future",9999999,5000),doc("legacy",undefined,4000)]),["legacy","future"]);
+});
+test("equal timestamp pending messages use the same ID tie break",()=>{
+ const {list,pane,node}=fixture(["b","a"]);const [b,a]=list;
+ b.dataset={messageId:"b",klkDateStamp:"100"};a.dataset={klkPendingId:"a",klkDateStamp:"100"};
+ klkReconcileRoomNodes(pane,[b],[a]);assert.deepEqual(list.map(x=>x.name),["a","b"]);
+});
+test("pending restoration keeps the persisted timestamp for text and media",()=>{
+ assert.match(html,/sentAt=m\.sentAtMs\|\|draft\.at/);
+ assert.match(html,/klkShowOptimisticText\(cid,m\.payload\.text,sentAt\)/);
+ assert.match(html,/klkShowPendingMedia\(row\.mid,cid,uid,file,m\.type,m\.duration,m\.sticker,m\.caption,sentAt\)/);
+ assert.match(html,/clientSentAtMs:meta\.sentAtMs\|\|at/);
+});
