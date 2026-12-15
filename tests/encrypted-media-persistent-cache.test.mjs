@@ -7,7 +7,7 @@ const code=html.slice(html.indexOf("const klkCipherCache=new Map()"),html.indexO
 function fixture(){
  const stores=new Map(),auth={currentUser:{uid:"a"}};let downloads=0;
  const caches={async open(name){if(!stores.has(name))stores.set(name,new Map());const m=stores.get(name);return {async match(k){return m.get(k)?.clone()},async put(k,v){m.set(k,v.clone())},async delete(k){return m.delete(k)},async keys(){return [...m.keys()]}}},async keys(){return [...stores.keys()]},async delete(k){return stores.delete(k)}};
- const ctx={auth,caches,URL,Response,Blob,AbortSignal,location:{href:"https://example.org/klk/"},klkIsPrivateChat:uid=>uid==="private",klkHistoryWithTimeout:p=>p,klkRecordDataUsage:()=>{},fetch:async()=>{downloads++;return {ok:true,blob:async()=>new Blob([new Uint8Array(20)])}}};
+ const ctx={auth,caches,URL,Response,Blob,AbortSignal,AbortController,setTimeout,clearTimeout,location:{href:"https://example.org/klk/"},klkIsPrivateChat:uid=>uid==="private",klkHistoryWithTimeout:p=>p,klkRecordDataUsage:()=>{},fetch:async()=>{downloads++;return {ok:true,blob:async()=>new Blob([new Uint8Array(20)])}}};
  const open=()=>vm.runInNewContext(code+";({get:klkGetCipherBlob,write:klkWriteCipherDisk,clear:klkClearCipherCache,queue:klkCipherDiskJob,allowed:klkCipherPersistentAllowed})",{...ctx});
  return {open,auth,downloads:()=>downloads};
 }
