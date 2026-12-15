@@ -758,6 +758,10 @@ test("E2EE obligatorio: bloquea nuevas escrituras en claro sin perder historial 
   await assertFails(setDoc(doc(db,base+"location"),{type:"location",uid:"member-1",latitude:18,longitude:-70,createdAt:serverTimestamp()}));
   await assertFails(setDoc(doc(db,base+"attachment"),{type:"image",uid:"member-1",storagePath:"dm/"+cid+"/legacy/photo.png",conversationId:cid,mimeType:"image/png",size:100,createdAt:serverTimestamp()}));
   await assertSucceeds(setDoc(doc(db,base+"encrypted"),encrypted()));
+  await assertSucceeds(setDoc(doc(db,base+"chronological"),{...encrypted(),clientSentAtMs:Date.now()-60000}));
+  await assertFails(setDoc(doc(db,base+"bad-chronology"),{...encrypted(),clientSentAtMs:"yesterday"}));
+  await assertFails(setDoc(doc(db,base+"negative-chronology"),{...encrypted(),clientSentAtMs:-1}));
+  await assertFails(setDoc(doc(db,base+"chronological"),{clientSentAtMs:1},{merge:true}));
   await assertSucceeds(getDoc(doc(other,base+"legacy")));
   await assertSucceeds(getDoc(doc(other,base+"encrypted")));
   await assertFails(getDoc(doc(outsider,base+"encrypted")));

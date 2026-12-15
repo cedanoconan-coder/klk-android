@@ -687,8 +687,10 @@ service cloud.firestore {
         allow create: if (
             isConversationMember(conversationId)
             && validMessageExpiry(conversationId)
-            && request.resource.data.keys().hasOnly(['type','uid','createdAt','encryptionVersion','encryptedContent','deviceId','expiresAt','attachmentStoragePath'])
+            && request.resource.data.keys().hasOnly(['type','uid','createdAt','encryptionVersion','encryptedContent','deviceId','expiresAt','attachmentStoragePath','clientSentAtMs'])
             && request.resource.data.keys().hasAll(['type','uid','createdAt','encryptionVersion','encryptedContent','deviceId'])
+            && (!request.resource.data.keys().hasAny(['clientSentAtMs'])
+              || (request.resource.data.clientSentAtMs is int && request.resource.data.clientSentAtMs > 0 && request.resource.data.clientSentAtMs <= 253402300799999))
             && (!request.resource.data.keys().hasAny(['attachmentStoragePath'])
               || (request.resource.data.attachmentStoragePath is string
                 && (request.resource.data.attachmentStoragePath.matches('dm/' + conversationId + '/[^/]+/[^/]+')
