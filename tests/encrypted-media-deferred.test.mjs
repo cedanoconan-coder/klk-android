@@ -40,16 +40,23 @@ test("confirmation preserves every sender preview until a rendered replacement e
  assert.match(html,/onConfirmed:r=>klkConfirmPendingMedia\(r\.messageId\)/);
 });
 
-test("normal attachments retain a visible slot when encryption is unavailable",()=>{
- const a=html.indexOf("function klkShowRoomAttachmentSlot("),b=html.indexOf("function klkUpdateRoomMessageTime(",a);
+test("media placeholders identify verified metadata and expose retry only on failure",()=>{
+ const a=html.indexOf("function klkRoomAttachmentLabel("),b=html.indexOf("function klkUpdateRoomMessageTime(",a);
  assert.ok(a>=0&&b>a);
- const make=()=>({hidden:true,children:[],style:{removeProperty(k){this.removed=k}},setAttribute(k,v){this[k]=v},removeAttribute(k){delete this[k]},append(...children){this.children.push(...children)}});
+ const make=()=>({hidden:true,children:[],style:{removeProperty(k){this.removed=k}},setAttribute(k,v){this[k]=v},removeAttribute(k){delete this[k]},append(...children){this.children.push(...children)},replaceChildren(...children){this.children=children}});
  const slot=make();slot["aria-hidden"]="true";let retried=0;
- const show=new Function("document","klkUpdateRoomMessageTime",html.slice(a,b)+";return klkShowRoomAttachmentSlot;")({createElement:make},(time,value)=>time.value=value);
+ const {show,label}=new Function("document","klkUpdateRoomMessageTime",html.slice(a,b)+";return {show:klkShowRoomAttachmentSlot,label:klkRoomAttachmentLabel};")({createElement:make},(time,value)=>time.value=value);
+ for(const [mime,voice,expected] of [["image/jpeg",false,"Foto"],["audio/ogg",true,"Nota de voz"],["audio/mpeg",false,"Audio"],["video/mp4",false,"Video"],["application/pdf",false,"Documento"]]){
+  assert.equal(label(mime,voice),expected);
+  show(slot,123,null,label(mime,voice));assert.equal(slot.children.length,2);assert.equal(slot.children[0].textContent,expected);assert.equal(slot.children[0].disabled,true);
+ }
  show(slot,123,()=>retried++);
  assert.equal(slot.hidden,false);assert.equal(slot.style.removed,"display");assert.equal(slot["aria-hidden"],undefined);
- assert.equal(slot.children[0].textContent,"Archivo adjunto");slot.children[0].onclick();assert.equal(retried,1);
+ assert.equal(slot.children[0].textContent,"Reintentar recepción");slot.children[0].onclick();assert.equal(retried,1);
  assert.equal(slot.children[1].children[0].value,123);
+ const initial=html.slice(html.indexOf("const slots=new Map(),desiredNodes"),html.indexOf("const pendingNodes=",html.indexOf("const slots=new Map(),desiredNodes")));
+ assert.doesNotMatch(initial,/klkShowRoomAttachmentSlot/);
+ assert.match(html,/klkRoomAttachmentLabel\(deferredMime,isVoiceNote\)/);
  assert.ok(html.includes("preserveSlot=!!rawMessageData.attachmentStoragePath"));
  assert.ok(html.includes("receiptReady=!item.dataset.klkMediaFailed"));
  assert.ok(html.includes("if(localMediaUrl)img.src=localMediaUrl"));
