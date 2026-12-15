@@ -107,7 +107,10 @@ test("history uses the same confirmed integer timestamp for room and attachment 
  assert.doesNotMatch(render,/originServerTs:data\.createdAt/);
 });
 test("cached history retries synchronize keys when online, but remain local offline",()=>{
- assert.match(html,/const localHistory=!navigator\.onLine\|\|\(snapshot\.metadata\.fromCache&&!localRetry\)/);
+ assert.match(html,/let localHistory=!navigator\.onLine\|\|\(snapshot\.metadata\.fromCache&&!localRetry\)/);
+ assert.match(html,/klkPrepareDmE2EE\(conversationId,\{allowInboxFailure:true,localHistory\}\)/);
+ assert.match(html,/localHistory=prepared\.historyLocalOnly/);
+ assert.match(html,/if\(localHistory\|\|stage!=="descifrar con la clave de sala"/);
 });
 test("encrypted download supports older WebViews and refreshes rejected signed URLs",()=>{
  const a=html.indexOf("async function klkGetCipherBlob("),b=html.indexOf("function klkForgetCipherBlob(",a);
