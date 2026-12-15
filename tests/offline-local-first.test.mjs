@@ -92,3 +92,22 @@ test("a cached profile requires a current server grant for the exact viewer and 
  grant("owner","peer",null,true);
  assert.equal(grant("owner","peer",profile),false);
 });
+
+test("online history falls back to existing local keys without relaxing send requirements",async()=>{
+ const user={uid:"owner"},calls=[],engine={async processToDeviceInbox(){calls.push("direct-inbox")}};
+ let members=["owner","peer"],failPublish=true,changeSession=false;
+ const ctx={auth:{currentUser:user},db:{collection(){return {doc(){return {async get(){calls.push("membership");return {exists:true,data:()=>({members})}}}}}}},window:{async klkEnsureE2EEEngine({localHistory}){calls.push(localHistory?"local-engine":"online-engine");if(!localHistory&&changeSession)ctx.auth.currentUser={uid:"other"};if(!localHistory&&failPublish)throw Error("relay unavailable");return engine}},klkSyncHistoryInbox:async()=>{calls.push("inbox")},klkHistoryWithTimeout:p=>p,console:{warn(){}}};
+ const prepare=vm.runInNewContext(extract("async function klkPrepareDmE2EE(","async function klkEncryptDmMessage(")+";klkPrepareDmE2EE",ctx);
+ const fallback=await prepare("room",{allowInboxFailure:true});
+ assert.equal(fallback.engine,engine);
+ assert.equal(fallback.historyLocalOnly,true);
+ assert.deepEqual(calls,["membership","local-engine","online-engine"]);
+ await assert.rejects(prepare("room"),/relay unavailable/);
+ failPublish=false;
+ assert.equal((await prepare("room",{allowInboxFailure:true})).historyLocalOnly,false);
+ assert.equal(calls.at(-1),"inbox");
+ members=["other","peer"];
+ await assert.rejects(prepare("room",{allowInboxFailure:true}),/participantes/);
+ members=["owner","peer"];changeSession=true;
+ await assert.rejects(prepare("room",{allowInboxFailure:true}),/sesión cambió/);
+});
