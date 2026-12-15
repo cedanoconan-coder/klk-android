@@ -54,3 +54,28 @@ test("normal attachments retain a visible slot when encryption is unavailable",(
  assert.ok(html.includes("receiptReady=!item.dataset.klkMediaFailed"));
  assert.ok(html.includes("if(localMediaUrl)img.src=localMediaUrl"));
 });
+
+test("attachment retries resume on reconnect without canceling an active render",()=>{
+ const a=html.indexOf(" function retryRoomAttachments(){"),b=html.indexOf(" klkResumeRoomAttachments=",a);
+ assert.ok(a>=0&&b>a);
+ const run=new Function("state",`let loadEpoch=1,klkMessagesLoadEpoch=1,readOwner="me",auth={currentUser:{uid:"me"}},conversationId="room",lastRoomSnapshot={},navigator={online:true},localRetryCount=5,inFlightFingerprint=state.inFlight,attachmentRetryRequested=false;
+ navigator.onLine=state.online;
+ const klkRoomVisible=()=>state.visible,klkIsPrivateChat=()=>state.private,klkPrivateUnlocked=()=>state.unlocked;
+ let activeConversationPeerUid="peer",calls=0;
+ const renderRoomSnapshot=()=>calls++;
+ ${html.slice(a,b)}
+ retryRoomAttachments();return {calls,requested:attachmentRetryRequested,budget:localRetryCount};`);
+ const state={inFlight:null,online:true,visible:true,private:false,unlocked:false};
+ assert.deepEqual(run(state),{calls:1,requested:false,budget:0});
+ assert.deepEqual(run({...state,inFlight:"active"}),{calls:0,requested:true,budget:0});
+ for(const blocked of [{online:false},{visible:false},{private:true}])assert.deepEqual(run({...state,...blocked}),{calls:0,requested:false,budget:5});
+ assert.match(html,/roomHasPending=!!pendingEncryptedCount/);
+ assert.match(html,/if\(pendingEncryptedCount&&\(requested\|\|localRetryCount<5\)\)/);
+ assert.match(html,/window.addEventListener\("online",\(\)=>klkResumeRoomAttachments\?\.\(\)\)/);
+});
+test("received encrypted attachment operations have finite waits and failed rendering stays retryable",()=>{
+ assert.match(html,/klkHistoryWithTimeout\(engine.decryptRoomContent\(/);
+ assert.match(html,/klkHistoryWithTimeout\(engine.decryptAttachment\(/);
+ assert.match(html,/pendingEncryptedCount\+\+;\s*if\(doc.data\(\).attachmentStoragePath\)\{preserveSlot=true;\}/);
+ assert.match(html,/klkExplicitMediaRequests.add\(requestKey\);retryRoomAttachments\(\)/);
+});
