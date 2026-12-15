@@ -4277,9 +4277,14 @@ async function klkGetCipherBlob(path,conversationId,signedUrl,{persistent=false,
  const previousTask=klkCipherPending.get(key);
  if(previousTask?.valid()){const blob=await previousTask.promise;if(!valid())throw Error("La sesión cambió.");klkRecordDataUsage("cipherHits",1);return {blob,downloaded:false};}
  const task=(async()=>{
-  const response=await fetch(signedUrl,{credentials:"omit",signal:AbortSignal.timeout(15000)});
-  if(!response.ok)throw Error("No se pudo descargar el archivo cifrado.");
-  const blob=await klkHistoryWithTimeout(response.blob(),15000);
+  // Older Android WebViews may lack AbortSignal.timeout; bound the complete transfer.
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),15000);
+  let blob;
+  try{
+   const response=await fetch(signedUrl,{credentials:"omit",signal:controller.signal});
+   if(!response.ok)throw Object.assign(Error("No se pudo descargar el archivo cifrado."),{status:response.status});
+   blob=await klkHistoryWithTimeout(response.blob(),15000);
+  }finally{clearTimeout(timer);}
   if(!valid())throw Error("La sesión cambió.");
   klkRecordDataUsage("cipherDownloads",blob.size);
   if(blob.size&&blob.size<=KLK_CIPHER_CACHE_LIMIT){
@@ -4909,6 +4914,13 @@ function klkMessageContentFingerprint(data){
  const {readBy,createdAt,...content}=data;
  return JSON.stringify(content);
 }
+// Megolm replay checks require the same event ID and timestamp on every decrypt.
+// Never pass a local estimate or Date.now() for a not-yet-confirmed event.
+function klkConfirmedRoomTimestamp(doc){
+ const value=doc.data().createdAt;
+ const ms=typeof value?.toMillis==="function"?value.toMillis():NaN;
+ return Number.isSafeInteger(ms)&&ms>=0?ms:null;
+}
 function klkPrioritizeRoomText(docs){
  const text=[],media=[];
  for(const doc of docs){
@@ -5030,7 +5042,7 @@ function loadMessages(retryAttempt=0) {
   }
   window.klkNotificationsReady=true;
   const chronologicalDocs=klkSortRoomDocs(snapshot.docs);
-  const renderFingerprint=chronologicalDocs.map(doc=>{const data=doc.data({serverTimestamps:"estimate"});const deleted=Array.isArray(data.deletedFor)&&auth?.currentUser&&data.deletedFor.includes(auth.currentUser.uid);const expired=!!(data.expiresAt?.toMillis?.()<=Date.now());return doc.id+":"+(deleted?"deleted":"visible")+":"+(expired?"expired":"live")+":"+(data.viewOnceOpenedAt?"opened":"")}).join("\n");
+  const renderFingerprint=chronologicalDocs.map(doc=>{const data=doc.data({serverTimestamps:"estimate"});const deleted=Array.isArray(data.deletedFor)&&auth?.currentUser&&data.deletedFor.includes(auth.currentUser.uid);const expired=!!(data.expiresAt?.toMillis?.()<=Date.now());return doc.id+":"+(deleted?"deleted":"visible")+":"+(expired?"expired":"live")+":"+(data.viewOnceOpenedAt?"opened":"")+":"+(data.type==="encrypted"?(klkConfirmedRoomTimestamp(doc)===null?"pending-time":"confirmed-time"):"")}).join("\n");
   if(!localRetry&&inFlightFingerprint===renderFingerprint){if(!snapshot.metadata.fromCache)lastRoomSnapshot=snapshot;return;}
   if(!localRetry&&inFlightFingerprint===null&&lastRenderedFingerprint===renderFingerprint){syncRoomMetadata(snapshot);return;}
   if(roomRetryTimer){clearTimeout(roomRetryTimer);roomRetryTimer=null;}
@@ -5081,7 +5093,8 @@ function loadMessages(retryAttempt=0) {
   window.klkMessageRecords=nextRecords;
   const hasEncryptedDocs=visibleDocs.some(doc=>!reusedIds.has(doc.id)&&doc.data().type==="encrypted");
   let encryptedDeviceSetCurrent=false;
-  const localHistory=snapshot.metadata.fromCache||!navigator.onLine;
+  // Render local history first; an online retry must actually synchronize missing keys.
+  const localHistory=!navigator.onLine||(snapshot.metadata.fromCache&&!localRetry);
   if(hasEncryptedDocs){
    try{await klkHistoryWithTimeout(klkPrepareDmE2EE(conversationId,{allowInboxFailure:true,localHistory}),30000);encryptedDeviceSetCurrent=true;}
    catch(error){console.warn("No se pudo preparar automáticamente el chat cifrado:",error);}
@@ -5126,10 +5139,12 @@ function loadMessages(retryAttempt=0) {
     try{
      const scope={scopeType:"dm",scopeId:conversationId};
      const rawEncryptedContent=data.encryptedContent?.content;
+     const originServerTs=klkConfirmedRoomTimestamp(doc);
+     if(originServerTs===null){pendingEncryptedCount++;preserveSlot=!!rawMessageData.attachmentStoragePath;continue;}
      let decoded,lastDecryptError;
      for(let attempt=0;attempt<4;attempt++){
       try{
-       decoded=await klkHistoryWithTimeout(engine.decryptRoomContent({scope,senderUid:data.uid,encryptedContent:rawEncryptedContent,eventId:doc.id,originServerTs:data.createdAt&&typeof data.createdAt.toMillis==="function"?data.createdAt.toMillis():Date.now()}),20000);
+       decoded=await klkHistoryWithTimeout(engine.decryptRoomContent({scope,senderUid:data.uid,encryptedContent:rawEncryptedContent,eventId:doc.id,originServerTs}),20000);
        lastDecryptError=null;
        break;
       }catch(error){
@@ -5157,7 +5172,7 @@ function loadMessages(retryAttempt=0) {
       if(!attachmentMeta||attachmentMeta.version!==1||attachmentMeta.algorithm!=="AES-256-GCM"||!Number.isSafeInteger(attachmentMeta.size)||attachmentMeta.size<1||attachmentMeta.size>20*1024*1024)throw Error("Metadatos cifrados no válidos.");
       const deferredMime=typeof attachmentMeta.mimeType==="string"?attachmentMeta.mimeType.slice(0,128):"application/octet-stream",deferredName=typeof attachmentMeta.name==="string"?attachmentMeta.name.slice(0,255):"archivo";
       const requestKey=JSON.stringify([auth.currentUser.uid,conversationId,doc.id]);
-      const isVoiceNote=deferredMime.startsWith("audio/")&&/^nota-de-voz\./i.test(deferredName);
+      const isVoiceNote=deferredMime.startsWith("audio/")&&(/^nota-de-voz\./i.test(deferredName)||Number.isFinite(attachmentMeta.duration)&&attachmentMeta.duration>=0);
       const localVoice=klkPendingMedia.get(doc.id);
       const ownVoice=isVoiceNote&&data.uid===auth.currentUser?.uid&&localVoice?.uid===data.uid&&localVoice.conversationId===conversationId&&localVoice.type==="audio"&&localVoice.file?.size===attachmentMeta.size&&localVoice.file.type===deferredMime;
       if(ownVoice){
@@ -5171,10 +5186,19 @@ function loadMessages(retryAttempt=0) {
       const persistent=klkCipherPersistentAllowed(data,activeConversationPeerUid),offline=!navigator.onLine,mediaOwner=auth.currentUser;
       const signedUrl=offline&&persistent?"":await klkHistoryWithTimeout(getMediaUrl(path,conversationId),15000);
       if(!current())return;
-      const transfer=await klkGetCipherBlob(path,conversationId,signedUrl,{persistent,offlineAuthorized:offline&&persistent,isCurrent:current});
+      let transfer;
+      const transferOptions={persistent,offlineAuthorized:offline&&persistent,isCurrent:current};
+      try{transfer=await klkGetCipherBlob(path,conversationId,signedUrl,transferOptions);}
+      catch(error){
+       // Refresh only a rejected storage URL, through the same membership-checked endpoint.
+       if(!current()||offline||![401,403].includes(error?.status))throw error;
+       const refreshed=await klkHistoryWithTimeout(getMediaUrl(path,conversationId,null,true),15000);
+       if(!current())return;
+       transfer=await klkGetCipherBlob(path,conversationId,refreshed,transferOptions);
+      }
       const ciphertext=transfer.blob;
       let decrypted;
-      try{decrypted=await klkHistoryWithTimeout(engine.decryptAttachment({scope,senderUid:data.uid,encryptedContent:rawEncryptedContent,ciphertext,eventId:doc.id,originServerTs:data.createdAt&&typeof data.createdAt.toMillis==="function"?data.createdAt.toMillis():Date.now()}),20000);}
+      try{decrypted=await klkHistoryWithTimeout(engine.decryptAttachment({scope,senderUid:data.uid,encryptedContent:rawEncryptedContent,ciphertext,eventId:doc.id,originServerTs}),20000);}
       catch(error){if(current())klkForgetCipherBlob(path,conversationId);throw error;}
       if(decrypted.senderDevice&&String(decrypted.senderDevice)!==data.deviceId)throw new Error("La identidad del dispositivo no coincide.");
       const mimeType=decrypted.metadata.mimeType||"application/octet-stream";
@@ -5259,7 +5283,7 @@ function loadMessages(retryAttempt=0) {
         if(!button.isConnected||auth.currentUser!==owner||activeConversationId!==conversationId||!lastRoomSnapshot||data.expiresAt?.toMillis?.()<=Date.now()||data.deletedFor?.includes(owner.uid)||klkIsPrivateChat(activeConversationPeerUid)&&!klkPrivateUnlocked())return;
         const live=lastRoomSnapshot.docs.find(d=>d.id===doc.id)?.data();if(!live||live.deletedFor?.includes(owner.uid)||live.expiresAt?.toMillis?.()<=Date.now())return;
         const key=JSON.stringify([owner.uid,conversationId,doc.id]);klkExplicitMediaRequests.add(key);button.disabled=true;label.textContent="Abriendo…";item.dataset.klkMediaFailed="true";
-        void renderRoomSnapshot(lastRoomSnapshot,true).finally(()=>{klkExplicitMediaRequests.delete(key);if(button.isConnected){button.disabled=false;label.textContent="Reintentar archivo";}});
+        retryRoomAttachments();
        };
        item.append(button);
       }else if(isSound&&data.localMediaUrl&&window.klkSoundStickers){placeholder.remove();item.appendChild(window.klkSoundStickers.render(data.localMediaUrl));}
@@ -5307,7 +5331,7 @@ function loadMessages(retryAttempt=0) {
       retry.disabled=true;
       retry.textContent="Cargando…";
       // Retry from the last authorized snapshot without reconnecting the Firestore listener.
-      if(current()&&lastRoomSnapshot)void renderRoomSnapshot(lastRoomSnapshot,true);
+      if(lastRoomSnapshot)retryRoomAttachments();
      });
      placeholder.append(notice,document.createTextNode(" "),retry);
     }
