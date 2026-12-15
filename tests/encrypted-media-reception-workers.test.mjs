@@ -7,14 +7,18 @@ assert.ok(a>=0&&b>a);
 const {klkRunRoomMediaWorkers,klkRoomTransferStillAuthorized}=new Function(html.slice(a,b)+";return {klkRunRoomMediaWorkers,klkRoomTransferStillAuthorized};")();
 const gate=()=>{let release;const promise=new Promise(resolve=>{release=resolve;});return {promise,release};};
 test("a slow attachment does not block a later voice note or photo",async()=>{
- const slow=gate(),done=[];let running=0,max=0;
+ const slow=gate(),fast=gate(),done=[];let running=0,max=0;
  const work=klkRunRoomMediaWorkers(["slow","voice","photo","another"],async id=>{
   running++;max=Math.max(max,running);
   if(id==="slow")await slow.promise;
+  else await fast.promise;
   done.push(id);running--;
  },()=>true,3);
  await new Promise(resolve=>setImmediate(resolve));
- assert.deepEqual(done,["voice","photo","another"]);assert.equal(max,3);
+ assert.equal(running,3);assert.deepEqual(done,[]);
+ fast.release();
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.deepEqual([...done].sort(),["another","photo","voice"]);assert.equal(max,3);
  slow.release();await work;assert.equal(done.at(-1),"slow");
 });
 test("workers do not start another job once a room render is canceled",async()=>{
