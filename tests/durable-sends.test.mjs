@@ -36,7 +36,57 @@ test("replay reserves the exact encrypted envelope before transactional publicat
  const src=html.slice(html.indexOf("async function klkPublishDurableDraft"),html.indexOf("function klkScheduleDurableSends"));
  assert.match(src,/ref.get\(\{source:"server"\}\)/);
  assert.ok(src.indexOf("await store.stage")<src.indexOf("await expiry.publishEncryptedMedia"));
- assert.match(src,/if\(existing.exists\)\{if\(!matches\(existing.data\(\)\)\)throw Error/);
+ assert.match(src,/if\(existing\?\.exists\)\{if\(!matches\(existing.data\(\)\)\)throw Error/);
  assert.match(src,/initialHours:meta.hours/);
  assert.match(src,/if\(meta.hours&&Date.now\(\)>=at\+meta.hours\*3600000\)return "expired"/);
+});
+
+test("new text wakes a running durable queue instead of waiting for the periodic retry",()=>{
+ const src=html.slice(html.indexOf("function klkScheduleDurableSends"),html.indexOf('window.addEventListener("online",()=>klkScheduleDurableSends())'));
+ assert.match(src,/if\(klkDurableRunning&&delay===0\)\{klkDurableWake=true;return;\}/);
+ assert.match(src,/finally\{\s*klkDurableRunning=false;\s*if\(klkDurableWake\)\{klkDurableWake=false;klkScheduleDurableSends\(\);\}/);
+});
+test("independent server-side privacy checks run together and remain mandatory",()=>{
+ const src=html.slice(html.indexOf("async function klkPublishDurableDraft"),html.indexOf("function klkScheduleDurableSends"));
+ assert.match(src,/const \[membership,blocked,expiry,currentSettings\]=await Promise\.all/);
+ assert.match(src,/if\(!membership.exists/);
+ assert.match(src,/if\(blocked.exists\)throw Error/);
+ assert.ok(src.indexOf("if(blocked.exists)")<src.indexOf("engine.encryptRoomContent"));
+});
+test("optimistic online text does not pretend to be delivered",()=>{
+ const src=html.slice(html.indexOf("function klkShowOptimisticText"),html.indexOf("const klkPendingMedia="));
+ assert.match(src,/aria-label","Pendiente"/);
+ assert.match(src,/if\(!navigator.onLine\)tick.textContent="…"/);
+ assert.match(src,/setTimeout\([\s\S]*?,500\)/);
+ assert.doesNotMatch(src,/✓/);
+});
+
+test("fresh durable drafts avoid an unnecessary server lookup and reuse verified membership",()=>{
+ const src=html.slice(html.indexOf("async function klkPublishDurableDraft"),html.indexOf("function klkScheduleDurableSends"));
+ assert.match(src,/const existing=meta\.stage\?await/);
+ assert.match(src,/klkPrepareDmE2EE\(cid,\{serverMembership:membership\}\)/);
+ assert.ok(src.indexOf("await store.stage")<src.indexOf("await expiry.publishEncryptedMedia"));
+});
+
+test("open chat notifications are deferred until the incoming bubble is painted",()=>{
+ const list=html.slice(html.indexOf("function syncConversationListeners"),html.indexOf("function renderRequests"));
+ assert.match(list,/!klkRoomVisible\(id\)&&!klkIsPrivateChat\(uid\)/);
+ const room=html.slice(html.indexOf("function loadMessages"),html.indexOf("function loadMessages")+50000);
+ assert.match(room,/pendingRoomAlerts\.add\(change\.doc\.id\)/);
+ assert.match(room,/slot\.replaceWith\(renderedMessages\);if\(receiptReady\)\{alertRenderedMessage\(doc\)/);
+ const alert=room.slice(room.indexOf("function alertRenderedMessage"),room.indexOf("function acknowledgeRenderedMessage"));
+ const frames=[],sounds=[],pending=new Set(["m1","m2"]);
+ let visible=true,owner="owner",nodes=[];
+ const notify=new Function("pendingRoomAlerts","klkRoomVisible","klkIsPrivateChat","auth","readOwner","requestAnimationFrame","loadEpoch","klkMessagesLoadEpoch","conversationId","pane","window","activeConversationPeerUid",alert+";return alertRenderedMessage;")(pending,()=>visible,()=>false,{get currentUser(){return {uid:owner}}},"owner",fn=>frames.push(fn),1,1,"chat",{querySelectorAll:()=>nodes},{klkPlayNotificationSound:()=>sounds.push("played")},"peer");
+ notify({id:"m1"});assert.equal(sounds.length,0);
+ nodes=[{dataset:{messageId:"m1"},hidden:false}];frames.shift()();assert.equal(sounds.length,0);frames.shift()();assert.equal(sounds.length,1);
+ notify({id:"m1"});assert.equal(frames.length,0);
+ notify({id:"m2"});visible=false;frames.shift()();frames.shift()();assert.equal(sounds.length,1);
+});
+test("room reconciliation keeps pending local bubbles attached",()=>{
+ const src=html.slice(html.indexOf("function klkReconcileRoomNodes"),html.indexOf("function klkMessageContentFingerprint"));
+ assert.match(src,/const keep=new Set\(\[\.\.\.desired,\.\.\.pendingNodes\]\)/);
+ assert.ok(src.indexOf("const keep=")<src.indexOf("node.remove()"));
+ assert.match(html,/const pendingNodes=\[\.\.\.klkPendingMedia\.values\(\)\]\.filter/);
+ assert.match(html,/klkReconcileRoomNodes\(pane,desiredNodes,pendingNodes\)/);
 });

@@ -38,7 +38,7 @@ test("metadata changes do not change message content identity",()=>{
 
 test("only non-reused messages allocate hidden rendering anchors",()=>{
  const start=html.indexOf("const slots=new Map(),desiredNodes=[],readReceipts=[];");
- const end=html.indexOf("klkReconcileRoomNodes(pane,desiredNodes);",start);
+ const end=html.indexOf("klkReconcileRoomNodes(pane,desiredNodes,pendingNodes);",start);
  assert.ok(start>=0&&end>start);
  const loop=html.slice(start,end);
  assert.match(loop,/if\(reuse\)\{[\s\S]*?\}else\{\s*\/\/[^\n]*\n\s*const slot=klkCreateRoomMessageSlot\(/);
@@ -89,6 +89,14 @@ test("text rendering is prioritized without changing chronological slot placemen
  assert.deepEqual(docs.map(d=>d.id),["new-audio","new-text","old-photo","old-text"]);
 });
 
+test("pending local bubble stays attached during incoming snapshots",()=>{
+ const {list,moves,pane,node}=fixture(["a","pending"]);const [a,pending]=list;const fresh=node("new");
+ klkReconcileRoomNodes(pane,[a,fresh],[pending]);
+ assert.deepEqual(list.map(x=>x.name),["a","new","pending"]);
+ assert.deepEqual(moves,["new"]);
+ assert.equal(list[2],pending);
+});
+
 
 test("deferred encrypted audio cards survive unrelated snapshots but not explicit opens or changed content",()=>{
  const reuse=vm.runInNewContext(source+";klkCanReuseRoomMessage");
@@ -137,4 +145,9 @@ test("profile gallery recognizes encrypted attachments and excludes private one-
  assert.equal(visible({type:"audio",storagePath:"legacy/audio"},"a","a__b"),true);
  assert.equal(visible({type:"text",text:"hello"},"a","a__b"),false);
  assert.equal(kind("video/mp4","file"),"video");assert.equal(kind("audio/webm"),"audio");assert.equal(kind("application/pdf"),"file");assert.equal(matches("audio","all"),true);assert.equal(matches("audio","image"),false);
+});
+
+test("call history and pending bubbles coexist during reconciliation",()=>{
+ const {list,moves,pane,node}=fixture(["a","pending"]);const [a,pending]=list;const call=node("call","klkRoomCall"),fresh=node("new");list.splice(1,0,call);
+ klkReconcileRoomNodes(pane,[a,fresh],[pending]);assert.deepEqual(list.map(x=>x.name),["a","call","new","pending"]);assert.deepEqual(moves,["new"]);
 });
