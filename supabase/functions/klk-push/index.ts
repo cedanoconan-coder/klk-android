@@ -178,7 +178,14 @@ Deno.serve(async (request: Request) => {
     const tokenResponse = await fetch(tokenUrl, { headers: { Authorization: `Bearer ${accessToken}` } });
     if (!tokenResponse.ok) throw new Error("No se pudieron consultar los dispositivos registrados.");
     const tokenResult = await tokenResponse.json();
-    const tokens = (tokenResult.documents ?? []).map((doc: any) => stringField(doc, "token")).filter((token: string) => token.length > 50);
+    const devices = new Map<string, boolean>();
+    for (const doc of tokenResult.documents ?? []) {
+      const token=stringField(doc,"token");
+      if(token.length<=50)continue;
+      const native=stringField(doc,"platform")==="android" && stringField(doc,"userAgent")==="KLK-native-message-v1";
+      devices.set(token,native||devices.get(token)===true);
+    }
+    const tokens=Array.from(devices.keys());
     if (!tokens.length) return reply(200, { ok: true, sent: 0, message: "El destinatario todavía no ha activado las notificaciones en ningún dispositivo." }, origin);
 
     const senderName = stringField(message, "displayName") || "Un contacto";
@@ -194,14 +201,13 @@ Deno.serve(async (request: Request) => {
         body: JSON.stringify({
           message: {
             token,
-            data: {
-              title: `klk · ${senderName.slice(0, 80)}`,
-              body: preview.slice(0, 180),
-              conversationId,
-              senderUid,
-              messageId,
-            },
-            webpush: { headers: { TTL: "86400" } },
+            ...(devices.get(token) ? {
+              android: { priority: "HIGH", ttl: "86400s" },
+              data: { type: "chat_message_v1", title: `klk · ${senderName.slice(0, 80)}`, body: "Mensaje nuevo", recipientUid, conversationId, senderUid, messageId },
+            } : {
+              data: { title: `klk · ${senderName.slice(0, 80)}`, body: preview.slice(0, 180), conversationId, senderUid, messageId },
+              webpush: { headers: { TTL: "86400" } },
+            }),
           },
         }),
       });

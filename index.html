@@ -2397,11 +2397,11 @@ async function registerKlkNativeCall(user,askPermission=false){
  if(klkNativeCallRegistration){await klkNativeCallRegistration.catch(()=>{});}
  if(auth?.currentUser?.uid!==user.uid)return;
  const task=(async()=>{
-  const {token}=await bridge.register({uid:user.uid});
+  const {token,nativeMessageAlerts}=await bridge.register({uid:user.uid});
   if(!token||auth?.currentUser?.uid!==user.uid)return;
   const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(token));
   const tokenId=Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,"0")).join("");
-  await db.collection("users").doc(user.uid).collection("pushTokens").doc(tokenId).set({token,platform:"android",updatedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true});
+  await db.collection("users").doc(user.uid).collection("pushTokens").doc(tokenId).set({token,platform:"android",userAgent:nativeMessageAlerts?"KLK-native-message-v1":"KLK-native-legacy",updatedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true});
  })();
  klkNativeCallRegistration=task;
  try{await task;}finally{if(klkNativeCallRegistration===task)klkNativeCallRegistration=null;}
@@ -4413,7 +4413,7 @@ async function klkGetProfileImage(path,force=false){
    if(!force){
     const disk=await klkReadOfflineAvatar(uid,path);
     if(!valid())return "";
-    if(disk){void klkWriteOfflineAvatar(uid,path,disk.blob,valid);klkCountQuotaActivity("avatarHits",1);const existing=klkAvatarBytes.get(key);if(existing){existing.until=Date.now()+KLK_OFFLINE_AVATAR_TTL;existing.signed=signed;return existing.url;}return klkRememberAvatarBytes(key,disk.blob,signed,Date.now()+KLK_OFFLINE_AVATAR_TTL);}
+    if(disk){void klkCacheNativeCallAvatar(uid,path,disk.blob);void klkWriteOfflineAvatar(uid,path,disk.blob,valid);klkCountQuotaActivity("avatarHits",1);const existing=klkAvatarBytes.get(key);if(existing){existing.until=Date.now()+KLK_OFFLINE_AVATAR_TTL;existing.signed=signed;return existing.url;}return klkRememberAvatarBytes(key,disk.blob,signed,Date.now()+KLK_OFFLINE_AVATAR_TTL);}
    }
    const response=await fetch(signed,{credentials:"omit",signal:AbortSignal.timeout(10000)});
    if(!response.ok||!response.headers.get("content-type")?.startsWith("image/"))return valid()?signed:"";
