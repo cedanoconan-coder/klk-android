@@ -2352,7 +2352,8 @@ window.klkEnsureE2EEEngine=async function({localHistory=false}={}){
    klkE2EEInitPromise=(async()=>{
     const passphrase=await window.klkGetBackgroundE2EEPassphrase(user.uid);
     if(auth?.currentUser!==user)throw Error("La sesión cambió.");
-    return await window.klkCreateE2EECryptoEngine({storePassphrase:passphrase,localHistory});
+    // All concurrent callers share a local-open promise; online callers publish below.
+    return await window.klkCreateE2EECryptoEngine({storePassphrase:passphrase,localHistory:true});
    })();
   }
   const opening=klkE2EEInitPromise;
@@ -5082,6 +5083,12 @@ function loadMessages(retryAttempt=0) {
   void renderRoomSnapshot(lastRoomSnapshot,true);
  }
  klkResumeRoomAttachments=()=>{if(roomHasPending||inFlightFingerprint!==null)retryRoomAttachments();};
+ function showHistoryRecovery(){
+  if(loadEpoch!==klkMessagesLoadEpoch||auth.currentUser!==roomOwner||activeConversationId!==conversationId||(klkIsPrivateChat(activeConversationPeerUid)&&!klkPrivateUnlocked()))return;
+  if(pane.querySelector('.klkHistoryRecovery')||pane.querySelector('.msg[data-message-id]:not([hidden]):not([data-klk-media-failed])'))return;
+  const notice=document.createElement('p');notice.className='muted klkHistoryRecovery';notice.setAttribute('role','status');notice.textContent='No se pudo abrir el historial cifrado. ';
+  const retry=document.createElement('button');retry.type='button';retry.textContent='Reintentar';retry.onclick=()=>{if(notice.isConnected&&loadEpoch===klkMessagesLoadEpoch&&auth.currentUser===roomOwner&&klkRoomVisible(conversationId))retryRoomAttachments();};notice.append(retry);pane.append(notice);
+ }
  function alertRenderedMessage(doc){
   if(!pendingRoomAlerts.delete(doc.id))return;
   if(!klkRoomVisible(conversationId)||klkIsPrivateChat(activeConversationPeerUid)||auth.currentUser?.uid!==readOwner)return;
@@ -5211,7 +5218,7 @@ function loadMessages(retryAttempt=0) {
   let localHistory=!navigator.onLine||(snapshot.metadata.fromCache&&!localRetry);
   if(hasEncryptedDocs){
    try{const prepared=await klkHistoryWithTimeout(klkPrepareDmE2EE(conversationId,{allowInboxFailure:true,localHistory}),30000);localHistory=prepared.historyLocalOnly;encryptedDeviceSetCurrent=true;}
-   catch(error){console.warn("No se pudo preparar automáticamente el chat cifrado:",error);}
+   catch(error){console.warn("No se pudo preparar automáticamente el chat cifrado:",error);if(current())showHistoryRecovery();}
   }
   if(!current())return;
   let pendingEncryptedCount=0;
@@ -5249,7 +5256,7 @@ function loadMessages(retryAttempt=0) {
    }
    if(data.type==="encrypted"&&!reusedDecrypted){
     const engine=window.klkE2EECryptoEngine;
-    if(!encryptedDeviceSetCurrent||!engine){pendingEncryptedCount++;preserveSlot=!!rawMessageData.attachmentStoragePath;return;}
+    if(!encryptedDeviceSetCurrent||!engine){pendingEncryptedCount++;preserveSlot=!!rawMessageData.attachmentStoragePath;showHistoryRecovery();return;}
     try{
      const scope={scopeType:"dm",scopeId:conversationId};
      const rawEncryptedContent=data.encryptedContent?.content;
@@ -5355,6 +5362,7 @@ function loadMessages(retryAttempt=0) {
      {
       decryptFailureNotices.add(failureKey);
        pendingEncryptedCount++;
+       showHistoryRecovery();
      }
      return;
     }
@@ -5512,7 +5520,7 @@ const meta=document.createElement("div");meta.className="messageMeta";
     if(preserveSlot&&current()&&slot?.parentNode===pane&&doc.data().attachmentStoragePath&&!klkPendingMedia.has(doc.id)){
      klkShowRoomAttachmentSlot(slot,klkRoomOrderTime(doc.data({serverTimestamps:"estimate"})),()=>{if(slot.isConnected)retryRoomAttachments();});
     }
-    if(!preserveSlot&&current()&&slot?.parentNode===pane){for(const node of renderedMessages.children){if(node.classList.contains("msg"))klkStampMessageDate(node,klkRoomOrderTime(doc.data({serverTimestamps:"estimate"})));}slot.replaceWith(renderedMessages);if(receiptReady){alertRenderedMessage(doc);acknowledgeRenderedMessage(doc);}klkRestorePendingMedia(conversationId);klkQueueMessageDates();klkScheduleLatest();}
+    if(!preserveSlot&&current()&&slot?.parentNode===pane){for(const node of renderedMessages.children){if(node.classList.contains("msg"))klkStampMessageDate(node,klkRoomOrderTime(doc.data({serverTimestamps:"estimate"})));}slot.replaceWith(renderedMessages);if(receiptReady){pane.querySelector('.klkHistoryRecovery')?.remove();alertRenderedMessage(doc);acknowledgeRenderedMessage(doc);}klkRestorePendingMedia(conversationId);klkQueueMessageDates();klkScheduleLatest();}
    }
   };
   // Keep text responsive; attachments occupy stable slots and complete independently.
@@ -5525,6 +5533,7 @@ const meta=document.createElement("div");meta.className="messageMeta";
   clearTimeout(messagesLoadingTimeout);messagesLoadingTimeout=null;
   klkRestorePendingMedia(conversationId);
   window.klkMessageRecords=nextRecords;lastRenderedFingerprint=pendingEncryptedCount?null:renderFingerprint;inFlightFingerprint=null;roomHasPending=!!pendingEncryptedCount;
+  if(pendingEncryptedCount)showHistoryRecovery();else pane.querySelector('.klkHistoryRecovery')?.remove();
   if(lastRoomSnapshot)syncRoomMetadata(lastRoomSnapshot);
   // Recuperar mensajes cifrados en silencio, sin insertar avisos en el chat.
   const requested=attachmentRetryRequested;attachmentRetryRequested=false;

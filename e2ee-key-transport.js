@@ -14,7 +14,7 @@ function requireValue(condition, message) {
  * Pass only the Supabase project URL and publishable/anon key, never a service-role key.
  * Firebase ID tokens authenticate the user for each request and are not persisted here.
  */
-export function createE2EEKeyTransport({ supabaseUrl, publishableKey, getFirebaseIdToken, fetchImpl = fetch }) {
+export function createE2EEKeyTransport({ supabaseUrl, publishableKey, getFirebaseIdToken, fetchImpl = fetch, requestTimeoutMs = 10000 }) {
   requireValue(typeof supabaseUrl === "string" && /^https:\/\//.test(supabaseUrl), "URL de Supabase no válida.");
   requireValue(typeof publishableKey === "string" && publishableKey.length > 10, "Clave pública de Supabase no válida.");
   requireValue(typeof getFirebaseIdToken === "function", "Falta la función de token Firebase.");
@@ -22,25 +22,47 @@ export function createE2EEKeyTransport({ supabaseUrl, publishableKey, getFirebas
   const endpoint = supabaseUrl.replace(/\/+$/, "") + TRANSPORT_PATH;
 
   async function call(action, payload = {}) {
-    const token = await getFirebaseIdToken();
-    requireValue(typeof token === "string" && token.length > 20, "Inicia sesión para usar las claves de este dispositivo.");
-
-    const response = await fetchImpl(endpoint, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "apikey": publishableKey,
-        "Authorization": "Bearer " + token
-      },
-      body: JSON.stringify({ action, ...payload })
+    // Bound the underlying network operation, not just the UI's wait on the
+    // serialized crypto queue. A stalled token, fetch or response body must
+    // release the queue. Never start a request after the deadline.
+    const controller = new AbortController();
+    let timer;
+    const timeout = new Promise((_, reject) => {
+      timer = setTimeout(() => {
+        const error = new Error("Tiempo de espera del transporte de claves agotado.");
+        error.code = "KLK_KEY_TRANSPORT_TIMEOUT";
+        reject(error);
+        controller.abort();
+      }, requestTimeoutMs);
     });
-    const result = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      const error = new Error(typeof result.error === "string" ? result.error : "No se pudo completar el transporte de claves.");
-      error.status = response.status;
-      throw error;
+    const request = async () => {
+      const token = await getFirebaseIdToken();
+      if (controller.signal.aborted) throw new Error("Solicitud de claves cancelada.");
+      requireValue(typeof token === "string" && token.length > 20, "Inicia sesión para usar las claves de este dispositivo.");
+      const response = await fetchImpl(endpoint, {
+        method: "POST",
+        signal: controller.signal,
+        headers: {
+          "Content-Type": "application/json",
+          "apikey": publishableKey,
+          "Authorization": "Bearer " + token
+        },
+        body: JSON.stringify({ action, ...payload })
+      });
+      const result = await response.json().catch(() => ({}));
+      if (controller.signal.aborted) throw new Error("Solicitud de claves cancelada.");
+      if (!response.ok) {
+        const error = new Error(typeof result.error === "string" ? result.error : "No se pudo completar el transporte de claves.");
+        error.status = response.status;
+        throw error;
+      }
+      return result;
+    };
+    try {
+      return await Promise.race([request(), timeout]);
+    } finally {
+      clearTimeout(timer);
     }
-    return result;
   }
 
   return Object.freeze({

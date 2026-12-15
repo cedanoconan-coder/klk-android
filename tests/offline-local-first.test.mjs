@@ -111,3 +111,47 @@ test("online history falls back to existing local keys without relaxing send req
  members=["owner","peer"];changeSession=true;
  await assert.rejects(prepare("room",{allowInboxFailure:true}),/sesión cambió/);
 });
+
+
+test("cold online initialization does not block local history on a stalled key publication",async()=>{
+ const user={uid:"owner"},engine={},local=new WeakSet(),calls=[];
+ let started,finish;
+ const publicationStarted=new Promise(resolve=>{started=resolve});
+ const publication=new Promise((_,reject)=>{finish=reject});
+ const win={async klkGetBackgroundE2EEPassphrase(){return "local-passphrase"},async klkCreateE2EECryptoEngine(options){calls.push(options.localHistory?"local":"normal");if(options.localHistory)local.add(engine);win.klkE2EECryptoEngine=engine;return engine;},async klkGetE2EEKeyTransport(){return {}}};
+ const ctx={window:win,auth:{currentUser:user},klkLocalReadEngines:local,klkE2EEPublishPromise:null,klkPublishOpenedEngine:async()=>{calls.push("publish");started();return publication}};
+ const ensure=vm.runInNewContext(extract("let klkE2EEInitPromise=null;","const KLK_VAPID_PUBLIC_KEY")+";window.klkEnsureE2EEEngine",ctx);
+ const online=ensure();
+ const rejected=assert.rejects(online,/relay unavailable/);
+ await publicationStarted;
+ assert.equal(await ensure({localHistory:true}),engine);
+ assert.deepEqual(calls,["local","publish"]);
+ finish(Error("relay unavailable"));
+ await rejected;
+ assert.equal(local.has(engine),true);
+});
+
+test("history recovery notice is separate from message bubbles and read receipts",()=>{
+ const source=extract("function loadMessages(","// Solicitar solo ubicación");
+ assert.match(source,/function showHistoryRecovery\(\)/);
+ assert.match(source,/pendingEncryptedCount\)showHistoryRecovery\(\)/);
+ assert.match(source,/if\(receiptReady\)\{pane.querySelector\('\.klkHistoryRecovery'\)\?\.remove\(\);alertRenderedMessage/);
+});
+
+test("key relay deadline releases stalled fetch and prevents a late token from sending",async()=>{
+ const code=read("e2ee-key-transport.js");
+ const {createE2EEKeyTransport}=await import("data:text/javascript;base64,"+Buffer.from(code).toString("base64"));
+ const opts={supabaseUrl:"https://example.org",publishableKey:"public-key-123456",requestTimeoutMs:15};
+ let signal;
+ const stalled=createE2EEKeyTransport({...opts,getFirebaseIdToken:async()=>"token-12345678901234567890",fetchImpl:async(_,options)=>{signal=options.signal;return new Promise(()=>{})}});
+ await assert.rejects(stalled.getKeyCounts({deviceId:"device"}),{code:"KLK_KEY_TRANSPORT_TIMEOUT"});
+ assert.equal(signal.aborted,true);
+ let resolveToken,requests=0;
+ const late=createE2EEKeyTransport({...opts,getFirebaseIdToken:()=>new Promise(resolve=>{resolveToken=resolve}),fetchImpl:async()=>{requests++;throw Error("unexpected request")}});
+ await assert.rejects(late.getKeyCounts({deviceId:"device"}),{code:"KLK_KEY_TRANSPORT_TIMEOUT"});
+ resolveToken("token-12345678901234567890");
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(requests,0);
+ const good=createE2EEKeyTransport({...opts,requestTimeoutMs:1000,getFirebaseIdToken:async()=>"token-12345678901234567890",fetchImpl:async()=>({ok:true,json:async()=>({count:7})})});
+ assert.equal((await good.getKeyCounts({deviceId:"device"})).count,7);
+});
