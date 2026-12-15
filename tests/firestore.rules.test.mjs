@@ -869,3 +869,97 @@ test("group E2EE pilot: disabled by default, admin allowlist, immutable protocol
   await assertSucceeds(getDoc(doc(b,p+"ok")));
   await assertSucceeds(setDoc(doc(a,legacy+"/messages/still-works"),plain("member-1")));
 });
+
+
+test("eliminación de cuenta: petición cerrada por defecto, autorización reciente y estado inmutable",async()=>{
+ const fresh=Math.floor(Date.now()/1000)-2;
+ const owner=testEnv.authenticatedContext("member-1",{auth_time:fresh}).firestore();
+ const stale=testEnv.authenticatedContext("member-1",{auth_time:fresh-600}).firestore();
+ const other=testEnv.authenticatedContext("member-2",{auth_time:fresh}).firestore();
+ const anon=testEnv.unauthenticatedContext().firestore();
+ const request=()=>({uid:"member-1",status:"pending",createdAt:serverTimestamp()});
+ const path="accountDeletionRequests/member-1";
+ await assertFails(setDoc(doc(owner,path),request()));
+ await assertFails(setDoc(doc(owner,"accountDeletionConfig/current"),{enabled:true}));
+ await testEnv.withSecurityRulesDisabled(async ctx=>setDoc(doc(ctx.firestore(),"accountDeletionConfig/current"),{enabled:true}));
+ await assertSucceeds(getDoc(doc(owner,"accountDeletionConfig/current")));
+ await assertFails(getDoc(doc(anon,"accountDeletionConfig/current")));
+ await assertFails(setDoc(doc(stale,path),request()));
+ await assertFails(setDoc(doc(other,path),request()));
+ await assertFails(setDoc(doc(owner,path),{...request(),status:"completed"}));
+ await assertFails(setDoc(doc(owner,path),{...request(),privateData:"not allowed"}));
+ await assertSucceeds(setDoc(doc(owner,path),request()));
+ await assertSucceeds(getDoc(doc(owner,path)));
+ await assertFails(getDoc(doc(other,path)));
+ await assertFails(getDocs(collection(owner,"accountDeletionRequests")));
+ await assertFails(setDoc(doc(owner,path),{...request(),status:"processing"}));
+ await assertFails(deleteDoc(doc(owner,path)));
+});
+
+
+test("eliminación de cuenta: un token de miembro previo pierde acceso al retirar el perfil, sin borrar el chat del otro miembro",async()=>{
+ const former=testEnv.authenticatedContext("member-1").firestore();
+ const remaining=testEnv.authenticatedContext("member-2").firestore();
+ await seedConversation();
+ await seedPublicProfile("member-2",true);
+ const chat="conversations/member-1__member-2";
+ await assertSucceeds(getDoc(doc(former,chat)));
+ await assertSucceeds(getDoc(doc(remaining,chat)));
+ await assertSucceeds(getDoc(doc(former,"publicProfiles/member-2")));
+ await testEnv.withSecurityRulesDisabled(async ctx=>{
+  await deleteDoc(doc(ctx.firestore(),"users/member-1"));
+ });
+ // Keep the same authenticated test context to model a previously issued token.
+ await assertFails(getDoc(doc(former,chat)));
+ await assertFails(getDoc(doc(former,"publicProfiles/member-2")));
+ await assertFails(setDoc(doc(former,"users/member-1"),{
+  uid:"member-1",displayName:"Former",updatedAt:serverTimestamp()
+ }));
+ await assertSucceeds(getDoc(doc(remaining,chat)));
+ await assertSucceeds(getDoc(doc(remaining,"users/member-2")));
+});
+
+test("deletion in progress prevents invitation reactivation by an old token without blocking new users",async()=>{
+ const owner="deletion-invite-owner", former="deletion-former", fresh="deletion-fresh", code="DELETERACE01";
+ await seedInviteOwner(owner);
+ const creator=verifiedInviteUser(owner);
+ await assertSucceeds(setDoc(doc(creator,"invitations/"+code),permanentInvite(owner,2)));
+ await testEnv.withSecurityRulesDisabled(async ctx=>{
+  const db=ctx.firestore();
+  await setDoc(doc(db,"accountDeletionRequests/"+former),{uid:former,status:"processing",stage:"owned-data-removed"});
+ });
+ await assertFails(inviteRedemption(verifiedInviteUser(former),former,code,owner,1));
+ await assertSucceeds(inviteRedemption(verifiedInviteUser(fresh),fresh,code,owner,1));
+ await testEnv.withSecurityRulesDisabled(async ctx=>{
+  const db=ctx.firestore();
+  assert.equal((await getDoc(doc(db,"users/"+former))).exists(),false);
+  assert.equal((await getDoc(doc(db,"invitations/"+code+"/registrations/"+former))).exists(),false);
+  assert.equal((await getDoc(doc(db,"invitations/"+code))).data().uses,1);
+ });
+});
+
+test("invitation anti-spam: concurrent requests per account and independent owners",async()=>{
+ const owners=["race-owner-a","race-owner-b"];
+ for(const uid of owners)await seedInviteOwner(uid);
+ const a=verifiedInviteUser(owners[0]),b=verifiedInviteUser(owners[1]);
+ await assertFails(setDoc(doc(a,"securityConfig/antiAbuse"),{enforced:true}));
+ await testEnv.withSecurityRulesDisabled(async ctx=>setDoc(doc(ctx.firestore(),"securityConfig/antiAbuse"),{enforced:true}));
+ const create=(db,uid,code)=>{
+  const batch=writeBatch(db);
+  batch.set(doc(db,"invitations/"+code),permanentInvite(uid,2));
+  batch.set(doc(db,"abuseGuards/"+uid+"/actions/invite"),{target:code,at:serverTimestamp()});
+  return batch.commit();
+ };
+ const results=await Promise.allSettled([create(a,owners[0],"RACECODE01"),create(a,owners[0],"RACECODE02")]);
+ assert.equal(results.filter(x=>x.status==="fulfilled").length,1);
+ assert.equal(results.filter(x=>x.status==="rejected"&&x.reason?.code==="permission-denied").length,1);
+ await assertSucceeds(create(b,owners[1],"RACECODE03"));
+ await assertFails(setDoc(doc(b,"abuseGuards/"+owners[0]+"/actions/invite"),{target:"RACECODE03",at:serverTimestamp()}));
+ await assertFails(setDoc(doc(a,"securityConfig/antiAbuse"),{enforced:false}));
+ await testEnv.withSecurityRulesDisabled(async ctx=>{
+  const db=ctx.firestore();
+  const invites=await Promise.all(["RACECODE01","RACECODE02","RACECODE03"].map(code=>getDoc(doc(db,"invitations/"+code))));
+  assert.equal(invites.slice(0,2).filter(x=>x.exists()).length,1);
+  assert.equal(invites[2].exists(),true);
+ });
+});

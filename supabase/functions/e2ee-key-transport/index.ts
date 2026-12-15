@@ -1,5 +1,8 @@
+import { memberAccess } from "../_shared/member-access.mjs";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { createRemoteJWKSet, jwtVerify } from "npm:jose@5";
+import {createPilotPolicy,isPilotDevice,PILOT_LIKE} from "./group-pilot-policy.mjs";
+const pilotPolicy=createPilotPolicy(Deno.env.get("KLK_GROUP_PILOT_ENABLED"),Deno.env.get("KLK_GROUP_PILOT_GROUPS_JSON"));
 
 const PROJECT_ID = Deno.env.get("FIREBASE_PROJECT_ID") ?? "klk-familia";
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
@@ -94,7 +97,7 @@ class ScopeCheckError extends Error {
   constructor(public readonly status: number, message: string) { super(message); }
 }
 
-async function verifyScopeWith(fetchScope: () => Promise<Response>, wait: (ms: number) => Promise<void>, uid: string, maxMembers: number): Promise<string[] | null> {
+async function verifyScopeWith(fetchScope: () => Promise<Response>, wait: (ms: number) => Promise<void>, uid: string, maxMembers: number, groupId: string | null = null): Promise<string[] | null> {
   for (let attempt = 0; attempt < 3; attempt++) {
     let response: Response;
     try {
@@ -130,6 +133,7 @@ async function verifyScopeWith(fetchScope: () => Promise<Response>, wait: (ms: n
     if (members.some((value: unknown) => !validUid(value)) || members.length < 2 ||
         members.length > maxMembers || !members.includes(uid) ||
         new Set(members).size !== members.length) return null;
+    if (groupId !== null && !pilotPolicy.scopeAllowed(groupId,uid,members,document?.fields?.encryptionVersion?.integerValue)) return null;
     return members;
   }
   throw new ScopeCheckError(503, "No se pudo verificar el chat. Intenta nuevamente.");
@@ -140,6 +144,8 @@ async function verifyScope(
   scopeId: string,
   user: AuthenticatedUser,
 ): Promise<string[] | null> {
+  // Disabled or unauthorized groups are deferred rather than deleting pending keys.
+  if (scopeType === "group" && !pilotPolicy.allowedGroup(scopeId,user.uid)) throw new ScopeCheckError(403,"Piloto de grupos no autorizado.");
   const collection = scopeType === "dm" ? "conversations" : "klkGroups";
   const url = `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents/${collection}/${encodeURIComponent(scopeId)}`;
   // Always use the caller's Firebase token; never bypass Firestore rules.
@@ -147,7 +153,8 @@ async function verifyScope(
     () => fetch(url, { headers: { Authorization: `Bearer ${user.token}` }, signal: AbortSignal.timeout(4000) }),
     (ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
     user.uid,
-    scopeType === "dm" ? 2 : 50,
+    scopeType === "dm" ? 2 : 5,
+    scopeType === "group" ? scopeId : null,
   );
 }
 
@@ -207,6 +214,7 @@ function validEncryptedToDeviceContent(value: unknown): value is JsonRecord {
 
 async function handleAction(admin: ReturnType<typeof createAdmin>, user: AuthenticatedUser, body: JsonRecord) {
   const action = body.action;
+  if (!pilotPolicy.requestAllowed(body,user.uid)) return reply(403,{error:"Operación de piloto no autorizada."});
 
   if (action === "register-device") {
     const deviceId = body.deviceId;
@@ -227,10 +235,8 @@ async function handleAction(admin: ReturnType<typeof createAdmin>, user: Authent
     }
 
     if (!existing.data) {
-      const { count, error: deviceCountError } = await admin.from("e2ee_devices")
-        .select("device_id", { count: "exact", head: true })
-        .eq("user_id", user.uid)
-        .is("revoked_at", null);
+      const countQuery=admin.from("e2ee_devices").select("device_id",{count:"exact",head:true}).eq("user_id",user.uid).is("revoked_at",null);
+      const { count, error: deviceCountError } = await (isPilotDevice(deviceId)?countQuery.like("device_id",PILOT_LIKE):countQuery.not("device_id","like",PILOT_LIKE));
       if (deviceCountError) return reply(503, { error: "No se pudo comprobar el límite de dispositivos." });
       if ((count ?? 0) >= MAX_ACTIVE_DEVICES) {
         return reply(429, { error: "Alcanzaste el límite de dispositivos activos para esta cuenta." });
@@ -265,12 +271,8 @@ async function handleAction(admin: ReturnType<typeof createAdmin>, user: Authent
     const members = await verifyScope(body.scopeType, body.scopeId, user);
     if (!members) return reply(403, { error: "No perteneces a esta conversación o grupo." });
 
-    const { data, error } = await admin.from("e2ee_devices")
-      .select("user_id,device_id,device_keys")
-      .in("user_id", members)
-      .is("revoked_at", null)
-      .order("user_id")
-      .order("device_id");
+    const query=admin.from("e2ee_devices").select("user_id,device_id,device_keys").in("user_id",members).is("revoked_at",null);
+    const {data,error}=await (body.scopeType==="group"?query.like("device_id",PILOT_LIKE):query.not("device_id","like",PILOT_LIKE)).order("user_id").order("device_id");
     if (error) return reply(503, { error: "No se pudieron consultar las claves públicas." });
 
     const deviceKeys: JsonRecord = {};
@@ -430,7 +432,8 @@ async function handleAction(admin: ReturnType<typeof createAdmin>, user: Authent
     if (senderError || !sender) return reply(409, { error: "El dispositivo remitente no está activo." });
     if (recipientError || !recipient) return reply(404, { error: "El dispositivo destinatario no está activo." });
     if (encryptedContent.sender_key !== sender.curve25519_key ||
-        !Object.hasOwn(encryptedContent.ciphertext, recipient.curve25519_key)) {
+        !Object.hasOwn(encryptedContent.ciphertext, recipient.curve25519_key) ||
+        (scopeType==="group"&&Object.keys(encryptedContent.ciphertext).length!==1)) {
       return reply(400, { error: "El sobre no coincide con las claves públicas de los dispositivos." });
     }
 
@@ -471,6 +474,7 @@ async function handleAction(admin: ReturnType<typeof createAdmin>, user: Authent
       .select("id,scope_type,scope_id,sender_uid,sender_device_id,transaction_id,event_type,encrypted_content,created_at")
       .eq("recipient_uid", user.uid)
       .eq("recipient_device_id", deviceId)
+      .eq("scope_type",isPilotDevice(deviceId)?"group":"dm")
       .is("acknowledged_at", null)
       .gt("expires_at", new Date().toISOString())
       .order("created_at", { ascending: true })
@@ -523,6 +527,7 @@ async function handleAction(admin: ReturnType<typeof createAdmin>, user: Authent
     const { data, error } = await admin.from("e2ee_inbox").update({ acknowledged_at: new Date().toISOString() })
       .eq("recipient_uid", user.uid)
       .eq("recipient_device_id", deviceId)
+      .eq("scope_type",isPilotDevice(deviceId)?"group":"dm")
       .in("id", ids)
       .is("acknowledged_at", null)
       .select("id");
@@ -564,6 +569,12 @@ Deno.serve(async (request) => {
   if (!user) return reply(401, { error: "Sesión de Firebase no válida." });
   const body = await readBody(request);
   if (!body) return reply(400, { error: "Solicitud inválida o demasiado grande." });
+
+  // Allow authenticated owner-scoped device revocation even during account closure.
+  if (body.action !== "revoke-device") {
+    const access = await memberAccess({projectId:PROJECT_ID,uid:user.uid,token:user.token});
+    if (access !== 200) return reply(access, {error:"No se pudo autorizar el transporte de claves."});
+  }
 
   const admin = createAdmin();
   const { error: pruneError } = await admin.rpc("prune_e2ee_key_transport");
