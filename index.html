@@ -4920,6 +4920,12 @@ function klkCreateRoomMessageSlot(id,mine){
  slot.hidden=true;slot.style.setProperty("display","none","important");slot.setAttribute("aria-hidden","true");
  return slot;
 }
+// A normal encrypted attachment must remain visible until its bytes are ready.
+function klkShowRoomAttachmentSlot(slot,stamp,onRetry){
+ slot.hidden=false;slot.style.removeProperty("display");slot.removeAttribute("aria-hidden");
+ const button=document.createElement("button");button.type="button";button.className="klkFileOpen";button.textContent="Archivo adjunto";button.setAttribute("aria-label","Reintentar archivo adjunto");button.onclick=onRetry;
+ const meta=document.createElement("div"),time=document.createElement("time");meta.className="messageMeta";klkUpdateRoomMessageTime(time,stamp);meta.append(time);slot.append(button,meta);
+}
 function klkUpdateRoomMessageTime(time,value){
  if(!time)return;
  const date=value==null?null:typeof value.toDate==="function"?value.toDate():new Date(value);
@@ -5052,7 +5058,10 @@ function loadMessages(retryAttempt=0) {
    }else{
     // Allocate an invisible anchor only when new content actually needs rendering.
     const slot=klkCreateRoomMessageSlot(doc.id,raw.uid===auth.currentUser?.uid);
-    klkStampMessageDate(slot,klkRoomOrderTime(doc.data({serverTimestamps:"estimate"})));
+    const stamp=klkRoomOrderTime(doc.data({serverTimestamps:"estimate"}));klkStampMessageDate(slot,stamp);
+    if(typeof raw.attachmentStoragePath==="string"&&raw.attachmentStoragePath.startsWith("dm/"+conversationId+"/")&&!klkPendingMedia.has(doc.id)){
+     klkShowRoomAttachmentSlot(slot,stamp,()=>{if(slot.isConnected&&loadEpoch===klkMessagesLoadEpoch&&activeConversationId===conversationId&&auth.currentUser?.uid===readOwner&&lastRoomSnapshot&&inFlightFingerprint===null&&(!klkIsPrivateChat(activeConversationPeerUid)||klkPrivateUnlocked())){localRetryCount=0;void renderRoomSnapshot(lastRoomSnapshot,true);}});
+    }
     slots.set(doc.id,slot);desiredNodes.push(slot);
    }
   }
