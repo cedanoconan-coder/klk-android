@@ -85,7 +85,8 @@ test("open chat notifications are deferred until the incoming bubble is painted"
 });
 test("room reconciliation keeps pending local bubbles attached",()=>{
  const src=html.slice(html.indexOf("function klkReconcileRoomNodes"),html.indexOf("function klkMessageContentFingerprint"));
- assert.match(src,/for\(const entry of klkPendingMedia\.values\(\)\)/);
- assert.match(src,/entry\.node\.parentNode===pane\)keep\.add\(entry\.node\)/);
- assert.ok(src.indexOf("keep.add(entry.node)")<src.indexOf("node.remove()"));
+ assert.match(src,/const keep=new Set\(\[\.\.\.desired,\.\.\.pendingNodes\]\)/);
+ assert.ok(src.indexOf("const keep=")<src.indexOf("node.remove()"));
+ assert.match(html,/const pendingNodes=\[\.\.\.klkPendingMedia\.values\(\)\]\.filter/);
+ assert.match(html,/klkReconcileRoomNodes\(pane,desiredNodes,pendingNodes\)/);
 });
