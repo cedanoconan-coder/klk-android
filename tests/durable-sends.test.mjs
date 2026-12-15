@@ -40,3 +40,23 @@ test("replay reserves the exact encrypted envelope before transactional publicat
  assert.match(src,/initialHours:meta.hours/);
  assert.match(src,/if\(meta.hours&&Date.now\(\)>=at\+meta.hours\*3600000\)return "expired"/);
 });
+
+test("new text wakes a running durable queue instead of waiting for the periodic retry",()=>{
+ const src=html.slice(html.indexOf("function klkScheduleDurableSends"),html.indexOf('window.addEventListener("online",()=>klkScheduleDurableSends())'));
+ assert.match(src,/if\(klkDurableRunning&&delay===0\)\{klkDurableWake=true;return;\}/);
+ assert.match(src,/finally\{\s*klkDurableRunning=false;\s*if\(klkDurableWake\)\{klkDurableWake=false;klkScheduleDurableSends\(\);\}/);
+});
+test("independent server-side privacy checks run together and remain mandatory",()=>{
+ const src=html.slice(html.indexOf("async function klkPublishDurableDraft"),html.indexOf("function klkScheduleDurableSends"));
+ assert.match(src,/const \[membership,blocked,expiry,currentSettings\]=await Promise\.all/);
+ assert.match(src,/if\(!membership.exists/);
+ assert.match(src,/if\(blocked.exists\)throw Error/);
+ assert.ok(src.indexOf("if(blocked.exists)")<src.indexOf("engine.encryptRoomContent"));
+});
+test("optimistic online text does not pretend to be delivered",()=>{
+ const src=html.slice(html.indexOf("function klkShowOptimisticText"),html.indexOf("const klkPendingMedia="));
+ assert.match(src,/aria-label","Pendiente"/);
+ assert.match(src,/if\(!navigator.onLine\)tick.textContent="◷"/);
+ assert.match(src,/setTimeout\([\s\S]*?,500\)/);
+ assert.doesNotMatch(src,/✓/);
+});
