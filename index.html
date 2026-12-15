@@ -4919,7 +4919,10 @@ function klkMessageContentFingerprint(data){
 function klkConfirmedRoomTimestamp(doc){
  const value=doc.data().createdAt;
  const ms=typeof value?.toMillis==="function"?value.toMillis():NaN;
- return Number.isSafeInteger(ms)&&ms>=0?ms:null;
+ // Firestore has microsecond precision, so toMillis() can be fractional.
+ // Matrix requires integer milliseconds; use the same truncation on every device.
+ const integer=Math.floor(ms);
+ return Number.isSafeInteger(integer)&&integer>=0?integer:null;
 }
 function klkPrioritizeRoomText(docs){
  const text=[],media=[];
@@ -5283,7 +5286,9 @@ function loadMessages(retryAttempt=0) {
         if(!button.isConnected||auth.currentUser!==owner||activeConversationId!==conversationId||!lastRoomSnapshot||data.expiresAt?.toMillis?.()<=Date.now()||data.deletedFor?.includes(owner.uid)||klkIsPrivateChat(activeConversationPeerUid)&&!klkPrivateUnlocked())return;
         const live=lastRoomSnapshot.docs.find(d=>d.id===doc.id)?.data();if(!live||live.deletedFor?.includes(owner.uid)||live.expiresAt?.toMillis?.()<=Date.now())return;
         const key=JSON.stringify([owner.uid,conversationId,doc.id]);klkExplicitMediaRequests.add(key);button.disabled=true;label.textContent="Abriendo…";item.dataset.klkMediaFailed="true";
-        retryRoomAttachments();
+        if(navigator.onLine)retryRoomAttachments();
+        else if(inFlightFingerprint===null)void renderRoomSnapshot(lastRoomSnapshot,true);
+        else{klkExplicitMediaRequests.delete(key);button.disabled=false;label.textContent="Reintentar archivo";}
        };
        item.append(button);
       }else if(isSound&&data.localMediaUrl&&window.klkSoundStickers){placeholder.remove();item.appendChild(window.klkSoundStickers.render(data.localMediaUrl));}
@@ -5331,7 +5336,8 @@ function loadMessages(retryAttempt=0) {
       retry.disabled=true;
       retry.textContent="Cargando…";
       // Retry from the last authorized snapshot without reconnecting the Firestore listener.
-      if(lastRoomSnapshot)retryRoomAttachments();
+      if(lastRoomSnapshot&&navigator.onLine)retryRoomAttachments();
+      else{retry.disabled=false;retry.textContent="Reintentar";}
      });
      placeholder.append(notice,document.createTextNode(" "),retry);
     }
