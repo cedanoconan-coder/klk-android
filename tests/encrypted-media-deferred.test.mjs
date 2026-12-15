@@ -26,15 +26,31 @@ test("recorded voice notes use the inline player and reuse the authorized local 
  assert.match(block,/else if\(!isVoiceNote&&!deferredMime\.startsWith/);
  assert.match(html,/klkCreateVoicePlayer\(url,data\.uid,conversationId,data\.duration,data\.fileName\)/);
 });
-test("confirmation preserves the sender's voice preview until a rendered replacement exists",()=>{
+test("confirmation preserves every sender attachment preview until a rendered replacement exists",()=>{
  const a=html.indexOf("function klkConfirmPendingMedia("),b=html.indexOf("function klkRestorePendingMedia(",a);
  assert.ok(a>=0&&b>a);
  const entries=new Map(),removed=[];
  const confirm=new Function("klkPendingMedia","klkDropPendingMedia",html.slice(a,b)+";return klkConfirmPendingMedia;")(entries,id=>{removed.push(id);entries.delete(id);});
  const tick={textContent:"…",setAttribute(key,value){this[key]=value;}};
- entries.set("audio",{type:"audio",tick});entries.set("file",{type:"file"});
- confirm("audio");assert.equal(entries.has("audio"),true);assert.equal(tick.textContent,"✓");assert.equal(tick["aria-label"],"Enviado");
- confirm("file");assert.deepEqual(removed,["file"]);
+ for(const type of ["audio","file","image"])entries.set(type,{type,tick:{...tick}});
+ entries.set("text",{tick});
+ for(const type of ["audio","file","image"]){confirm(type);assert.equal(entries.has(type),true);assert.equal(entries.get(type).tick.textContent,"✓");assert.equal(entries.get(type).tick["aria-label"],"Enviado");}
+ confirm("text");assert.deepEqual(removed,["text"]);
  assert.match(html,/if\(result==="confirmed"\)klkConfirmPendingMedia\(row\.mid\)/);
  assert.match(html,/onConfirmed:r=>klkConfirmPendingMedia\(r\.messageId\)/);
+});
+
+test("normal attachments retain a visible slot when encryption is unavailable",()=>{
+ const a=html.indexOf("function klkShowRoomAttachmentSlot("),b=html.indexOf("function klkUpdateRoomMessageTime(",a);
+ assert.ok(a>=0&&b>a);
+ const make=()=>({hidden:true,children:[],style:{removeProperty(k){this.removed=k}},setAttribute(k,v){this[k]=v},removeAttribute(k){delete this[k]},append(...children){this.children.push(...children)}});
+ const slot=make();slot["aria-hidden"]="true";let retried=0;
+ const show=new Function("document","klkUpdateRoomMessageTime",html.slice(a,b)+";return klkShowRoomAttachmentSlot;")({createElement:make},(time,value)=>time.value=value);
+ show(slot,123,()=>retried++);
+ assert.equal(slot.hidden,false);assert.equal(slot.style.removed,"display");assert.equal(slot["aria-hidden"],undefined);
+ assert.equal(slot.children[0].textContent,"Archivo adjunto");slot.children[0].onclick();assert.equal(retried,1);
+ assert.equal(slot.children[1].children[0].value,123);
+ assert.ok(html.includes("preserveSlot=!!rawMessageData.attachmentStoragePath"));
+ assert.ok(html.includes("receiptReady=!item.dataset.klkMediaFailed"));
+ assert.ok(html.includes("if(localMediaUrl)img.src=localMediaUrl"));
 });
