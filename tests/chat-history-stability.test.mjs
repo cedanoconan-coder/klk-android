@@ -138,3 +138,30 @@ test("pending restoration keeps the persisted timestamp for text and media",()=>
  assert.match(html,/klkShowPendingMedia\(row\.mid,cid,uid,file,m\.type,m\.duration,m\.sticker,m\.caption,sentAt\)/);
  assert.match(html,/clientSentAtMs:meta\.sentAtMs\|\|at/);
 });
+
+test("history opens the encrypted local store without publishing keys; online membership remains mandatory",async()=>{
+ const start=html.indexOf("async function klkPrepareRoomHistory("),end=html.indexOf("async function klkEncryptDmMessage(",start);
+ const calls=[],membership=Promise.resolve({exists:true});
+ const db={collection:name=>({doc:id=>({get:options=>{calls.push({name,id,source:options.source});return membership}})})};
+ const prepare=(id,options)=>{calls.push({id,options});return Promise.resolve("engine")};
+ const helper=vm.runInNewContext(html.slice(start,end)+";klkPrepareRoomHistory",{db,klkPrepareDmE2EE:prepare});
+ assert.equal(await helper("room",false),"engine");
+ assert.equal(calls[0].source,"server");
+ assert.equal(calls[1].options.serverMembership,membership);
+ assert.equal(calls[1].options.localHistory,true);
+ assert.equal(calls[1].options.syncInbox,false);
+ calls.length=0;
+ await helper("room",true);
+ assert.equal(calls.length,1);
+ assert.equal(calls[0].options.serverMembership,null);
+});
+test("missing history keys synchronize only with the same authenticated crypto engine",async()=>{
+ const start=html.indexOf("async function klkPrepareRoomHistory("),end=html.indexOf("async function klkEncryptDmMessage(",start);
+ const engine={},scope={scopeType:"dm",scopeId:"room"};let active=engine,syncs=0;
+ const refresh=vm.runInNewContext(html.slice(start,end)+";klkRefreshRoomHistoryKeys",{window:{klkEnsureE2EEEngine:async()=>active},klkSyncHistoryInbox:async(e,s)=>{assert.equal(e,engine);assert.equal(s,scope);syncs++}});
+ await refresh(engine,scope);assert.equal(syncs,1);
+ active={};await assert.rejects(refresh(engine,scope),/sesión de cifrado cambió/);assert.equal(syncs,1);
+});
+test("a nonempty cached conversation update is not suppressed merely because an older preview exists",()=>{
+ assert.match(html,/if\(messages\.metadata\.fromCache&&messages\.empty&&conversationCache\.has\(id\)&&!messages\.metadata\.hasPendingWrites\)return;/);
+});

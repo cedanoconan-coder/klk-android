@@ -3263,6 +3263,16 @@ async function klkPrepareDmE2EE(conversationId,{syncInbox=true,allowInboxFailure
  const security={members:[...members].sort(),state:"automatic",identityVerified:false};
  return {engine,security};
 }
+// History can use the existing encrypted local store without waiting for key publication.
+async function klkPrepareRoomHistory(conversationId,localHistory) {
+ const serverMembership=localHistory?null:db.collection("conversations").doc(conversationId).get({source:"server"});
+ return klkPrepareDmE2EE(conversationId,{localHistory:true,syncInbox:false,serverMembership});
+}
+async function klkRefreshRoomHistoryKeys(engine,scope) {
+ const onlineEngine=await window.klkEnsureE2EEEngine();
+ if(onlineEngine!==engine)throw new Error("La sesión de cifrado cambió.");
+ await klkSyncHistoryInbox(engine,scope);
+}
 async function klkEncryptDmMessage(conversationId,payload) {
  const uid=auth?.currentUser?.uid;
  if(!uid)throw new Error("Inicia sesión para cifrar el mensaje.");
@@ -4037,7 +4047,7 @@ function syncConversationListeners(){
     entry.messages=db.collection("conversations").doc(id).collection("messages").orderBy("createdAt","desc").limit(20).onSnapshot({includeMetadataChanges:true},messages=>{
     if(!entryCurrent())return;
     if(!messages.metadata.fromCache)entry.attempt=0;
-    if(messages.metadata.fromCache&&conversationCache.has(id)&&!messages.metadata.hasPendingWrites)return;
+    if(messages.metadata.fromCache&&messages.empty&&conversationCache.has(id)&&!messages.metadata.hasPendingWrites)return;
     const lastDoc=messages.empty?null:messages.docs[0];
     const last=lastDoc?lastDoc.data():null;
     if(entry.messagesInitialized&&lastDoc&&lastDoc.id!==entry.lastMessageId&&last&&last.uid!==user.uid){
@@ -5196,11 +5206,13 @@ function loadMessages(retryAttempt=0) {
   // Render local history first; an online retry must actually synchronize missing keys.
   const localHistory=!navigator.onLine||(snapshot.metadata.fromCache&&!localRetry);
   if(hasEncryptedDocs){
-   try{await klkHistoryWithTimeout(klkPrepareDmE2EE(conversationId,{allowInboxFailure:true,localHistory}),30000);encryptedDeviceSetCurrent=true;}
+   try{await klkHistoryWithTimeout(klkPrepareRoomHistory(conversationId,localHistory),15000);encryptedDeviceSetCurrent=true;}
    catch(error){console.warn("No se pudo preparar automáticamente el chat cifrado:",error);}
   }
   if(!current())return;
-  let pendingEncryptedCount=0;
+  let pendingEncryptedCount=0, historyKeyRefresh=null;
+  // At most one bounded key refresh per rendering pass, not once for every old message.
+  const refreshHistoryKeys=(engine,scope)=>historyKeyRefresh||(historyKeyRefresh=klkHistoryWithTimeout(klkRefreshRoomHistoryKeys(engine,scope),15000));
   const decryptFailureNotices=new Set();
   const pendingDocs=visibleDocs.filter(d=>!reusedIds.has(d.id)).reverse();
   // Slots maintain chronological order; finish text before potentially slow
@@ -5242,7 +5254,7 @@ function loadMessages(retryAttempt=0) {
      const originServerTs=klkConfirmedRoomTimestamp(doc);
      if(originServerTs===null){pendingEncryptedCount++;preserveSlot=!!rawMessageData.attachmentStoragePath;return;}
      let decoded,lastDecryptError;
-     for(let attempt=0;attempt<4;attempt++){
+     for(let attempt=0;attempt<2;attempt++){
       try{
        decoded=await klkHistoryWithTimeout(engine.decryptRoomContent({scope,senderUid:data.uid,encryptedContent:rawEncryptedContent,eventId:doc.id,originServerTs}),20000);
        lastDecryptError=null;
@@ -5250,9 +5262,9 @@ function loadMessages(retryAttempt=0) {
       }catch(error){
        lastDecryptError=error;
        const stage=error&&error.klkE2EEStage?String(error.klkE2EEStage):"";
-       if(localHistory||stage!=="descifrar con la clave de sala"||attempt===3)throw error;
-       await klkHistoryWithTimeout(klkSyncHistoryInbox(engine,scope),15000);
-       await new Promise(resolve=>setTimeout(resolve,350*(attempt+1)));
+       if(localHistory||stage!=="descifrar con la clave de sala"||attempt===1)throw error;
+       await refreshHistoryKeys(engine,scope);
+       if(!current())return;
       }
      }
      if(lastDecryptError)throw lastDecryptError;
