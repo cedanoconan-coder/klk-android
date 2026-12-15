@@ -2,7 +2,7 @@
 # Reuse the installed emulator; retry SDK package downloads, not APK test failures.
 set -euo pipefail
 api="${1:?Android API required}"
-[[ "$api" == 34 || "$api" == 35 ]]
+[[ "$api" == 34 || "$api" == 35 || "$api" == 36 ]] || { echo "::error::Unsupported Android API $api"; exit 1; }
 sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
 [[ -n "$sdk" && -d "$sdk" ]] || { echo "::error::Android SDK root not found"; exit 1; }
 export ANDROID_HOME="$sdk" ANDROID_SDK_ROOT="$sdk"

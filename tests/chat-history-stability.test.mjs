@@ -96,3 +96,58 @@ test("pending local bubble stays attached during incoming snapshots",()=>{
  assert.deepEqual(moves,["new"]);
  assert.equal(list[2],pending);
 });
+
+
+test("deferred encrypted audio cards survive unrelated snapshots but not explicit opens or changed content",()=>{
+ const reuse=vm.runInNewContext(source+";klkCanReuseRoomMessage");
+ const old={dataset:{}},raw={type:"encrypted"},prior={data:{klkDeferredAttachment:true},rawFingerprint:"same"};
+ assert.equal(reuse(old,true,prior,raw,"same",undefined,"fp",false),true);
+ assert.equal(reuse(old,true,prior,raw,"changed",undefined,"fp",false),false);
+ assert.equal(reuse(old,true,prior,raw,"same",undefined,"fp",true),false);
+ assert.equal(reuse(old,false,prior,raw,"same",undefined,"fp",false),false);
+ assert.equal(reuse({dataset:{klkMediaFailed:"true"}},true,prior,raw,"same",undefined,"fp",false),false);
+ assert.equal(reuse(old,true,{data:{},rawFingerprint:"same"},raw,"same",undefined,"fp",false),false);
+ assert.equal(reuse(old,true,{data:{},rawFingerprint:"same"},raw,"same",{fingerprint:"fp"},"fp",false),true);
+});
+test("pinned chat avoids redundant scroll writes and respects reading older messages",()=>{
+ const start=html.indexOf("function klkKeepLatest("),end=html.indexOf("function klkScheduleLatest(",start);
+ assert.ok(start>=0&&end>start);let writes=0,top=300;
+ const pane={style:{overflowAnchor:"none"},scrollHeight:500,clientHeight:200,get scrollTop(){return top},set scrollTop(v){top=v;writes++}};
+ const ctx={klkLatestPane:()=>pane,klkLatestPinned:true,klkLatestUserUntil:0,klkLatestExpectedTop:0,document:{getElementById:()=>({classList:{contains:()=>true}})}};
+ const keep=vm.runInNewContext(html.slice(start,end)+";klkKeepLatest",ctx);
+ keep();assert.equal(writes,0);pane.scrollHeight=550;keep();assert.equal(top,350);assert.equal(writes,1);keep();assert.equal(writes,1);
+ ctx.klkLatestPinned=false;top=100;keep();assert.equal(top,100);assert.equal(writes,1);
+});
+
+
+test("chat call history is participant-scoped, terminal, chronological and correctly labeled",()=>{
+ const begin=html.indexOf("function klkRoomCallEntries("),end=html.indexOf("function klkSyncRoomCalls(",begin);
+ assert.ok(begin>=0&&end>begin);
+ const entries=vm.runInNewContext(html.slice(begin,end)+";klkRoomCallEntries",{klkDateValue:v=>v==null?null:new Date(v)});
+ const make=(id,extra={})=>({id,data:{conversationId:"a__b",callerUid:"a",calleeUid:"b",createdAt:1000,mode:"audio",status:"ended",...extra}});
+ const list=[make("sent",{connectedAt:2000,endedAt:65000}),make("missed",{callerUid:"b",calleeUid:"a",createdAt:2000}),make("incoming",{callerUid:"b",calleeUid:"a",createdAt:3000,connectedAt:4000,endedAt:6000,mode:"video"}),make("rejected",{createdAt:4000,status:"rejected"}),make("ringing",{status:"ringing"}),make("foreign",{calleeUid:"c"}),make("wrongRoom",{conversationId:"a__c"})];
+ const result=entries(new Map(list.map(r=>[r.id,r])),"a","b","a__b");
+ assert.deepEqual(Array.from(result,r=>[r.id,r.outcome,r.duration,r.video]),[["sent","Realizada","1:03",false],["missed","Perdida","",false],["incoming","Recibida","0:02",true],["rejected","Rechazada","",false]]);
+ assert.equal(entries(new Map(list.map(r=>[r.id,r])),"c","b","a__b").length,0);
+});
+test("call cards survive message reconciliation without moving existing message nodes",()=>{
+ const {list,moves,pane,node}=fixture(["a","b"]);const [a,b]=list;const call=node("call","klkRoomCall");list.splice(1,0,call);const fresh=node("new");
+ klkReconcileRoomNodes(pane,[a,b,fresh]);assert.deepEqual(list.map(x=>x.name),["a","call","b","new"]);assert.deepEqual(moves,["new"]);
+});
+
+
+test("profile gallery recognizes encrypted attachments and excludes private one-view, temporary and removed items",()=>{
+ const start=html.indexOf("function klkProfileMediaVisible("),end=html.indexOf("async function klkProfileMediaMetadata(",start);
+ const {visible,kind,matches}=vm.runInNewContext(html.slice(start,end)+";({visible:klkProfileMediaVisible,kind:klkProfileMediaKind,matches:klkProfileMediaMatches})");
+ const base={type:"encrypted",attachmentStoragePath:"dm/a__b/photo"};
+ assert.equal(visible(base,"a","a__b"),true);
+ for(const extra of [{deletedFor:["a"]},{expiresAt:100},{viewOnce:true},{viewOnceOpenedAt:1},{attachmentStoragePath:"once/photo"},{attachmentStoragePath:"dm/a__c/photo"}])assert.equal(visible({...base,...extra},"a","a__b"),false);
+ assert.equal(visible({type:"audio",storagePath:"legacy/audio"},"a","a__b"),true);
+ assert.equal(visible({type:"text",text:"hello"},"a","a__b"),false);
+ assert.equal(kind("video/mp4","file"),"video");assert.equal(kind("audio/webm"),"audio");assert.equal(kind("application/pdf"),"file");assert.equal(matches("audio","all"),true);assert.equal(matches("audio","image"),false);
+});
+
+test("call history and pending bubbles coexist during reconciliation",()=>{
+ const {list,moves,pane,node}=fixture(["a","pending"]);const [a,pending]=list;const call=node("call","klkRoomCall"),fresh=node("new");list.splice(1,0,call);
+ klkReconcileRoomNodes(pane,[a,fresh],[pending]);assert.deepEqual(list.map(x=>x.name),["a","call","new","pending"]);assert.deepEqual(moves,["new"]);
+});

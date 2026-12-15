@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Retry only transient repository transport failures, never compilation or signing errors.
 set -euo pipefail
-case "${1:-}" in assembleDebug|assembleRelease) ;; *) echo "Unsupported Gradle task" >&2; exit 2;; esac
+case "${1:-}" in assembleDebug|assembleRelease|bundleRelease) ;; *) echo "Unsupported Gradle task" >&2; exit 2;; esac
 log="$(mktemp)"
 trap 'rm -f "$log"' EXIT
 refresh=false

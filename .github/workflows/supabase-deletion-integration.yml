@@ -1,0 +1,64 @@
+name: Supabase media and relay integration rehearsal
+on:
+  pull_request:
+    paths:
+      - 'tests/account-deletion-supabase-integration.test.mjs'
+      - 'tests/account-deletion-cross-service.test.mjs'
+      - 'tests/helpers/local-supabase-deletion.mjs'
+      - 'functions/account-deletion-owned-data.mjs'
+      - 'functions/account-deletion-firebase-profiles.mjs'
+      - 'firebase.storage-deletion-emulator.json'
+      - 'tests/storage-deletion-candidate.rules'
+      - 'firestore.rules'
+      - 'functions/account-deletion-reviewed-media.mjs'
+      - 'functions/account-deletion-relay.mjs'
+      - 'supabase/migrations/20261206_e2ee_key_transport.sql'
+      - '.github/workflows/supabase-deletion-integration.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  local-supabase:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm install --no-package-lock
+      - run: npm install --prefix functions --no-package-lock
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.76.8
+      - name: Start disposable Supabase stack and run integrated test
+        shell: bash
+        run: |
+          set -euo pipefail
+          workspace="$RUNNER_TEMP/klk-local-supabase"
+          mkdir -p "$workspace"
+          cd "$workspace"
+          supabase init --help
+          supabase start --help
+          supabase status --help
+          supabase stop --help
+          supabase init
+          trap 'cd "$workspace"; supabase stop --no-backup' EXIT
+          # Apply the existing relay schema only to the disposable stack.
+          mkdir -p supabase/migrations
+          cp "$GITHUB_WORKSPACE/supabase/migrations/20261206_e2ee_key_transport.sql" supabase/migrations/
+          supabase start -x studio,imgproxy,mailpit,edge-runtime,logflare,vector,realtime,supavisor,postgres-meta
+          supabase status -o env > "$RUNNER_TEMP/klk-local-env"
+          source "$RUNNER_TEMP/klk-local-env"
+          [[ "$API_URL" == "http://127.0.0.1:54321" ]]
+          export KLK_LOCAL_API_URL="$API_URL" KLK_LOCAL_SERVICE_KEY="$SERVICE_ROLE_KEY"
+          cd "$GITHUB_WORKSPACE"
+          node --test tests/account-deletion-supabase-integration.test.mjs
+          npx firebase emulators:exec --config firebase.storage-deletion-emulator.json --only auth,firestore,storage --project demo-klk "node --test tests/account-deletion-cross-service.test.mjs"
+          cd "$workspace"

@@ -1,0 +1,25 @@
+rules_version = '2';
+// Candidate for local rehearsal only. Not selected by firebase.json.
+service firebase.storage {
+  match /b/{bucket}/o {
+    function member(uid) {
+      return firestore.exists(/databases/(default)/documents/users/$(uid));
+    }
+    function deletionPermitsWrite(uid) {
+      return !firestore.exists(/databases/(default)/documents/accountDeletionRequests/$(uid))
+        || firestore.get(/databases/(default)/documents/accountDeletionRequests/$(uid)).data.status == 'pending';
+    }
+    match /users/{userId}/profile/{fileName} {
+      allow read: if request.auth != null && member(request.auth.uid) && member(userId);
+      allow write: if request.auth != null
+        && request.auth.uid == userId && member(userId) && deletionPermitsWrite(userId)
+        && request.resource != null
+        && request.resource.size > 0
+        && request.resource.size <= 5 * 1024 * 1024
+        && request.resource.contentType.matches('image/.*');
+    }
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

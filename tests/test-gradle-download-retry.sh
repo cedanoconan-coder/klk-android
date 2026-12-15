@@ -37,4 +37,21 @@ export SCENARIO=signing
 if bash "$script" assembleRelease; then echo "Signing failure was incorrectly accepted"; exit 1; fi
 [[ $(wc -l < calls) -eq 1 ]]
 [[ ! -e delays ]]
+rm calls
+export SCENARIO=rate
+bash "$script" bundleRelease
+[[ $(wc -l < calls) -eq 2 ]]
+[[ $(head -n 1 calls) == 'bundleRelease --no-daemon' ]]
+[[ $(cat delays) == 60 ]]
+rm calls delays
+export SCENARIO=signing
+if bash "$script" bundleRelease; then echo "Bundle signing failure was incorrectly accepted"; exit 1; fi
+[[ $(wc -l < calls) -eq 1 ]]
+[[ ! -e delays ]]
+rm calls
+set +e
+bash "$script" clean
+code=$?
+set -e
+[[ "$code" -eq 2 && ! -e calls ]]
 echo "Gradle retry policy passed"

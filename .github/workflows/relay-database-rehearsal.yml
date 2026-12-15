@@ -1,0 +1,112 @@
+name: Relay database rehearsal
+on:
+  pull_request:
+    paths:
+      - 'supabase/migrations/**'
+      - 'supabase/functions/e2ee-key-transport/**'
+      - '.github/workflows/relay-database-rehearsal.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  postgres-rehearsal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: synthetic-ci-only
+          POSTGRES_DB: klk_rehearsal
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d klk_rehearsal"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: '5432'
+      PGDATABASE: klk_rehearsal
+      PGUSER: postgres
+      PGPASSWORD: synthetic-ci-only
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare isolated PostgreSQL roles
+        run: |
+          psql -X -v ON_ERROR_STOP=1 <<'SQL'
+          create role anon nologin;
+          create role authenticated nologin;
+          create role service_role nologin bypassrls;
+          SQL
+      - name: Apply repository relay schema only to ephemeral database
+        run: psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261206_e2ee_key_transport.sql
+      - name: Check permissions, key claims and owner-scoped revocation
+        run: |
+          psql -X -v ON_ERROR_STOP=1 <<'SQL'
+          begin;
+          do $check$
+          declare
+            r text;
+            t text;
+            privilege text;
+          begin
+            foreach r in array array['anon','authenticated'] loop
+              foreach t in array array['e2ee_devices','e2ee_one_time_keys','e2ee_fallback_keys','e2ee_key_claim_counters','e2ee_inbox'] loop
+                foreach privilege in array array['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER'] loop
+                  if has_table_privilege(r, 'public.' || t, privilege) then
+                    raise exception 'Unexpected table grant: % % %',r,t,privilege;
+                  end if;
+                end loop;
+                if not exists(select 1 from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and c.relname=t and c.relrowsecurity) then
+                  raise exception 'RLS missing: %',t;
+                end if;
+              end loop;
+              if has_function_privilege(r,'public.claim_e2ee_one_time_key(text,text,text,text)','EXECUTE')
+                or has_function_privilege(r,'public.prune_e2ee_key_transport()','EXECUTE') then
+                raise exception 'Unexpected RPC grant: %',r;
+              end if;
+            end loop;
+          end $check$;
+          set local role service_role;
+          insert into public.e2ee_devices(user_id,device_id,device_keys,curve25519_key,ed25519_key) values
+            ('synthetic-owner','device-a','{}','curve-a','ed-a'),
+            ('synthetic-owner-other','device-b','{}','curve-b','ed-b'),
+            ('synthetic-caller','device-c','{}','curve-c','ed-c');
+          insert into public.e2ee_one_time_keys(user_id,device_id,key_id,key_data) values
+            ('synthetic-owner','device-a','signed_curve25519:first','{"key":"synthetic-a"}'),
+            ('synthetic-owner','device-a','signed_curve25519:second','{"key":"synthetic-b"}'),
+            ('synthetic-owner-other','device-b','signed_curve25519:other','{"key":"synthetic-other"}');
+          insert into public.e2ee_fallback_keys(user_id,device_id,key_id,key_data) values
+            ('synthetic-owner','device-a','signed_curve25519:fallback','{"fallback":true,"key":"synthetic"}');
+          do $check$
+          declare result jsonb;
+          begin
+            result := public.claim_e2ee_one_time_key('synthetic-owner','device-a','synthetic-caller','device-c');
+            if result is null or result->>'fallback_used' is distinct from 'false' then
+              raise exception 'Active device did not yield one-time key';
+            end if;
+            update public.e2ee_devices set revoked_at=now() where user_id='synthetic-owner' and revoked_at is null;
+            if exists(select 1 from public.e2ee_devices where user_id='synthetic-owner' and revoked_at is null) then
+              raise exception 'Active device survived revocation';
+            end if;
+            result := public.claim_e2ee_one_time_key('synthetic-owner','device-a','synthetic-caller','device-c');
+            if result is not null then raise exception 'Revoked owner still yields keys'; end if;
+            if (select count(*) from public.e2ee_one_time_keys where user_id='synthetic-owner' and claimed_at is null) <> 1 then
+              raise exception 'Revoked owner key was consumed';
+            end if;
+            result := public.claim_e2ee_one_time_key('synthetic-owner-other','device-b','synthetic-caller','device-c');
+            if result is null or result->>'key_id' is distinct from 'signed_curve25519:other' then
+              raise exception 'Other account affected';
+            end if;
+            if not exists(select 1 from public.e2ee_devices where user_id='synthetic-owner-other' and revoked_at is null) then
+              raise exception 'Other account revoked';
+            end if;
+          end $check$;
+          reset role;
+          rollback;
+          SQL
