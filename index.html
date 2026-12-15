@@ -5162,6 +5162,7 @@ function loadMessages(retryAttempt=0) {
   });
   const slots=new Map(),desiredNodes=[],readReceipts=[];
   const existingNodes=new Map([...pane.querySelectorAll(".msg[data-message-id]")].map(n=>[n.dataset.messageId,n]));
+  const pendingTextSlots=new Map([...pane.querySelectorAll(".msg[data-klk-pending-text][data-klk-loading-message]")].map(n=>[n.dataset.klkLoadingMessage,n]));
   const existingRecords=window.klkMessageRecords||new Map(),reusedIds=new Set();
   for(const doc of visibleDocs){
    const raw=doc.data();
@@ -5179,7 +5180,7 @@ function loadMessages(retryAttempt=0) {
     if(raw.uid!==auth.currentUser.uid&&(!Array.isArray(raw.readBy)||!raw.readBy.includes(auth.currentUser.uid)))readReceipts.push(doc);
    }else{
     // Allocate an invisible anchor only when new content actually needs rendering.
-    const slot=klkCreateRoomMessageSlot(doc.id,raw.uid===auth.currentUser?.uid);
+    const slot=(raw.type==="encrypted"&&!raw.attachmentStoragePath?pendingTextSlots.get(doc.id):null)||klkCreateRoomMessageSlot(doc.id,raw.uid===auth.currentUser?.uid);
     const stamp=klkRoomOrderTime(doc.data({serverTimestamps:"estimate"}));klkStampMessageDate(slot,stamp);
     // Do not display a generic attachment before its encrypted metadata is verified.
     slots.set(doc.id,slot);desiredNodes.push(slot);
@@ -5498,8 +5499,8 @@ const meta=document.createElement("div");meta.className="messageMeta";
  const raw=doc.data();
  if(raw.attachmentStoragePath)klkShowRoomAttachmentSlot(slot,klkRoomOrderTime(doc.data({serverTimestamps:"estimate"})),()=>{if(slot.isConnected)retryRoomAttachments();});
  else if(raw.type==="encrypted"&&klkConfirmedRoomTimestamp(doc)!==null){
- klkShowRoomAttachmentSlot(slot,klkRoomOrderTime(doc.data({serverTimestamps:"estimate"})),()=>{if(slot.isConnected)retryRoomAttachments();});
- const retry=slot.querySelector("button");if(retry){retry.textContent="Mensaje pendiente · reintentar";retry.setAttribute("aria-label","Reintentar mensaje cifrado");}
+ if(!slot.dataset.klkPendingText){klkShowRoomAttachmentSlot(slot,klkRoomOrderTime(doc.data({serverTimestamps:"estimate"})),()=>{if(slot.isConnected)retryRoomAttachments();});slot.dataset.klkPendingText="true";}
+ const retry=slot.querySelector("button");if(retry){retry.textContent="Mensaje pendiente · reintentar";retry.setAttribute("aria-label","Reintentar mensaje cifrado");retry.onclick=()=>{if(slot.isConnected)retryRoomAttachments();};}
  }
  }
     if(!preserveSlot&&current()&&slot?.parentNode===pane){for(const node of renderedMessages.children){if(node.classList.contains("msg"))klkStampMessageDate(node,klkRoomOrderTime(doc.data({serverTimestamps:"estimate"})));}slot.replaceWith(renderedMessages);if(receiptReady){alertRenderedMessage(doc);acknowledgeRenderedMessage(doc);}klkRestorePendingMedia(conversationId);klkQueueMessageDates();klkScheduleLatest();}
@@ -5519,7 +5520,7 @@ const meta=document.createElement("div");meta.className="messageMeta";
   // Recuperar mensajes cifrados en silencio, sin insertar avisos en el chat.
   const requested=attachmentRetryRequested;attachmentRetryRequested=false;
   if(pendingEncryptedCount&&(requested||localRetryCount<5)){
-   const delay=requested?0:Math.min(30000,localRetryCount===0?(localRetryCount++,750):1500*2**localRetryCount++);
+   const delay=requested?0:Math.min(30000,750*2**localRetryCount++);
    roomRetryTimer=setTimeout(()=>{if(current()&&lastRoomSnapshot&&klkRoomVisible(conversationId)&&navigator.onLine&&(!klkIsPrivateChat(activeConversationPeerUid)||klkPrivateUnlocked())){klkCountQuotaActivity("localHistoryRetries",1);void renderRoomSnapshot(lastRoomSnapshot,true);}},delay);
   }
   
