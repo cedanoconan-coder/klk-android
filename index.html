@@ -4974,11 +4974,21 @@ function klkCreateRoomMessageSlot(id,mine){
  slot.hidden=true;slot.style.setProperty("display","none","important");slot.setAttribute("aria-hidden","true");
  return slot;
 }
-// A normal encrypted attachment must remain visible until its bytes are ready.
-function klkShowRoomAttachmentSlot(slot,stamp,onRetry){
+// Reveal only authenticated media types, or an explicit retry when reception fails.
+function klkRoomAttachmentLabel(mime,voice=false){
+ if(voice)return "Nota de voz";
+ if(mime.startsWith("image/"))return "Foto";
+ if(mime.startsWith("video/"))return "Video";
+ if(mime.startsWith("audio/"))return "Audio";
+ return "Documento";
+}
+function klkShowRoomAttachmentSlot(slot,stamp,onRetry,label=""){
+ if(!slot)return;
  slot.hidden=false;slot.style.removeProperty("display");slot.removeAttribute("aria-hidden");
- const button=document.createElement("button");button.type="button";button.className="klkFileOpen";button.textContent="Archivo adjunto";button.setAttribute("aria-label","Reintentar archivo adjunto");button.onclick=onRetry;
- const meta=document.createElement("div"),time=document.createElement("time");meta.className="messageMeta";klkUpdateRoomMessageTime(time,stamp);meta.append(time);slot.append(button,meta);
+ const button=document.createElement("button");button.type="button";button.className="klkFileOpen";
+ button.textContent=label||"Reintentar recepción";button.setAttribute("aria-label",label?"Recibiendo "+label.toLowerCase():"Reintentar recepción");
+ button.disabled=!!label;if(!label)button.onclick=onRetry;
+ const meta=document.createElement("div"),time=document.createElement("time");meta.className="messageMeta";klkUpdateRoomMessageTime(time,stamp);meta.append(time);slot.replaceChildren(button,meta);
 }
 function klkUpdateRoomMessageTime(time,value){
  if(!time)return;
@@ -5123,9 +5133,7 @@ function loadMessages(retryAttempt=0) {
     // Allocate an invisible anchor only when new content actually needs rendering.
     const slot=klkCreateRoomMessageSlot(doc.id,raw.uid===auth.currentUser?.uid);
     const stamp=klkRoomOrderTime(doc.data({serverTimestamps:"estimate"}));klkStampMessageDate(slot,stamp);
-    if(typeof raw.attachmentStoragePath==="string"&&raw.attachmentStoragePath.startsWith("dm/"+conversationId+"/")&&!klkPendingMedia.has(doc.id)){
-     klkShowRoomAttachmentSlot(slot,stamp,()=>{if(slot.isConnected)retryRoomAttachments();});
-    }
+    // Do not display a generic attachment before its encrypted metadata is verified.
     slots.set(doc.id,slot);desiredNodes.push(slot);
    }
   }
@@ -5225,6 +5233,7 @@ function loadMessages(retryAttempt=0) {
        const thumbnail=attachmentMeta.thumbnail;
        data={...data,type:deferredMime.startsWith("audio/")?"audio":"file",storagePath:path,conversationId,mimeType:deferredMime,fileName:deferredName,size:attachmentMeta.size,caption:typeof attachmentMeta.caption==="string"?attachmentMeta.caption.slice(0,500):"",klkDeferredAttachment:true,klkThumbnail:typeof thumbnail==="string"&&thumbnail.length<=9000&&/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(thumbnail)?thumbnail:""};
       }else{
+      if(!klkPendingMedia.has(doc.id))klkShowRoomAttachmentSlot(slot,klkRoomOrderTime(rawMessageData),null,klkRoomAttachmentLabel(deferredMime,isVoiceNote));
       const persistent=klkCipherPersistentAllowed(data,activeConversationPeerUid),offline=!navigator.onLine,mediaOwner=auth.currentUser;
       const signedUrl=offline&&persistent?"":await klkHistoryWithTimeout(getMediaUrl(path,conversationId),15000);
       if(!current())return;
@@ -5436,6 +5445,9 @@ const meta=document.createElement("div");meta.className="messageMeta";
      notice.textContent="No se pudo mostrar este mensaje. ";const retry=document.createElement("button");retry.type="button";retry.textContent="Reintentar";retry.onclick=loadMessages;notice.append(retry);renderedMessages.replaceChildren(notice);
     }else{preserveSlot=true;}
    }finally{
+    if(preserveSlot&&current()&&slot?.parentNode===pane&&doc.data().attachmentStoragePath&&!klkPendingMedia.has(doc.id)){
+     klkShowRoomAttachmentSlot(slot,klkRoomOrderTime(doc.data({serverTimestamps:"estimate"})),()=>{if(slot.isConnected)retryRoomAttachments();});
+    }
     if(!preserveSlot&&current()&&slot?.parentNode===pane){for(const node of renderedMessages.children){if(node.classList.contains("msg"))klkStampMessageDate(node,klkRoomOrderTime(doc.data({serverTimestamps:"estimate"})));}slot.replaceWith(renderedMessages);if(receiptReady){alertRenderedMessage(doc);acknowledgeRenderedMessage(doc);}klkRestorePendingMedia(conversationId);klkQueueMessageDates();klkScheduleLatest();}
    }
   };
