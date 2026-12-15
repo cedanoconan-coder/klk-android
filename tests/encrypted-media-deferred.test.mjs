@@ -4,7 +4,7 @@ import {readFileSync} from "node:fs";
 const html=readFileSync(new URL("../index.html",import.meta.url),"utf8");
 const engine=readFileSync(new URL("../e2ee-crypto-engine.js",import.meta.url),"utf8");
 test("non-image files other than voice notes require explicit download",()=>{
- const a=html.indexOf("const attachmentMeta=decoded.payload"),b=html.indexOf("const transfer=await klkGetCipherBlob",a);
+ const a=html.indexOf("const attachmentMeta=decoded.payload"),b=html.indexOf("const transferOptions=",a);
  assert.ok(a>=0&&b>a);
  assert.match(html.slice(a,b),/!klkExplicitMediaRequests\.has\(requestKey\)/);
  assert.match(html.slice(a,b),/klkDeferredAttachment:true/);
@@ -18,7 +18,7 @@ test("small video thumbnail is encrypted inside the key envelope",()=>{
 });
 
 test("recorded voice notes use the inline player and reuse the authorized local file",()=>{
- const a=html.indexOf("const attachmentMeta=decoded.payload"),b=html.indexOf("const transfer=await klkGetCipherBlob",a);
+ const a=html.indexOf("const attachmentMeta=decoded.payload"),b=html.indexOf("const transferOptions=",a);
  const block=html.slice(a,b);
  assert.match(block,/const isVoiceNote=deferredMime\.startsWith\("audio\/"\)/);
  assert.match(block,/data\.uid===auth\.currentUser\?\.uid&&localVoice\?\.uid===data\.uid&&localVoice\.conversationId===conversationId/);
