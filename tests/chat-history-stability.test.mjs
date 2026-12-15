@@ -112,3 +112,31 @@ test("incoming alert waits for paint and is suppressed for removed nodes, privat
  privateRoom=false;visible.dataset.messageId="stale";notify({id:"stale"});active=false;flush();assert.equal(sounds,1);
  notify({id:"missing"});assert.equal(frames.length,0);assert.equal(sounds,1);
 });
+
+test("approved compact bubbles use the same layout for outgoing preview and rendered plain text",()=>{
+ assert.match(html,/item\.className="msg mine klkCompactText";item\.dataset\.localPendingMessage="true"/);
+ assert.match(html,/if\(\(data\.type==="text"\|\|!data\.type\)&&!data\.replyTo&&!body\.className&&body\.textContent\.trim\(\)\)item\.classList\.add\("klkCompactText"\)/);
+ assert.match(html,/\.klkCompactText>\.messageMeta\{[^}]*position:static!important/);
+ assert.match(html,/\.klkCompactText>p\{[^}]*white-space:pre-wrap!important/);
+});
+test("pinned chat does not rewrite scroll position if already at bottom",()=>{
+ const start=html.indexOf("function klkKeepLatest("),end=html.indexOf("function klkScheduleLatest(",start);
+ let position=200,writes=0;
+ const pane={style:{overflowAnchor:"none"},scrollHeight:500,clientHeight:300,get scrollTop(){return position},set scrollTop(v){writes++;position=v}};
+ const context={klkLatestPane:()=>pane,klkLatestPinned:true,klkLatestUserUntil:0,klkLatestExpectedTop:0,document:{getElementById:()=>({classList:{contains:()=>true}})}};
+ const keep=vm.runInNewContext(html.slice(start,end)+";klkKeepLatest",context);
+ keep();keep();assert.equal(writes,0);
+ pane.scrollHeight=550;keep();assert.equal(writes,1);assert.equal(position,250);
+ keep();assert.equal(writes,1);
+ context.klkLatestPinned=false;pane.scrollHeight=600;keep();assert.equal(writes,1);
+});
+test("authenticated deferred attachments are stable until metadata changes or user requests media",()=>{
+ const reuse=vm.runInNewContext(source+";klkCanReuseRoomMessage");
+ const old={dataset:{}},raw={type:"encrypted"},prior={rawFingerprint:"same",data:{klkDeferredAttachment:true}};
+ assert.equal(reuse(old,true,prior,raw,"same",undefined,"cipher",false),true);
+ assert.equal(reuse(old,true,prior,raw,"changed",undefined,"cipher",false),false);
+ assert.equal(reuse(old,true,prior,raw,"same",undefined,"cipher",true),false);
+ assert.equal(reuse(old,false,prior,raw,"same",undefined,"cipher",false),false);
+ assert.equal(reuse({dataset:{klkMediaFailed:"true"}},true,prior,raw,"same",undefined,"cipher",false),false);
+ assert.equal(reuse(old,true,{data:{}},raw,"same",{fingerprint:"cipher"},"cipher",false),true);
+});
