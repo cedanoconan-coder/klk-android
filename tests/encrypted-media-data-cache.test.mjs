@@ -41,3 +41,13 @@ test("view-once download remains separate from reusable encrypted cache",()=>{
  assert.ok(start>=0&&end>start);
  assert.doesNotMatch(html.slice(start,end),/klkGetCipherBlob\(/);
 });
+
+test("a new history render does not inherit an obsolete encrypted download",async()=>{
+ const requests=[];const {api}=fixture(()=>new Promise(resolve=>requests.push(resolve)));
+ let oldCurrent=true;const args=["dm/c/file","c","https://example.test/signed"];
+ const old=api.get(...args,{isCurrent:()=>oldCurrent});const oldResult=assert.rejects(old,/sesión cambió/);
+ oldCurrent=false;const fresh=api.get(...args,{isCurrent:()=>true});assert.equal(requests.length,2);
+ const blob=new Blob(["fresh"]);requests[1]({ok:true,blob:async()=>blob});assert.equal((await fresh).blob,blob);
+ requests[0]({ok:true,blob:async()=>new Blob(["stale"])});await oldResult;
+ assert.equal((await api.get(...args)).blob,blob);assert.equal(api.size(),blob.size);
+});
