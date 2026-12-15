@@ -15,10 +15,9 @@ export async function publishEncryptedMedia({db,messageRef,settingsRef,fields,ch
  if(!DURATIONS.has(initialHours))throw Error("La privacidad inicial no es válida.");
  return db.runTransaction(async tx=>{
   check();
-  const existing=await tx.get(messageRef);
+  const [existing,settings]=await Promise.all([tx.get(messageRef),tx.get(settingsRef)]);
   check();
   if(existing.exists)return false;
-  const settings=await tx.get(settingsRef);
   check();
   const hours=mediaDisappearingDuration(settings);
   if(initialHours>0&&(hours===0||hours>initialHours))throw Error("La duración de los mensajes cambió. Revisa la privacidad antes de reenviar.");
