@@ -28,7 +28,7 @@ public class KlkIncomingCallPlugin extends Plugin {
         KlkIncomingCallService.channel(c);
         FirebaseMessaging.getInstance().getToken().addOnSuccessListener(token->{
             if(!uid.equals(c.getSharedPreferences("klk_incoming_call",0).getString("uid",""))){call.reject("Sesión modificada");return;}
-            JSObject data=new JSObject();data.put("token",token);call.resolve(data);
+            JSObject data=new JSObject();data.put("token",token);data.put("nativeMessageAlerts",true);call.resolve(data);
         }).addOnFailureListener(e->call.reject("Firebase no entregó el token",e));
     }
     @PluginMethod public void clear(PluginCall call){

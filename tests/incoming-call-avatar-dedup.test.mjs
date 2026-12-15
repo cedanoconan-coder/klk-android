@@ -30,3 +30,18 @@ test("avatar path restricted to caller, cached only with matching account",()=>{
  assert.match(plugin,/clearAvatars\(c\)/);
  assert.match(html,/void klkCacheNativeCallAvatar\(uid,path,blob\)/);
 });
+
+
+test("background chat messages have a separate high priority channel and account-bound private alert",()=>{
+ assert.match(server,/android: \{ priority: "HIGH", ttl: "86400s" \}/);
+ assert.match(server,/type: "chat_message_v1".*recipientUid/);
+ assert.match(server,/stringField\(doc,"userAgent"\)==="KLK-native-message-v1"/);
+ assert.match(service,/new NotificationChannel\(MESSAGE_CHANNEL,"Mensajes de KLK",NotificationManager.IMPORTANCE_HIGH\)/);
+ assert.match(service,/setPublicVersion\(publicNotice.build\(\)\)/);
+ assert.match(service,/!keyguard.isKeyguardLocked\(\)/);
+ assert.match(service,/n.notify\(MESSAGE_PREFIX\+room\+":"\+id/);
+ assert.match(html,/nativeMessageAlerts\?"KLK-native-message-v1"/);
+});
+test("authorized disk avatar also populates native call thumbnail",()=>{
+ assert.match(html,/if\(disk\)\{void klkCacheNativeCallAvatar\(uid,path,disk.blob\)/);
+});
