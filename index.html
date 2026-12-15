@@ -5220,6 +5220,7 @@ function loadMessages(retryAttempt=0) {
        if(!current())return;
        transfer=await klkGetCipherBlob(path,conversationId,refreshed,transferOptions);
       }
+      if(!current())return;
       const ciphertext=transfer.blob;
       let decrypted;
       try{decrypted=await klkHistoryWithTimeout(engine.decryptAttachment({scope,senderUid:data.uid,encryptedContent:rawEncryptedContent,ciphertext,eventId:doc.id,originServerTs}),20000);}
