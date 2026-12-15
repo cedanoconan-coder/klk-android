@@ -111,3 +111,68 @@ test("online history falls back to existing local keys without relaxing send req
  members=["owner","peer"];changeSession=true;
  await assert.rejects(prepare("room",{allowInboxFailure:true}),/sesión cambió/);
 });
+
+
+test("cold online initialization does not block local history on a stalled key publication",async()=>{
+ const user={uid:"owner"},engine={},local=new WeakSet(),calls=[];
+ let started,finish;
+ const publicationStarted=new Promise(resolve=>{started=resolve});
+ const publication=new Promise((_,reject)=>{finish=reject});
+ const win={async klkGetBackgroundE2EEPassphrase(){return "local-passphrase"},async klkCreateE2EECryptoEngine(options){calls.push(options.localHistory?"local":"normal");if(options.localHistory)local.add(engine);win.klkE2EECryptoEngine=engine;return engine;},async klkGetE2EEKeyTransport(){return {}}};
+ const ctx={window:win,auth:{currentUser:user},klkLocalReadEngines:local,klkE2EEPublishPromise:null,klkPublishOpenedEngine:async()=>{calls.push("publish");started();return publication}};
+ const ensure=vm.runInNewContext(extract("let klkE2EEInitPromise=null;","const KLK_VAPID_PUBLIC_KEY")+";window.klkEnsureE2EEEngine",ctx);
+ const online=ensure();
+ const rejected=assert.rejects(online,/relay unavailable/);
+ await publicationStarted;
+ assert.equal(await ensure({localHistory:true}),engine);
+ assert.deepEqual(calls,["local","publish"]);
+ finish(Error("relay unavailable"));
+ await rejected;
+ assert.equal(local.has(engine),true);
+});
+
+test("history recovery notice is separate from message bubbles and read receipts",()=>{
+ const source=extract("function loadMessages(","// Solicitar solo ubicación");
+ assert.match(source,/function showHistoryRecovery\(\)/);
+ assert.match(source,/pendingEncryptedCount\)showHistoryRecovery\(\)/);
+ assert.match(source,/if\(receiptReady\)\{alertRenderedMessage\(doc\);acknowledgeRenderedMessage\(doc\);pane.querySelector\('\.klkHistoryRecovery'\)\?\.remove\(\)/);
+});
+
+test("key relay deadline releases stalled fetch and prevents a late token from sending",async()=>{
+ const code=read("e2ee-key-transport.js");
+ const {createE2EEKeyTransport}=await import("data:text/javascript;base64,"+Buffer.from(code).toString("base64"));
+ const opts={supabaseUrl:"https://example.org",publishableKey:"public-key-123456",requestTimeoutMs:15};
+ let signal;
+ const stalled=createE2EEKeyTransport({...opts,getFirebaseIdToken:async()=>"token-12345678901234567890",fetchImpl:async(_,options)=>{signal=options.signal;return new Promise(()=>{})}});
+ await assert.rejects(stalled.getKeyCounts({deviceId:"device"}),{code:"KLK_KEY_TRANSPORT_TIMEOUT"});
+ assert.equal(signal.aborted,true);
+ let resolveToken,requests=0;
+ const late=createE2EEKeyTransport({...opts,getFirebaseIdToken:()=>new Promise(resolve=>{resolveToken=resolve}),fetchImpl:async()=>{requests++;throw Error("unexpected request")}});
+ await assert.rejects(late.getKeyCounts({deviceId:"device"}),{code:"KLK_KEY_TRANSPORT_TIMEOUT"});
+ resolveToken("token-12345678901234567890");
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(requests,0);
+ const good=createE2EEKeyTransport({...opts,requestTimeoutMs:1000,getFirebaseIdToken:async()=>"token-12345678901234567890",fetchImpl:async()=>({ok:true,json:async()=>({count:7})})});
+ assert.equal((await good.getKeyCounts({deviceId:"device"})).count,7);
+});
+
+test("a blocked background vault can reopen without changing its existing records",async()=>{
+ const requests=[],win={},db={transaction(){return {objectStore(){return {get(){const request={};queueMicrotask(()=>{request.result={key:{},iv:{},ciphertext:{}};request.onsuccess()});return request}}}}},close(){}};
+ const ctx={window:win,indexedDB:{open(){const req={};requests.push(req);return req}},crypto:{subtle:{async decrypt(){return new TextEncoder().encode("original-local-secret").buffer}}},TextEncoder,TextDecoder,Uint8Array};
+ vm.runInNewContext(read("e2ee-background-vault.js"),ctx);
+ const failed=win.klkGetBackgroundE2EEPassphrase("owner");
+ requests[0].onblocked();await assert.rejects(failed,/Cierra/);
+ const retry=win.klkGetBackgroundE2EEPassphrase("owner");
+ assert.equal(requests.length,2);
+ requests[1].result=db;requests[1].onsuccess();
+ assert.equal(await retry,"original-local-secret");
+});
+test("messaging diagnostics expose only fixed stage names for the active session",()=>{
+ const user={uid:"owner"},ctx={auth:{currentUser:user},window:{}};
+ const api=vm.runInNewContext(extract("const klkMessagingDiagnostics=","let klkE2EEInitPromise=null;")+";({klkRememberMessagingStage,klkMessagingDiagnosticLines})",ctx);
+ api.klkRememberMessagingStage(user,"history",{klkE2EEStage:"descifrar con la clave de sala",message:"private content"},"fallback");
+ api.klkRememberMessagingStage(user,"send",{klkE2EEStage:"secret-id"},"envío pendiente");
+ const lines=api.klkMessagingDiagnosticLines(user).join(" ");
+ assert.match(lines,/descifrar con la clave de sala/);assert.match(lines,/envío pendiente/);assert.doesNotMatch(lines,/private content|secret-id|owner/);
+ ctx.auth.currentUser={uid:"other"};assert.doesNotMatch(api.klkMessagingDiagnosticLines(ctx.auth.currentUser).join(" "),/descifrar con la clave de sala/);
+});

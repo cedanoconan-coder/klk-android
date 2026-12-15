@@ -13,11 +13,19 @@
         const database = request.result;
         if(!database.objectStoreNames.contains(STORE_NAME)) database.createObjectStore(STORE_NAME);
       };
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => reject(new Error("No se pudo abrir el almacén local protegido del cifrado."));
-      request.onblocked = () => reject(new Error("Cierra las otras pestañas de KLK para preparar el cifrado en este teléfono."));
+      let failed=false;
+      request.onsuccess = () => {
+        const db=request.result;
+        if(failed){db.close();return;}
+        db.onversionchange=()=>{db.close();if(opened.get("db")===promise)opened.delete("db");};
+        resolve(db);
+      };
+      request.onerror = () => {failed=true;reject(new Error("No se pudo abrir el almacén local protegido del cifrado."));};
+      request.onblocked = () => {failed=true;reject(new Error("Cierra las otras pestañas de KLK para preparar el cifrado en este teléfono."));};
     });
     opened.set("db",promise);
+    // A transient IndexedDB failure must not poison every future retry.
+    void promise.catch(()=>{if(opened.get("db")===promise)opened.delete("db");});
     return promise;
   }
 
