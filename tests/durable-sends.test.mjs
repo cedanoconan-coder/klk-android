@@ -67,3 +67,26 @@ test("fresh durable drafts avoid an unnecessary server lookup and reuse verified
  assert.match(src,/klkPrepareDmE2EE\(cid,\{serverMembership:membership\}\)/);
  assert.ok(src.indexOf("await store.stage")<src.indexOf("await expiry.publishEncryptedMedia"));
 });
+
+test("open chat notifications are deferred until the incoming bubble is painted",()=>{
+ const list=html.slice(html.indexOf("function syncConversationListeners"),html.indexOf("function renderRequests"));
+ assert.match(list,/!klkRoomVisible\(id\)&&!klkIsPrivateChat\(uid\)/);
+ const room=html.slice(html.indexOf("function loadMessages"),html.indexOf("function loadMessages")+50000);
+ assert.match(room,/pendingRoomAlerts\.add\(change\.doc\.id\)/);
+ assert.match(room,/slot\.replaceWith\(renderedMessages\);if\(receiptReady\)\{alertRenderedMessage\(doc\)/);
+ const alert=room.slice(room.indexOf("function alertRenderedMessage"),room.indexOf("function acknowledgeRenderedMessage"));
+ const frames=[],sounds=[],pending=new Set(["m1","m2"]);
+ let visible=true,owner="owner",nodes=[];
+ const notify=new Function("pendingRoomAlerts","klkRoomVisible","klkIsPrivateChat","auth","readOwner","requestAnimationFrame","loadEpoch","klkMessagesLoadEpoch","conversationId","pane","window","activeConversationPeerUid",alert+";return alertRenderedMessage;")(pending,()=>visible,()=>false,{get currentUser(){return {uid:owner}}},"owner",fn=>frames.push(fn),1,1,"chat",{querySelectorAll:()=>nodes},{klkPlayNotificationSound:()=>sounds.push("played")},"peer");
+ notify({id:"m1"});assert.equal(sounds.length,0);
+ nodes=[{dataset:{messageId:"m1"},hidden:false}];frames.shift()();assert.equal(sounds.length,0);frames.shift()();assert.equal(sounds.length,1);
+ notify({id:"m1"});assert.equal(frames.length,0);
+ notify({id:"m2"});visible=false;frames.shift()();frames.shift()();assert.equal(sounds.length,1);
+});
+test("room reconciliation keeps pending local bubbles attached",()=>{
+ const src=html.slice(html.indexOf("function klkReconcileRoomNodes"),html.indexOf("function klkMessageContentFingerprint"));
+ assert.match(src,/const keep=new Set\(\[\.\.\.desired,\.\.\.pendingNodes\]\)/);
+ assert.ok(src.indexOf("const keep=")<src.indexOf("node.remove()"));
+ assert.match(html,/const pendingNodes=\[\.\.\.klkPendingMedia\.values\(\)\]\.filter/);
+ assert.match(html,/klkReconcileRoomNodes\(pane,desiredNodes,pendingNodes\)/);
+});

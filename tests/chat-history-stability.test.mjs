@@ -38,7 +38,7 @@ test("metadata changes do not change message content identity",()=>{
 
 test("only non-reused messages allocate hidden rendering anchors",()=>{
  const start=html.indexOf("const slots=new Map(),desiredNodes=[],readReceipts=[];");
- const end=html.indexOf("klkReconcileRoomNodes(pane,desiredNodes);",start);
+ const end=html.indexOf("klkReconcileRoomNodes(pane,desiredNodes,pendingNodes);",start);
  assert.ok(start>=0&&end>start);
  const loop=html.slice(start,end);
  assert.match(loop,/if\(reuse\)\{[\s\S]*?\}else\{\s*\/\/[^\n]*\n\s*const slot=klkCreateRoomMessageSlot\(/);
@@ -87,4 +87,12 @@ test("text rendering is prioritized without changing chronological slot placemen
  const docs=[doc("new-audio",{type:"encrypted",attachmentStoragePath:"dm/audio"}),doc("new-text",{type:"encrypted"}),doc("old-photo",{type:"image"}),doc("old-text",{type:"text"})];
  assert.deepEqual(Array.from(prioritize(docs),d=>d.id),["new-text","old-text","new-audio","old-photo"]);
  assert.deepEqual(docs.map(d=>d.id),["new-audio","new-text","old-photo","old-text"]);
+});
+
+test("pending local bubble stays attached during incoming snapshots",()=>{
+ const {list,moves,pane,node}=fixture(["a","pending"]);const [a,pending]=list;const fresh=node("new");
+ klkReconcileRoomNodes(pane,[a,fresh],[pending]);
+ assert.deepEqual(list.map(x=>x.name),["a","new","pending"]);
+ assert.deepEqual(moves,["new"]);
+ assert.equal(list[2],pending);
 });
