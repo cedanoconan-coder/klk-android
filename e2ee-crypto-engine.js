@@ -282,9 +282,11 @@ export async function createKlkE2EECryptoEngine({
 
   async function processToDeviceInbox({ limit = 50, scope = null } = {}) {
     ensureOpen();
-    const page = await keyTransport.pollInbox({ deviceId, limit });
+    const [page, counts] = await Promise.all([
+      keyTransport.pollInbox({ deviceId, limit }),
+      keyTransport.getKeyCounts({ deviceId })
+    ]);
     const inboxEvents = page.events || [];
-    const counts = await keyTransport.getKeyCounts({ deviceId });
     const oneTimeCounts = new Map([
       ["signed_curve25519", Number(counts.one_time_key_counts?.signed_curve25519 || 0)]
     ]);
