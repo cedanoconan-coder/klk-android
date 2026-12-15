@@ -40,3 +40,22 @@ test("shared network transfer never bypasses the current render before decryptio
  assert.match(html,/auth\.currentUser===roomOwner&&activeConversationId===conversationId&&loadEpoch===klkMessagesLoadEpoch/);
  assert.match(html,/await klkRunRoomMediaWorkers\(orderedDocs\.filter\(klkRoomHasAttachment\),renderOneRoomDoc,current\)/);
 });
+
+test("receipt updates show clock, sent and read without regressing on stale snapshots",()=>{
+ const a=html.indexOf("function klkSetMessageReceipt("),b=html.indexOf("function klkShowOptimisticText(",a);
+ assert.ok(a>=0&&b>a);
+ const {klkSetMessageReceipt,klkSyncMessageReceipt}=new Function(html.slice(a,b)+";return {klkSetMessageReceipt,klkSyncMessageReceipt};")();
+ const classes=new Set(),attributes={};
+ const tick={dataset:{},classList:{toggle(name,on){if(on)classes.add(name);else classes.delete(name);}},setAttribute(name,value){attributes[name]=value;}};
+ const doc=(pending,readBy=[])=>({metadata:{hasPendingWrites:pending},data:()=>({readBy})});
+ klkSyncMessageReceipt(tick,doc(true),"peer");assert.equal(tick.textContent,"◷");assert.equal(attributes["aria-label"],"Pendiente");assert.ok(classes.has("klkReceiptPending"));
+ klkSyncMessageReceipt(tick,doc(false),"peer");assert.equal(tick.textContent,"✓");assert.ok(!classes.has("klkReceiptPending"));
+ klkSyncMessageReceipt(tick,doc(false,["someone-else"]),"peer");assert.equal(tick.textContent,"✓");
+ klkSyncMessageReceipt(tick,doc(false,["peer"]),"peer");assert.equal(tick.textContent,"✓✓");assert.ok(classes.has("read"));
+ klkSetMessageReceipt(tick,true);assert.equal(tick.textContent,"✓✓");
+ klkSyncMessageReceipt(tick,doc(false),"peer");assert.equal(tick.textContent,"✓✓");
+});
+test("metadata updates run even when attachment rendering is in flight",()=>{
+ assert.match(html,/inFlightFingerprint===renderFingerprint\)\{[^}]*syncRoomMetadata\(snapshot\);return;/);
+ assert.match(html,/if\(entry\)klkSetMessageReceipt\(entry\.tick,false\);/);
+});
