@@ -5234,12 +5234,12 @@ function loadMessages(retryAttempt=0) {
    }
    if(data.type==="encrypted"&&!reusedDecrypted){
     const engine=window.klkE2EECryptoEngine;
-    if(!encryptedDeviceSetCurrent||!engine){pendingEncryptedCount++;preserveSlot=true;return;}
+    if(!encryptedDeviceSetCurrent||!engine){pendingEncryptedCount++;preserveSlot=!!rawMessageData.attachmentStoragePath||klkConfirmedRoomTimestamp(doc)!==null;return;}
     try{
      const scope={scopeType:"dm",scopeId:conversationId};
      const rawEncryptedContent=data.encryptedContent?.content;
      const originServerTs=klkConfirmedRoomTimestamp(doc);
-     if(originServerTs===null){pendingEncryptedCount++;preserveSlot=true;return;}
+     if(originServerTs===null){pendingEncryptedCount++;preserveSlot=!!rawMessageData.attachmentStoragePath;return;}
      let decoded,lastDecryptError;
      for(let attempt=0;attempt<4;attempt++){
       try{
