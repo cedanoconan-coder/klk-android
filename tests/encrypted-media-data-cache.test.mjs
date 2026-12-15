@@ -7,7 +7,7 @@ const start=html.indexOf("const klkCipherCache=new Map()"),end=html.indexOf("con
 assert.ok(start>=0&&end>start);
 function fixture(fetch){
  const user={uid:"u"},auth={currentUser:user},records=[];
- const scope={auth,fetch,AbortSignal,klkHistoryWithTimeout:p=>p,klkRecordDataUsage:(...a)=>records.push(a)};
+ const scope={auth,fetch,AbortSignal,AbortController,setTimeout,clearTimeout,klkHistoryWithTimeout:p=>p,klkRecordDataUsage:(...a)=>records.push(a)};
  const api=vm.runInNewContext(html.slice(start,end)+"\n;({get:klkGetCipherBlob,clear:klkClearCipherCache,forget:klkForgetCipherBlob,size:()=>klkCipherBytes})",scope);
  return {api,auth,records};
 }
