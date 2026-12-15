@@ -3238,8 +3238,11 @@ async function klkPrepareDmE2EE(conversationId,{syncInbox=true,allowInboxFailure
  const user=auth&&auth.currentUser;
  if(!user)throw new Error("Inicia sesión para cifrar el mensaje.");
  const ref=db.collection("conversations").doc(conversationId);
- const conversation=localHistory?await ref.get({source:"cache"}):await ref.get();
- const engine=await window.klkEnsureE2EEEngine({localHistory});
+ // Start independent account-engine preparation and membership lookup together.
+ const [conversation,engine]=await Promise.all([
+  localHistory?ref.get({source:"cache"}):ref.get(),
+  window.klkEnsureE2EEEngine({localHistory})
+ ]);
  const scope={scopeType:"dm",scopeId:conversationId};
  if(!conversation.exists)throw new Error("No se encontró la conversación.");
  const members=conversation.data().members;
@@ -4543,7 +4546,10 @@ function klkShowOptimisticText(conversationId,text) {
  const body=document.createElement("p");body.textContent=text;item.appendChild(body);
  const meta=document.createElement("div");meta.className="messageMeta";
  const time=document.createElement("time");const now=new Date();time.dateTime=now.toISOString();time.textContent=formatMessageTime(now);
- const tick=document.createElement("span");tick.className="messageTick";tick.setAttribute("aria-label","Pendiente");tick.textContent="◷";
+ const tick=document.createElement("span");tick.className="messageTick";tick.setAttribute("aria-label","Pendiente");
+ // Avoid flashing a clock on fast online sends; never show a false sent receipt.
+ if(!navigator.onLine)tick.textContent="◷";
+ else setTimeout(()=>{if(tick.getAttribute("aria-label")==="Pendiente"&&!tick.textContent)tick.textContent="◷";},500);
  meta.append(time,tick);item.appendChild(meta);
  const pane=$("messages");pane.appendChild(item);klkSyncMessageDates();klkKeepLatest(true);klkScheduleLatest();
  return item;
