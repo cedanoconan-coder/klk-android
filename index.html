@@ -4542,7 +4542,7 @@ function formatMessageTime(value) {
 }
 function klkShowOptimisticText(conversationId,text) {
  if(activeConversationId!==conversationId)return null;
- const item=document.createElement("div");item.className="msg mine";item.dataset.localPendingMessage="true";
+ const item=document.createElement("div");item.className="msg mine klkTextBubble";item.dataset.localPendingMessage="true";
  const body=document.createElement("p");body.textContent=text;item.appendChild(body);
  const meta=document.createElement("div");meta.className="messageMeta";
  const time=document.createElement("time");const now=new Date();time.dateTime=now.toISOString();time.textContent=formatMessageTime(now);
@@ -4558,6 +4558,12 @@ const klkPendingMedia=new Map();
 function klkDropPendingMedia(id){
  const entry=klkPendingMedia.get(id);if(!entry)return;
  klkPendingMedia.delete(id);entry.node.remove();if(entry.url)URL.revokeObjectURL(entry.url);klkQueueMessageDates();
+}
+function klkConfirmPendingMedia(id){
+ const entry=klkPendingMedia.get(id);
+ // Keep an outgoing voice note playable until its actual history node replaces it.
+ if(entry?.type==="audio"){entry.tick.textContent="✓";entry.tick.setAttribute("aria-label","Enviado");return;}
+ klkDropPendingMedia(id);
 }
 function klkRestorePendingMedia(conversationId){
  if(activeConversationId!==conversationId)return;
@@ -4823,7 +4829,7 @@ function klkShowPendingMedia(id,conversationId,uid,file,type,duration,isSticker=
  const time=document.createElement("time");time.textContent=formatMessageTime(new Date());
  const tick=document.createElement("span");tick.className="messageTick";tick.textContent="…";tick.setAttribute("aria-label","Pendiente");
  meta.append(time,tick);node.appendChild(meta);
- const entry={uid,conversationId,url,node,tick};klkPendingMedia.set(id,entry);
+ const entry={uid,conversationId,url,node,tick,type,file};klkPendingMedia.set(id,entry);
  klkRestorePendingMedia(conversationId);klkKeepLatest(true);klkScheduleLatest();
  return entry;
 }
@@ -4968,6 +4974,8 @@ function loadMessages(retryAttempt=0) {
   const nextRecords=new Map();
   if(snapshot.empty){clearTimeout(messagesLoadingTimeout);messagesLoadingTimeout=null;klkReleaseUnusedRoomMedia();window.klkMessageRecords=nextRecords;renderedMessagesConversationId=conversationId;lastRenderedFingerprint=renderFingerprint;inFlightFingerprint=null;$("messages").textContent="Todavía no hay mensajes. ¡Envía el primero!";klkEnsureChatEncryptionNote(pane);klkRestorePendingMedia(conversationId);return;}
   const current=()=>activeConversationId===conversationId&&loadEpoch===klkMessagesLoadEpoch&&renderGeneration===messagesRenderGeneration;
+  // Never retain a local preview after a server deletion or expiry.
+  for(const doc of snapshot.docs){const d=doc.data(),entry=klkPendingMedia.get(doc.id);if(entry?.uid===readOwner&&entry.conversationId===conversationId&&(d.deletedFor?.includes(readOwner)||d.expiresAt?.toMillis?.()<=Date.now()))klkDropPendingMedia(doc.id);}
   const visibleDocs=snapshot.docs.slice().reverse().filter(doc=>{
    const d=doc.data();return !(Array.isArray(d.deletedFor)&&d.deletedFor.includes(auth.currentUser?.uid))&&!(d.expiresAt?.toMillis?.()<=Date.now());
   });
@@ -5077,7 +5085,14 @@ function loadMessages(retryAttempt=0) {
       if(!attachmentMeta||attachmentMeta.version!==1||attachmentMeta.algorithm!=="AES-256-GCM"||!Number.isSafeInteger(attachmentMeta.size)||attachmentMeta.size<1||attachmentMeta.size>20*1024*1024)throw Error("Metadatos cifrados no válidos.");
       const deferredMime=typeof attachmentMeta.mimeType==="string"?attachmentMeta.mimeType.slice(0,128):"application/octet-stream",deferredName=typeof attachmentMeta.name==="string"?attachmentMeta.name.slice(0,255):"archivo";
       const requestKey=JSON.stringify([auth.currentUser.uid,conversationId,doc.id]);
-      if(!deferredMime.startsWith("image/")&&!klkExplicitMediaRequests.has(requestKey)){
+      const isVoiceNote=deferredMime.startsWith("audio/")&&/^nota-de-voz\./i.test(deferredName);
+      const localVoice=klkPendingMedia.get(doc.id);
+      const ownVoice=isVoiceNote&&data.uid===auth.currentUser?.uid&&localVoice?.uid===data.uid&&localVoice.conversationId===conversationId&&localVoice.type==="audio"&&localVoice.file?.size===attachmentMeta.size&&localVoice.file.type===deferredMime;
+      if(ownVoice){
+       // A separate URL lets the confirmed player survive disposal of the pending node.
+       const attachmentUrl=URL.createObjectURL(localVoice.file);klkEncryptedMediaObjectUrls.add(attachmentUrl);
+       data={...data,type:"audio",storagePath:path,conversationId,mimeType:deferredMime,fileName:deferredName,size:attachmentMeta.size,duration:attachmentMeta.duration,localMediaUrl:attachmentUrl};
+      }else if(!isVoiceNote&&!deferredMime.startsWith("image/")&&!klkExplicitMediaRequests.has(requestKey)){
        const thumbnail=attachmentMeta.thumbnail;
        data={...data,type:deferredMime.startsWith("audio/")?"audio":"file",storagePath:path,conversationId,mimeType:deferredMime,fileName:deferredName,size:attachmentMeta.size,caption:typeof attachmentMeta.caption==="string"?attachmentMeta.caption.slice(0,500):"",klkDeferredAttachment:true,klkThumbnail:typeof thumbnail==="string"&&thumbnail.length<=9000&&/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(thumbnail)?thumbnail:""};
       }else{
@@ -5132,6 +5147,7 @@ function loadMessages(retryAttempt=0) {
    if (data.expiresAt && typeof data.expiresAt.toDate === "function" && data.expiresAt.toDate().getTime() <= Date.now()) continue;
    if (Array.isArray(data.deletedFor) && auth.currentUser && data.deletedFor.includes(auth.currentUser.uid)) continue;
    item.className = "msg" + (auth.currentUser && data.uid === auth.currentUser.uid ? " mine" : "");
+   if(data.type==="text")item.classList.add("klkTextBubble");
    const isStickerMedia=["image","file"].includes(data.type)&&klkIsStickerMedia(data);
    if(isStickerMedia)item.classList.add("stickerMedia");
    else if(data.type==="image"||(data.type==="file"&&(data.mimeType||"").startsWith("video/"))){
@@ -5696,7 +5712,7 @@ async function klkDrainDurableSends(){
   const store=await klkGetDurableStore(),module=await klkDurableModule;
   await module.drainDurableSends({store,uid,locks:navigator.locks,valid,eligible:row=>klkDurableAllowed(uid,row.cid),send:(draft,guard)=>klkPublishDurableDraft(draft,guard,store),onSettled:(row,result)=>{
    if(auth?.currentUser!==user)return;
-   klkDropPendingMedia(row.mid);
+   if(result==="confirmed")klkConfirmPendingMedia(row.mid);else klkDropPendingMedia(row.mid);
    if(result==="expired"&&activeConversationId===row.cid)$("chatStatus").textContent="Un envío temporal venció antes de conectarse.";
   }});
   if(valid()&&(await store.list(uid)).some(row=>klkDurableAllowed(uid,row.cid)))klkScheduleDurableSends(30000);
@@ -6237,7 +6253,7 @@ async function klkGetMediaRecoveryController(){
  if(!klkRecoveryControllerPromise)klkRecoveryControllerPromise=import("./encrypted-media-firebase-adapter.mjs").then(({createKlkMediaRecovery})=>createKlkMediaRecovery({
   session:klkRecoverySession,auth,db,serverTimestamp:()=>firebase.firestore.FieldValue.serverTimestamp(),timestampFromMillis:ms=>firebase.firestore.Timestamp.fromMillis(ms),
   supabaseClient:getSupabaseClient,mediaUrl:SUPABASE_URL+"/functions/v1/media",publishableKey:SUPABASE_PUBLISHABLE_KEY,
-  onConfirmed:r=>klkDropPendingMedia(r.messageId),
+  onConfirmed:r=>klkConfirmPendingMedia(r.messageId),
   onPublished:r=>{if(auth?.currentUser?.uid===r.uid)void sendKlkPushForMessage(r.conversationId,r.messageId);},
   onUploaded:r=>{if(auth?.currentUser?.uid===r.uid){klkRecordDataUsage("uploads",r.blob.size);klkRecordDataUsage("files",1);}}
  })).catch(error=>{klkRecoveryControllerPromise=null;throw error;});
@@ -6322,7 +6338,7 @@ async function uploadMedia(file, type, durationSeconds = null, options = {}) {
   }
   if(!navigator.onLine)throw Error(viewOnce?"La vista única requiere conexión.":"Este dispositivo no permite guardar archivos pendientes sin conexión.");
   if(voiceDraft){
-   if(voiceDraft.attempted){const existing=await messageRef.get({source:"server"});if(!sameSession())throw Error("La sesión cambió durante el envío.");if(existing.exists){const value=existing.data();if(value.uid!==user.uid||value.type!=="encrypted")throw Error("No se pudo verificar la nota pendiente.");klkDropPendingMedia(messageRef.id);return messageRef.id;}}
+   if(voiceDraft.attempted){const existing=await messageRef.get({source:"server"});if(!sameSession())throw Error("La sesión cambió durante el envío.");if(existing.exists){const value=existing.data();if(value.uid!==user.uid||value.type!=="encrypted")throw Error("No se pudo verificar la nota pendiente.");klkConfirmPendingMedia(messageRef.id);return messageRef.id;}}
    voiceDraft.attempted=true;
   }
   if(pending)await new Promise(resolve=>{const timer=setTimeout(resolve,50);requestAnimationFrame(()=>{clearTimeout(timer);setTimeout(resolve,0);});});
@@ -6353,7 +6369,7 @@ async function uploadMedia(file, type, durationSeconds = null, options = {}) {
     await controller.enqueue({uid:user.uid,conversationId,messageId:messageRef.id,deviceId:engine.deviceId,blob:uploadFile,encryptedContent:encryptedAttachment.encryptedContent,createdAt:Date.now()});
     // From this point the ciphertext belongs to the durable queue. Do not throw a
     // retryable raw-file error if upload fails: callers must not create another ID.
-    klkDropPendingMedia(messageRef.id);
+    if(type!=="audio")klkDropPendingMedia(messageRef.id);
     let message="Archivo cifrado pendiente de envío.";
     try{
      if(klkRecoverySame(initial,klkRecoverySession())&&navigator.onLine){
@@ -10855,5 +10871,66 @@ html body #chat #stickersPanel .stickerChoice[data-sticker]:not([data-sticker^="
 #klkStatusEditor #klkEditDone{background:linear-gradient(145deg,#b17bff,#6925cf)!important}
 #klkStatusEditor #klkEditText{background:#160e22dd!important;border:1px solid #ae8ae48c!important}
 @media(max-width:420px){#klkStatusEditor .klkEditControls{gap:2px!important}#klkStatusEditor .klkEditControls button{width:36px!important;min-width:36px!important;height:40px!important;flex-basis:36px!important}}
+</style>
+
+<style id="klk-premium-chat-bubbles">
+/* Approved design: scope to conversation messages, preserve composer and wallpaper. */
+html body #chat.room-open #messages>.msg.klkTextBubble:not(:has(.klkSharedContactAvatar)){
+ box-sizing:border-box!important;display:flex!important;flex-flow:row wrap!important;align-items:flex-end!important;justify-content:flex-end!important;gap:2px 9px!important;
+ width:fit-content!important;min-width:0!important;max-width:88%!important;min-height:0!important;
+ margin:3px auto 3px 0!important;padding:7px 11px!important;border:1px solid #ffffffb8!important;
+ border-radius:19px 19px 19px 6px!important;background:#fff!important;color:#17212b!important;
+ box-shadow:0 2px 4px #34274318!important;overflow-wrap:anywhere!important
+}
+html body #chat.room-open #messages>.msg.klkTextBubble.mine:not(:has(.klkSharedContactAvatar)){
+ margin-left:auto!important;margin-right:0!important;border-radius:19px 19px 6px 19px!important;background:linear-gradient(145deg,#e3efff,#d5e5fa)!important;border-color:#eaf2ff!important
+}
+html body #chat.room-open #messages>.msg.klkTextBubble>p{
+ flex:1 1 auto!important;min-width:0!important;max-width:100%!important;margin:0!important;
+ font-size:16px!important;line-height:1.35!important;white-space:pre-wrap!important;overflow-wrap:anywhere!important;word-break:normal!important;color:inherit!important
+}
+html body #chat.room-open #messages>.msg.klkTextBubble>.messageMeta{
+ flex:0 0 auto!important;position:static!important;display:flex!important;align-items:center!important;justify-content:flex-end!important;
+ gap:4px!important;margin:0 0 1px auto!important;padding:0!important;white-space:nowrap!important;line-height:1.2!important;color:#475569!important;background:transparent!important
+}
+html body #chat.room-open #messages>.msg.klkTextBubble>.messageMeta time{font-size:11px!important;color:inherit!important}
+html body #chat.room-open #messages>.msg.klkTextBubble .messageTick.read{color:#7624b6!important}
+html body #chat.room-open #messages>.msg.klkTextBubble>.klkQuotedMessage{flex:0 0 100%!important}
+html[data-bubbles="square"] body #chat.room-open #messages>.msg.klkTextBubble:not(:has(.klkSharedContactAvatar)){border-radius:5px!important}
+html[data-bubbles="rounded"] body #chat.room-open #messages>.msg.klkTextBubble:not(:has(.klkSharedContactAvatar)){border-radius:20px!important}
+html[data-theme="dark"] body #chat.room-open #messages>.msg.klkTextBubble:not(:has(.klkSharedContactAvatar)){background:#302a39!important;color:#f7f3ff!important;border-color:#4a4058!important}
+html[data-theme="dark"] body #chat.room-open #messages>.msg.klkTextBubble.mine:not(:has(.klkSharedContactAvatar)){background:#283d58!important;border-color:#3e5874!important}
+html[data-theme="dark"] body #chat.room-open #messages>.msg.klkTextBubble>.messageMeta{color:#c3cbd9!important}
+html[data-theme="dark"] body #chat.room-open #messages>.msg.klkTextBubble .messageTick.read{color:#d0a2ff!important}
+html body #chat.room-open #messages>.msg:has(>.voiceMessageLayout){
+ --tube-accent:#8c39ca;--tube-deep:#6533a7;--tube-bright:#dc78cf;--tube-edge:#ad83d4;--tube-ink:#645477;
+ box-sizing:border-box!important;width:min(320px,88%)!important;max-width:88%!important;padding:7px 8px 5px!important;border-radius:19px!important;
+ background:linear-gradient(145deg,#f8f0ff,#e9dcfa)!important;border:1px solid #d8c3ef!important;box-shadow:0 2px 4px #523a7820!important;margin-block:4px!important
+}
+html body #chat.room-open #messages>.msg.mine:has(>.voiceMessageLayout){
+ --tube-accent:#8c39ca;--tube-deep:#6533a7;--tube-bright:#dc78cf;--tube-edge:#ad83d4;--tube-ink:#645477;
+ background:linear-gradient(145deg,#f8f0ff,#e9dcfa)!important;border-color:#d8c3ef!important
+}
+html body #chat.room-open #messages>.msg:has(>.voiceMessageLayout) .voiceMessageAvatar{border-radius:50%!important;width:38px!important;height:38px!important;flex:0 0 38px!important}
+html body #chat.room-open #messages>.msg:has(>.voiceMessageLayout) .voicePlayer{grid-template-columns:38px minmax(0,1fr) 36px!important;gap:5px!important;min-height:45px!important}
+html body #chat.room-open #messages>.msg:has(>.voiceMessageLayout) .voicePlayButton{width:38px!important;height:38px!important;min-width:38px!important}
+html body #chat.room-open #messages>.msg:has(>.voiceMessageLayout) .voiceSpeedButton{width:36px!important;min-width:36px!important;height:27px!important}
+html body #chat.room-open #messages>.msg:has(>.voiceMessageLayout) .voicePlayerMeta{font-size:11px!important}
+html body #chat.room-open #messages>.msg.photoMessage:not(.klkCleanVideoMessage):not(:has(>.klkMediaCaption)):has(>img:not(.messageStickerImage)){
+ position:relative!important;overflow:hidden!important;border-radius:16px!important
+}
+html body #chat.room-open #messages>.msg.photoMessage:not(.klkCleanVideoMessage):not(:has(>.klkMediaCaption))>img:not(.messageStickerImage){display:block!important;border-radius:16px!important;margin:0!important}
+html body #chat.room-open #messages>.msg.photoMessage:not(.klkCleanVideoMessage):not(:has(>.klkMediaCaption)):has(>img:not(.messageStickerImage))>.messageMeta{
+ position:absolute!important;right:5px!important;bottom:5px!important;margin:0!important;background:#151921c9!important;color:#fff!important;border-radius:10px!important;padding:3px 6px!important
+}
+html body #chat.room-open #messages>.msg.photoMessage:not(.klkCleanVideoMessage):not(:has(>.klkMediaCaption)):has(>img:not(.messageStickerImage))>.messageMeta time{color:#fff!important}
+@media(max-width:360px){
+ html body #chat.room-open #messages>.msg.klkTextBubble:not(:has(.klkSharedContactAvatar)){max-width:92%!important;padding:6px 9px!important;gap:2px 7px!important}
+ html body #chat.room-open #messages>.msg:has(>.voiceMessageLayout){max-width:92%!important;padding:5px 6px!important}
+ html body #chat.room-open #messages>.msg:has(>.voiceMessageLayout) .voiceMessageAvatar{width:30px!important;height:30px!important;flex-basis:30px!important}
+ html body #chat.room-open #messages>.msg:has(>.voiceMessageLayout) .voicePlayer{grid-template-columns:32px minmax(0,1fr) 32px!important;gap:4px!important}
+ html body #chat.room-open #messages>.msg:has(>.voiceMessageLayout) .voicePlayButton{width:32px!important;height:32px!important;min-width:32px!important}
+ html body #chat.room-open #messages>.msg:has(>.voiceMessageLayout) .voiceSpeedButton{width:32px!important;min-width:32px!important}
+}
 </style>
 </body></html>
