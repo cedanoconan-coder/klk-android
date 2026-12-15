@@ -4974,20 +4974,13 @@ function klkCreateRoomMessageSlot(id,mine){
  slot.hidden=true;slot.style.setProperty("display","none","important");slot.setAttribute("aria-hidden","true");
  return slot;
 }
-// Reveal only authenticated media types, or an explicit retry when reception fails.
-function klkRoomAttachmentLabel(mime,voice=false){
- if(voice)return "Nota de voz";
- if(mime.startsWith("image/"))return "Foto";
- if(mime.startsWith("video/"))return "Video";
- if(mime.startsWith("audio/"))return "Audio";
- return "Documento";
-}
-function klkShowRoomAttachmentSlot(slot,stamp,onRetry,label=""){
+// Keep receiving media invisible until its final content is ready; reveal a retry only on failure.
+function klkShowRoomAttachmentSlot(slot,stamp,onRetry){
  if(!slot)return;
  slot.hidden=false;slot.style.removeProperty("display");slot.removeAttribute("aria-hidden");
  const button=document.createElement("button");button.type="button";button.className="klkFileOpen";
- button.textContent=label||"Reintentar recepción";button.setAttribute("aria-label",label?"Recibiendo "+label.toLowerCase():"Reintentar recepción");
- button.disabled=!!label;if(!label)button.onclick=onRetry;
+ button.textContent="Reintentar recepción";button.setAttribute("aria-label","Reintentar recepción");
+ button.onclick=onRetry;
  const meta=document.createElement("div"),time=document.createElement("time");meta.className="messageMeta";klkUpdateRoomMessageTime(time,stamp);meta.append(time);slot.replaceChildren(button,meta);
 }
 function klkUpdateRoomMessageTime(time,value){
@@ -5233,7 +5226,7 @@ function loadMessages(retryAttempt=0) {
        const thumbnail=attachmentMeta.thumbnail;
        data={...data,type:deferredMime.startsWith("audio/")?"audio":"file",storagePath:path,conversationId,mimeType:deferredMime,fileName:deferredName,size:attachmentMeta.size,caption:typeof attachmentMeta.caption==="string"?attachmentMeta.caption.slice(0,500):"",klkDeferredAttachment:true,klkThumbnail:typeof thumbnail==="string"&&thumbnail.length<=9000&&/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(thumbnail)?thumbnail:""};
       }else{
-      if(!klkPendingMedia.has(doc.id))klkShowRoomAttachmentSlot(slot,klkRoomOrderTime(rawMessageData),null,klkRoomAttachmentLabel(deferredMime,isVoiceNote));
+      // The chronological anchor stays hidden during download and decryption.
       const persistent=klkCipherPersistentAllowed(data,activeConversationPeerUid),offline=!navigator.onLine,mediaOwner=auth.currentUser;
       const signedUrl=offline&&persistent?"":await klkHistoryWithTimeout(getMediaUrl(path,conversationId),15000);
       if(!current())return;
@@ -5347,7 +5340,7 @@ function loadMessages(retryAttempt=0) {
        placeholder.remove();
        const img=document.createElement("img");img.alt=isStickerMedia?"Sticker compartido":"Foto compartida";img.loading="lazy";img.decoding="async";if(isStickerMedia)img.className="messageStickerImage";else{img.style.minHeight="80px";img.style.setProperty("margin-top","0","important");}item.appendChild(img);
        const photoPath=data.storagePath,legacyUrl=data.mediaUrl,localMediaUrl=data.localMediaUrl,conversationAtRender=activeConversationId;
-       if(localMediaUrl)img.src=localMediaUrl;
+       if(localMediaUrl){img.loading="eager";img.src=localMediaUrl;}
        else klkLoadPhotoWhenVisible(img,async()=>{
         if(!img.isConnected || activeConversationId!==conversationAtRender)return;
         try{
