@@ -79,3 +79,40 @@ test("received encrypted attachment operations have finite waits and failed rend
  assert.match(html,/pendingEncryptedCount\+\+;\s*if\(doc.data\(\).attachmentStoragePath\)\{preserveSlot=true;\}/);
  assert.match(html,/klkExplicitMediaRequests.add\(requestKey\);retryRoomAttachments\(\)/);
 });
+
+test("history uses the same confirmed integer timestamp for room and attachment decryptions",()=>{
+ const a=html.indexOf("function klkConfirmedRoomTimestamp("),b=html.indexOf("function klkPrioritizeRoomText(",a);
+ assert.ok(a>=0&&b>a);
+ const stamp=new Function(html.slice(a,b)+";return klkConfirmedRoomTimestamp;")();
+ const doc=value=>({data:()=>({createdAt:value})});
+ assert.equal(stamp(doc(null)),null);
+ assert.equal(stamp(doc(undefined)),null);
+ assert.equal(stamp(doc({toMillis:()=>1797340080123.456})),1797340080123);
+ assert.equal(stamp(doc({toMillis:()=>1797340080123.456})),1797340080123);
+ assert.equal(stamp(doc({toMillis:()=>NaN})),null);
+ assert.equal(stamp(doc({toMillis:()=>-1})),null);
+ const begin=html.indexOf("const renderRoomSnapshot=async"),end=html.indexOf("// Solicitar solo ubicación",begin);
+ const render=html.slice(begin,end);
+ assert.match(render,/klkConfirmedRoomTimestamp\(doc\)===null\?"pending-time":"confirmed-time"/);
+ assert.match(render,/if\(originServerTs===null\)\{pendingEncryptedCount\+\+/);
+ assert.equal((render.match(/eventId:doc.id,originServerTs\}/g)||[]).length,2);
+ assert.doesNotMatch(render,/originServerTs:data\.createdAt/);
+});
+test("cached history retries synchronize keys when online, but remain local offline",()=>{
+ assert.match(html,/const localHistory=!navigator\.onLine\|\|\(snapshot\.metadata\.fromCache&&!localRetry\)/);
+});
+test("encrypted download supports older WebViews and refreshes rejected signed URLs",()=>{
+ const a=html.indexOf("async function klkGetCipherBlob("),b=html.indexOf("function klkForgetCipherBlob(",a);
+ const transfer=html.slice(a,b);
+ assert.match(transfer,/new AbortController\(\)/);
+ assert.match(transfer,/signal:controller\.signal/);
+ assert.match(transfer,/finally\{clearTimeout\(timer\);\}/);
+ assert.match(transfer,/status:response\.status/);
+ assert.match(html,/!current\(\)\|\|offline\|\|!\[401,403\]\.includes\(error\?\.status\)/);
+ assert.match(html,/getMediaUrl\(path,conversationId,null,true\)/);
+});
+test("explicit file requests are queued during an active render and voice duration identifies old recordings",()=>{
+ assert.match(html,/klkExplicitMediaRequests\.add\(key\);button\.disabled=true/);
+ assert.match(html,/if\(navigator\.onLine\)retryRoomAttachments\(\)/);
+ assert.match(html,/Number\.isFinite\(attachmentMeta\.duration\)&&attachmentMeta\.duration>=0/);
+});
