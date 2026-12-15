@@ -4873,7 +4873,7 @@ function klkMergeRoomPendingNodes(desired,pendingNodes){
 function klkReconcileRoomNodes(pane,desired,pendingNodes=[]){
  // Keep optimistic media in chronological order until the history node replaces it.
  const ordered=klkMergeRoomPendingNodes(desired,pendingNodes);
- const keep=new Set(ordered);
+ const keep=new Set([...desired,...pendingNodes]);
  const decoration=node=>node.classList.contains("klkChatEncryptionNote")||node.classList.contains("klkMessageDateDivider");
  for(const node of [...pane.childNodes])if(!keep.has(node)&&!(node.nodeType===1&&decoration(node)))node.remove();
  let cursor=pane.firstElementChild;
