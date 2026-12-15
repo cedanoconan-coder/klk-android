@@ -14,11 +14,36 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Preparar motor E2EE aislado
+        run: bash scripts/prepare-e2ee-prototype.sh
       - name: Empaquetar SDK locales para arranque offline
         run: bash scripts/prepare-offline-firebase.sh
-      - name: Package static web app
+      - name: Package public web preview
         run: |
-          zip -qr klk-familia-web-preview.zip . -x '.git/*' 'node_modules/*' 'functions/node_modules/*'
+          set -euo pipefail
+          shopt -s nullglob
+          site="$RUNNER_TEMP/klk-preview"
+          mkdir -p "$site"
+          for file in ./*.html ./*.js ./*.mjs ./*.css ./*.wasm ./*.png ./*.svg ./*.webmanifest ./version.json; do
+            test -f "$file" && test ! -L "$file"
+            cp -- "$file" "$site/"
+          done
+          for directory in assets klk-face-assets leon-ai-effects; do
+            if test -d "$directory"; then
+              test -z "$(find "$directory" -type l -print -quit)"
+              cp -R -- "$directory" "$site/"
+            fi
+          done
+          mkdir -p "$site/docs" "$site/e2ee-prototype"
+          cp docs/e2ee-chat-integration-map.md "$site/docs/"
+          cp e2ee-prototype/index.html e2ee-prototype/main.js "$site/e2ee-prototype/"
+          cp -R e2ee-prototype/matrix-sdk-crypto-wasm "$site/e2ee-prototype/"
+          for file in index.html sw.js e2ee-crypto-engine.js e2ee-crypto-wasm-bg.wasm; do test -s "$site/$file"; done
+          printf '%s\n' "$GITHUB_SHA" > "$site/preview-build.txt"
+          (cd "$site" && zip -qr "$GITHUB_WORKSPACE/klk-familia-web-preview.zip" .)
       - uses: actions/upload-artifact@v4
         with:
           name: klk-familia-web-preview
