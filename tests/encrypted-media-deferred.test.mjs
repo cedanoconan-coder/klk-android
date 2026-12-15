@@ -26,16 +26,16 @@ test("recorded voice notes use the inline player and reuse the authorized local 
  assert.match(block,/else if\(!isVoiceNote&&!deferredMime\.startsWith/);
  assert.match(html,/klkCreateVoicePlayer\(url,data\.uid,conversationId,data\.duration,data\.fileName\)/);
 });
-test("confirmation preserves every sender attachment preview until a rendered replacement exists",()=>{
+test("confirmation preserves every sender preview until a rendered replacement exists",()=>{
  const a=html.indexOf("function klkConfirmPendingMedia("),b=html.indexOf("function klkRestorePendingMedia(",a);
- assert.ok(a>=0&&b>a);
- const entries=new Map(),removed=[];
- const confirm=new Function("klkPendingMedia","klkDropPendingMedia",html.slice(a,b)+";return klkConfirmPendingMedia;")(entries,id=>{removed.push(id);entries.delete(id);});
- const tick={textContent:"…",setAttribute(key,value){this[key]=value;}};
- for(const type of ["audio","file","image"])entries.set(type,{type,tick:{...tick}});
- entries.set("text",{tick});
- for(const type of ["audio","file","image"]){confirm(type);assert.equal(entries.has(type),true);assert.equal(entries.get(type).tick.textContent,"✓");assert.equal(entries.get(type).tick["aria-label"],"Enviado");}
- confirm("text");assert.deepEqual(removed,["text"]);
+ const x=html.indexOf("function klkSetMessageReceipt("),y=html.indexOf("function klkShowOptimisticText(",x);
+ assert.ok(a>=0&&b>a&&x>=0&&y>x);
+ const entries=new Map();
+ const confirm=new Function("klkPendingMedia",html.slice(x,y)+html.slice(a,b)+";return klkConfirmPendingMedia;")(entries);
+ const tick=()=>({dataset:{},classList:{toggle(){}},textContent:"◷",setAttribute(key,value){this[key]=value;}});
+ for(const type of ["audio","file","image","text"])entries.set(type,{...(type==="text"?{}:{type}),tick:tick()});
+ for(const type of ["audio","file","image","text"]){confirm(type);assert.equal(entries.has(type),true);assert.equal(entries.get(type).tick.textContent,"✓");assert.equal(entries.get(type).tick["aria-label"],"Enviado");}
+ assert.match(html,/if\(rendered.has\(id\)\)\{klkDropPendingMedia\(id\);continue;\}/);
  assert.match(html,/if\(result==="confirmed"\)klkConfirmPendingMedia\(row\.mid\)/);
  assert.match(html,/onConfirmed:r=>klkConfirmPendingMedia\(r\.messageId\)/);
 });
