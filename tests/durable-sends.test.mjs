@@ -56,9 +56,21 @@ test("independent server-side privacy checks run together and remain mandatory",
 test("optimistic online text does not pretend to be delivered",()=>{
  const src=html.slice(html.indexOf("function klkShowOptimisticText"),html.indexOf("const klkPendingMedia="));
  assert.match(src,/aria-label","Pendiente"/);
- assert.match(src,/if\(!navigator.onLine\)tick.textContent="…"/);
+ assert.match(src,/if\(!navigator\.onLine\)klkSetMessageReceipt\(tick,true\)/);
  assert.match(src,/setTimeout\([\s\S]*?,500\)/);
- assert.doesNotMatch(src,/✓/);
+ assert.doesNotMatch(src,/✓|klkSetMessageReceipt\(tick,false\)/);
+ const a=html.indexOf("function klkSetMessageReceipt("),b=html.indexOf("function klkShowOptimisticText(",a);
+ assert.ok(a>=0&&b>a);
+ const exercise=new Function("online",html.slice(a,b)+src+`
+ const make=()=>({dataset:{},classList:{toggle(){}},children:[],isConnected:true,textContent:"",appendChild(n){this.children.push(n)},append(...n){this.children.push(...n)},setAttribute(k,v){this[k]=v},getAttribute(k){return this[k]}});
+ const pane=make(),timers=[];
+ const document={createElement:make},navigator={onLine:online},activeConversationId="room",formatMessageTime=()=>"",klkStampMessageDate=()=>{},$=()=>pane,klkSyncMessageDates=()=>{},klkKeepLatest=()=>{},klkScheduleLatest=()=>{},setTimeout=(fn,ms)=>timers.push({fn,ms});
+ const item=klkShowOptimisticText("room","hello",123),tick=item.children[1].children[1];
+ return {tick,timers};
+ `);
+ const offline=exercise(false);assert.equal(offline.tick.textContent,"◷");assert.equal(offline.timers.length,0);
+ const online=exercise(true);assert.equal(online.tick.textContent,"");assert.equal(online.timers[0].ms,500);
+ online.timers[0].fn();assert.equal(online.tick.textContent,"◷");assert.equal(online.tick["aria-label"],"Pendiente");
 });
 
 test("fresh durable drafts avoid an unnecessary server lookup and reuse verified membership",()=>{
