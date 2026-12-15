@@ -36,7 +36,7 @@ test("replay reserves the exact encrypted envelope before transactional publicat
  const src=html.slice(html.indexOf("async function klkPublishDurableDraft"),html.indexOf("function klkScheduleDurableSends"));
  assert.match(src,/ref.get\(\{source:"server"\}\)/);
  assert.ok(src.indexOf("await store.stage")<src.indexOf("await expiry.publishEncryptedMedia"));
- assert.match(src,/if\(existing.exists\)\{if\(!matches\(existing.data\(\)\)\)throw Error/);
+ assert.match(src,/if\(existing\?\.exists\)\{if\(!matches\(existing.data\(\)\)\)throw Error/);
  assert.match(src,/initialHours:meta.hours/);
  assert.match(src,/if\(meta.hours&&Date.now\(\)>=at\+meta.hours\*3600000\)return "expired"/);
 });
@@ -56,7 +56,14 @@ test("independent server-side privacy checks run together and remain mandatory",
 test("optimistic online text does not pretend to be delivered",()=>{
  const src=html.slice(html.indexOf("function klkShowOptimisticText"),html.indexOf("const klkPendingMedia="));
  assert.match(src,/aria-label","Pendiente"/);
- assert.match(src,/if\(!navigator.onLine\)tick.textContent="◷"/);
+ assert.match(src,/if\(!navigator.onLine\)tick.textContent="…"/);
  assert.match(src,/setTimeout\([\s\S]*?,500\)/);
  assert.doesNotMatch(src,/✓/);
+});
+
+test("fresh durable drafts avoid an unnecessary server lookup and reuse verified membership",()=>{
+ const src=html.slice(html.indexOf("async function klkPublishDurableDraft"),html.indexOf("function klkScheduleDurableSends"));
+ assert.match(src,/const existing=meta\.stage\?await/);
+ assert.match(src,/klkPrepareDmE2EE\(cid,\{serverMembership:membership\}\)/);
+ assert.ok(src.indexOf("await store.stage")<src.indexOf("await expiry.publishEncryptedMedia"));
 });
