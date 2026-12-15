@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import vm from "node:vm";
 const html=readFileSync(new URL("../index.html",import.meta.url),"utf8");
-const source=html.slice(html.indexOf("function klkReconcileRoomNodes("),html.indexOf("function loadMessages(retryAttempt"));
+const source=html.slice(html.indexOf("function klkMergeRoomPendingNodes("),html.indexOf("function loadMessages(retryAttempt"));
 const {klkReconcileRoomNodes,klkMessageContentFingerprint}=vm.runInNewContext(source+"\n;({klkReconcileRoomNodes,klkMessageContentFingerprint})");
 function fixture(names){
  const list=[],moves=[];
@@ -95,4 +95,24 @@ test("pending local bubble stays attached during incoming snapshots",()=>{
  assert.deepEqual(list.map(x=>x.name),["a","new","pending"]);
  assert.deepEqual(moves,["new"]);
  assert.equal(list[2],pending);
+});
+
+test("a pending voice note stays between older and newer text instead of at the bottom",()=>{
+ const {list,moves,pane,node}=fixture(["old","voice","new"]);const [old,voice,newer]=list;
+ old.dataset={klkDateStamp:"100"};voice.dataset={klkDateStamp:"200",klkPendingId:"v"};newer.dataset={klkDateStamp:"300"};
+ const fresh=node("latest");fresh.dataset={klkDateStamp:"400"};
+ klkReconcileRoomNodes(pane,[old,newer,fresh],[voice]);
+ assert.deepEqual(list.map(x=>x.name),["old","voice","new","latest"]);
+ assert.deepEqual(moves,["latest"]);
+});
+test("a pending voice preview follows its confirmed server anchor until replacement",()=>{
+ const {list,pane,node}=fixture(["old","new","voice"]);const [old,newer,voice]=list;
+ old.dataset={klkDateStamp:"100"};newer.dataset={klkDateStamp:"300"};voice.dataset={klkDateStamp:"500",klkPendingId:"v"};
+ const slot=node("anchor");slot.dataset={klkDateStamp:"200",klkLoadingMessage:"v"};
+ klkReconcileRoomNodes(pane,[old,slot,newer],[voice]);
+ assert.deepEqual(list.map(x=>x.name),["old","voice","anchor","new"]);
+ assert.equal(voice.dataset.klkDateStamp,"200");
+ const confirmed=node("confirmed");confirmed.dataset={messageId:"v",klkDateStamp:"200"};
+ klkReconcileRoomNodes(pane,[old,confirmed,newer]);
+ assert.deepEqual(list.map(x=>x.name),["old","confirmed","new"]);
 });

@@ -4568,11 +4568,27 @@ function klkConfirmPendingMedia(id){
 function klkRestorePendingMedia(conversationId){
  if(activeConversationId!==conversationId)return;
  const pane=$("messages"),uid=auth?.currentUser?.uid;
- const rendered=new Set([...pane.querySelectorAll(".msg[data-message-id]")].map(node=>node.dataset.messageId));
+ const rendered=new Set([...pane.querySelectorAll(".msg[data-message-id]")].filter(node=>!node.dataset.klkMediaFailed).map(node=>node.dataset.messageId));
+ const pending=[];
  for(const [id,entry] of klkPendingMedia){
   if(entry.uid!==uid||entry.conversationId!==conversationId)continue;
   if(rendered.has(id)){klkDropPendingMedia(id);continue;}
-  if(entry.node.parentNode!==pane){pane.appendChild(entry.node);klkQueueMessageDates();}
+  entry.node.dataset.klkPendingId=id;pending.push(entry.node);
+ }
+ if(!pending.length)return;
+ const pendingSet=new Set(pending);
+ const history=[...pane.children].filter(node=>node.classList.contains("msg")&&!pendingSet.has(node));
+ const ordered=klkMergeRoomPendingNodes(history,pending);
+ // Reposition only pending nodes; existing players and confirmed bubbles stay attached.
+ let next=null;
+ for(let i=ordered.length-1;i>=0;i--){
+  const node=ordered[i];
+  if(pendingSet.has(node)){
+   let following=node.nextElementSibling;
+   while(following&&!following.classList.contains("msg"))following=following.nextElementSibling;
+   if(node.parentNode!==pane||following!==next){pane.insertBefore(node,next);klkQueueMessageDates();}
+  }
+  next=node;
  }
 }
 const klkVoiceProfileRequests=new Map();
@@ -4826,7 +4842,8 @@ function klkShowPendingMedia(id,conversationId,uid,file,type,duration,isSticker=
  }
  if(caption){const text=document.createElement("p");text.className="klkMediaCaption";text.textContent=caption;node.appendChild(text);}
  const meta=document.createElement("div");meta.className="messageMeta";
- const time=document.createElement("time");time.textContent=formatMessageTime(new Date());
+ const now=new Date(),time=document.createElement("time");time.dateTime=now.toISOString();time.textContent=formatMessageTime(now);
+ klkStampMessageDate(node,now);node.dataset.klkPendingId=id;
  const tick=document.createElement("span");tick.className="messageTick";tick.textContent="…";tick.setAttribute("aria-label","Pendiente");
  meta.append(time,tick);node.appendChild(meta);
  const entry={uid,conversationId,url,node,tick,type,file};klkPendingMedia.set(id,entry);
@@ -4839,13 +4856,28 @@ function klkHistoryWithTimeout(promise,ms){
 }
 // Actualizar el historial sin desconectar los nodos de mensajes que no cambiaron.
 function klkRoomVisible(id){return !document.hidden&&activeConversationId===id&&$("chat")?.classList.contains("room-open");}
+function klkMergeRoomPendingNodes(desired,pendingNodes){
+ const stamp=node=>{const value=Number(node.dataset?.klkDateStamp);return Number.isFinite(value)&&value>0?value:Infinity;};
+ const result=[...desired];
+ for(const pending of [...pendingNodes].sort((a,b)=>stamp(a)-stamp(b))){
+  const id=pending.dataset?.klkPendingId;
+  // Once Firestore has assigned a position, keep the preview beside its own anchor.
+  const match=id?result.findIndex(node=>node.dataset?.klkLoadingMessage===id||node.dataset?.messageId===id):-1;
+  if(match>=0){const value=stamp(result[match]);if(Number.isFinite(value))pending.dataset.klkDateStamp=String(value);result.splice(match,0,pending);continue;}
+  const value=stamp(pending);
+  const index=Number.isFinite(value)?result.findIndex(node=>stamp(node)>value&&Number.isFinite(stamp(node))):-1;
+  result.splice(index<0?result.length:index,0,pending);
+ }
+ return result;
+}
 function klkReconcileRoomNodes(pane,desired,pendingNodes=[]){
- // Preserve optimistic bubbles until their confirmed replacement is actually inserted.
+ // Keep optimistic media in chronological order until the history node replaces it.
+ const ordered=klkMergeRoomPendingNodes(desired,pendingNodes);
  const keep=new Set([...desired,...pendingNodes]);
  const decoration=node=>node.classList.contains("klkChatEncryptionNote")||node.classList.contains("klkMessageDateDivider");
  for(const node of [...pane.childNodes])if(!keep.has(node)&&!(node.nodeType===1&&decoration(node)))node.remove();
  let cursor=pane.firstElementChild;
- for(const node of desired){
+ for(const node of ordered){
   while(cursor&&decoration(cursor))cursor=cursor.nextElementSibling;
   if(node===cursor){cursor=cursor.nextElementSibling;continue;}
   pane.insertBefore(node,cursor);
@@ -4934,7 +4966,7 @@ function loadMessages(retryAttempt=0) {
     if(record?.conversationId===conversationId)record.data={...record.data,createdAt:data.createdAt,readBy:Array.isArray(data.readBy)?data.readBy:[]};
     const item=messageElements.get(doc.id);
     if(!item)continue;
-    if(record?.conversationId===conversationId||item.querySelector(".klkOnceBubble"))acknowledgeRenderedMessage(doc);
+    if(!item.dataset.klkMediaFailed&&(record?.conversationId===conversationId||item.querySelector(".klkOnceBubble")))acknowledgeRenderedMessage(doc);
     klkStampMessageDate(item,data.createdAt);
     const time=item.querySelector("time");
     klkUpdateRoomMessageTime(time,data.createdAt);
@@ -4999,6 +5031,7 @@ function loadMessages(retryAttempt=0) {
    }else{
     // Allocate an invisible anchor only when new content actually needs rendering.
     const slot=klkCreateRoomMessageSlot(doc.id,raw.uid===auth.currentUser?.uid);
+    klkStampMessageDate(slot,doc.data({serverTimestamps:"estimate"}).createdAt);
     slots.set(doc.id,slot);desiredNodes.push(slot);
    }
   }
@@ -5125,6 +5158,13 @@ function loadMessages(retryAttempt=0) {
        klkExplicitMediaRequests.delete(requestKey);const failed=document.createElement("div");failed.className="msg"+(rawMessageData.uid===auth.currentUser?.uid?" mine":"");failed.dataset.messageId=doc.id;failed.dataset.klkMediaFailed="true";
        const retry=document.createElement("button");retry.type="button";retry.className="klkFileOpen";retry.textContent=navigator.onLine?"Reintentar archivo":"Archivo no guardado · reintentar";
        retry.onclick=()=>{if(activeConversationId===conversationId&&lastRoomSnapshot)void renderRoomSnapshot(lastRoomSnapshot,true);};failed.append(retry);renderedMessages.append(failed);continue;
+      }
+      // A failed attachment must not vanish from the timeline or claim a read receipt.
+      if(rawMessageData.attachmentStoragePath&&!klkPendingMedia.has(doc.id)){
+       const failed=document.createElement("div");failed.className="msg"+(rawMessageData.uid===readOwner?" mine":"");failed.dataset.messageId=doc.id;failed.dataset.klkMediaFailed="true";
+       const retry=document.createElement("button");retry.type="button";retry.className="klkFileOpen";retry.textContent="Archivo pendiente · reintentar";
+       retry.onclick=()=>{if(activeConversationId===conversationId&&auth.currentUser?.uid===readOwner&&lastRoomSnapshot&&(!klkIsPrivateChat(activeConversationPeerUid)||klkPrivateUnlocked()))void renderRoomSnapshot(lastRoomSnapshot,true);};
+       const meta=document.createElement("div"),time=document.createElement("time");meta.className="messageMeta";klkUpdateRoomMessageTime(time,rawMessageData.createdAt);meta.append(time);failed.append(retry,meta);renderedMessages.append(failed);
       }
       const detail=(error&&error.message?String(error.message):"Error interno del motor criptográfico").slice(0,180);
      const stage=error&&error.klkE2EEStage?String(error.klkE2EEStage):"sin etapa reportada";
@@ -5615,6 +5655,7 @@ async function klkDurableQueue(uid,cid,mid,meta,file=null){
 function klkMarkQueuedText(uid,cid,mid,text,node){
  if(!node||activeConversationId!==cid||auth?.currentUser?.uid!==uid)return;
  const tick=node.querySelector(".messageTick");
+ node.dataset.klkPendingId=mid;klkStampMessageDate(node,node.querySelector("time")?.dateTime);
  klkPendingMedia.set(mid,{uid,conversationId:cid,url:null,node,tick});
  klkRestorePendingMedia(cid);
 }
