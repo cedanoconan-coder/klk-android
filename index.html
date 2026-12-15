@@ -4559,6 +4559,12 @@ function klkDropPendingMedia(id){
  const entry=klkPendingMedia.get(id);if(!entry)return;
  klkPendingMedia.delete(id);entry.node.remove();if(entry.url)URL.revokeObjectURL(entry.url);klkQueueMessageDates();
 }
+function klkConfirmPendingMedia(id){
+ const entry=klkPendingMedia.get(id);
+ // Keep an outgoing voice note playable until its actual history node replaces it.
+ if(entry?.type==="audio"){entry.tick.textContent="✓";entry.tick.setAttribute("aria-label","Enviado");return;}
+ klkDropPendingMedia(id);
+}
 function klkRestorePendingMedia(conversationId){
  if(activeConversationId!==conversationId)return;
  const pane=$("messages"),uid=auth?.currentUser?.uid;
@@ -4823,7 +4829,7 @@ function klkShowPendingMedia(id,conversationId,uid,file,type,duration,isSticker=
  const time=document.createElement("time");time.textContent=formatMessageTime(new Date());
  const tick=document.createElement("span");tick.className="messageTick";tick.textContent="…";tick.setAttribute("aria-label","Pendiente");
  meta.append(time,tick);node.appendChild(meta);
- const entry={uid,conversationId,url,node,tick};klkPendingMedia.set(id,entry);
+ const entry={uid,conversationId,url,node,tick,type,file};klkPendingMedia.set(id,entry);
  klkRestorePendingMedia(conversationId);klkKeepLatest(true);klkScheduleLatest();
  return entry;
 }
@@ -4968,6 +4974,8 @@ function loadMessages(retryAttempt=0) {
   const nextRecords=new Map();
   if(snapshot.empty){clearTimeout(messagesLoadingTimeout);messagesLoadingTimeout=null;klkReleaseUnusedRoomMedia();window.klkMessageRecords=nextRecords;renderedMessagesConversationId=conversationId;lastRenderedFingerprint=renderFingerprint;inFlightFingerprint=null;$("messages").textContent="Todavía no hay mensajes. ¡Envía el primero!";klkEnsureChatEncryptionNote(pane);klkRestorePendingMedia(conversationId);return;}
   const current=()=>activeConversationId===conversationId&&loadEpoch===klkMessagesLoadEpoch&&renderGeneration===messagesRenderGeneration;
+  // Never retain a local preview after a server deletion or expiry.
+  for(const doc of snapshot.docs){const d=doc.data(),entry=klkPendingMedia.get(doc.id);if(entry?.uid===readOwner&&entry.conversationId===conversationId&&(d.deletedFor?.includes(readOwner)||d.expiresAt?.toMillis?.()<=Date.now()))klkDropPendingMedia(doc.id);}
   const visibleDocs=snapshot.docs.slice().reverse().filter(doc=>{
    const d=doc.data();return !(Array.isArray(d.deletedFor)&&d.deletedFor.includes(auth.currentUser?.uid))&&!(d.expiresAt?.toMillis?.()<=Date.now());
   });
@@ -5077,7 +5085,14 @@ function loadMessages(retryAttempt=0) {
       if(!attachmentMeta||attachmentMeta.version!==1||attachmentMeta.algorithm!=="AES-256-GCM"||!Number.isSafeInteger(attachmentMeta.size)||attachmentMeta.size<1||attachmentMeta.size>20*1024*1024)throw Error("Metadatos cifrados no válidos.");
       const deferredMime=typeof attachmentMeta.mimeType==="string"?attachmentMeta.mimeType.slice(0,128):"application/octet-stream",deferredName=typeof attachmentMeta.name==="string"?attachmentMeta.name.slice(0,255):"archivo";
       const requestKey=JSON.stringify([auth.currentUser.uid,conversationId,doc.id]);
-      if(!deferredMime.startsWith("image/")&&!klkExplicitMediaRequests.has(requestKey)){
+      const isVoiceNote=deferredMime.startsWith("audio/")&&/^nota-de-voz\./i.test(deferredName);
+      const localVoice=klkPendingMedia.get(doc.id);
+      const ownVoice=isVoiceNote&&data.uid===auth.currentUser?.uid&&localVoice?.uid===data.uid&&localVoice.conversationId===conversationId&&localVoice.type==="audio"&&localVoice.file?.size===attachmentMeta.size&&localVoice.file.type===deferredMime;
+      if(ownVoice){
+       // A separate URL lets the confirmed player survive disposal of the pending node.
+       const attachmentUrl=URL.createObjectURL(localVoice.file);klkEncryptedMediaObjectUrls.add(attachmentUrl);
+       data={...data,type:"audio",storagePath:path,conversationId,mimeType:deferredMime,fileName:deferredName,size:attachmentMeta.size,duration:attachmentMeta.duration,localMediaUrl:attachmentUrl};
+      }else if(!isVoiceNote&&!deferredMime.startsWith("image/")&&!klkExplicitMediaRequests.has(requestKey)){
        const thumbnail=attachmentMeta.thumbnail;
        data={...data,type:deferredMime.startsWith("audio/")?"audio":"file",storagePath:path,conversationId,mimeType:deferredMime,fileName:deferredName,size:attachmentMeta.size,caption:typeof attachmentMeta.caption==="string"?attachmentMeta.caption.slice(0,500):"",klkDeferredAttachment:true,klkThumbnail:typeof thumbnail==="string"&&thumbnail.length<=9000&&/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(thumbnail)?thumbnail:""};
       }else{
@@ -5696,7 +5711,7 @@ async function klkDrainDurableSends(){
   const store=await klkGetDurableStore(),module=await klkDurableModule;
   await module.drainDurableSends({store,uid,locks:navigator.locks,valid,eligible:row=>klkDurableAllowed(uid,row.cid),send:(draft,guard)=>klkPublishDurableDraft(draft,guard,store),onSettled:(row,result)=>{
    if(auth?.currentUser!==user)return;
-   klkDropPendingMedia(row.mid);
+   if(result==="confirmed")klkConfirmPendingMedia(row.mid);else klkDropPendingMedia(row.mid);
    if(result==="expired"&&activeConversationId===row.cid)$("chatStatus").textContent="Un envío temporal venció antes de conectarse.";
   }});
   if(valid()&&(await store.list(uid)).some(row=>klkDurableAllowed(uid,row.cid)))klkScheduleDurableSends(30000);
@@ -6237,7 +6252,7 @@ async function klkGetMediaRecoveryController(){
  if(!klkRecoveryControllerPromise)klkRecoveryControllerPromise=import("./encrypted-media-firebase-adapter.mjs").then(({createKlkMediaRecovery})=>createKlkMediaRecovery({
   session:klkRecoverySession,auth,db,serverTimestamp:()=>firebase.firestore.FieldValue.serverTimestamp(),timestampFromMillis:ms=>firebase.firestore.Timestamp.fromMillis(ms),
   supabaseClient:getSupabaseClient,mediaUrl:SUPABASE_URL+"/functions/v1/media",publishableKey:SUPABASE_PUBLISHABLE_KEY,
-  onConfirmed:r=>klkDropPendingMedia(r.messageId),
+  onConfirmed:r=>klkConfirmPendingMedia(r.messageId),
   onPublished:r=>{if(auth?.currentUser?.uid===r.uid)void sendKlkPushForMessage(r.conversationId,r.messageId);},
   onUploaded:r=>{if(auth?.currentUser?.uid===r.uid){klkRecordDataUsage("uploads",r.blob.size);klkRecordDataUsage("files",1);}}
  })).catch(error=>{klkRecoveryControllerPromise=null;throw error;});
@@ -6322,7 +6337,7 @@ async function uploadMedia(file, type, durationSeconds = null, options = {}) {
   }
   if(!navigator.onLine)throw Error(viewOnce?"La vista única requiere conexión.":"Este dispositivo no permite guardar archivos pendientes sin conexión.");
   if(voiceDraft){
-   if(voiceDraft.attempted){const existing=await messageRef.get({source:"server"});if(!sameSession())throw Error("La sesión cambió durante el envío.");if(existing.exists){const value=existing.data();if(value.uid!==user.uid||value.type!=="encrypted")throw Error("No se pudo verificar la nota pendiente.");klkDropPendingMedia(messageRef.id);return messageRef.id;}}
+   if(voiceDraft.attempted){const existing=await messageRef.get({source:"server"});if(!sameSession())throw Error("La sesión cambió durante el envío.");if(existing.exists){const value=existing.data();if(value.uid!==user.uid||value.type!=="encrypted")throw Error("No se pudo verificar la nota pendiente.");klkConfirmPendingMedia(messageRef.id);return messageRef.id;}}
    voiceDraft.attempted=true;
   }
   if(pending)await new Promise(resolve=>{const timer=setTimeout(resolve,50);requestAnimationFrame(()=>{clearTimeout(timer);setTimeout(resolve,0);});});
@@ -6353,7 +6368,7 @@ async function uploadMedia(file, type, durationSeconds = null, options = {}) {
     await controller.enqueue({uid:user.uid,conversationId,messageId:messageRef.id,deviceId:engine.deviceId,blob:uploadFile,encryptedContent:encryptedAttachment.encryptedContent,createdAt:Date.now()});
     // From this point the ciphertext belongs to the durable queue. Do not throw a
     // retryable raw-file error if upload fails: callers must not create another ID.
-    klkDropPendingMedia(messageRef.id);
+    if(type!=="audio")klkDropPendingMedia(messageRef.id);
     let message="Archivo cifrado pendiente de envío.";
     try{
      if(klkRecoverySame(initial,klkRecoverySession())&&navigator.onLine){
