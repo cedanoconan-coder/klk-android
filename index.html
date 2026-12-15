@@ -3248,17 +3248,36 @@ async function klkPrepareDmE2EE(conversationId,{syncInbox=true,allowInboxFailure
  // Start independent account-engine preparation and membership lookup together.
  const [conversation,engine]=await Promise.all([
   serverMembership||(localHistory?ref.get({source:"cache"}):ref.get()),
-  window.klkEnsureE2EEEngine({localHistory})
+  window.klkEnsureE2EEEngine({localHistory:localHistory||allowInboxFailure})
  ]);
  const scope={scopeType:"dm",scopeId:conversationId};
  if(!conversation.exists)throw new Error("No se encontró la conversación.");
  const members=conversation.data().members;
  if(!Array.isArray(members)||members.length!==2||!members.includes(user.uid)||auth.currentUser?.uid!==user.uid)throw new Error("La lista de participantes no es válida.");
- if(syncInbox&&!localHistory){try{if(allowInboxFailure)await klkSyncHistoryInbox(engine,scope);else await engine.processToDeviceInbox({scope});}catch(error){if(!allowInboxFailure)throw error;console.warn("KLK: sincronización de claves no disponible; se intentará abrir con las claves locales.",error);}}
+ let historyLocalOnly=localHistory;
+ if(syncInbox&&!localHistory){
+  try{
+   if(allowInboxFailure){
+    // Reading an existing authorized history must not depend on publishing
+    // keys or on a slow relay. Sending still requires the normal online path.
+    const synchronize=async()=>{
+     const onlineEngine=await window.klkEnsureE2EEEngine({localHistory:false});
+     if(auth.currentUser!==user||onlineEngine!==engine)throw new Error("La sesión cambió.");
+     await klkSyncHistoryInbox(onlineEngine,scope);
+    };
+    await klkHistoryWithTimeout(synchronize(),5000);
+   }else await engine.processToDeviceInbox({scope});
+  }catch(error){
+   if(!allowInboxFailure||auth.currentUser!==user)throw error;
+   historyLocalOnly=true;
+   console.warn("KLK: sincronización de claves no disponible; se intentará abrir con las claves locales.",error);
+  }
+ }
+ if(auth.currentUser!==user)throw new Error("La sesión cambió.");
  // Device keys and message encryption are automatic. The safety-code comparison
  // remains optional for users who want to authenticate the contact's identity.
  const security={members:[...members].sort(),state:"automatic",identityVerified:false};
- return {engine,security};
+ return {engine,security,historyLocalOnly};
 }
 async function klkEncryptDmMessage(conversationId,payload) {
  const uid=auth?.currentUser?.uid;
@@ -5189,9 +5208,9 @@ function loadMessages(retryAttempt=0) {
   const hasEncryptedDocs=visibleDocs.some(doc=>!reusedIds.has(doc.id)&&doc.data().type==="encrypted");
   let encryptedDeviceSetCurrent=false;
   // Render local history first; an online retry must actually synchronize missing keys.
-  const localHistory=!navigator.onLine||(snapshot.metadata.fromCache&&!localRetry);
+  let localHistory=!navigator.onLine||(snapshot.metadata.fromCache&&!localRetry);
   if(hasEncryptedDocs){
-   try{await klkHistoryWithTimeout(klkPrepareDmE2EE(conversationId,{allowInboxFailure:true,localHistory}),30000);encryptedDeviceSetCurrent=true;}
+   try{const prepared=await klkHistoryWithTimeout(klkPrepareDmE2EE(conversationId,{allowInboxFailure:true,localHistory}),30000);localHistory=prepared.historyLocalOnly;encryptedDeviceSetCurrent=true;}
    catch(error){console.warn("No se pudo preparar automáticamente el chat cifrado:",error);}
   }
   if(!current())return;
