@@ -1845,7 +1845,7 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
    <details><summary>Fotos, archivos y estados</summary><p>Comprueba la conexión, los permisos de archivos y el formato del contenido. Si el problema continúa, explica qué estabas intentando hacer.</p></details>
    <details><summary>Seguridad y privacidad</summary><p>Consulta Privacidad y seguridad en Herramientas. Para bloquear o denunciar una cuenta, usa las opciones de su perfil. No compartas claves privadas, contraseñas ni conversaciones sensibles.</p></details>
   </section>
-  <section class="klkSupportCard"><h3>Comprobar mi teléfono</h3><p>Mide la respuesta del servicio de cuenta, fluidez de la pantalla y almacenamiento local. El diagnóstico se muestra únicamente aquí: no envía métricas, conversaciones ni claves a soporte.</p>
+  <section class="klkSupportCard"><h3>Comprobar mi teléfono</h3><p>Comprueba el servicio de cuenta, el almacenamiento local y la última etapa de envío y recuperación cifrada. El diagnóstico se muestra únicamente aquí: no envía métricas, conversaciones ni claves a soporte.</p>
    <button id="klkSupportCheck" type="button" class="secondary">Realizar diagnóstico</button><p id="klkSupportCheckResult" class="klkSupportResult" role="status" aria-live="polite"></p>
   </section>
   <section class="klkSupportCard"><h3>Contactar con soporte</h3><p>Envía una incidencia o sugerencia. El equipo autorizado puede revisarla. Solo se permite una solicitud activa por cuenta.</p>
@@ -2343,6 +2343,21 @@ window.klkCreateE2EECryptoEngine = async function({storePassphrase, deviceId, lo
   throw error;
  }
 };
+// Local, session-scoped technical status. Never include messages, IDs, keys or raw errors.
+const klkMessagingDiagnostics=new WeakMap();
+function klkRememberMessagingStage(user,kind,error,fallback){
+ if(!user||auth?.currentUser!==user)return;
+ const known=new Set(["abrir el almacén cifrado","preparar el motor","publicar las claves iniciales","descifrar con la clave de sala","localizar la identidad del dispositivo emisor","comparar las claves de identidad del emisor","comprobar continuidad de identidad del emisor","validar el evento descifrado","validar el sobre Megolm","preparar la sesión del chat","actualizar los dispositivos participantes","publicar solicitudes de claves pendientes","consultar las claves de los dispositivos","reclamar sesiones de cifrado","comprobar dispositivos confiables","compartir la clave de la conversación","enviar una clave cifrada al dispositivo","abrir clave local protegida"]);
+ const stage=error?.code==="KLK_KEY_TRANSPORT_TIMEOUT"?"tiempo de espera de claves":known.has(error?.klkE2EEStage)?error.klkE2EEStage:fallback;
+ const entry=klkMessagingDiagnostics.get(user)||{};
+ entry[kind]=stage;klkMessagingDiagnostics.set(user,entry);
+}
+window.klkRememberMessagingStage=klkRememberMessagingStage;
+function klkMessagingDiagnosticLines(user){
+ if(!user||auth?.currentUser!==user)return ["Mensajería: sesión no disponible."];
+ const d=klkMessagingDiagnostics.get(user)||{};
+ return ["Motor local: "+(window.klkE2EECryptoEngine?"abierto":"no confirmado"),"Historial: "+(d.history||"sin diagnóstico reciente"),"Envío: "+(d.send||"sin diagnóstico reciente"),"Preparación del cifrado: "+(d.init||"sin diagnóstico reciente"),"No se muestran claves ni contenidos. No reinicies el almacén."];
+}
 let klkE2EEInitPromise=null;
 window.klkEnsureE2EEEngine=async function({localHistory=false}={}){
  const user=auth&&auth.currentUser;
@@ -2350,7 +2365,8 @@ window.klkEnsureE2EEEngine=async function({localHistory=false}={}){
  if(!window.klkE2EECryptoEngine){
   if(!klkE2EEInitPromise){
    klkE2EEInitPromise=(async()=>{
-    const passphrase=await window.klkGetBackgroundE2EEPassphrase(user.uid);
+    let passphrase;
+    try{passphrase=await window.klkGetBackgroundE2EEPassphrase(user.uid);}catch(error){if(error&&typeof error==="object")error.klkE2EEStage="abrir clave local protegida";throw error;}
     if(auth?.currentUser!==user)throw Error("La sesión cambió.");
     // All concurrent callers share a local-open promise; online callers publish below.
     return await window.klkCreateE2EECryptoEngine({storePassphrase:passphrase,localHistory:true});
@@ -2358,7 +2374,7 @@ window.klkEnsureE2EEEngine=async function({localHistory=false}={}){
   }
   const opening=klkE2EEInitPromise;
   try{await opening;}
-  catch(error){window.klkE2EEAutoInitError=error;throw error;}
+  catch(error){window.klkE2EEAutoInitError=error;window.klkRememberMessagingStage?.(user,"init",error,"apertura local no completada");throw error;}
   finally{if(klkE2EEInitPromise===opening)klkE2EEInitPromise=null;}
  }
  const engine=window.klkE2EECryptoEngine;
@@ -2375,7 +2391,7 @@ window.klkEnsureE2EEEngine=async function({localHistory=false}={}){
    klkE2EEPublishPromise={engine,promise};
   }
   const publishing=klkE2EEPublishPromise;
-  try{await publishing.promise;}finally{if(klkE2EEPublishPromise===publishing)klkE2EEPublishPromise=null;}
+  try{await publishing.promise;}catch(error){window.klkRememberMessagingStage?.(user,"init",error,"publicación de claves no completada");throw error;}finally{if(klkE2EEPublishPromise===publishing)klkE2EEPublishPromise=null;}
  }
  if(auth?.currentUser!==user||window.klkE2EECryptoEngine!==engine)throw Error("La sesión cambió.");
  return engine;
@@ -5218,7 +5234,7 @@ function loadMessages(retryAttempt=0) {
   let localHistory=!navigator.onLine||(snapshot.metadata.fromCache&&!localRetry);
   if(hasEncryptedDocs){
    try{const prepared=await klkHistoryWithTimeout(klkPrepareDmE2EE(conversationId,{allowInboxFailure:true,localHistory}),30000);localHistory=prepared.historyLocalOnly;encryptedDeviceSetCurrent=true;}
-   catch(error){console.warn("No se pudo preparar automáticamente el chat cifrado:",error);if(current())showHistoryRecovery();}
+   catch(error){console.warn("No se pudo preparar automáticamente el chat cifrado:",error);if(current()){klkRememberMessagingStage(roomOwner,"history",error,"preparación del historial no completada");showHistoryRecovery();}}
   }
   if(!current())return;
   let pendingEncryptedCount=0;
@@ -5361,6 +5377,7 @@ function loadMessages(retryAttempt=0) {
      console.warn("Fallo E2EE al abrir mensaje cifrado:",{stage,message:detail,error});
      {
       decryptFailureNotices.add(failureKey);
+       klkRememberMessagingStage(roomOwner,"history",error,"descifrado no completado");
        pendingEncryptedCount++;
        showHistoryRecovery();
      }
@@ -5533,7 +5550,7 @@ const meta=document.createElement("div");meta.className="messageMeta";
   clearTimeout(messagesLoadingTimeout);messagesLoadingTimeout=null;
   klkRestorePendingMedia(conversationId);
   window.klkMessageRecords=nextRecords;lastRenderedFingerprint=pendingEncryptedCount?null:renderFingerprint;inFlightFingerprint=null;roomHasPending=!!pendingEncryptedCount;
-  if(pendingEncryptedCount)showHistoryRecovery();else pane.querySelector('.klkHistoryRecovery')?.remove();
+  if(pendingEncryptedCount)showHistoryRecovery();else {pane.querySelector('.klkHistoryRecovery')?.remove();klkRememberMessagingStage(roomOwner,"history",null,"historial disponible");}
   if(lastRoomSnapshot)syncRoomMetadata(lastRoomSnapshot);
   // Recuperar mensajes cifrados en silencio, sin insertar avisos en el chat.
   const requested=attachmentRetryRequested;attachmentRetryRequested=false;
@@ -5962,7 +5979,7 @@ async function klkDrainDurableSends(){
  klkDurableRunning=true;
  try{
   const store=await klkGetDurableStore(),module=await klkDurableModule;
-  await module.drainDurableSends({store,uid,locks:navigator.locks,valid,eligible:row=>klkDurableAllowed(uid,row.cid),send:(draft,guard)=>klkPublishDurableDraft(draft,guard,store),onSettled:(row,result)=>{
+  await module.drainDurableSends({store,uid,locks:navigator.locks,valid,eligible:row=>klkDurableAllowed(uid,row.cid),send:async(draft,guard)=>{try{const result=await klkPublishDurableDraft(draft,guard,store);klkRememberMessagingStage(user,"send",null,result==="confirmed"?"confirmado":"temporal vencido");return result;}catch(error){klkRememberMessagingStage(user,"send",error,"envío pendiente de confirmación");throw error;}},onSettled:(row,result)=>{
    if(auth?.currentUser!==user)return;
    if(result==="confirmed")klkConfirmPendingMedia(row.mid);else klkDropPendingMedia(row.mid);
    if(result==="expired"&&activeConversationId===row.cid)$("chatStatus").textContent="Un envío temporal venció antes de conectarse.";
@@ -8333,7 +8350,7 @@ document.querySelectorAll("[data-tool-action]").forEach(button=>button.addEventL
   const health=import("./klk-device-health.mjs?v=1").then(async m=>m.formatDeviceHealth(await m.collectDeviceHealth())).catch(()=>["Mediciones locales: no disponibles."]);
   try{if(user&&window.db&&navigator.onLine){const started=performance.now();await Promise.race([window.db.collection("users").doc(user.uid).get({source:"server"}),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error("timeout")),6000)})]);lines.push("Servicio de cuenta: respondió en "+Math.round(performance.now()-started)+" ms.");}else{lines.push("Servicio de cuenta: no comprobado.");}}
   catch(_){lines.push("Servicio de cuenta: no se pudo comprobar.");}
-  finally{clearTimeout(timer);const local=await health;if(generation===epoch){output.textContent=[...lines,...local,"Diagnóstico puntual; no certifica la velocidad de Internet ni todas las funciones. No se envía el resultado."].join("\n");button.disabled=false;}}
+  finally{clearTimeout(timer);const local=await health;if(generation===epoch){output.textContent=[...lines,...local,...klkMessagingDiagnosticLines(user),"Diagnóstico puntual; no certifica la velocidad de Internet ni todas las funciones. No se envía el resultado."].join("\n");button.disabled=false;}}
  });
  window.auth?.onAuthStateChanged(()=>{generation++;busy=false;send.disabled=false;refresh.disabled=false;by("klkSupportCheck").disabled=false;message.value="";current.textContent="";status.textContent="";by("klkSupportCheckResult").textContent="";});
 })();

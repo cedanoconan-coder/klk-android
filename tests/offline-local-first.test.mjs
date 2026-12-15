@@ -155,3 +155,24 @@ test("key relay deadline releases stalled fetch and prevents a late token from s
  const good=createE2EEKeyTransport({...opts,requestTimeoutMs:1000,getFirebaseIdToken:async()=>"token-12345678901234567890",fetchImpl:async()=>({ok:true,json:async()=>({count:7})})});
  assert.equal((await good.getKeyCounts({deviceId:"device"})).count,7);
 });
+
+test("a blocked background vault can reopen without changing its existing records",async()=>{
+ const requests=[],win={},db={transaction(){return {objectStore(){return {get(){const request={};queueMicrotask(()=>{request.result={key:{},iv:{},ciphertext:{}};request.onsuccess()});return request}}}}},close(){}};
+ const ctx={window:win,indexedDB:{open(){const req={};requests.push(req);return req}},crypto:{subtle:{async decrypt(){return new TextEncoder().encode("original-local-secret").buffer}}},TextEncoder,TextDecoder,Uint8Array};
+ vm.runInNewContext(read("e2ee-background-vault.js"),ctx);
+ const failed=win.klkGetBackgroundE2EEPassphrase("owner");
+ requests[0].onblocked();await assert.rejects(failed,/Cierra/);
+ const retry=win.klkGetBackgroundE2EEPassphrase("owner");
+ assert.equal(requests.length,2);
+ requests[1].result=db;requests[1].onsuccess();
+ assert.equal(await retry,"original-local-secret");
+});
+test("messaging diagnostics expose only fixed stage names for the active session",()=>{
+ const user={uid:"owner"},ctx={auth:{currentUser:user},window:{}};
+ const api=vm.runInNewContext(extract("const klkMessagingDiagnostics=","let klkE2EEInitPromise=null;")+";({klkRememberMessagingStage,klkMessagingDiagnosticLines})",ctx);
+ api.klkRememberMessagingStage(user,"history",{klkE2EEStage:"descifrar con la clave de sala",message:"private content"},"fallback");
+ api.klkRememberMessagingStage(user,"send",{klkE2EEStage:"secret-id"},"envío pendiente");
+ const lines=api.klkMessagingDiagnosticLines(user).join(" ");
+ assert.match(lines,/descifrar con la clave de sala/);assert.match(lines,/envío pendiente/);assert.doesNotMatch(lines,/private content|secret-id|owner/);
+ ctx.auth.currentUser={uid:"other"};assert.doesNotMatch(api.klkMessagingDiagnosticLines(ctx.auth.currentUser).join(" "),/descifrar con la clave de sala/);
+});
