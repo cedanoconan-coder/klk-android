@@ -88,3 +88,27 @@ test("text rendering is prioritized without changing chronological slot placemen
  assert.deepEqual(Array.from(prioritize(docs),d=>d.id),["new-text","old-text","new-audio","old-photo"]);
  assert.deepEqual(docs.map(d=>d.id),["new-audio","new-text","old-photo","old-text"]);
 });
+
+test("active room owns incoming alert; list and snapshot do not sound early",()=>{
+ const list=html.slice(html.indexOf("function syncConversationListeners()"),html.indexOf("function renderRequests()"));
+ assert.match(list,/!klkIsVisibleRoom\(id,user.uid\)&&!klkIsPrivateChat\(uid\)/);
+ const room=html.slice(html.indexOf("const renderRoomSnapshot=async"),html.indexOf("unsubscribe=messagesCollection()",html.indexOf("const renderRoomSnapshot=async")));
+ assert.match(room,/pendingRoomAlerts\.add\(change\.doc\.id\)/);
+ assert.doesNotMatch(room,/window\.klkNotifyIncoming&&/);
+ assert.match(room,/slot\.replaceWith\(renderedMessages\);if\(receiptReady\)\{notifyRenderedIncoming\(doc\);acknowledgeRenderedMessage\(doc\);\}/);
+});
+test("incoming alert waits for paint and is suppressed for removed nodes, private rooms and stale sessions",()=>{
+ const start=html.indexOf("function notifyRenderedIncoming(doc)"),end=html.indexOf("function acknowledgeRenderedMessage(doc)",start);
+ assert.ok(start>=0&&end>start);
+ const frames=[],pendingRoomAlerts=new Set(["fresh","removed","private","stale","missing"]),visible={dataset:{messageId:"fresh"},hidden:false,isConnected:true};
+ let sounds=0,privateRoom=false,active=true;
+ const pane={querySelectorAll:()=>[visible],contains:n=>n===visible};
+ const context={pendingRoomAlerts,pane,requestAnimationFrame:fn=>frames.push(fn),loadEpoch:1,klkMessagesLoadEpoch:1,conversationId:"room",readOwner:"me",klkIsVisibleRoom:()=>active,klkIsPrivateChat:()=>privateRoom,activeConversationPeerUid:"peer",window:{klkNotifyRenderedIncoming:()=>sounds++}};
+ const notify=vm.runInNewContext(html.slice(start,end)+";notifyRenderedIncoming",context);
+ const flush=()=>{while(frames.length)frames.shift()();};
+ notify({id:"fresh"});notify({id:"fresh"});assert.equal(sounds,0);frames.shift()();assert.equal(sounds,0);flush();assert.equal(sounds,1);
+ visible.dataset.messageId="removed";notify({id:"removed"});visible.isConnected=false;flush();assert.equal(sounds,1);
+ visible.isConnected=true;visible.dataset.messageId="private";notify({id:"private"});privateRoom=true;flush();assert.equal(sounds,1);
+ privateRoom=false;visible.dataset.messageId="stale";notify({id:"stale"});active=false;flush();assert.equal(sounds,1);
+ notify({id:"missing"});assert.equal(frames.length,0);assert.equal(sounds,1);
+});
