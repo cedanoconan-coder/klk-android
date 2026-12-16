@@ -1,0 +1,24 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import vm from "node:vm";
+const html=readFileSync(new URL("../index.html",import.meta.url),"utf8");
+test("pending receipt is shared across reloads but failure permits retry",async()=>{
+ const start=html.indexOf("const klkPendingReadReceipts=new WeakMap();");
+ const end=html.indexOf("function klkLocalReadKey",start);
+ assert.ok(start>=0&&end>start);
+ const owner={uid:"a"},other={uid:"b"},writes=[];
+ const ctx={auth:{currentUser:owner},firebase:{firestore:{FieldValue:{arrayUnion:uid=>uid}}},console:{warn(){}}};
+ vm.createContext(ctx);vm.runInContext(html.slice(start,end),ctx);
+ const doc={id:"m",ref:{update(data){return new Promise((resolve,reject)=>writes.push({data,resolve,reject}));}}};
+ ctx.klkQueueReadReceipt(owner,"one",doc);ctx.klkQueueReadReceipt(owner,"one",doc);
+ assert.equal(writes.length,1);assert.equal(writes[0].data.readBy,"a");
+ ctx.klkQueueReadReceipt(owner,"two",doc);assert.equal(writes.length,2);
+ ctx.auth.currentUser=other;
+ ctx.klkQueueReadReceipt(owner,"one",doc);assert.equal(writes.length,2);
+ ctx.klkQueueReadReceipt(other,"one",doc);assert.equal(writes.length,3);assert.equal(writes[2].data.readBy,"b");
+ writes[0].reject(new Error("network"));writes[1].resolve();writes[2].resolve();
+ await new Promise(setImmediate);
+ ctx.auth.currentUser=owner;ctx.klkQueueReadReceipt(owner,"one",doc);assert.equal(writes.length,4);
+ writes[3].resolve();await new Promise(setImmediate);
+});
