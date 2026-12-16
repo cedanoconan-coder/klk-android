@@ -4072,8 +4072,10 @@ function syncConversationListeners(){
    const listen=()=>{
     if(!entryCurrent()||entry.messages)return;
     clearTimeout(entry.retry);entry.retry=null;
+    klkCountQuotaActivity("listSubscriptions",1);
     entry.messages=db.collection("conversations").doc(id).collection("messages").orderBy("createdAt","desc").limit(20).onSnapshot({includeMetadataChanges:true},messages=>{
     if(!entryCurrent())return;
+    if(!messages.metadata.fromCache)klkCountQuotaActivity("listMessageChanges",messages.docChanges().length);
     if(!messages.metadata.fromCache)entry.attempt=0;
     if(messages.metadata.fromCache&&conversationCache.has(id)&&!messages.metadata.hasPendingWrites)return;
     const lastDoc=messages.empty?null:messages.docs[0];
@@ -4533,11 +4535,11 @@ function klkLoadPhotoWhenVisible(img, load){
 }
 // Local per-device measurements; never represent them as Supabase billing data.
 const KLK_DATA_OWNER="BMJ63X7P9oSvv9NuxtNogZ20FIH2";
-const klkQuotaFields=["profileRequests","profileHits","historySubscriptions","messageChanges","localHistoryRetries","avatarDownloads","avatarHits"];
+const klkQuotaFields=["profileRequests","profileHits","historySubscriptions","messageChanges","listSubscriptions","listMessageChanges","localHistoryRetries","avatarDownloads","avatarHits"];
 let klkQuotaStats=null;
 function klkGetQuotaActivity(){const day=new Date().toISOString().slice(0,10);if(klkQuotaStats?.day!==day){try{klkQuotaStats=JSON.parse(localStorage.getItem("klk-quota-activity-v1-"+KLK_DATA_OWNER)||"null");}catch{}if(klkQuotaStats?.day!==day)klkQuotaStats={day};}return klkQuotaStats;}
 function klkCountQuotaActivity(field,count){if(auth?.currentUser?.uid!==KLK_DATA_OWNER||!klkQuotaFields.includes(field))return;const stats=klkGetQuotaActivity();stats[field]=(Number(stats[field])||0)+count;try{localStorage.setItem("klk-quota-activity-v1-"+KLK_DATA_OWNER,JSON.stringify(stats));}catch{}}
-function klkRenderQuotaActivity(){if(auth?.currentUser?.uid!==KLK_DATA_OWNER)return;const el=document.getElementById("klkQuotaActivity");if(!el)return;const d=klkGetQuotaActivity();el.textContent=`Fecha UTC ${d.day} · Consultas de perfiles: ${d.profileRequests||0} · Perfiles reutilizados: ${d.profileHits||0} · Aperturas de escucha de historial: ${d.historySubscriptions||0} · Cambios de mensajes recibidos: ${d.messageChanges||0} · Reintentos locales: ${d.localHistoryRetries||0} · Descargas de avatares: ${d.avatarDownloads||0} · Avatares reutilizados: ${d.avatarHits||0}.`; }
+function klkRenderQuotaActivity(){if(auth?.currentUser?.uid!==KLK_DATA_OWNER)return;const el=document.getElementById("klkQuotaActivity");if(!el)return;const d=klkGetQuotaActivity();el.textContent=`Fecha UTC ${d.day} · Consultas de perfiles: ${d.profileRequests||0} · Perfiles reutilizados: ${d.profileHits||0} · Aperturas de escucha de historial: ${d.historySubscriptions||0} · Cambios de mensajes recibidos: ${d.messageChanges||0} · Escuchas de lista de chats: ${d.listSubscriptions||0} · Cambios recibidos en lista: ${d.listMessageChanges||0} (indicadores locales, no lecturas facturadas) · Reintentos locales: ${d.localHistoryRetries||0} · Descargas de avatares: ${d.avatarDownloads||0} · Avatares reutilizados: ${d.avatarHits||0}.`; }
 function klkDataKey(){return "klk-owner-usage-v1-"+KLK_DATA_OWNER;}
 const klkUsageFields=["uploads","downloads","hits","files","cipherDownloads","cipherHits","cipherImages","cipherVideos","cipherAudio","cipherOther"];
 function klkReadDataUsage(){let d={};try{d=JSON.parse(localStorage.getItem(klkDataKey())||"{}")||{};}catch{}return {...Object.fromEntries(klkUsageFields.map(k=>[k,Math.max(0,Number(d[k])||0)])),since:d.since||new Date().toISOString()};}
