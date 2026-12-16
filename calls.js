@@ -494,6 +494,9 @@
  }
  function renderCallContacts(){
   const list=$("callContacts"); if(!list)return;
+  // Do not rebuild a hidden history or request its avatars while using other tabs.
+  const tab=$("homeView")?.dataset.klkTab;
+  if(window.auth?.currentUser&&tab&&tab!=="calls"){list.replaceChildren();return;}
   list.innerHTML="";
   if(!window.auth||!window.auth.currentUser){list.textContent="Inicia sesión para consultar tu historial de llamadas.";return;}
   const entries=[...(window.klkCallHistory||new Map()).values()].sort((a,b)=>{
@@ -1086,7 +1089,7 @@
   if($("callsPanel"))$("callsPanel").style.display="none";
  }));
  const callHome=$("homeView");
- const loadVisibleCallHistory=()=>{if(callHome?.dataset.klkTab==="calls"&&currentUid)watchCallHistory(currentUid);};
+ const loadVisibleCallHistory=()=>{if(callHome?.dataset.klkTab==="calls"&&currentUid){watchCallHistory(currentUid);renderCallContacts();}};
  if(callHome)new MutationObserver(loadVisibleCallHistory).observe(callHome,{attributes:true,attributeFilter:["data-klk-tab"]});
  if(window.auth)window.auth.onAuthStateChanged(user=>{
   if(callHistoryOwner&&callHistoryOwner!==user?.uid)stopCallHistory();
