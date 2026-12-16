@@ -5930,6 +5930,7 @@ async function klkPublishDurableDraft(draft,valid,store){
  if(blocked.exists)throw Error("Contacto bloqueado.");
  const hours=expiry.mediaDisappearingDuration(currentSettings);
  if(meta.hours>0&&(hours===0||hours>meta.hours))throw Error("La duración de mensajes cambió; revisa la privacidad.");
+ klkRememberMessagingStage(auth.currentUser,"send",null,"preparando cifrado de envío");
  const {engine,security}=await klkHistoryWithTimeout(klkPrepareDmE2EE(cid,{serverMembership:membership,syncInbox:false}),30000);check();
  const expectedUser="@klk_"+Array.from(new TextEncoder().encode(uid),b=>b.toString(16).padStart(2,"0")).join("")+":klk.local";
  if(engine.userId!==expectedUser||(meta.stage&&meta.stage.deviceId!==engine.deviceId))throw Error("El dispositivo de cifrado cambió; revisa el envío.");
@@ -5960,6 +5961,7 @@ async function klkPublishDurableDraft(draft,valid,store){
   await store.stage(uid,cid,mid,fields);meta.stage=fields;check();
  }
  // A stable message ID and transactional create protect against duplicate delivery.
+ klkRememberMessagingStage(auth.currentUser,"send",null,"confirmando escritura en Firebase");
  const created=await expiry.publishEncryptedMedia({db,messageRef:ref,settingsRef,initialHours:meta.hours,fields:{...meta.stage,clientSentAtMs:meta.sentAtMs||at},check,serverTimestamp:()=>firebase.firestore.FieldValue.serverTimestamp(),timestampFromMillis:ms=>firebase.firestore.Timestamp.fromMillis(ms)});
  check();
  if(!created){const confirmed=await ref.get({source:"server"});check();if(!confirmed.exists||!matches(confirmed.data()))throw Error("No se pudo confirmar el envío.");}
@@ -5974,10 +5976,18 @@ function klkScheduleDurableSends(delay=0){
 }
 async function klkDrainDurableSends(){
  const user=auth?.currentUser,uid=user?.uid;
- const valid=()=>!!uid&&auth?.currentUser===user&&navigator.onLine&&klkDurableUnlocked()&&window.klkShareProfileReady===uid;
- if(!klkDurableSupported()||klkDurableRunning||!valid())return;
+ const sessionReady=()=>!!uid&&auth?.currentUser===user&&navigator.onLine&&klkDurableUnlocked()&&!invitationActivationInProgress;
+ const valid=()=>sessionReady()&&window.klkShareProfileReady===uid;
+ if(!klkDurableSupported()||klkDurableRunning||!sessionReady())return;
  klkDurableRunning=true;
  try{
+  if(!valid()){
+   klkRememberMessagingStage(user,"send",null,"verificando perfil autorizado");
+   const profile=await klkHistoryWithTimeout(db.collection("users").doc(uid).get({source:"server"}),12000);
+   if(!sessionReady())return;
+   if(!profile.exists){klkRememberMessagingStage(user,"send",null,"perfil autorizado ausente");return;}
+   window.klkShareProfileReady=uid;
+  }
   const store=await klkGetDurableStore(),module=await klkDurableModule;
   await module.drainDurableSends({store,uid,locks:navigator.locks,valid,eligible:row=>klkDurableAllowed(uid,row.cid),send:async(draft,guard)=>{try{const result=await klkPublishDurableDraft(draft,guard,store);klkRememberMessagingStage(user,"send",null,result==="confirmed"?"confirmado":"temporal vencido");return result;}catch(error){klkRememberMessagingStage(user,"send",error,"envío pendiente de confirmación");throw error;}},onSettled:(row,result)=>{
    if(auth?.currentUser!==user)return;
@@ -5985,7 +5995,7 @@ async function klkDrainDurableSends(){
    if(result==="expired"&&activeConversationId===row.cid)$("chatStatus").textContent="Un envío temporal venció antes de conectarse.";
   }});
   if(valid()&&(await store.list(uid)).some(row=>klkDurableAllowed(uid,row.cid)))klkScheduleDurableSends(30000);
- }catch(error){if(valid())klkScheduleDurableSends(30000);}
+ }catch(error){klkRememberMessagingStage(user,"send",error,"cola o verificación de perfil no completada");if(sessionReady())klkScheduleDurableSends(10000);}
  finally{
   klkDurableRunning=false;
   if(klkDurableWake){klkDurableWake=false;klkScheduleDurableSends();}
