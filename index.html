@@ -5093,6 +5093,13 @@ function klkPrioritizeRoomText(docs){
  return text.concat(media);
 }
 // Bound concurrent network work; the crypto engine already serializes its own operations.
+async function klkRunRoomTextAndMedia(docs,run,isCurrent){
+ const renderText=async()=>{
+  for(const doc of docs.filter(d=>!klkRoomHasAttachment(d))){if(!isCurrent())return;await run(doc);}
+ };
+ // Reserve a separate bounded media lane; chronological DOM slots determine display order.
+ await Promise.all([renderText(),klkRunRoomMediaWorkers(docs.filter(klkRoomHasAttachment),run,isCurrent)]);
+}
 async function klkRunRoomMediaWorkers(docs,run,isCurrent,limit=3){
  let next=0;
  async function worker(){
@@ -5331,15 +5338,18 @@ function loadMessages(retryAttempt=0) {
      if(originServerTs===null){pendingEncryptedCount++;preserveSlot=!!rawMessageData.attachmentStoragePath;return;}
      let decoded,lastDecryptError;
      for(let attempt=0;attempt<4;attempt++){
+      if(!current())return;
       try{
        decoded=await klkHistoryWithTimeout(engine.decryptRoomContent({scope,senderUid:data.uid,encryptedContent:rawEncryptedContent,eventId:doc.id,originServerTs}),20000);
        lastDecryptError=null;
        break;
       }catch(error){
+       if(!current())return;
        lastDecryptError=error;
        const stage=error&&error.klkE2EEStage?String(error.klkE2EEStage):"";
        if(localHistory||stage!=="descifrar con la clave de sala"||attempt===3)throw error;
        await klkHistoryWithTimeout(klkSyncHistoryInbox(engine,scope),15000);
+       if(!current())return;
        await new Promise(resolve=>setTimeout(resolve,350*(attempt+1)));
       }
      }
@@ -5590,8 +5600,7 @@ const meta=document.createElement("div");meta.className="messageMeta";
    }
   };
   // Keep text responsive; attachments occupy stable slots and complete independently.
-  for(const doc of orderedDocs.filter(d=>!klkRoomHasAttachment(d))){if(!current())return;await renderOneRoomDoc(doc);}
-  await klkRunRoomMediaWorkers(orderedDocs.filter(klkRoomHasAttachment),renderOneRoomDoc,current);
+  await klkRunRoomTextAndMedia(orderedDocs,renderOneRoomDoc,current);
   
   if(!current())return;
   klkReleaseUnusedRoomMedia(activeEncryptedMediaUrls);
