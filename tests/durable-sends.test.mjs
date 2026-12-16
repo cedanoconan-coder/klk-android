@@ -146,3 +146,23 @@ test("read badges use confirmed receipts and do not acknowledge hidden or failed
  assert.match(html,/\.then\(\(\)=>\{\s*klkConfirmListRead\(conversationId,roomOwner,doc.id\)/);
  assert.match(html,/readRetryAttempt>=3/);
 });
+
+test("recent encrypted attachments start without waiting for older text",async()=>{
+ const start=html.indexOf("function klkRoomHasAttachment("),end=html.indexOf("// Only ciphertext transfers",start);
+ assert.ok(start>=0&&end>start);
+ const run=new Function(html.slice(start,end)+";return klkRunRoomTextAndMedia;")();
+ const docs=[{id:"old",data:()=>({type:"text"})},{id:"photo",data:()=>({type:"encrypted",attachmentStoragePath:"dm/test/photo"})},{id:"text2",data:()=>({type:"text"})}];
+ const started=[];let release;
+ const gate=new Promise(resolve=>release=resolve);
+ const work=run(docs,async d=>{started.push(d.id);if(d.id==="old")await gate;},()=>true);
+ try{await Promise.resolve();assert.deepEqual(started,["old","photo"]);}finally{release();}
+ await work;assert.deepEqual(started,["old","photo","text2"]);
+});
+test("obsolete decrypt retries stop before additional crypto and inbox operations",()=>{
+ const start=html.indexOf("for(let attempt=0;attempt<4;attempt++){",html.indexOf("const renderOneRoomDoc"));
+ assert.ok(start>=0);
+ const src=html.slice(start,html.indexOf("if(lastDecryptError)throw lastDecryptError;",start));
+ assert.match(src,/for\(let attempt=0;attempt<4;attempt\+\+\)\{\s*if\(!current\(\)\)return;/);
+ assert.match(src,/catch\(error\)\{\s*if\(!current\(\)\)return;/);
+ assert.match(src,/await klkHistoryWithTimeout\(klkSyncHistoryInbox\(engine,scope\),15000\);\s*if\(!current\(\)\)return;/);
+});
