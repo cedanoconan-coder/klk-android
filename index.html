@@ -4065,6 +4065,15 @@ function klkResetConversationListeners(){
  conversationSubscriptions.clear();conversationCache.clear();klkRoomViews.clear();
  window.klkCallConversationPeers=new Map();window.klkCallConversationOwner=null;
 }
+// Only reuse membership from the current account’s server-confirmed list, for history rendering.
+// Firestore still authorizes every message query; the send path keeps its existing checks.
+function klkHistoryMembershipFromList(owner,id){
+ if(!owner||auth?.currentUser?.uid!==owner||conversationListenersOwnerUid!==owner||!conversationListUnsubscribe||!navigator.onLine)return null;
+ const entry=conversationSubscriptions.get(id),doc=entry?.historyMembership;
+ if(!doc||doc.id!==id||!doc.exists||doc.metadata?.fromCache!==false||doc.metadata?.hasPendingWrites!==false)return null;
+ const members=doc.data().members;
+ return Array.isArray(members)&&members.length===2&&members.includes(owner)&&members[0]!==members[1]&&[...members].sort().join("__")===id?doc:null;
+}
 function syncConversationListeners(){
  const user=auth&&auth.currentUser;
  if(!user||!db)return;
@@ -4099,6 +4108,7 @@ function syncConversationListeners(){
    if(!uid)continue;
    let entry=conversationSubscriptions.get(id);
    if(!entry){entry={conversation:null,messages:null,lastMessageId:null,messagesInitialized:false,profile:undefined};conversationSubscriptions.set(id,entry);}
+   if(!snapshot.metadata.fromCache&&!conversationDoc.metadata.fromCache&&!conversationDoc.metadata.hasPendingWrites)entry.historyMembership=conversationDoc;
    if(!entry.conversation){klkCountQuotaActivity("profileSubscriptions",1);entry.conversation=klkWatchChatProfile(id,uid,entry,user.uid);}
    const entryCurrent=()=>auth?.currentUser?.uid===user.uid&&conversationListenersOwnerUid===user.uid&&conversationSubscriptions.get(id)===entry;
    const listen=()=>{
@@ -4143,6 +4153,7 @@ function syncConversationListeners(){
  },error=>{
   if(!current())return;
   conversationListUnsubscribe=null;
+  for(const entry of conversationSubscriptions.values())entry.historyMembership=null;
   if(klkChatRetryable(error)){
    klkConversationListRetry=setTimeout(()=>{klkConversationListRetry=null;if(current())syncConversationListeners();},klkChatRetryDelay(klkConversationListAttempt++));
   }else{klkResetConversationListeners();renderConversations();}
@@ -4572,11 +4583,11 @@ function klkLoadPhotoWhenVisible(img, load){
 }
 // Local per-device measurements; never represent them as Supabase billing data.
 const KLK_DATA_OWNER="BMJ63X7P9oSvv9NuxtNogZ20FIH2";
-const klkQuotaFields=["profileRequests","profileHits","profileSubscriptions","previewSubscriptions","previewChanges","historySubscriptions","messageChanges","localHistoryRetries","avatarDownloads","avatarHits"];
+const klkQuotaFields=["profileRequests","profileHits","profileSubscriptions","previewSubscriptions","previewChanges","historySubscriptions","historyMembershipHits","messageChanges","localHistoryRetries","avatarDownloads","avatarHits"];
 let klkQuotaStats=null;
 function klkGetQuotaActivity(){const day=new Date().toISOString().slice(0,10);if(klkQuotaStats?.day!==day){try{klkQuotaStats=JSON.parse(localStorage.getItem("klk-quota-activity-v1-"+KLK_DATA_OWNER)||"null");}catch{}if(klkQuotaStats?.day!==day)klkQuotaStats={day};}return klkQuotaStats;}
 function klkCountQuotaActivity(field,count){if(auth?.currentUser?.uid!==KLK_DATA_OWNER||!klkQuotaFields.includes(field))return;const stats=klkGetQuotaActivity();stats[field]=(Number(stats[field])||0)+count;try{localStorage.setItem("klk-quota-activity-v1-"+KLK_DATA_OWNER,JSON.stringify(stats));}catch{}}
-function klkRenderQuotaActivity(){if(auth?.currentUser?.uid!==KLK_DATA_OWNER)return;const el=document.getElementById("klkQuotaActivity");if(!el)return;const d=klkGetQuotaActivity();el.textContent=`Fecha UTC ${d.day} · Consultas de perfiles: ${d.profileRequests||0} · Perfiles reutilizados: ${d.profileHits||0} · Escuchas de perfiles: ${d.profileSubscriptions||0} · Escuchas de vistas previas: ${d.previewSubscriptions||0} · Cambios de vistas previas: ${d.previewChanges||0} · Aperturas de escucha de historial: ${d.historySubscriptions||0} · Cambios de mensajes recibidos: ${d.messageChanges||0} · Reintentos locales: ${d.localHistoryRetries||0} · Descargas de avatares: ${d.avatarDownloads||0} · Avatares reutilizados: ${d.avatarHits||0}.`; }
+function klkRenderQuotaActivity(){if(auth?.currentUser?.uid!==KLK_DATA_OWNER)return;const el=document.getElementById("klkQuotaActivity");if(!el)return;const d=klkGetQuotaActivity();el.textContent=`Fecha UTC ${d.day} · Consultas de perfiles: ${d.profileRequests||0} · Perfiles reutilizados: ${d.profileHits||0} · Escuchas de perfiles: ${d.profileSubscriptions||0} · Escuchas de vistas previas: ${d.previewSubscriptions||0} · Cambios de vistas previas: ${d.previewChanges||0} · Aperturas de escucha de historial: ${d.historySubscriptions||0} · Consultas de participantes reutilizadas: ${d.historyMembershipHits||0} · Cambios de mensajes recibidos: ${d.messageChanges||0} · Reintentos locales: ${d.localHistoryRetries||0} · Descargas de avatares: ${d.avatarDownloads||0} · Avatares reutilizados: ${d.avatarHits||0}.`; }
 function klkDataKey(){return "klk-owner-usage-v1-"+KLK_DATA_OWNER;}
 const klkUsageFields=["uploads","downloads","hits","files","cipherDownloads","cipherHits","cipherImages","cipherVideos","cipherAudio","cipherOther"];
 function klkReadDataUsage(){let d={};try{d=JSON.parse(localStorage.getItem(klkDataKey())||"{}")||{};}catch{}return {...Object.fromEntries(klkUsageFields.map(k=>[k,Math.max(0,Number(d[k])||0)])),since:d.since||new Date().toISOString()};}
@@ -5273,7 +5284,7 @@ function loadMessages(retryAttempt=0) {
   // Render local history first; an online retry must actually synchronize missing keys.
   let localHistory=!navigator.onLine||(snapshot.metadata.fromCache&&!localRetry);
   if(hasEncryptedDocs){
-   try{const prepared=await klkHistoryWithTimeout(klkPrepareDmE2EE(conversationId,{allowInboxFailure:true,localHistory}),30000);localHistory=prepared.historyLocalOnly;encryptedDeviceSetCurrent=true;}
+   try{const membership=!localHistory&&!snapshot.metadata.fromCache?klkHistoryMembershipFromList(readOwner,conversationId):null;if(membership)klkCountQuotaActivity("historyMembershipHits",1);const prepared=await klkHistoryWithTimeout(klkPrepareDmE2EE(conversationId,{allowInboxFailure:true,localHistory,serverMembership:membership}),30000);localHistory=prepared.historyLocalOnly;encryptedDeviceSetCurrent=true;}
    catch(error){console.warn("No se pudo preparar automáticamente el chat cifrado:",error);}
   }
   if(!current())return;
