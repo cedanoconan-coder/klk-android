@@ -4013,7 +4013,12 @@ let klkConversationListRetry=null,klkConversationListAttempt=0,klkConversationLi
 function klkChatRetryable(error){
  return ["unavailable","deadline-exceeded","aborted","internal","unknown","resource-exhausted"].includes(String(error?.code||"").split("/").pop());
 }
-function klkChatRetryDelay(attempt){return Math.min(30000,1000*2**Math.min(attempt,5));}
+function klkChatRetryDelay(attempt,error){
+ const n=Number.isFinite(attempt)?Math.max(0,Math.floor(attempt)):0;
+ const quota=String(error?.code||"").split("/").pop()==="resource-exhausted";
+ // A daily quota rejection is not a transient network hiccup. Avoid a hot retry loop.
+ return quota?Math.min(1800000,300000*2**Math.min(n,3)):Math.min(30000,1000*2**Math.min(n,5));
+}
 function klkStopConversationEntry(entry){
  if(entry.messages)entry.messages();
  if(entry.conversation)entry.conversation();
@@ -4091,7 +4096,7 @@ function syncConversationListeners(){
     if(!entryCurrent())return;
     entry.messages=null;
     if(klkChatRetryable(error)){
-     entry.retry=setTimeout(listen,klkChatRetryDelay(entry.attempt||0));entry.attempt=(entry.attempt||0)+1;
+     entry.retry=setTimeout(listen,klkChatRetryDelay(entry.attempt||0,error));entry.attempt=(entry.attempt||0)+1;
     }else{
      conversationCache.delete(id);klkRoomViews.delete(id);scheduleConversationRender();
     }
@@ -4105,7 +4110,7 @@ function syncConversationListeners(){
   if(!current())return;
   conversationListUnsubscribe=null;
   if(klkChatRetryable(error)){
-   klkConversationListRetry=setTimeout(()=>{klkConversationListRetry=null;if(current())syncConversationListeners();},klkChatRetryDelay(klkConversationListAttempt++));
+   klkConversationListRetry=setTimeout(()=>{klkConversationListRetry=null;if(current())syncConversationListeners();},klkChatRetryDelay(klkConversationListAttempt++,error));
   }else{klkResetConversationListeners();renderConversations();}
   showError("chatStatus",error);
  });
@@ -5569,8 +5574,10 @@ const meta=document.createElement("div");meta.className="messageMeta";
   if(auth.currentUser?.uid!==readOwner||activeConversationId!==conversationId||loadEpoch!==klkMessagesLoadEpoch)return;
   if(roomRetryTimer){clearTimeout(roomRetryTimer);roomRetryTimer=null;}
   if(klkChatRetryable(error)){
-   const reconnect=()=>{if(auth.currentUser?.uid===readOwner&&loadEpoch===klkMessagesLoadEpoch&&klkRoomVisible(conversationId)&&(!klkIsPrivateChat(activeConversationPeerUid)||klkPrivateUnlocked()))loadMessages(retryAttempt+1);};
-   setTimeout(reconnect,klkChatRetryDelay(retryAttempt));klkResumeRoomAttachments=reconnect;
+   const attempt=Number.isFinite(retryAttempt)?retryAttempt:0;
+   const delay=klkChatRetryDelay(attempt,error),quota=String(error?.code||"").split("/").pop()==="resource-exhausted",retryAt=Date.now()+delay;
+   const reconnect=()=>{if(quota&&Date.now()<retryAt)return;if(auth.currentUser?.uid===readOwner&&loadEpoch===klkMessagesLoadEpoch&&klkRoomVisible(conversationId)&&(!klkIsPrivateChat(activeConversationPeerUid)||klkPrivateUnlocked()))loadMessages(attempt+1);};
+   setTimeout(reconnect,delay);klkResumeRoomAttachments=reconnect;
   }else{
    ++messagesRenderGeneration;lastRoomSnapshot=null;klkResumeRoomAttachments=null;
    $("messages").replaceChildren();window.klkMessageRecords=new Map();klkRoomViews.delete(conversationId);renderedMessagesConversationId=null;
