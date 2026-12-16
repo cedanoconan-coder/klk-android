@@ -4013,7 +4013,12 @@ let klkConversationListRetry=null,klkConversationListAttempt=0,klkConversationLi
 function klkChatRetryable(error){
  return ["unavailable","deadline-exceeded","aborted","internal","unknown","resource-exhausted"].includes(String(error?.code||"").split("/").pop());
 }
-function klkChatRetryDelay(attempt){return Math.min(30000,1000*2**Math.min(attempt,5));}
+function klkChatRetryDelay(attempt,error){
+ const n=Number.isFinite(attempt)?Math.max(0,Math.floor(attempt)):0;
+ const quota=String(error?.code||"").split("/").pop()==="resource-exhausted";
+ // A daily quota rejection is not a transient network hiccup. Avoid a hot retry loop.
+ return quota?Math.min(1800000,300000*2**Math.min(n,3)):Math.min(30000,1000*2**Math.min(n,5));
+}
 function klkStopConversationEntry(entry){
  if(entry.messages)entry.messages();
  if(entry.conversation)entry.conversation();
@@ -4067,8 +4072,10 @@ function syncConversationListeners(){
    const listen=()=>{
     if(!entryCurrent()||entry.messages)return;
     clearTimeout(entry.retry);entry.retry=null;
+    klkCountQuotaActivity("listSubscriptions",1);
     entry.messages=db.collection("conversations").doc(id).collection("messages").orderBy("createdAt","desc").limit(20).onSnapshot({includeMetadataChanges:true},messages=>{
     if(!entryCurrent())return;
+    if(!messages.metadata.fromCache)klkCountQuotaActivity("listMessageChanges",messages.docChanges().length);
     if(!messages.metadata.fromCache)entry.attempt=0;
     if(messages.metadata.fromCache&&conversationCache.has(id)&&!messages.metadata.hasPendingWrites)return;
     const lastDoc=messages.empty?null:messages.docs[0];
@@ -4091,7 +4098,7 @@ function syncConversationListeners(){
     if(!entryCurrent())return;
     entry.messages=null;
     if(klkChatRetryable(error)){
-     entry.retry=setTimeout(listen,klkChatRetryDelay(entry.attempt||0));entry.attempt=(entry.attempt||0)+1;
+     entry.retry=setTimeout(listen,klkChatRetryDelay(entry.attempt||0,error));entry.attempt=(entry.attempt||0)+1;
     }else{
      conversationCache.delete(id);klkRoomViews.delete(id);scheduleConversationRender();
     }
@@ -4105,7 +4112,7 @@ function syncConversationListeners(){
   if(!current())return;
   conversationListUnsubscribe=null;
   if(klkChatRetryable(error)){
-   klkConversationListRetry=setTimeout(()=>{klkConversationListRetry=null;if(current())syncConversationListeners();},klkChatRetryDelay(klkConversationListAttempt++));
+   klkConversationListRetry=setTimeout(()=>{klkConversationListRetry=null;if(current())syncConversationListeners();},klkChatRetryDelay(klkConversationListAttempt++,error));
   }else{klkResetConversationListeners();renderConversations();}
   showError("chatStatus",error);
  });
@@ -4528,11 +4535,11 @@ function klkLoadPhotoWhenVisible(img, load){
 }
 // Local per-device measurements; never represent them as Supabase billing data.
 const KLK_DATA_OWNER="BMJ63X7P9oSvv9NuxtNogZ20FIH2";
-const klkQuotaFields=["profileRequests","profileHits","historySubscriptions","messageChanges","localHistoryRetries","avatarDownloads","avatarHits"];
+const klkQuotaFields=["profileRequests","profileHits","historySubscriptions","messageChanges","listSubscriptions","listMessageChanges","localHistoryRetries","avatarDownloads","avatarHits"];
 let klkQuotaStats=null;
 function klkGetQuotaActivity(){const day=new Date().toISOString().slice(0,10);if(klkQuotaStats?.day!==day){try{klkQuotaStats=JSON.parse(localStorage.getItem("klk-quota-activity-v1-"+KLK_DATA_OWNER)||"null");}catch{}if(klkQuotaStats?.day!==day)klkQuotaStats={day};}return klkQuotaStats;}
 function klkCountQuotaActivity(field,count){if(auth?.currentUser?.uid!==KLK_DATA_OWNER||!klkQuotaFields.includes(field))return;const stats=klkGetQuotaActivity();stats[field]=(Number(stats[field])||0)+count;try{localStorage.setItem("klk-quota-activity-v1-"+KLK_DATA_OWNER,JSON.stringify(stats));}catch{}}
-function klkRenderQuotaActivity(){if(auth?.currentUser?.uid!==KLK_DATA_OWNER)return;const el=document.getElementById("klkQuotaActivity");if(!el)return;const d=klkGetQuotaActivity();el.textContent=`Fecha UTC ${d.day} · Consultas de perfiles: ${d.profileRequests||0} · Perfiles reutilizados: ${d.profileHits||0} · Aperturas de escucha de historial: ${d.historySubscriptions||0} · Cambios de mensajes recibidos: ${d.messageChanges||0} · Reintentos locales: ${d.localHistoryRetries||0} · Descargas de avatares: ${d.avatarDownloads||0} · Avatares reutilizados: ${d.avatarHits||0}.`; }
+function klkRenderQuotaActivity(){if(auth?.currentUser?.uid!==KLK_DATA_OWNER)return;const el=document.getElementById("klkQuotaActivity");if(!el)return;const d=klkGetQuotaActivity();el.textContent=`Fecha UTC ${d.day} · Consultas de perfiles: ${d.profileRequests||0} · Perfiles reutilizados: ${d.profileHits||0} · Aperturas de escucha de historial: ${d.historySubscriptions||0} · Cambios de mensajes recibidos: ${d.messageChanges||0} · Escuchas de lista de chats: ${d.listSubscriptions||0} · Cambios recibidos en lista: ${d.listMessageChanges||0} (indicadores locales, no lecturas facturadas) · Reintentos locales: ${d.localHistoryRetries||0} · Descargas de avatares: ${d.avatarDownloads||0} · Avatares reutilizados: ${d.avatarHits||0}.`; }
 function klkDataKey(){return "klk-owner-usage-v1-"+KLK_DATA_OWNER;}
 const klkUsageFields=["uploads","downloads","hits","files","cipherDownloads","cipherHits","cipherImages","cipherVideos","cipherAudio","cipherOther"];
 function klkReadDataUsage(){let d={};try{d=JSON.parse(localStorage.getItem(klkDataKey())||"{}")||{};}catch{}return {...Object.fromEntries(klkUsageFields.map(k=>[k,Math.max(0,Number(d[k])||0)])),since:d.since||new Date().toISOString()};}
@@ -5569,8 +5576,10 @@ const meta=document.createElement("div");meta.className="messageMeta";
   if(auth.currentUser?.uid!==readOwner||activeConversationId!==conversationId||loadEpoch!==klkMessagesLoadEpoch)return;
   if(roomRetryTimer){clearTimeout(roomRetryTimer);roomRetryTimer=null;}
   if(klkChatRetryable(error)){
-   const reconnect=()=>{if(auth.currentUser?.uid===readOwner&&loadEpoch===klkMessagesLoadEpoch&&klkRoomVisible(conversationId)&&(!klkIsPrivateChat(activeConversationPeerUid)||klkPrivateUnlocked()))loadMessages(retryAttempt+1);};
-   setTimeout(reconnect,klkChatRetryDelay(retryAttempt));klkResumeRoomAttachments=reconnect;
+   const attempt=Number.isFinite(retryAttempt)?retryAttempt:0;
+   const delay=klkChatRetryDelay(attempt,error),quota=String(error?.code||"").split("/").pop()==="resource-exhausted",retryAt=Date.now()+delay;
+   const reconnect=()=>{if(quota&&Date.now()<retryAt)return;if(auth.currentUser?.uid===readOwner&&loadEpoch===klkMessagesLoadEpoch&&klkRoomVisible(conversationId)&&(!klkIsPrivateChat(activeConversationPeerUid)||klkPrivateUnlocked()))loadMessages(attempt+1);};
+   setTimeout(reconnect,delay);klkResumeRoomAttachments=reconnect;
   }else{
    ++messagesRenderGeneration;lastRoomSnapshot=null;klkResumeRoomAttachments=null;
    $("messages").replaceChildren();window.klkMessageRecords=new Map();klkRoomViews.delete(conversationId);renderedMessagesConversationId=null;

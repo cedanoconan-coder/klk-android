@@ -531,11 +531,17 @@
    row.append(again);list.append(row);
   });
  }
+ let callHistoryOwner=null;
+ function stopCallHistory(){
+  (window.klkCallHistoryUnsubs||[]).forEach(stop=>stop());window.klkCallHistoryUnsubs=[];
+  callHistoryOwner=null;window.klkCallHistory=new Map();
+ }
  function watchCallHistory(uid){
-  if(window.klkCallHistoryUnsubs)window.klkCallHistoryUnsubs.forEach(stop=>stop());
+  if(!uid||uid!==currentUid||callHistoryOwner===uid)return;
+  stopCallHistory();callHistoryOwner=uid;
   const history=new Map();window.klkCallHistory=history;
   const render=()=>renderCallContacts();
-  const handle=snapshot=>{snapshot.docs.forEach(doc=>history.set(doc.id,{id:doc.id,data:doc.data()}));render();};
+  const handle=snapshot=>{if(currentUid!==uid||callHistoryOwner!==uid||window.klkCallHistory!==history)return;snapshot.docChanges().forEach(change=>{const doc=change.doc;if(change.type==="removed")history.delete(doc.id);else history.set(doc.id,{id:doc.id,data:doc.data()});});render();};
   const a=window.db.collection("calls").where("callerUid","==",uid).onSnapshot(handle,error=>{console.error("Historial de llamadas realizadas:",error);setStatus("No se pudo cargar el historial: "+error.message);});
   const b=window.db.collection("calls").where("calleeUid","==",uid).onSnapshot(handle,error=>{console.error("Historial de llamadas recibidas:",error);setStatus("No se pudo cargar el historial: "+error.message);});
   window.klkCallHistoryUnsubs=[a,b];
@@ -947,7 +953,7 @@
  }
  function listenIncoming(uid){
   if(incomingUnsub)incomingUnsub();
-  incomingUnsub=window.db.collection("calls").where("calleeUid","==",uid).onSnapshot(snapshot=>{
+  incomingUnsub=window.db.collection("calls").where("calleeUid","==",uid).where("status","==","ringing").onSnapshot(snapshot=>{
    const doc=snapshot.docs.find(d=>{const data=d.data(),created=data.createdAt?.toMillis?.();return data.status==="ringing"&&created&&Date.now()-created<45000&&!callRef&&!incomingCall&&!window.klkGroupCallActive;});
    if(!doc)return;
    const data=doc.data();
@@ -1060,17 +1066,19 @@
   if(button.dataset.tab!=="calls"){button.addEventListener("click",()=>{if($("callsPanel"))$("callsPanel").style.display="none";});return;}
   button.addEventListener("click",()=>{
    $("chatsPanel").style.display="none";$("requestsPanel").style.display="none";$("peopleList").style.display="none";
-   $("callsPanel").style.display="block";$("homeGroup").style.display="none";renderCallContacts();setStatus("");
+   $("callsPanel").style.display="block";$("homeGroup").style.display="none";watchCallHistory(currentUid);renderCallContacts();setStatus("");
   });
  });
  document.querySelectorAll('.homeFilters button').forEach(button=>button.addEventListener("click",()=>{
   if($("callsPanel"))$("callsPanel").style.display="none";
  }));
  if(window.auth)window.auth.onAuthStateChanged(user=>{
-  currentUid=user?user.uid:null;
+  const nextUid=user?user.uid:null;
+  if(nextUid!==currentUid)stopCallHistory();
+  currentUid=nextUid;
   if(incomingUnsub){incomingUnsub();incomingUnsub=null;}
-  if(!user){if(callRef)endCall();cleanup();if(window.klkCallHistoryUnsubs){window.klkCallHistoryUnsubs.forEach(stop=>stop());window.klkCallHistoryUnsubs=[];}callPeople.clear();callDirectoryPeople.clear();callConversationPeople.clear();[callPeopleUnsub,callConversationUnsub].forEach(stop=>{if(stop)stop();});callPeopleUnsub=callConversationUnsub=null;renderCallContacts();return;}
-  listenIncoming(user.uid);watchCallContacts(user.uid);watchCallHistory(user.uid);renderCallContacts();
+  if(!user){if(callRef)endCall();cleanup();stopCallHistory();callPeople.clear();callDirectoryPeople.clear();callConversationPeople.clear();[callPeopleUnsub,callConversationUnsub].forEach(stop=>{if(stop)stop();});callPeopleUnsub=callConversationUnsub=null;renderCallContacts();return;}
+  listenIncoming(user.uid);watchCallContacts(user.uid);if($("callsPanel")?.style.display==="block")watchCallHistory(user.uid);renderCallContacts();
  });
 
  window.klkGetPrivateCallContext=()=>callRef&&callState==="active"&&localStream&&klkPeerUid?{id:callRef.id,peerUid:klkPeerUid,mode:callMode,stream:localStream}:null;
