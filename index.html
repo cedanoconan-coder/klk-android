@@ -5930,7 +5930,7 @@ async function klkPublishDurableDraft(draft,valid,store){
  if(blocked.exists)throw Error("Contacto bloqueado.");
  const hours=expiry.mediaDisappearingDuration(currentSettings);
  if(meta.hours>0&&(hours===0||hours>meta.hours))throw Error("La duración de mensajes cambió; revisa la privacidad.");
- const {engine,security}=await klkHistoryWithTimeout(klkPrepareDmE2EE(cid,{serverMembership:membership}),30000);check();
+ const {engine,security}=await klkHistoryWithTimeout(klkPrepareDmE2EE(cid,{serverMembership:membership,syncInbox:false}),30000);check();
  const expectedUser="@klk_"+Array.from(new TextEncoder().encode(uid),b=>b.toString(16).padStart(2,"0")).join("")+":klk.local";
  if(engine.userId!==expectedUser||(meta.stage&&meta.stage.deviceId!==engine.deviceId))throw Error("El dispositivo de cifrado cambió; revisa el envío.");
  if(!meta.stage){
@@ -11206,5 +11206,11 @@ html body #chat.room-open #messages>.msg.photoMessage:not(.klkCleanVideoMessage)
  html body #chat.room-open #messages>.msg:has(>.voiceMessageLayout) .voicePlayButton{width:32px!important;height:32px!important;min-width:32px!important}
  html body #chat.room-open #messages>.msg:has(>.voiceMessageLayout) .voiceSpeedButton{width:32px!important;min-width:32px!important}
 }
+</style>
+
+<style id="klk-consolidation-media-fit">
+html body #chat.room-open #messages > .msg > img:not(.voiceMessageAvatar):not(.messageStickerImage){object-fit:contain!important;height:auto!important;max-height:340px!important;max-width:100%!important;}
+html body #chat.room-open #messages > .msg.stickerMedia{height:auto!important;min-height:0!important;flex:0 0 auto!important;margin-block:2px!important;}
+html body #chat.room-open #messages > .msg.stickerMedia > .messageMeta{position:static!important;margin:0!important;padding:1px 2px!important;}
 </style>
 </body></html>
