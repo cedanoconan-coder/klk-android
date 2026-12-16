@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: ["main"]
   push:
-    branches: ["main", "market-readiness", "integrar-supabase-storage", "features/notificaciones-ajustes", "build/klk-ajustes-apk", "feature/complete-interface-settings", "feature/invitation-only-registration", "fix/integral-klk-reliability", "fix/remove-klk-puente", "fix/android-back-button", "fix/call-captions-remote-audio", "fix/three-session-presence-chat-adjustments-20261209", "klk/google-auth-no-sms"]
+    branches: ["build/recepcion-voz-lecturas-20261216", "build/firestore-lecturas-20261216", "main", "market-readiness", "integrar-supabase-storage", "features/notificaciones-ajustes", "build/klk-ajustes-apk", "feature/complete-interface-settings", "feature/invitation-only-registration", "fix/integral-klk-reliability", "fix/remove-klk-puente", "fix/android-back-button", "fix/call-captions-remote-audio", "fix/three-session-presence-chat-adjustments-20261209", "klk/google-auth-no-sms"]
   workflow_dispatch:
     inputs:
       publish_update:
@@ -89,7 +89,7 @@ jobs:
       - name: Probar exportación de documentos escaneados
         run: node --test tests/document-scan.test.mjs tests/document-edges.test.mjs
       - name: Probar estabilidad del historial y reproducción de medios
-        run: node --test tests/chat-history-stability.test.mjs
+        run: node --test tests/chat-history-stability.test.mjs tests/encrypted-media-reception-workers.test.mjs
       - name: Probar deduplicación y privacidad de llamadas entrantes
         run: node --check calls.js && node --test tests/incoming-call-avatar-dedup.test.mjs tests/call-camera-switch.test.mjs tests/android-registration-install.test.mjs
       - name: Probar transiciones KLK Flow 3D

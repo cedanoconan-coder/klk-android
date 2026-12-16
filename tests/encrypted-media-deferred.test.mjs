@@ -108,7 +108,8 @@ test("history uses the same confirmed integer timestamp for room and attachment 
 });
 test("cached history retries synchronize keys when online, but remain local offline",()=>{
  assert.match(html,/let localHistory=!navigator\.onLine\|\|\(snapshot\.metadata\.fromCache&&!localRetry\)/);
- assert.match(html,/klkPrepareDmE2EE\(conversationId,\{allowInboxFailure:true,localHistory\}\)/);
+ assert.match(html,/const membership=!localHistory&&!snapshot\.metadata\.fromCache\?klkHistoryMembershipFromList\(readOwner,conversationId\):null/);
+ assert.match(html,/klkPrepareDmE2EE\(conversationId,\{allowInboxFailure:true,localHistory,serverMembership:membership\}\)/);
  assert.match(html,/localHistory=prepared\.historyLocalOnly/);
  assert.match(html,/if\(localHistory\|\|stage!=="descifrar con la clave de sala"/);
 });
@@ -126,4 +127,45 @@ test("explicit file requests are queued during an active render and voice durati
  assert.match(html,/klkExplicitMediaRequests\.add\(key\);button\.disabled=true/);
  assert.match(html,/if\(navigator\.onLine\)retryRoomAttachments\(\)/);
  assert.match(html,/Number\.isFinite\(attachmentMeta\.duration\)&&attachmentMeta\.duration>=0/);
+});
+
+
+test("history membership reuse is limited to the active account and confirmed conversation",()=>{
+ const a=html.indexOf("function klkHistoryMembershipFromList("),b=html.indexOf("function syncConversationListeners(",a);
+ assert.ok(a>=0&&b>a);
+ const owner="alice",id="alice__bob",auth={currentUser:{uid:owner}},navigator={onLine:true},entries=new Map();
+ const doc={id,exists:true,metadata:{fromCache:false,hasPendingWrites:false},data:()=>({members:[owner,"bob"]})};
+ const make=new Function("auth","navigator","conversationListenersOwnerUid","conversationListUnsubscribe","conversationSubscriptions",html.slice(a,b)+";return klkHistoryMembershipFromList;");
+ const lookup=make(auth,navigator,owner,()=>{},entries);
+ entries.set(id,{historyMembership:doc});
+ assert.equal(lookup(owner,id),doc);
+ assert.equal(lookup("other",id),null);
+ navigator.onLine=false;assert.equal(lookup(owner,id),null);navigator.onLine=true;
+ auth.currentUser={uid:"other"};assert.equal(lookup(owner,id),null);auth.currentUser={uid:owner};
+ for(const metadata of [{fromCache:true,hasPendingWrites:false},{fromCache:false,hasPendingWrites:true},{}]){
+  entries.set(id,{historyMembership:{...doc,metadata}});assert.equal(lookup(owner,id),null);
+ }
+ entries.set(id,{historyMembership:{...doc,data:()=>({members:[owner,"other"]})}});assert.equal(lookup(owner,id),null);
+ entries.set(id,{historyMembership:doc});
+ assert.equal(make(auth,navigator,owner,null,entries)(owner,id),null);
+ entries.delete(id);assert.equal(lookup(owner,id),null);
+});
+
+test("confirmed history reuse saves a document lookup without skipping online key sync or changing send preparation",async()=>{
+ const a=html.indexOf("async function klkPrepareDmE2EE("),b=html.indexOf("async function klkEncryptDmMessage(",a);
+ assert.ok(a>=0&&b>a);
+ const user={uid:"alice"},auth={currentUser:user},id="alice__bob";
+ const doc={exists:true,data:()=>({members:["alice","bob"]})};
+ const reads=[],syncs=[],engineModes=[];
+ const db={collection:()=>({doc:()=>({get:async options=>{reads.push(options);return doc;}})})};
+ const engine={processToDeviceInbox:async()=>syncs.push("send")};
+ const window={klkEnsureE2EEEngine:async options=>{engineModes.push(options.localHistory);return engine;}};
+ const prepare=new Function("auth","db","window","klkSyncHistoryInbox","klkHistoryWithTimeout",html.slice(a,b)+";return klkPrepareDmE2EE;")(auth,db,window,async()=>syncs.push("history"),promise=>promise);
+ const online=await prepare(id,{allowInboxFailure:true,localHistory:false,serverMembership:doc});
+ assert.equal(online.historyLocalOnly,false);assert.deepEqual(reads,[]);assert.deepEqual(syncs,["history"]);assert.deepEqual(engineModes,[true,false]);
+ const offline=await prepare(id,{allowInboxFailure:true,localHistory:true});
+ assert.equal(offline.historyLocalOnly,true);assert.deepEqual(reads,[{source:"cache"}]);assert.deepEqual(syncs,["history"]);
+ await prepare(id);
+ assert.deepEqual(reads,[{source:"cache"},undefined]);assert.deepEqual(syncs,["history","send"]);
+ assert.match(html,/const \{engine,security\}=await klkPrepareDmE2EE\(conversationId\)/);
 });

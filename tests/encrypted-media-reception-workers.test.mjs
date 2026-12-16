@@ -4,7 +4,7 @@ import {readFileSync} from "node:fs";
 const html=readFileSync(new URL("../index.html",import.meta.url),"utf8");
 const a=html.indexOf("function klkRoomHasAttachment("),b=html.indexOf("function klkCreateRoomMessageSlot(",a);
 assert.ok(a>=0&&b>a);
-const {klkRunRoomMediaWorkers,klkRoomTransferStillAuthorized}=new Function(html.slice(a,b)+";return {klkRunRoomMediaWorkers,klkRoomTransferStillAuthorized};")();
+const {klkRunRoomTextAndMedia,klkRunRoomMediaWorkers,klkRoomTransferStillAuthorized}=new Function(html.slice(a,b)+";return {klkRunRoomTextAndMedia,klkRunRoomMediaWorkers,klkRoomTransferStillAuthorized};")();
 const gate=()=>{let release;const promise=new Promise(resolve=>{release=resolve;});return {promise,release};};
 test("a slow attachment does not block a later voice note or photo",async()=>{
  const slow=gate(),fast=gate(),done=[];let running=0,max=0;
@@ -38,7 +38,9 @@ test("shared network transfer never bypasses the current render before decryptio
  assert.match(html,/isCurrent:transferCurrent/);
  assert.match(html,/if\(!current\(\)\)return;\s*const ciphertext=transfer\.blob/);
  assert.match(html,/auth\.currentUser===roomOwner&&activeConversationId===conversationId&&loadEpoch===klkMessagesLoadEpoch/);
- assert.match(html,/await klkRunRoomMediaWorkers\(orderedDocs\.filter\(klkRoomHasAttachment\),renderOneRoomDoc,current\)/);
+ assert.match(html,/await klkRunRoomTextAndMedia\(orderedDocs,renderOneRoomDoc,current\)/);
+ const lane=html.slice(html.indexOf("async function klkRunRoomTextAndMedia("),html.indexOf("async function klkRunRoomMediaWorkers("));
+ assert.match(lane,/await Promise\.all\(\[renderText\(\),klkRunRoomMediaWorkers\(docs\.filter\(klkRoomHasAttachment\),run,isCurrent\)\]\)/);
 });
 
 test("receipt updates show clock, sent and read without regressing on stale snapshots",()=>{
@@ -58,4 +60,19 @@ test("receipt updates show clock, sent and read without regressing on stale snap
 test("metadata updates run even when attachment rendering is in flight",()=>{
  assert.match(html,/inFlightFingerprint===renderFingerprint\)\{[^}]*syncRoomMetadata\(snapshot\);return;/);
  assert.match(html,/if\(entry\)klkSetMessageReceipt\(entry\.tick,false\);/);
+});
+
+test("voice reception starts while older text is still pending",async()=>{
+ const hold=gate(),started=[];
+ const doc=(id,media=false)=>({id,data:()=>media?{type:"encrypted",attachmentStoragePath:"dm/room/"+id}:{type:"text"}});
+ const work=klkRunRoomTextAndMedia([doc("old"),doc("voice",true),doc("new")],async d=>{started.push(d.id);if(d.id==="old")await hold.promise;},()=>true);
+ try{await Promise.resolve();assert.deepEqual(started,["old","voice"]);}finally{hold.release();}
+ await work;assert.deepEqual(started,["old","voice","new"]);
+});
+test("stale decrypt loops stop before more crypto or inbox work",()=>{
+ const start=html.indexOf("for(let attempt=0;attempt<4;attempt++){",html.indexOf("const renderOneRoomDoc"));
+ assert.ok(start>=0);const src=html.slice(start,html.indexOf("if(lastDecryptError)throw lastDecryptError;",start));
+ assert.match(src,/for\(let attempt=0;attempt<4;attempt\+\+\)\{\s*if\(!current\(\)\)return;/);
+ assert.match(src,/catch\(error\)\{\s*if\(!current\(\)\)return;/);
+ assert.match(src,/await klkHistoryWithTimeout\(klkSyncHistoryInbox\(engine,scope\),15000\);\s*if\(!current\(\)\)return;/);
 });
