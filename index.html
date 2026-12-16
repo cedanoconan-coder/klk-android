@@ -3753,12 +3753,14 @@ function klkSyncMessageDates(){
  const pane=$("messages");if(!pane||!$("chat")?.classList.contains("room-open"))return;
  klkEnsureChatEncryptionNote(pane);
  let lastKey=null,header=null;const stale=new Set(pane.querySelectorAll(":scope > .klkMessageDateDivider"));
+ const now=new Date(),groups=new Map();
  for(const node of Array.from(pane.children)){
   if(node.classList.contains("klkMessageDateDivider")){header=node;continue;}
   if(!node.classList.contains("msg")||node.hidden||node.dataset.klkLoadingMessage)continue;
   const value=node.dataset.klkDateStamp?Number(node.dataset.klkDateStamp):node.querySelector("time[datetime]")?.dateTime;
-  if(!klkDateValue(value))continue;
-  const group=klkDateGroup(value,true);
+  const date=klkDateValue(value);if(!date)continue;
+   const day=klkLocalDay(date);let group=groups.get(day);
+   if(!group){group=klkDateGroup(date,true,now);groups.set(day,group);}
   if(group.key!==lastKey){
    if(header&&header.nextElementSibling===node&&header.dataset.dateGroup===group.key){stale.delete(header);if(header.textContent!==group.label)header.textContent=group.label;}
    else pane.insertBefore(klkDateHeading(group,true),node);
