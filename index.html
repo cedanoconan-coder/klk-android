@@ -3914,6 +3914,20 @@ function klkShowChatActions(){document.getElementById("klkChatActionMenu")?.remo
 }
 // Local read state is scoped to the signed-in account and the exact conversation.
 const klkLocallyReadMessages=new Map();
+// Share only in-flight receipt writes across room reloads; never assume a failed write succeeded.
+const klkPendingReadReceipts=new WeakMap();
+function klkQueueReadReceipt(user,conversationId,doc){
+ if(!user||auth?.currentUser!==user)return;
+ let pending=klkPendingReadReceipts.get(user);
+ if(!pending){pending=new Set();klkPendingReadReceipts.set(user,pending);}
+ const key=JSON.stringify([conversationId,doc.id]);
+ if(pending.has(key))return;
+ pending.add(key);
+ try{
+  const write=doc.ref.update({readBy:firebase.firestore.FieldValue.arrayUnion(user.uid)});
+  void Promise.resolve(write).catch(error=>console.warn("No se pudo guardar la confirmación de lectura:",error)).finally(()=>pending.delete(key));
+ }catch(error){pending.delete(key);console.warn("No se pudo guardar la confirmación de lectura:",error);}
+}
 function klkLocalReadKey(owner,id){return JSON.stringify([owner,id]);}
 function klkUnreadMessageIds(docs,owner,seen,now=Date.now()){
  return new Set(docs.filter(doc=>{const message=doc.data();return message.uid!==owner&&!message.deletedFor?.includes(owner)&&!(message.expiresAt?.toMillis?.()<=now)&&(!Array.isArray(message.readBy)||!message.readBy.includes(owner))&&!seen?.has(doc.id);}).map(doc=>doc.id));
@@ -5219,7 +5233,7 @@ function loadMessages(retryAttempt=0) {
  const conversationId = activeConversationId;
  let lastRenderedFingerprint=null,inFlightFingerprint=null,lastRoomSnapshot=null,localRetryCount=0,roomRetryTimer=null,attachmentRetryRequested=false,roomHasPending=false;
  const pane=$("messages");
- const roomOwner=auth.currentUser, readOwner=roomOwner?.uid, readPending=new Set(), pendingRoomAlerts=new Set();
+ const roomOwner=auth.currentUser, readOwner=roomOwner?.uid, pendingRoomAlerts=new Set();
  function retryRoomAttachments(){
   if(loadEpoch!==klkMessagesLoadEpoch||auth.currentUser?.uid!==readOwner||!klkRoomVisible(conversationId)||!lastRoomSnapshot||!navigator.onLine||klkIsPrivateChat(activeConversationPeerUid)&&!klkPrivateUnlocked())return;
   localRetryCount=0;
@@ -5241,9 +5255,8 @@ function loadMessages(retryAttempt=0) {
   const data=doc.data();
   if(data.uid===readOwner||data.deletedFor?.includes(readOwner)||data.expiresAt?.toMillis?.()<=Date.now())return;
   klkRememberLocallyRead(readOwner,conversationId,doc.id);
-  if(data.readBy?.includes(readOwner)||readPending.has(doc.id))return;
-  readPending.add(doc.id);
-  void doc.ref.update({readBy:firebase.firestore.FieldValue.arrayUnion(readOwner)}).catch(error=>console.warn("No se pudo guardar la confirmación de lectura:",error)).finally(()=>readPending.delete(doc.id));
+  if(data.readBy?.includes(readOwner))return;
+  klkQueueReadReceipt(roomOwner,conversationId,doc);
  }
  const hasRenderedConversation=(renderedMessagesConversationId===conversationId&&pane.childNodes.length>0)||klkRestoreRoomView(conversationId);
  if(!hasRenderedConversation){pane.replaceChildren();renderedMessagesConversationId=null;}
