@@ -92,6 +92,7 @@
       return p && /auto|scroll/.test(getComputedStyle(p).overflowY) && p.scrollHeight > p.clientHeight ? p : home;
     };
     let generation = 0, swipe = null, gestureNavigation = 0, suppressClickUntil = 0;
+    let pendingTab = null, tabAnimation = null;
     const animationTargets = {chats:"chatsList",calls:"callContacts",updates:"statusesFeed",tools:"toolsPanel"};
     home.addEventListener("click", event => {
       if (event.isTrusted && event.detail > 0 && Date.now() < suppressClickUntil) { event.preventDefault(); event.stopImmediatePropagation(); return; }
@@ -99,14 +100,20 @@
       if (!button || !nav.contains(button)) return;
       const from = current(), to = button.dataset.tab;
       if (!ids[from] || !ids[to] || from === to) return;
-      positions.set(from, surface(from).scrollTop);
+      // A tab that has not restored yet still shows the previous tab's offset.
+      if (pendingTab !== from) positions.set(from, surface(from).scrollTop);
+      pendingTab = to;
+      tabAnimation?.cancel?.();
+      tabAnimation = null;
       const token = ++generation, direction = gestureNavigation;
       requestAnimationFrame(() => {
-        if (token !== generation || current() !== to || !mainOpen()) return;
+        if (token !== generation) return;
+        pendingTab = null;
+        if (current() !== to || !mainOpen()) return;
         surface(to).scrollTop = positions.get(to) ?? 0;
         if (direction && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
           const target = document.getElementById(animationTargets[to]);
-          target?.animate?.([{transform:"translateX(" + direction * 24 + "px)",opacity:.82},{transform:"translateX(0)",opacity:1}],{duration:180,easing:"cubic-bezier(.2,.7,.2,1)"});
+          tabAnimation = target?.animate?.([{transform:"translateX(" + direction * 24 + "px)",opacity:.82},{transform:"translateX(0)",opacity:1}],{duration:180,easing:"cubic-bezier(.2,.7,.2,1)"});
         }
       });
     }, true);
