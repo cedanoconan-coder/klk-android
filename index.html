@@ -2482,22 +2482,30 @@ function klkCachedRoomMediaUrls(){const urls=new Set();for(const [id,v] of klkRo
 function klkReleaseUnusedRoomMedia(active=new Set()){const keep=klkCachedRoomMediaUrls();for(const url of active)keep.add(url);for(const url of klkEncryptedMediaObjectUrls)if(!keep.has(url)){URL.revokeObjectURL(url);klkEncryptedMediaObjectUrls.delete(url);}}
 // Keep the newest message at the viewport edge during asynchronous decryption,
 // media decoding and keyboard resizes; only a deliberate upward scroll unpins.
-let klkLatestPinned=true,klkLatestFrame=0,klkLatestExpectedTop=0,klkLatestUserUntil=0,klkLatestTouchY=null;
+let klkLatestPinned=true,klkLatestFrame=null,klkLatestExpectedTop=0,klkLatestUserUntil=0,klkLatestTouchY=null;
 const klkLatestPane=()=>document.getElementById("messages");
 function klkNearLatest(p){return p.scrollHeight-p.clientHeight-p.scrollTop<=80;}
 function klkKeepLatest(force=false){
  const p=klkLatestPane();if(force){klkLatestPinned=true;klkLatestUserUntil=0;}
  if(!p||!klkLatestPinned||!document.getElementById("chat")?.classList.contains("room-open"))return;
- p.style.overflowAnchor="none";p.scrollTop=p.scrollHeight;klkLatestExpectedTop=p.scrollTop;
+ p.style.overflowAnchor="none";const bottom=Math.max(0,p.scrollHeight-p.clientHeight);if(Math.abs(p.scrollTop-bottom)>1)p.scrollTop=bottom;klkLatestExpectedTop=p.scrollTop;
 }
-function klkScheduleLatest(){if(!klkLatestPinned||klkLatestFrame)return;const id=activeConversationId;klkLatestFrame=requestAnimationFrame(()=>{klkLatestFrame=0;if(activeConversationId===id)klkKeepLatest();});}
+function klkScheduleLatest(){
+ if(!klkLatestPinned)return;
+ const id=activeConversationId,epoch=klkMessagesLoadEpoch;
+ if(klkLatestFrame?.id===id&&klkLatestFrame.epoch===epoch)return;
+ const frame={id,epoch};klkLatestFrame=frame;
+ requestAnimationFrame(()=>{if(klkLatestFrame!==frame)return;klkLatestFrame=null;if(activeConversationId===id&&klkMessagesLoadEpoch===epoch)klkKeepLatest();});
+}
 function klkUnpinLatest(){klkLatestPinned=false;const p=klkLatestPane();if(p)p.style.overflowAnchor="auto";}
 function klkInstallLatestTracking(){
  const p=klkLatestPane();if(!p)return;
  const user=()=>{klkLatestUserUntil=performance.now()+1500;};
  p.addEventListener("wheel",e=>{user();if(e.deltaY<0)klkUnpinLatest();},{passive:true});
- p.addEventListener("touchstart",e=>{klkLatestTouchY=e.touches[0]?.clientY??null;user();},{passive:true});
- p.addEventListener("touchmove",e=>{const y=e.touches[0]?.clientY;user();if(y!=null&&klkLatestTouchY!=null&&y-klkLatestTouchY>5)klkUnpinLatest();klkLatestTouchY=y??null;},{passive:true});
+ p.addEventListener("touchstart",e=>{klkLatestTouchY=e.touches.length===1?e.touches[0].clientY:null;user();},{passive:true});
+ p.addEventListener("touchmove",e=>{if(e.touches.length!==1){klkLatestTouchY=null;return;}const y=e.touches[0].clientY;user();if(klkLatestTouchY!=null){if(y-klkLatestTouchY>5){klkUnpinLatest();klkLatestTouchY=y;}else if(y<klkLatestTouchY)klkLatestTouchY=y;}},{passive:true});
+ p.addEventListener("touchend",()=>{klkLatestTouchY=null;user();},{passive:true});
+ p.addEventListener("touchcancel",()=>{klkLatestTouchY=null;},{passive:true});
  p.addEventListener("pointerdown",user,{passive:true});
  p.addEventListener("keydown",e=>{if(["ArrowUp","PageUp","Home"].includes(e.key)){user();klkUnpinLatest();}});
  p.addEventListener("scroll",()=>{if(!p.clientHeight)return;if(klkNearLatest(p)){if(performance.now()<klkLatestUserUntil||klkLatestPinned)klkLatestPinned=true;}else if(performance.now()<klkLatestUserUntil&&Math.abs(p.scrollTop-klkLatestExpectedTop)>2)klkUnpinLatest();},{passive:true});
@@ -4327,7 +4335,7 @@ async function openPrivateConversation(otherUid, otherName) {
   klkPushView("conversation");$("chat").classList.add("room-open"); const chatFooter=$("chat").querySelector(".chatFoot"); if(chatFooter){chatFooter.hidden=false;chatFooter.style.display="block";} $("chatTitle").textContent = otherName; updateRoomAvatar(otherUid);
   $("dmPanel").style.display = "none"; $("messages").style.display = "block";
   const composer=document.querySelector(".composer"); if(composer) composer.style.display="flex"; const recordStatus=$("recordStatus"); if(recordStatus) recordStatus.style.display="block";
-  $("chatStatus").textContent=""; $("roomWallpaperPanel").hidden=true; applyRoomWallpaper(); klkRestoreReplyDraft(); klkRefreshVoiceRetry(true); klkLatestPinned=true;klkLatestUserUntil=0;loadMessages();void klkRestoreDurablePending(conversationId);klkScheduleDurableSends();klkKeepLatest();klkScheduleLatest();
+  $("chatStatus").textContent=""; $("roomWallpaperPanel").hidden=true; applyRoomWallpaper(); klkRestoreReplyDraft(); klkRefreshVoiceRetry(true); klkLatestPinned=true;klkLatestUserUntil=0;klkLatestTouchY=null;loadMessages();void klkRestoreDurablePending(conversationId);klkScheduleDurableSends();klkKeepLatest();klkScheduleLatest();
  } catch(error) { showError("chatStatus",error); }
 }
 $("showGroup").onclick = () => { $("chatStatus").textContent = "klk permite conversaciones privadas entre miembros."; };
