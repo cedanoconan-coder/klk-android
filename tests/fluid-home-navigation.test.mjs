@@ -46,5 +46,13 @@ tabs[1].click();flush();assert(home.scrollTop===82,"button restores position too
 assert(gesture(100,5,{canCancel:false})===0&&home.dataset.klkTab==="chats","non-cancelable Android move still switches");
 assert(gesture(-100,5,{skipMove:true})>0&&home.dataset.klkTab==="calls","quick swipe with only start and end switches");
 assert(gesture(0,120,{skipMove:true})===0&&home.dataset.klkTab==="calls","vertical start and end never switch");
+ // Multiple tab changes can occur before the next animation frame.
+ home.scrollTop=92;
+ tabs[0].click();tabs[1].click();flush();
+ assert(home.scrollTop===92,"rapid round trip keeps calls offset");
+ tabs[0].click();flush();
+ assert(home.scrollTop===145,"unrestored chats offset is not overwritten");
+ tabs[1].click();flush();
+ assert(home.scrollTop===92,"calls offset remains independent");
 
 });
