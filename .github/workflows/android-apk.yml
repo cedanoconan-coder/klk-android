@@ -97,7 +97,7 @@ jobs:
       - name: Probar rutas de notificaciones y resistencia de red
         run: node --check sw.js && node --check durable-sends.mjs && node --test tests/durable-sends.test.mjs tests/notification-pages-path.test.mjs tests/weak-network-resilience.test.mjs tests/offline-local-first.test.mjs
       - name: Probar diagnóstico local del dispositivo
-        run: node --check klk-device-health.mjs && node --test tests/klk-device-health.test.mjs tests/owner-consumption-panel.test.mjs
+        run: node --check klk-device-health.mjs && node --test tests/klk-device-health.test.mjs tests/production-cleanup.test.mjs tests/owner-consumption-panel.test.mjs
       - name: Probar ahorro de recursos en segundo plano
         run: node --test tests/foreground-resource-budget.test.mjs
       - name: Probar aislamiento de sesión de grupos
@@ -289,8 +289,6 @@ jobs:
 
       - name: Registrar acceso nativo con Google
         run: python3 scripts/inject-google-credential.py
-      - name: Register NFC presence demo
-        run: python3 scripts/inject-nfc-demo.py
 
       - name: Registrar canal de actualizaciones oficiales
         run: python3 scripts/inject-official-update-topic.py
