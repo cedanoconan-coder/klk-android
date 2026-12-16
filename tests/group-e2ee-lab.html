@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>KLK Familia · laboratorio privado</title>
+<style>
+*{box-sizing:border-box}body{font-family:system-ui,sans-serif;margin:0;background:#f8f6fc;color:#252130}main{max-width:680px;margin:auto;padding:20px}h1{font-size:23px;margin:0}p{line-height:1.5}section{background:white;border:1px solid #e5ddec;border-radius:18px;padding:16px;margin:14px 0}label{display:block;margin:10px 0 4px}select,input,button{font:inherit;border:1px solid #d7c8e8;border-radius:12px;padding:12px;width:100%}button{background:#7041b4;color:white;font-weight:600;margin-top:12px;border:0}button:disabled{opacity:.5}#status{min-height:48px;overflow-wrap:anywhere}#code{font:600 14px monospace;overflow-wrap:anywhere;user-select:all}ul{padding-left:22px}li{margin:8px 0;overflow-wrap:anywhere}.note{font-size:13px;color:#64586d}#reset{background:#544c61}
+</style></head><body><main>
+<h1>KLK Familia · laboratorio de grupos</h1><p class="note">Solo pruebas locales. Tres identidades ficticias en este navegador; no son teléfonos conectados. No se inicia sesión ni se comunica con producción. No introduzcas información personal.</p>
+<section><strong>1. Preparar identidades</strong><div id="status" role="status" aria-live="polite">Sin iniciar.</div><button id="start">Iniciar laboratorio</button><p id="code"></p></section>
+<section><strong>2. Enviar texto de ejemplo</strong><label for="sender">Emisor</label><select id="sender" disabled><option value="0">Usuario de prueba 1</option><option value="1">Usuario de prueba 2</option><option value="2">Usuario de prueba 3</option></select><label for="message">Mensaje de prueba</label><select id="message" disabled><option>Hola, grupo de prueba.</option><option>Respuesta de prueba cifrada.</option><option>Comprobación de KLK Familia.</option></select><label for="confirm">Código comparado</label><input id="confirm" autocomplete="off" spellcheck="false" disabled><button id="send" disabled>Enviar mensaje cifrado</button></section>
+<section><strong>3. Resultado de entrega local</strong><ul id="receipts" aria-live="polite"></ul><button id="reset" disabled>Cerrar laboratorio</button></section>
+</main><script type="module">
+import {createKlkE2EECryptoEngine} from "../e2ee-crypto-engine.js";
+import {createGroupE2EEPilot} from "../group-e2ee-pilot.mjs";
+import {createLocalGroupRelay} from "./group-e2ee-local-relay.mjs";
+const $=id=>document.getElementById(id);
+const assert=(ok,msg)=>{if(!ok)throw Error(msg);};
+let engines=[],apis=[],sessions=[],members=[],scope=null,relay=null,code="",busy=false,ready=false;
+function controls(){for(const id of ["sender","message","confirm","send"])$(id).disabled=busy||!ready;$("start").disabled=busy||ready;$("reset").disabled=busy||!ready;}
+function status(s){$("status").textContent=s;}
+function receipt(s){const li=document.createElement("li");li.textContent=s;$("receipts").append(li);}
+async function close(){for(const engine of engines){try{await engine.close();}catch{}}engines=[];apis=[];sessions=[];members=[];relay=null;scope=null;code="";ready=false;$("code").textContent="";$("confirm").value="";$("receipts").replaceChildren();}
+async function start(){
+ if(busy||ready)return false;busy=true;controls();
+ try{
+  const suffix=crypto.randomUUID().replaceAll("-","").toUpperCase();
+  members=[0,1,2].map(i=>"lab_"+suffix+"_"+i);
+  scope={scopeType:"group",scopeId:"lab_"+suffix};sessions=members.map(uid=>({uid}));relay=createLocalGroupRelay(members,scope.scopeId);
+  for(let i=0;i<3;i++){status("Preparando identidad "+(i+1)+" de 3…");const engine=await createKlkE2EECryptoEngine({firebaseUid:members[i],deviceId:"KLK-PILOT-"+suffix+i,storePassphrase:crypto.randomUUID()+crypto.randomUUID(),keyTransport:relay.transport(members[i]),groupPilotOnly:true});engines.push(engine);await engine.publishInitialKeys();}
+  assert(relay.devices.size===3,"No se prepararon las tres identidades");
+  const codes=[];for(const engine of engines)codes.push(await engine.getConversationVerificationCode({scope,memberUids:members}));
+  assert(codes.every(c=>c===codes[0]),"Los códigos no coinciden");
+  code=codes[0];$("code").textContent=code;
+  apis=engines.map((engine,i)=>createGroupE2EEPilot({currentSession:()=>sessions[i],loadGroupFromServer:async id=>id===scope.scopeId?{encryptionVersion:1,members:[...members]}:null,getEngine:async()=>engine}));
+  ready=true;status("Tres identidades listas. Copia el código mostrado para simular su comparación.");return true;
+ }catch(e){await close();status("No se pudo iniciar: "+e.message);return false;}
+ finally{busy=false;controls();}
+}
+async function send(){
+ if(!ready||busy)return false;busy=true;controls();
+ try{
+  const i=Number($("sender").value),text=$("message").value,previous=relay.sent.length;
+  const message=await apis[i].prepareText({groupId:scope.scopeId,text,expectedCode:$("confirm").value});
+  assert(!JSON.stringify(message).includes(text),"Se detectó texto claro");
+  assert(relay.sent.length===previous+2,"Distribución incompleta");
+  const eventId=crypto.randomUUID();let count=0;
+  for(const n of [0,1,2].filter(n=>n!==i)){await engines[n].processToDeviceInbox({scope});const opened=await apis[n].decryptText({groupId:scope.scopeId,message,eventId,originServerTs:Date.now()});assert(opened===text,"No se pudo descifrar");receipt("Usuario "+(n+1)+" recibió y descifró: "+opened);count++;}
+  status("Mensaje cifrado. "+count+" de 2 destinatarios locales confirmados.");return true;
+ }catch(e){status("Envío no confirmado: "+e.message);return false;}
+ finally{busy=false;controls();}
+}
+$("start").onclick=start;$("send").onclick=send;$("reset").onclick=async()=>{if(busy)return;busy=true;controls();await close();busy=false;status("Laboratorio cerrado.");controls();};
+controls();
+if(new URLSearchParams(location.search).get("phase")==="lab"){
+ let ok=false,message="";
+ try{assert(await start(),"No inició el laboratorio");$("confirm").value="0".repeat(32);assert(!(await send()),"Aceptó código incorrecto");assert(relay.sent.length===0,"Envió claves sin código");$("confirm").value=code;assert(await send(),"No envió primer mensaje");$("sender").value="1";assert(await send(),"No envió respuesta");assert($("receipts").children.length===4,"Faltan confirmaciones");await close();ok=true;message="Interfaz local: inicio, rechazo, envío y respuesta verificados.";}catch(e){message=e.message;}
+ await fetch("/__result",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({phase:"lab",ok,message})});
+}
+</script></body></html>
