@@ -2737,7 +2737,8 @@ function showError(target, error) {
   "auth/unauthorized-domain":"Firebase no autorizó el dominio de esta aplicación. Hay que corregir los dominios autorizados del proyecto.",
   "auth/operation-not-allowed":"El inicio de sesión por correo y contraseña no está activado en Firebase.",
   "auth/api-key-not-valid.-please-pass-a-valid-api-key.":"La clave de Firebase no es válida.",
-  "permission-denied":"Firebase bloqueó la operación. Hay que revisar las reglas de seguridad."
+  "permission-denied":"Firebase bloqueó la operación. Hay que revisar las reglas de seguridad.",
+  "resource-exhausted":"Firebase alcanzó un límite de operaciones. Los envíos pendientes no se han confirmado."
  };
  const code = error && typeof error.code === "string" ? error.code : "";
  const detail = error && error.message ? error.message : "Sin detalle técnico";
@@ -5982,7 +5983,10 @@ async function klkPublishDurableDraft(draft,valid,store){
  if(created)void sendKlkPushForMessage(cid,mid);
  return "confirmed";
 }
+const klkDurableQuotaUntil=new Map();
 function klkScheduleDurableSends(delay=0){
+ const uid=auth?.currentUser?.uid;
+ delay=Math.max(delay,(klkDurableQuotaUntil.get(uid)||0)-Date.now());
  const due=Date.now()+delay;
  if(klkDurableRunning&&delay===0){klkDurableWake=true;return;}
  if(klkDurableTimer!==null){if(klkDurableDue<=due)return;clearTimeout(klkDurableTimer);}
@@ -5993,6 +5997,8 @@ async function klkDrainDurableSends(){
  const sessionReady=()=>!!uid&&auth?.currentUser===user&&navigator.onLine&&klkDurableUnlocked()&&!invitationActivationInProgress;
  const valid=()=>sessionReady()&&window.klkShareProfileReady===uid;
  if(!klkDurableSupported()||klkDurableRunning||!sessionReady())return;
+ if((klkDurableQuotaUntil.get(uid)||0)>Date.now()){klkScheduleDurableSends();return;}
+ klkDurableQuotaUntil.delete(uid);
  klkDurableRunning=true;
  try{
   if(!valid()){
@@ -6009,7 +6015,14 @@ async function klkDrainDurableSends(){
    if(result==="expired"&&activeConversationId===row.cid)$("chatStatus").textContent="Un envío temporal venció antes de conectarse.";
   }});
   if(valid()&&(await store.list(uid)).some(row=>klkDurableAllowed(uid,row.cid)))klkScheduleDurableSends(30000);
- }catch(error){klkRememberMessagingStage(user,"send",error,"cola o verificación de perfil no completada");if(sessionReady())klkScheduleDurableSends(10000);}
+ }catch(error){
+  const quota=String(error?.code||"").split("/").pop()==="resource-exhausted";
+  klkRememberMessagingStage(user,"send",error,quota?"Firebase: cuota agotada; mensajes guardados":"cola o verificación de perfil no completada");
+  if(sessionReady()){
+   if(quota){klkDurableQuotaUntil.set(uid,Date.now()+60000);if(activeConversationId)$("chatStatus").textContent="Firebase alcanzó un límite. Tus mensajes siguen pendientes y se reintentarán automáticamente.";}
+   klkScheduleDurableSends(quota?60000:10000);
+  }
+ }
  finally{
   klkDurableRunning=false;
   if(klkDurableWake){klkDurableWake=false;klkScheduleDurableSends();}
