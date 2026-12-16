@@ -3798,6 +3798,12 @@ function formatConversationTime(value) {
  return value.toDate().toLocaleString("es-DO",{hour:"2-digit",minute:"2-digit",day:"2-digit",month:"short"});
 }
 const klkChatPrefsKey=()=> "klk-chat-prefs-"+(auth?.currentUser?.uid||"guest");
+function klkVisibleChatMessage(data,owner,now=Date.now()){
+ return !!data&&!(Array.isArray(data.deletedFor)&&data.deletedFor.includes(owner))&&!(data.expiresAt?.toMillis?.()<=now);
+}
+function klkVisibleChatDocs(docs,owner,now=Date.now()){
+ return docs.filter(doc=>klkVisibleChatMessage(doc.data(),owner,now));
+}
 function klkChatPrefs(){try{return JSON.parse(localStorage.getItem(klkChatPrefsKey())||"{}")}catch{return {}}}
 function klkSaveChatPrefs(p){localStorage.setItem(klkChatPrefsKey(),JSON.stringify(p))}
 let klkChatFilter="Chats";const klkSelectedChats=new Set();
@@ -4078,15 +4084,16 @@ function syncConversationListeners(){
     if(!messages.metadata.fromCache)klkCountQuotaActivity("listMessageChanges",messages.docChanges().length);
     if(!messages.metadata.fromCache)entry.attempt=0;
     if(messages.metadata.fromCache&&conversationCache.has(id)&&!messages.metadata.hasPendingWrites)return;
-    const lastDoc=messages.empty?null:messages.docs[0];
+    const visibleDocs=klkVisibleChatDocs(messages.docs,user.uid);
+    const lastDoc=visibleDocs[0]||null;
     const last=lastDoc?lastDoc.data():null;
-    if(entry.messagesInitialized&&lastDoc&&lastDoc.id!==entry.lastMessageId&&last&&last.uid!==user.uid){
+    if(entry.messagesInitialized&&lastDoc&&lastDoc.id!==entry.lastMessageId&&last&&last.uid!==user.uid&&messages.docChanges().some(change=>change.type==="added"&&change.doc.id===lastDoc.id)){
      if(!klkRoomVisible(id)&&!klkIsPrivateChat(uid)&&window.klkPlayNotificationSound)window.klkPlayNotificationSound();
     }
     if(entry.messagesInitialized&&messages.docChanges().some(c=>c.type==="removed"||(c.type==="modified"&&(c.doc.data().deletedFor?.length||c.doc.data().expiresAt||c.doc.data().viewOnceOpenedAt))))klkRoomViews.delete(id);
     entry.messagesInitialized=true;entry.lastMessageId=lastDoc?lastDoc.id:null;
     const latestPerson=klkChatProfile(entry,uid)||{};
-    const unreadCount=messages.docs.reduce((count,doc)=>{const message=doc.data();return count+(message.uid!==user.uid&&!message.deletedFor?.includes(user.uid)&&!(message.expiresAt?.toMillis?.()<=Date.now())&&(!Array.isArray(message.readBy)||!message.readBy.includes(user.uid))?1:0);},0);
+    const unreadCount=visibleDocs.reduce((count,doc)=>{const message=doc.data();return count+(message.uid!==user.uid&&(!Array.isArray(message.readBy)||!message.readBy.includes(user.uid))?1:0);},0);
      const directPhoto=latestPerson.photoURL||latestPerson.photoUrl||latestPerson.avatarUrl||latestPerson.profilePhotoURL||latestPerson.profilePhoto||"";const cached={unreadCount,uid,name:latestPerson.displayName||"Contacto",photoUrl:/^https?:\/\//i.test(directPhoto)?directPhoto:null,preview:last?(last.type==="image"?"📷 Foto":last.type==="audio"?"🎙️ Nota de voz":last.type==="file"?"📎 Documento":last.text||"Mensaje"):"Todavía no hay mensajes",time:last?formatConversationTime(last.createdAt):"",sortTime:last&&last.createdAt&&last.createdAt.toMillis?last.createdAt.toMillis():0};
     const prior=conversationCache.get(id);
     cached.profilePhotoPath=latestPerson.photoPath||"";
@@ -5175,7 +5182,7 @@ function loadMessages(retryAttempt=0) {
   // Una respuesta tardía del chat anterior no debe vaciar la pantalla ni
   // interferir con la bandeja local del chat que el usuario acaba de abrir.
   if(auth.currentUser?.uid!==readOwner||activeConversationId!==conversationId||loadEpoch!==klkMessagesLoadEpoch)return;
-  if(snapshot.metadata.fromCache&&(snapshot.empty||(lastRoomSnapshot&&!lastRoomSnapshot.metadata.fromCache&&!snapshot.metadata.hasPendingWrites)))return;
+  if(snapshot.metadata.fromCache&&!snapshot.metadata.hasPendingWrites&&(snapshot.empty||(lastRoomSnapshot&&!lastRoomSnapshot.metadata.fromCache)))return;
    clearTimeout(messagesLoadingTimeout);messagesLoadingTimeout=null;
   const changes = localRetry?[]:snapshot.docChanges();
   for(const change of changes){const d=change.doc.data(),path=d.attachmentStoragePath;if(path&&(change.type==="removed"||d.deletedFor?.includes(auth.currentUser?.uid)||d.expiresAt))klkForgetCipherBlob(path,conversationId);}
@@ -5203,9 +5210,7 @@ function loadMessages(retryAttempt=0) {
   const current=()=>auth.currentUser===roomOwner&&activeConversationId===conversationId&&loadEpoch===klkMessagesLoadEpoch&&renderGeneration===messagesRenderGeneration&&(!klkIsPrivateChat(activeConversationPeerUid)||klkPrivateUnlocked());
   // Never retain a local preview after a server deletion or expiry.
   for(const doc of snapshot.docs){const d=doc.data(),entry=klkPendingMedia.get(doc.id);if(entry?.uid===readOwner&&entry.conversationId===conversationId&&(d.deletedFor?.includes(readOwner)||d.expiresAt?.toMillis?.()<=Date.now()))klkDropPendingMedia(doc.id);}
-  const visibleDocs=chronologicalDocs.filter(doc=>{
-   const d=doc.data();return !(Array.isArray(d.deletedFor)&&d.deletedFor.includes(auth.currentUser?.uid))&&!(d.expiresAt?.toMillis?.()<=Date.now());
-  });
+  const visibleDocs=klkVisibleChatDocs(chronologicalDocs,readOwner);
   const slots=new Map(),desiredNodes=[],readReceipts=[];
   const existingNodes=new Map([...pane.querySelectorAll(".msg[data-message-id]")].map(n=>[n.dataset.messageId,n]));
   const existingRecords=window.klkMessageRecords||new Map(),reusedIds=new Set();
@@ -8755,18 +8760,20 @@ async function klkForwardEncrypted(items,status,onSuccess,options={}){
   });
  }
  async function deleteSelected(){
-  const items=ordered();if(!items.length||!auth||!auth.currentUser)return;
-  const mode=await klkChooseDeleteMode(items.some(item=>item.data.uid===auth.currentUser.uid));
-  if(!mode)return;
+  const items=ordered(),owner=auth?.currentUser,room=activeConversationId;if(!items.length||!owner||!room||items.some(item=>item.conversationId!==room))return;
+  const mode=await klkChooseDeleteMode(items.some(item=>item.data.uid===owner.uid));
+  if(!mode||auth.currentUser!==owner||activeConversationId!==room)return;
   const all=mode==="all";
   try{
    for(const item of items){
-    if(all&&item.data.uid===auth.currentUser.uid)await item.ref.delete();
-    else await item.ref.update({deletedFor:firebase.firestore.FieldValue.arrayUnion(auth.currentUser.uid)});
+    if(auth.currentUser!==owner||activeConversationId!==room)return;
+    if(all&&item.data.uid===owner.uid)await item.ref.delete();
+    else await item.ref.update({deletedFor:firebase.firestore.FieldValue.arrayUnion(owner.uid)});
+    if(auth.currentUser!==owner)return;
+    klkRoomViews.delete(room);window.klkDecryptedMessageCache?.delete(room+":"+item.id);
    }
-   document.getElementById("chatStatus").textContent="Mensajes eliminados.";
-   cancel();
-  }catch(error){document.getElementById("chatStatus").textContent="No se pudieron eliminar todos los mensajes: "+(error.message||"error");}
+   if(auth.currentUser===owner&&activeConversationId===room){document.getElementById("chatStatus").textContent="Mensajes eliminados.";cancel();}
+  }catch(error){if(auth.currentUser===owner&&activeConversationId===room)document.getElementById("chatStatus").textContent="No se pudieron eliminar todos los mensajes: "+(error.message||"error");}
  }
  async function forwardSelected(){await klkForwardEncrypted(ordered(),document.getElementById("chatStatus"),cancel);}
  bar.addEventListener("click",event=>{
