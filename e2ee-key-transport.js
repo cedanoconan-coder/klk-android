@@ -21,7 +21,16 @@ export function createE2EEKeyTransport({ supabaseUrl, publishableKey, getFirebas
 
   const endpoint = supabaseUrl.replace(/\/+$/, "") + TRANSPORT_PATH;
 
+  // Back off on upstream quota failures without bypassing authorization.
+  let scopeRetryAt = 0;
+  let scopeBackoffMs = 0;
+  const scopedActions = new Set(["list-device-keys", "claim-one-time-key", "send-to-device", "poll-inbox"]);
   async function call(action, payload = {}) {
+    if (scopedActions.has(action) && Date.now() < scopeRetryAt) {
+      const error = new Error("Transporte de claves temporalmente ocupado.");
+      error.status = 503;
+      throw error;
+    }
     // Bound the underlying network operation, not just the UI's wait on the
     // serialized crypto queue. A stalled token, fetch or response body must
     // release the queue. Never start a request after the deadline.
@@ -54,8 +63,13 @@ export function createE2EEKeyTransport({ supabaseUrl, publishableKey, getFirebas
       if (!response.ok) {
         const error = new Error(typeof result.error === "string" ? result.error : "No se pudo completar el transporte de claves.");
         error.status = response.status;
+        if (scopedActions.has(action) && (response.status === 429 || response.status === 503)) {
+          scopeBackoffMs = Math.min(120000, Math.max(10000, scopeBackoffMs * 2));
+          scopeRetryAt = Date.now() + scopeBackoffMs;
+        }
         throw error;
       }
+      if (scopedActions.has(action) && Date.now() >= scopeRetryAt) scopeBackoffMs = 0;
       return result;
     };
     try {
