@@ -106,3 +106,16 @@ test("room reconciliation keeps pending local bubbles attached",()=>{
  assert.match(html,/const pendingNodes=\[\.\.\.klkPendingMedia\.values\(\)\]\.filter/);
  assert.match(html,/klkReconcileRoomNodes\(pane,desiredNodes,pendingNodes\)/);
 });
+
+test("quota exhaustion stops the entire drain and preserves all pending messages",async()=>{
+ const f=fixture();f.args.eligible=()=>true;
+ f.args.send=async d=>{f.sent.push(d.mid);throw Object.assign(Error("quota"),{code:"firestore/resource-exhausted"});};
+ await assert.rejects(drainDurableSends(f.args),e=>e.code==="firestore/resource-exhausted");
+ assert.deepEqual(f.sent,["m1"]);assert.equal(f.rows.size,2);assert.deepEqual(f.removed,[]);
+ f.args.send=async d=>{f.sent.push(d.mid);return "confirmed";};
+ await drainDurableSends(f.args);assert.equal(f.rows.size,0);
+});
+test("quota cooldown applies to timers and new send wakeups",()=>{
+ assert.match(html,/delay=Math\.max\(delay,\(klkDurableQuotaUntil\.get\(uid\)\|\|0\)-Date\.now\(\)\)/);
+ assert.match(html,/klkDurableQuotaUntil\.set\(uid,Date\.now\(\)\+60000\)/);
+});
