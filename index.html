@@ -7427,7 +7427,7 @@ function klkConfirmDeleteStatus(){
      const remaining=currentStatuses.filter(status=>status.uid===item.uid);
      if(currentStatuses.length){await renderViewerAt(Math.min(index,currentStatuses.length-1))}
      else $("closeStatusViewer").click();
-     await refresh();
+     await refresh(true);
      const feedback=document.getElementById("statusFeedback");if(feedback)feedback.textContent="Estado eliminado correctamente.";
     }catch(error){deleteButton.disabled=false;alert("No se pudo eliminar el estado: "+(error.message||"Inténtalo de nuevo."))}
    };
@@ -7606,12 +7606,28 @@ function klkConfirmDeleteStatus(){
  $("closeStatusViewer").addEventListener("click",()=>{klkClearViewerExpiry();klkClearStoryWarm();klkFlowStoryTransition.cleanup?.();$("statusViewer").querySelectorAll(".klkStoryRetainedFrame").forEach(n=>n.remove());klkDropStoryDrag(klkStoryGesture);++klkViewerEpoch;klkStoryGesture=null;klkStopAdvance();klkVideoWaiting=false;$("statusViewerContent").querySelectorAll("audio,video").forEach(media=>{media.pause();media.removeAttribute("src");media.load()});$("statusViewer").classList.remove("visible","klkViewsDesign");});
  $("statusViewer").addEventListener("click",e=>{if(e.target===$("statusViewer"))$("closeStatusViewer").click();});
  window.addEventListener("online",()=>{const viewer=$("statusViewer");if(!viewer.classList.contains("visible")||!klkStatusLive(currentStatuses[klkViewerIndex]))return;viewer.querySelector("button[data-klk-network-retry]:not([hidden])")?.click();});
- async function refresh(){const user=window.auth&&window.auth.currentUser,feed=$("statusesFeed");if(!user||!feed)return;const epoch=++klkStatusRefreshEpoch;const current=()=>epoch===klkStatusRefreshEpoch&&window.auth?.currentUser?.uid===user.uid;if(!feed.children.length)feed.innerHTML='<p class="hint">Cargando estados...</p>';try{
+ let klkStatusRefreshFlight=null,klkStatusRefreshSession=0;
+ function refresh(force=false){
+  const user=window.auth?.currentUser;if(!user)return Promise.resolve();
+  const session=klkStatusRefreshSession,active=klkStatusRefreshFlight;
+  if(active?.uid===user.uid&&active.session===session){
+   if(force!==true)return active.promise;
+   // A publication/deletion must be reflected even if an older read is running.
+   return active.promise.then(()=>{if(session===klkStatusRefreshSession&&window.auth?.currentUser?.uid===user.uid)return refresh();});
+  }
+  const flight={uid:user.uid,session,promise:null};
+  klkStatusRefreshFlight=flight;
+  flight.promise=Promise.resolve().then(()=>{if(session===klkStatusRefreshSession&&window.auth?.currentUser?.uid===user.uid)return klkFetchStatusFeed();}).finally(()=>{if(klkStatusRefreshFlight===flight)klkStatusRefreshFlight=null;});
+  return flight.promise;
+ }
+ async function klkFetchStatusFeed(){const user=window.auth&&window.auth.currentUser,feed=$("statusesFeed");if(!user||!feed)return;const epoch=++klkStatusRefreshEpoch;const current=()=>epoch===klkStatusRefreshEpoch&&window.auth?.currentUser?.uid===user.uid;if(!feed.children.length)feed.innerHTML='<p class="hint">Cargando estados...</p>';try{
   // Firestore rules require each query to target one authorized author.
   const allowedAuthors=new Set([user.uid]);
   const members=await window.db.collection("qrContacts").doc(user.uid).collection("members").get().catch(error=>{console.warn("No se pudieron consultar contactos para estados",error.code||error.message);return {docs:[]};});
+  if(!current())return;
   members.docs.forEach(doc=>allowedAuthors.add(doc.id));
   const approved=await window.db.collection("qrContactRequests").where("to","==",user.uid).where("status","==","approved").get().catch(()=>({docs:[]}));
+  if(!current())return;
   approved.docs.forEach(doc=>{if(doc.data().from)allowedAuthors.add(doc.data().from)});
   const allDocs=[];
   const authorIds=[...allowedAuthors].slice(0,80);
@@ -7621,6 +7637,7 @@ function klkConfirmDeleteStatus(){
       const snap=await window.db.collection("statuses").where("uid","==",uid).get();
       snap.docs.forEach(doc=>allDocs.push(doc));
     }catch(error){console.warn("No se pueden consultar estados de este contacto",uid,error.code||error.message)}
+    if(!current())return;
     try{let q=window.db.collection("restrictedStatuses").where("uid","==",uid);if(uid!==user.uid)q=q.where("audienceUids","array-contains",user.uid);const privateSnap=await q.get({source:"server"});privateSnap.docs.forEach(d=>allDocs.push({id:d.id,data:()=>({...d.data(),klkRestricted:true})}));}catch(error){console.debug("Estados restringidos no disponibles",error.code||error.message);}
   });
   if(!current())return;
@@ -7648,7 +7665,7 @@ function klkConfirmDeleteStatus(){
    const body=document.createElement("div");body.className="statusCardBody";const title=document.createElement("strong");title.textContent=(item.uid===user.uid?"Mi estado":item.displayName||"Contacto");
    const desc=document.createElement("p");desc.textContent=age(preview.createdAt)+(group.length>1?" · "+group.length+" estados":"");body.append(title,desc);card.append(avatar,body);
    card.setAttribute("role","button");card.tabIndex=0;card.setAttribute("aria-label","Ver estados de "+title.textContent);const firstToView=()=>{const live=group.filter(klkStatusLive);return item.uid===user.uid?live[0]:live.find(s=>!klkSeenFor(user.uid).has(klkSeenKey(s)))||live[0];};card.onclick=()=>view(firstToView());card.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();view(firstToView());}};const entry={group,avatar,desc,card,title,baseDesc:desc.textContent};nextCards.set(item.uid,entry);klkPaintSeenCard(entry,user.uid);
-   if(item.uid===user.uid){const views=document.createElement("button");views.type="button";views.className="secondary";views.textContent="👁";views.title="Ver quién vio el último estado";views.onclick=e=>{e.stopPropagation();const latest=group.filter(klkStatusLive).at(-1);if(latest)showStatusViews(latest);else klkPruneExpiredStatuses();};card.append(views);const del=document.createElement("button");del.type="button";del.className="secondary";del.textContent="×";del.title="Eliminar último estado";del.onclick=async e=>{e.stopPropagation();const latest=group.filter(klkStatusLive).at(-1);if(!latest){klkPruneExpiredStatuses();return;}if(!await klkConfirmDeleteStatus()||!klkStatusLive(latest))return;try{await statusCollection(latest).doc(latest.id).delete();refresh();}catch(e){$("statusFeedback").textContent="No se pudo eliminar: "+e.message;}};card.append(del);}nextFeed.append(card);
+   if(item.uid===user.uid){const views=document.createElement("button");views.type="button";views.className="secondary";views.textContent="👁";views.title="Ver quién vio el último estado";views.onclick=e=>{e.stopPropagation();const latest=group.filter(klkStatusLive).at(-1);if(latest)showStatusViews(latest);else klkPruneExpiredStatuses();};card.append(views);const del=document.createElement("button");del.type="button";del.className="secondary";del.textContent="×";del.title="Eliminar último estado";del.onclick=async e=>{e.stopPropagation();const latest=group.filter(klkStatusLive).at(-1);if(!latest){klkPruneExpiredStatuses();return;}if(!await klkConfirmDeleteStatus()||!klkStatusLive(latest))return;try{await statusCollection(latest).doc(latest.id).delete();refresh(true);}catch(e){$("statusFeedback").textContent="No se pudo eliminar: "+e.message;}};card.append(del);}nextFeed.append(card);
   }
   if(!current())return;
   klkSeenCards.clear();for(const [owner,entry] of nextCards){klkSeenCards.set(owner,entry);klkPaintSeenCard(entry,user.uid);}
@@ -7717,10 +7734,10 @@ function klkConfirmDeleteStatus(){
     const profile=peopleCache.get(user.uid)||{},data={uid:user.uid,displayName:String(profile.displayName||user.displayName||(user.email||"Miembro").split("@")[0]).slice(0,100),type:file?(file.type.startsWith("video/")?"video":"image"):"text",text:(file?window.klkStatusPhotoCaptions?.get(file)??text:text).slice(0,500),createdAt:firebase.firestore.FieldValue.serverTimestamp(),expiresAt:firebase.firestore.Timestamp.fromMillis(Date.now()+expiryMs)};
     if(file)Object.assign(data,{storagePath:path,mimeType:mime,size});Object.assign(data,musicFields);if(window.auth?.currentUser?.uid!==user.uid)throw Error("La sesión cambió.");if(restricted){const col=window.db.collection("restrictedStatuses");await col.doc("restricted_"+col.doc().id).set({...data,audienceMode:privacySelection.mode,audienceUids:[...new Set(privacySelection.audience)]});}else await window.db.collection("statuses").add(data);
    }
-   $("statusText").value="";$("statusPhoto").value="";window.klkStatusEditedFiles=[];window.klkStatusPhotoCaptions=null;document.dispatchEvent(new Event("klk-status-published"));resetPrivacy();$("statusFeedback").textContent="";closeStatusComposer();void refresh().catch(error=>console.warn("No se pudo actualizar Novedades",error));
+   $("statusText").value="";$("statusPhoto").value="";window.klkStatusEditedFiles=[];window.klkStatusPhotoCaptions=null;document.dispatchEvent(new Event("klk-status-published"));resetPrivacy();$("statusFeedback").textContent="";closeStatusComposer();void refresh(true).catch(error=>console.warn("No se pudo actualizar Novedades",error));
   }catch(e){console.error(e);$("statusFeedback").textContent="No se pudo publicar: "+(e.message||"revisa las reglas y el servicio de archivos.");}finally{btn.disabled=false;$("statusPrivacyButton").disabled=false;}
  }
- $("publishStatus").addEventListener("click",()=>{if(!$("statusText").value.trim()&&!$("statusPhoto").files?.length&&!window.klkStatusEditedFiles?.length){$("statusFeedback").textContent="Escribe algo o selecciona una foto o video.";return;}const files=window.klkStatusEditedFiles?.length?window.klkStatusEditedFiles:Array.from($("statusPhoto").files||[]);if(files.length){openFinalReview(files);return;}void openPrivacy(true);});if(window.auth)window.auth.onAuthStateChanged(user=>{resetPrivacy();clearTimeout(klkFeedExpiryTimer);klkFeedExpiryTimer=null;++klkStatusRefreshEpoch;currentStatuses=[];klkStatusFeedItems=[];klkSeenCards.clear();klkSeenFor(user?.uid||null);$("statusesFeed").replaceChildren();$("closeStatusViewer").click();if(user)refresh();else $("statusesFeed").innerHTML='<p class="hint">Inicia sesión para ver estados.</p>';});window.klkRenderStatuses=refresh;
+ $("publishStatus").addEventListener("click",()=>{if(!$("statusText").value.trim()&&!$("statusPhoto").files?.length&&!window.klkStatusEditedFiles?.length){$("statusFeedback").textContent="Escribe algo o selecciona una foto o video.";return;}const files=window.klkStatusEditedFiles?.length?window.klkStatusEditedFiles:Array.from($("statusPhoto").files||[]);if(files.length){openFinalReview(files);return;}void openPrivacy(true);});if(window.auth)window.auth.onAuthStateChanged(user=>{resetPrivacy();clearTimeout(klkFeedExpiryTimer);klkFeedExpiryTimer=null;++klkStatusRefreshEpoch;++klkStatusRefreshSession;klkStatusRefreshFlight=null;currentStatuses=[];klkStatusFeedItems=[];klkSeenCards.clear();klkSeenFor(user?.uid||null);$("statusesFeed").replaceChildren();$("closeStatusViewer").click();if(user)refresh();else $("statusesFeed").innerHTML='<p class="hint">Inicia sesión para ver estados.</p>';});window.klkRenderStatuses=refresh;
 })();
 </script>
 
