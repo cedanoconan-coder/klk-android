@@ -1,0 +1,26 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import vm from "node:vm";
+const html=readFileSync(new URL("../index.html",import.meta.url),"utf8");
+test("only recent confirmed profile snapshots can avoid a second get",()=>{
+ const start=html.indexOf("let myProfileUnsubscribe = null,");
+ const end=html.indexOf("function loadMyProfile()",start);
+ assert.ok(start>=0&&end>start);
+ let time=100000;
+ const owner={uid:"a"},other={uid:"b"},snapshot={exists:true};
+ const ctx={auth:{currentUser:owner},owner,other,snapshot,Date:{now:()=>time}};
+ vm.createContext(ctx);
+ vm.runInContext(html.slice(start,end),ctx);
+ vm.runInContext("klkOwnProfileOwner=owner;myProfileUnsubscribe=()=>{};klkOwnProfileSnapshot={snapshot,at:100000}",ctx);
+ assert.equal(ctx.klkRecentOwnProfile(owner),snapshot);
+ assert.equal(ctx.klkRecentOwnProfile(other),null);
+ time+=30000;
+ assert.equal(ctx.klkRecentOwnProfile(owner),null);
+ time=100000;ctx.auth.currentUser=other;
+ assert.equal(ctx.klkRecentOwnProfile(owner),null);
+ ctx.auth.currentUser=owner;
+ ctx.klkStopMyProfile();
+ assert.equal(ctx.klkRecentOwnProfile(owner),null);
+ assert.match(html,/snapshot\.exists&&snapshot\.metadata\?\.fromCache===false&&snapshot\.metadata\?\.hasPendingWrites===false/);
+});
