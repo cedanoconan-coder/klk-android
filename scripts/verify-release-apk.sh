@@ -24,8 +24,8 @@ import json,sys,zipfile
 with zipfile.ZipFile(sys.argv[1]) as z:
     assert z.testzip() is None, "APK ZIP integrity failed"
     plugins=json.loads(z.read('assets/capacitor.plugins.json'))
-    assert any(p.get('classpath')=='com.klk.familia.KlkNfcDemoPlugin' for p in plugins)
-    assert any(b'Lcom/klk/familia/KlkNfcDemoPlugin;' in z.read(n) for n in z.namelist() if n.endswith('.dex'))
+    assert not any(p.get('classpath')=='com.klk.familia.KlkNfcDemoPlugin' for p in plugins), 'Experimental NFC plugin must not be registered'
+    assert not any(b'Lcom/klk/familia/KlkNfcDemoPlugin;' in z.read(n) for n in z.namelist() if n.endswith('.dex')), 'Experimental NFC code must not be packaged'
 PY
 sha256sum "$apk"
 echo "APK verified against persistent signing certificate."
