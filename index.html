@@ -1935,7 +1935,7 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
 <div id="chatNav"><button id="showGroup" type="button" hidden>Chat grupal desactivado</button><button id="showPeople" type="button" class="secondary">💬 Conversaciones privadas</button></div>
 <div id="dmPanel"><p class="hint">Elige un miembro de la familia para abrir una conversación privada.</p></div>
 <div id="messages" aria-live="polite"></div>
-<div class="composer">
+<div class="composer" data-klk-text="0">
  <p id="chatStatus" class="hint chatStatusInline" role="status" aria-live="polite"></p>
  <details id="klkEncryptedPendingPanel" hidden style="margin:4px 8px;padding:8px;border:1px solid #c8b9e8;border-radius:12px">
   <summary id="klkEncryptedPendingSummary">Archivos pendientes</summary>
@@ -4338,7 +4338,7 @@ async function openPrivateConversation(otherUid, otherName) {
   klkPushView("conversation");$("chat").classList.add("room-open"); const chatFooter=$("chat").querySelector(".chatFoot"); if(chatFooter){chatFooter.hidden=false;chatFooter.style.display="block";} $("chatTitle").textContent = otherName; updateRoomAvatar(otherUid);
   $("dmPanel").style.display = "none"; $("messages").style.display = "block";
   const composer=document.querySelector(".composer"); if(composer) composer.style.display="flex"; const recordStatus=$("recordStatus"); if(recordStatus) recordStatus.style.display="block";
-  $("chatStatus").textContent=""; $("roomWallpaperPanel").hidden=true; applyRoomWallpaper(); klkRestoreReplyDraft(); klkRefreshVoiceRetry(true); klkLatestPinned=true;klkLatestUserUntil=0;klkLatestTouchY=null;loadMessages();void klkRestoreDurablePending(conversationId);klkScheduleDurableSends();klkKeepLatest();klkScheduleLatest();
+  $("chatStatus").textContent=""; $("roomWallpaperPanel").hidden=true; applyRoomWallpaper(); klkRestoreReplyDraft(); klkRefreshVoiceRetry(true); klkLatestPinned=true;klkLatestUserUntil=0;klkLatestTouchY=null;syncComposerMode();loadMessages();void klkRestoreDurablePending(conversationId);klkScheduleDurableSends();klkKeepLatest();klkScheduleLatest();
  } catch(error) { showError("chatStatus",error); }
 }
 $("showGroup").onclick = () => { $("chatStatus").textContent = "klk permite conversaciones privadas entre miembros."; };
@@ -5914,8 +5914,9 @@ function klkResizeComposer(){
  if(wasAtBottom)messages.scrollTop=messages.scrollHeight;
 }
 function syncComposerMode(){
+ const field=$("message"),hasText=field.value.trim().length>0;
+ const composer=field.closest(".composer");if(composer)composer.dataset.klkText=hasText?"1":"0";
  klkResizeComposer();
- const hasText=$("message").value.trim().length>0;
  ["pickPhoto","takePhoto","recordAudio"].forEach(id=>{const control=$(id);if(control)control.disabled=hasText||sending;});
  $("send").disabled=!hasText||klkTextSending;
  $("send").setAttribute("aria-disabled",String(!hasText||klkTextSending));
@@ -11323,6 +11324,43 @@ html body #chat.room-open #messages>.msg.photoMessage:not(.klkCleanVideoMessage)
  html body #chat.room-open #messages>.msg:has(>.voiceMessageLayout) .voicePlayer{grid-template-columns:32px minmax(0,1fr) 32px!important;gap:4px!important}
  html body #chat.room-open #messages>.msg:has(>.voiceMessageLayout) .voicePlayButton{width:32px!important;height:32px!important;min-width:32px!important}
  html body #chat.room-open #messages>.msg:has(>.voiceMessageLayout) .voiceSpeedButton{width:32px!important;min-width:32px!important}
+}
+</style>
+<style id="klk-chat-compact-20261216">
+/* Compact visual layer; keep existing message handlers, density choices and safe areas. */
+html body #chat.room-open .chatTop{padding-block:4px!important}
+html body #chat.room-open .chatHeading{min-height:44px!important;gap:6px!important}
+html body #chat.room-open .chatTop .roomAvatar{width:38px!important;min-width:38px!important;height:38px!important;flex:0 0 38px!important}
+html body #chat.room-open .chatTop #chatTitle{font-size:16px!important;line-height:1.18!important}
+html body #chat.room-open .chatTop #who{font-size:11px!important;line-height:1.2!important;margin-top:1px!important}
+html body #chat.room-open .chatTop :is(#roomWallpaperToggle,#roomCallMenu,#backToChats) svg{width:22px!important;height:22px!important}
+html body #chat.room-open .composer{--klk-control:44px;--klk-inline-control:40px;gap:3px!important;min-height:0!important;padding-block:3px!important;align-items:flex-end!important}
+html body #chat.room-open .composer .messageInputShell{min-height:44px!important;border-radius:24px!important}
+html body #chat.room-open .composer :is(#send,#recordAudio){box-shadow:0 1px 3px #51217f38!important;background:linear-gradient(145deg,#aa54e9,#6914b4)!important;color:white!important}
+html body #chat.room-open .composer .messageInputShell :is(#pickPhoto,#takePhoto){background:transparent!important;box-shadow:none!important;color:#7542a3!important}
+html body #chat.room-open .composer .messageInputShell #takePhoto svg{width:23px!important;height:23px!important}
+html body #chat.room-open .composer[data-klk-text="0"] #send{display:none!important}
+html body #chat.room-open .composer[data-klk-text="1"]:not(:has(#recordAudio.recording,#voiceTimer:not([hidden]))) #recordAudio{display:none!important}
+html body #chat.room-open .composer[data-klk-text="1"]:not(:has(#recordAudio.recording,#voiceTimer:not([hidden]))) .messageInputShell :is(#pickPhoto,#takePhoto){display:none!important}
+html body #chat.room-open #messages>.msg.klkTextBubble:not(:has(.klkSharedContactAvatar)){padding:5px 9px!important;margin-block:2px!important;gap:1px 7px!important}
+html body #chat.room-open #messages>.msg.klkTextBubble>p{line-height:1.3!important}
+html body #chat.room-open #messages>.msg.klkTextBubble>.messageMeta{margin-bottom:0!important;gap:3px!important}
+html body #chat.room-open #messages>.msg:has(>.voiceMessageLayout){padding:4px 7px 3px!important;margin-block:2px!important}
+html body #chat.room-open #messages>.msg:has(>.voiceMessageLayout) .voicePlayer{min-height:40px!important}
+html body #chat.room-open #messages>.msg:has(>.voiceMessageLayout) .voiceMessageAvatar{width:34px!important;height:34px!important;flex-basis:34px!important}
+html body #chat.room-open #messages>.msg:has(>.voiceMessageLayout) .voicePlayer{grid-template-columns:34px minmax(0,1fr) 36px!important}
+html body #chat.room-open #messages>.msg:has(>.voiceMessageLayout) .voicePlayButton{width:34px!important;height:34px!important;min-width:34px!important}
+html[data-density="comfortable"] body #chat.room-open #messages>.msg.klkTextBubble:not(:has(.klkSharedContactAvatar)){padding:7px 11px!important;margin-block:3px!important}
+@media(max-width:760px){
+ html body #chat.room-open .chatTop{padding-top:calc(4px + env(safe-area-inset-top,0px))!important}
+ html:not(.klk-chat-keyboard-open) body #chat.room-open .composer{padding-bottom:calc(3px + env(safe-area-inset-bottom,0px))!important}
+ html.klk-chat-keyboard-open body #chat.room-open .composer{padding-bottom:3px!important}
+}
+@media(max-width:360px){
+ html body #chat.room-open .chatHeading{gap:3px!important}
+ html body #chat.room-open .composer{--klk-inline-control:36px;gap:2px!important}
+ html body #chat.room-open #messages>.msg:has(>.voiceMessageLayout) .voicePlayer{grid-template-columns:32px minmax(0,1fr) 32px!important}
+ html body #chat.room-open #messages>.msg:has(>.voiceMessageLayout) .voicePlayButton{width:32px!important;height:32px!important;min-width:32px!important}
 }
 </style>
 </body></html>
