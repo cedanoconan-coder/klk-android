@@ -23,3 +23,16 @@ test("directory listener is reused for same account and rejects old callbacks",(
  assert.equal(counts.filter(x=>x[0]==="callDirectorySubscriptions").length,2);
  assert.equal(counts.filter(x=>x[0]==="callDirectoryChanges").length,2);
 });
+
+test("hidden calls tab clears old DOM without resolving avatars",()=>{
+ const start=js.indexOf("function renderCallContacts(){");
+ const end=js.indexOf("let callHistoryOwner=",start);
+ assert.ok(start>=0&&end>start);
+ let cleared=0;
+ const list={replaceChildren(){cleared++;}};
+ const ctx={window:{auth:{currentUser:{uid:"a"}}},$:(id)=>id==="callContacts"?list:id==="homeView"?{dataset:{klkTab:"chats"}}:null};
+ vm.createContext(ctx);
+ vm.runInContext(js.slice(start,end),ctx);
+ ctx.renderCallContacts();
+ assert.equal(cleared,1);
+});
