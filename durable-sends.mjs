@@ -88,7 +88,7 @@ export async function drainDurableSends({store,uid,locks,valid,eligible=()=>true
      await store.remove(uid,row.cid,row.mid);
      await onSettled(row,result);
     }
-   }catch(error){if(!valid())break;console.warn("KLK: envío conservado para reintentar",error?.code||error?.name||"error");}
+   }catch(error){if(!valid())break;console.warn("KLK: envío conservado para reintentar",error?.code||error?.name||"error");if(String(error?.code||"").split("/").pop()==="resource-exhausted")throw error;}
   }
   return true;
  });
