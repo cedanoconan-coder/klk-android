@@ -38,7 +38,9 @@ test("shared network transfer never bypasses the current render before decryptio
  assert.match(html,/isCurrent:transferCurrent/);
  assert.match(html,/if\(!current\(\)\)return;\s*const ciphertext=transfer\.blob/);
  assert.match(html,/auth\.currentUser===roomOwner&&activeConversationId===conversationId&&loadEpoch===klkMessagesLoadEpoch/);
- assert.match(html,/await klkRunRoomMediaWorkers\(orderedDocs\.filter\(klkRoomHasAttachment\),renderOneRoomDoc,current\)/);
+ assert.match(html,/await klkRunRoomTextAndMedia\(orderedDocs,renderOneRoomDoc,current\)/);
+ const lane=html.slice(html.indexOf("async function klkRunRoomTextAndMedia("),html.indexOf("async function klkRunRoomMediaWorkers("));
+ assert.match(lane,/await Promise\.all\(\[renderText\(\),klkRunRoomMediaWorkers\(docs\.filter\(klkRoomHasAttachment\),run,isCurrent\)\]\)/);
 });
 
 test("receipt updates show clock, sent and read without regressing on stale snapshots",()=>{
