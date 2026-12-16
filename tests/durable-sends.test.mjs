@@ -119,3 +119,30 @@ test("quota cooldown applies to timers and new send wakeups",()=>{
  assert.match(html,/delay=Math\.max\(delay,\(klkDurableQuotaUntil\.get\(uid\)\|\|0\)-Date\.now\(\)\)/);
  assert.match(html,/klkDurableQuotaUntil\.set\(uid,Date\.now\(\)\+60000\)/);
 });
+
+test("confirmed reads update only their own conversation and preserve unread messages",()=>{
+ const start=html.indexOf("function klkListReadConfirmed("),end=html.indexOf("function klkChatPrefs(",start);
+ assert.ok(start>=0&&end>start);
+ const owner={uid:"owner"},auth={currentUser:owner},entry={},other={};
+ const conversationSubscriptions=new Map([["room",entry],["other",other]]);
+ const unreadIds=new Set(["seen","unavailable","new"]);
+ const cached={unreadIds,unreadCount:3},otherCached={unreadIds:new Set(["seen"]),unreadCount:1};
+ const conversationCache=new Map([["room",cached],["other",otherCached]]);
+ let renders=0;
+ const exercise=new Function("auth","conversationListenersOwnerUid","conversationSubscriptions","conversationCache","scheduleConversationRender",html.slice(start,end)+";return {klkListReadConfirmed,klkConfirmListRead};");
+ const api=exercise(auth,"owner",conversationSubscriptions,conversationCache,()=>renders++);
+ api.klkConfirmListRead("room",owner,"seen");
+ assert.equal(cached.unreadCount,2);assert.deepEqual([...cached.unreadIds],["unavailable","new"]);
+ assert.equal(otherCached.unreadCount,1);assert.equal(renders,1);
+ assert.equal(api.klkListReadConfirmed("room","owner","seen"),true);
+ assert.equal(api.klkListReadConfirmed("room","other","seen"),false);
+ api.klkConfirmListRead("room",owner,"seen");assert.equal(renders,1);
+ auth.currentUser={uid:"replacement"};
+ api.klkConfirmListRead("room",owner,"new");assert.equal(cached.unreadCount,2);
+});
+test("read badges use confirmed receipts and do not acknowledge hidden or failed bubbles",()=>{
+ assert.match(html,/!klkListReadConfirmed\(id,user.uid,doc.id\)/);
+ assert.match(html,/!item.hidden&&!item.dataset.klkMediaFailed/);
+ assert.match(html,/\.then\(\(\)=>\{\s*klkConfirmListRead\(conversationId,roomOwner,doc.id\)/);
+ assert.match(html,/readRetryAttempt>=3/);
+});
