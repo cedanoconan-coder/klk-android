@@ -3189,7 +3189,7 @@ auth && auth.onAuthStateChanged(async user => {
   if (unsubscribe) unsubscribe(); unsubscribe = null;
   if (peopleUnsubscribe) peopleUnsubscribe(); peopleUnsubscribe = null;
   if (blockedUsersUnsubscribe) blockedUsersUnsubscribe(); blockedUsersUnsubscribe = null; blockedUsersListenerOwnerUid = null;
-  if (myProfileUnsubscribe) myProfileUnsubscribe(); myProfileUnsubscribe = null;
+  klkStopMyProfile();
   if (incomingRequestsUnsubscribe) incomingRequestsUnsubscribe(); incomingRequestsUnsubscribe = null;
   if (outgoingRequestsUnsubscribe) outgoingRequestsUnsubscribe(); outgoingRequestsUnsubscribe = null;
   klkResetConversationListeners();
@@ -3466,12 +3466,26 @@ $("e2eeVerifyAndConsent").addEventListener("click",async()=>{
 
 function isAcceptedContact(uid) { return Boolean(peopleCache.has(uid)); }
 function isInvitedContact(uid) { return Boolean(peopleCache.has(uid)); }
-let myProfileUnsubscribe = null;
+let myProfileUnsubscribe = null, klkOwnProfileOwner=null, klkOwnProfileSnapshot=null, klkOwnProfileEpoch=0;
+function klkStopMyProfile(){
+ ++klkOwnProfileEpoch;
+ if(myProfileUnsubscribe)myProfileUnsubscribe();
+ myProfileUnsubscribe=null;klkOwnProfileOwner=null;klkOwnProfileSnapshot=null;
+}
+function klkRecentOwnProfile(user){
+ const recent=klkOwnProfileSnapshot;
+ return user&&auth?.currentUser===user&&klkOwnProfileOwner===user&&myProfileUnsubscribe&&recent&&Date.now()-recent.at<30000?recent.snapshot:null;
+}
 function loadMyProfile() {
- if (myProfileUnsubscribe) myProfileUnsubscribe();
  const user = auth && auth.currentUser;
+ if(user&&klkOwnProfileOwner===user&&myProfileUnsubscribe)return;
+ klkStopMyProfile();
  if (!user) return;
- myProfileUnsubscribe = db.collection("users").doc(user.uid).onSnapshot(async snapshot => {
+ klkOwnProfileOwner=user;const epoch=klkOwnProfileEpoch;
+ const current=()=>auth?.currentUser===user&&klkOwnProfileEpoch===epoch;
+ myProfileUnsubscribe = db.collection("users").doc(user.uid).onSnapshot({includeMetadataChanges:true},async snapshot => {
+  if(!current())return;
+  klkOwnProfileSnapshot=snapshot.exists&&snapshot.metadata?.fromCache===false&&snapshot.metadata?.hasPendingWrites===false?{snapshot,at:Date.now()}:null;
   const profileData = snapshot.exists ? snapshot.data() : {};
   const path = profileData.photoPath || "";
   const profileName = profileData.displayName || user.displayName || "Miembro de klk";
@@ -3482,9 +3496,9 @@ function loadMyProfile() {
   const image = $("myProfilePhoto");
   if (!image) return;
   if (!path) { image.removeAttribute("src"); image.alt = "Sin foto de perfil"; return; }
-  try { const url=await klkGetProfileImage(path);if(auth?.currentUser?.uid!==user.uid||!url)return;klkRetryProfileImage(image,path,next=>{const panel=$("profilePanelPhoto");if(panel)panel.src=next;});image.src=url; image.alt = "Mi foto de perfil"; const panelPhoto=$("profilePanelPhoto"); if(panelPhoto) panelPhoto.src=url; }
+  try { const url=await klkGetProfileImage(path);if(!current()||!url)return;klkRetryProfileImage(image,path,next=>{const panel=$("profilePanelPhoto");if(panel)panel.src=next;});image.src=url; image.alt = "Mi foto de perfil"; const panelPhoto=$("profilePanelPhoto"); if(panelPhoto) panelPhoto.src=url; }
   catch(error) { console.warn("No se pudo cargar la foto de perfil:", error); }
- }, error => showError("chatStatus", error));
+ }, error => {if(current()){klkStopMyProfile();showError("chatStatus",error);}});
 }
 async function uploadProfilePhoto(file) {
  const user = auth && auth.currentUser;
@@ -3526,7 +3540,7 @@ window.addEventListener("online",updateProfileOnlineStatus);window.addEventListe
 $("profileButton").addEventListener("click", openKlkProfilePanel);
 
 
-async function openKlkProfilePanel(){const panel=$("homeProfilePanel");if(!panel)return;klkPushView("profile");$("chat").classList.add("profile-open");panel.style.display="block";const user=auth&&auth.currentUser;if(user){$("profilePanelName").textContent=user.displayName||"Miembro de klk";$("profileAccountEmail").textContent=user.email||"Correo no disponible";try{const snap=await db.collection("users").doc(user.uid).get();if(snap.exists){const data=snap.data();$("profileAccountEmail").textContent=user.email||"Correo no disponible";$("profileNameInput").value=data.displayName||user.displayName||"";$("profileAboutInput").value=data.about||"¡Hola! Estoy usando klk.";$("profileMoodSelect").value=data.mood||"😊 Feliz";$("profileDirectoryVisible").checked=data.directoryVisible!==false;$("myMoodEmoji").textContent=(data.mood||"😊 Feliz").split(" ")[0];$("myMoodLabel").textContent=data.mood||"Comparte cómo te sientes";if(data.photoPath)$("profilePanelPhoto").src=await getMediaUrl(data.photoPath);}}catch(error){console.warn("No se pudo cargar la información del perfil",error);}}else{$("profileAccountEmail").textContent=user.email||"Correo no disponible";}["homeSearch","homeStatus"].forEach(id=>{const el=$(id);if(el)el.style.display="none";});document.querySelectorAll(".homeFilters,#chatsPanel,#requestsPanel,#peopleList,#callsPanel,#updatesPanel,#toolsPanel,#assistantPanel").forEach(el=>el.style.display="none");panel.scrollIntoView({block:"start",behavior:"smooth"});}
+async function openKlkProfilePanel(){const panel=$("homeProfilePanel");if(!panel)return;klkPushView("profile");$("chat").classList.add("profile-open");panel.style.display="block";const user=auth&&auth.currentUser;if(user){$("profilePanelName").textContent=user.displayName||"Miembro de klk";$("profileAccountEmail").textContent=user.email||"Correo no disponible";try{const recent=klkRecentOwnProfile(user);const snap=recent||await db.collection("users").doc(user.uid).get();if(auth?.currentUser!==user)return;if(snap.exists){const data=snap.data();$("profileAccountEmail").textContent=user.email||"Correo no disponible";$("profileNameInput").value=data.displayName||user.displayName||"";$("profileAboutInput").value=data.about||"¡Hola! Estoy usando klk.";$("profileMoodSelect").value=data.mood||"😊 Feliz";$("profileDirectoryVisible").checked=data.directoryVisible!==false;$("myMoodEmoji").textContent=(data.mood||"😊 Feliz").split(" ")[0];$("myMoodLabel").textContent=data.mood||"Comparte cómo te sientes";if(data.photoPath){const url=await getMediaUrl(data.photoPath);if(auth?.currentUser!==user)return;if(url)$("profilePanelPhoto").src=url;}}}catch(error){console.warn("No se pudo cargar la información del perfil",error);}}else{$("profileAccountEmail").textContent=user.email||"Correo no disponible";}["homeSearch","homeStatus"].forEach(id=>{const el=$(id);if(el)el.style.display="none";});document.querySelectorAll(".homeFilters,#chatsPanel,#requestsPanel,#peopleList,#callsPanel,#updatesPanel,#toolsPanel,#assistantPanel").forEach(el=>el.style.display="none");panel.scrollIntoView({block:"start",behavior:"smooth"});}
 function closeKlkProfilePanel(){const panel=$("homeProfilePanel");$("chat").classList.remove("profile-open");if(panel)panel.style.display="none";["homeSearch","homeStatus"].forEach(id=>{const el=$(id);if(el)el.style.display="";});document.querySelectorAll(".homeFilters").forEach(el=>el.style.display="");const active=document.querySelector('.homeFilters button.active');const filter=active?active.dataset.filter:"chats";$("chatsPanel").style.display=filter==="chats"?"block":"none";$("requestsPanel").style.display=filter==="requests"?"block":"none";$("peopleList").style.display=filter==="people"?"block":"none";}
 $("profileClose").addEventListener("click",closeKlkProfilePanel);$("profileChangePhoto").addEventListener("click",()=>$("profilePhotoInput").click());
 $("profileSave").addEventListener("click",async()=>{const user=auth&&auth.currentUser;if(!user)return;const name=$("profileNameInput").value.trim();if(name.length<2){$("profileStatus").textContent="Escribe un nombre de al menos 2 caracteres.";return;}const button=$("profileSave");button.disabled=true;$("profileStatus").textContent="Guardando perfil...";try{await user.updateProfile({displayName:name});const about=$("profileAboutInput").value.trim();const mood=$("profileMoodSelect").value,directoryVisible=$("profileDirectoryVisible").checked,updatedAt=firebase.firestore.FieldValue.serverTimestamp();await db.collection("users").doc(user.uid).set({uid:user.uid,email:user.email||"",displayName:name,about,mood,directoryVisible,updatedAt},{merge:true});await db.collection("publicProfiles").doc(user.uid).set({uid:user.uid,displayName:name,about,mood,directoryVisible,updatedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true});try{localStorage.setItem("klk-profile-about",about);}catch(e){}$("myMoodEmoji").textContent=$("profileMoodSelect").value.split(" ")[0];$("myMoodLabel").textContent=$("profileMoodSelect").value;$("profilePanelName").textContent=name;$("profileStatus").textContent="Perfil actualizado correctamente.";}catch(error){$("profileStatus").textContent="No se pudo guardar: "+(error.message||"inténtalo de nuevo");}finally{button.disabled=false;}});
