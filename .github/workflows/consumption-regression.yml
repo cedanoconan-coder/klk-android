@@ -1,0 +1,24 @@
+name: Consumption regression tests
+on:
+  pull_request:
+    paths:
+      - 'index.html'
+      - 'calls.js'
+      - 'tests/call-directory-quota.test.mjs'
+      - 'tests/own-profile-quota.test.mjs'
+      - 'tests/presence-heartbeat-budget.test.mjs'
+      - 'tests/read-receipt-dedup.test.mjs'
+      - '.github/workflows/consumption-regression.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  consumption-regressions:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Run consumption regression suite
+        run: node --test tests/call-directory-quota.test.mjs tests/own-profile-quota.test.mjs tests/presence-heartbeat-budget.test.mjs tests/read-receipt-dedup.test.mjs
