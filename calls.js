@@ -145,7 +145,7 @@
  const ICE_CONFIG={iceServers:[{urls:["stun:stun.l.google.com:19302","stun:stun1.l.google.com:19302"]},...configuredTurn]};
  let currentUid=null, incomingUnsub=null, activeCallUnsub=null, localStream=null, remoteAudioTrack=null, peer=null, callRef=null;
  let callPeople=new Map(), callDirectoryPeople=new Map(), callConversationPeople=new Map();
- let callPeopleUnsub=null, callConversationUnsub=null;
+ let callPeopleUnsub=null, callConversationUnsub=null, callDirectoryOwner=null, callDirectoryEpoch=0;
  let callRole=null, callMode="audio", callState=null, callStarting=false, remoteCandidatesUnsub=null, localCandidatesUnsub=null, queuedCandidates=[];
  let cameraSwitchOperation=null;
  let incomingCall=null, incomingDocUnsub=null, ringTimeout=null, muted=false, cameraOff=false, cameraFacingMode="user", ending=false, pendingLocalCandidates=[];
@@ -456,13 +456,23 @@
   renderCallContacts();
  }
  function watchCallContacts(uid){
+  if(callDirectoryOwner===uid&&callPeopleUnsub)return;
+  const epoch=++callDirectoryEpoch;
   if(callPeopleUnsub){callPeopleUnsub();callPeopleUnsub=null;}
   if(callConversationUnsub){callConversationUnsub();callConversationUnsub=null;}
+  if(callDirectoryOwner!==uid){callDirectoryPeople.clear();callConversationPeople.clear();}
+  callDirectoryOwner=uid;
+  const current=()=>epoch===callDirectoryEpoch&&callDirectoryOwner===uid&&window.auth?.currentUser?.uid===uid;
+  window.klkCountCallQuotaActivity?.("callDirectorySubscriptions",1);
   callPeopleUnsub=window.db.collection("publicProfiles").where("directoryVisible","==",true).onSnapshot(snapshot=>{
+   if(!current())return;
+   if(snapshot.metadata?.fromCache===false)window.klkCountCallQuotaActivity?.("callDirectoryChanges",snapshot.docChanges().length);
    callDirectoryPeople.clear();
    snapshot.docs.forEach(doc=>callDirectoryPeople.set(doc.id,doc.data()));
    updateCallPeople();
   },error=>{
+   if(!current())return;
+   callPeopleUnsub=null;
    console.error("Directorio de llamadas:",error);
    $("callContacts").textContent="No se pudo cargar el directorio: "+error.message;
   });
@@ -484,6 +494,9 @@
  }
  function renderCallContacts(){
   const list=$("callContacts"); if(!list)return;
+  // Do not rebuild a hidden history or request its avatars while using other tabs.
+  const tab=$("homeView")?.dataset.klkTab;
+  if(window.auth?.currentUser&&tab&&tab!=="calls"){list.replaceChildren();return;}
   list.innerHTML="";
   if(!window.auth||!window.auth.currentUser){list.textContent="Inicia sesión para consultar tu historial de llamadas.";return;}
   const entries=[...(window.klkCallHistory||new Map()).values()].sort((a,b)=>{
@@ -541,7 +554,8 @@
   stopCallHistory();callHistoryOwner=uid;
   const history=new Map();window.klkCallHistory=history;
   const render=()=>renderCallContacts();
-  const handle=snapshot=>{if(callHistoryOwner!==uid||window.auth?.currentUser?.uid!==uid)return;snapshot.docChanges().forEach(change=>{const doc=change.doc;if(change.type==="removed")history.delete(doc.id);else history.set(doc.id,{id:doc.id,data:doc.data()});});render();};
+  window.klkCountCallQuotaActivity?.("callHistorySubscriptions",2);
+  const handle=snapshot=>{if(callHistoryOwner!==uid||window.auth?.currentUser?.uid!==uid)return;if(snapshot.metadata?.fromCache===false)window.klkCountCallQuotaActivity?.("callHistoryChanges",snapshot.docChanges().length);snapshot.docChanges().forEach(change=>{const doc=change.doc;if(change.type==="removed")history.delete(doc.id);else history.set(doc.id,{id:doc.id,data:doc.data()});});render();};
   const a=window.db.collection("calls").where("callerUid","==",uid).onSnapshot(handle,error=>{console.error("Historial de llamadas realizadas:",error);setStatus("No se pudo cargar el historial: "+error.message);});
   const b=window.db.collection("calls").where("calleeUid","==",uid).onSnapshot(handle,error=>{console.error("Historial de llamadas recibidas:",error);setStatus("No se pudo cargar el historial: "+error.message);});
   window.klkCallHistoryUnsubs=[a,b];
@@ -1075,13 +1089,13 @@
   if($("callsPanel"))$("callsPanel").style.display="none";
  }));
  const callHome=$("homeView");
- const loadVisibleCallHistory=()=>{if(callHome?.dataset.klkTab==="calls"&&currentUid)watchCallHistory(currentUid);};
+ const loadVisibleCallHistory=()=>{if(callHome?.dataset.klkTab==="calls"&&currentUid){watchCallHistory(currentUid);renderCallContacts();}};
  if(callHome)new MutationObserver(loadVisibleCallHistory).observe(callHome,{attributes:true,attributeFilter:["data-klk-tab"]});
  if(window.auth)window.auth.onAuthStateChanged(user=>{
   if(callHistoryOwner&&callHistoryOwner!==user?.uid)stopCallHistory();
   currentUid=user?user.uid:null;
   if(incomingUnsub){incomingUnsub();incomingUnsub=null;}
-  if(!user){if(callRef)endCall();cleanup();stopCallHistory();callPeople.clear();callDirectoryPeople.clear();callConversationPeople.clear();[callPeopleUnsub,callConversationUnsub].forEach(stop=>{if(stop)stop();});callPeopleUnsub=callConversationUnsub=null;renderCallContacts();return;}
+  if(!user){if(callRef)endCall();cleanup();stopCallHistory();callPeople.clear();callDirectoryPeople.clear();callConversationPeople.clear();[callPeopleUnsub,callConversationUnsub].forEach(stop=>{if(stop)stop();});callPeopleUnsub=callConversationUnsub=null;callDirectoryOwner=null;++callDirectoryEpoch;renderCallContacts();return;}
   listenIncoming(user.uid);watchCallContacts(user.uid);loadVisibleCallHistory();renderCallContacts();
  });
 
