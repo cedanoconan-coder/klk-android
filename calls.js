@@ -454,7 +454,7 @@
  function acceptedPeople(){return [...callPeople.entries()].filter(([uid])=>uid!==currentUid&&isCallContactAccepted(uid));}
  function updateCallPeople(){
   callPeople=new Map(callConversationPeople);
-  for(const [peerUid,profile] of callDirectoryPeople)callPeople.set(peerUid,profile);
+  for(const [peerUid,profile] of callDirectoryPeople)if(window.klkGetCallKnownProfile?.(currentUid,peerUid)===undefined)callPeople.set(peerUid,profile);
   renderCallContacts();
  }
  // Read only the profile of a real call participant. Never subscribe to the public directory.
@@ -474,7 +474,7 @@
     if(!current())return null;
     entry.profile=snap.exists&&snap.data().directoryVisible===true?snap.data():null;
    }catch(error){if(!current())return null;entry.profile=null;if(error?.code!=="permission-denied")console.debug("Perfil de llamada no disponible",error);}
-   if(!current())return null;
+   if(!current()||callProfileReads.get(uid)!==entry)return null;
    entry.until=Date.now()+(entry.profile?CALL_PROFILE_TTL:30000);
    if(entry.profile)callDirectoryPeople.set(uid,entry.profile);else callDirectoryPeople.delete(uid);
    updateCallPeople();
@@ -485,8 +485,9 @@
   try{return await entry.pending;}finally{entry.pending=null;}
  }
  function hydrateCallHistoryProfiles(){
+  if(callHome?.dataset.klkTab!=="calls"||document.hidden||!currentUid)return;
   const peers=new Set([...((window.klkCallHistory||new Map()).values())].map(({data})=>data.callerUid===currentUid?data.calleeUid:data.callerUid));
-  for(const uid of peers)if(uid&&!window.klkGetCallKnownProfile?.(currentUid,uid)&&window.klkGetCallKnownProfile?.(currentUid,uid)!==null)void readCallProfile(uid);
+  for(const uid of peers)if(uid&&window.klkGetCallKnownProfile?.(currentUid,uid)===undefined)void readCallProfile(uid);
  }
  function watchCallContacts(uid){
   if(uid!==currentUid)return;
@@ -996,7 +997,7 @@
    const person=callPeople.get(data.callerUid)||{};
    klkPeerUid=data.callerUid;showOverlay(person.displayName||person.email||"Llamada entrante",callMode==="video"?"Videollamada entrante":"Llamada de voz entrante");
    if(window.klkStartIncomingCallSound)window.klkStartIncomingCallSound();
-   if(!person.displayName||person.displayName==="Contacto")void readCallProfile(data.callerUid).then(profile=>{if(profile&&incomingCall?.ref.id===doc.id&&klkPeerUid===data.callerUid&&currentUid===uid){$("callPeerName").textContent=profile.displayName||"Llamada entrante";void klkCallAvatar(data.callerUid);}});
+   if(!person.displayName||person.displayName==="Contacto")void readCallProfile(data.callerUid).then(profile=>{if(profile&&(incomingCall?.ref.id===doc.id||callRef?.id===doc.id)&&klkPeerUid===data.callerUid&&currentUid===uid){$("callPeerName").textContent=profile.displayName||"Llamada entrante";void klkCallAvatar(data.callerUid);}});
    $("answerCall").hidden=false;$("rejectCall").hidden=false;klkSetIncomingSwipe(true);
    $("answerCall").textContent="Responder";$("rejectCall").textContent="Rechazar";
    if(navigator.vibrate)navigator.vibrate([250,120,250]);
