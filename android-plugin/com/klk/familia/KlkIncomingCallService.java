@@ -106,6 +106,7 @@ public class KlkIncomingCallService extends MessagingService {
         String uid=getSharedPreferences("klk_incoming_call",0).getString("uid","");
         String id=d.get("messageId"),room=d.get("conversationId");
         if(uid.isEmpty()||!uid.equals(d.get("recipientUid"))||id==null||!id.matches("[A-Za-z0-9_-]{1,150}")||room==null||!room.matches("[A-Za-z0-9_-]{10,140}"))return;
+        if(getSharedPreferences("klk_incoming_call",0).getStringSet("mutedRooms",java.util.Collections.emptySet()).contains(room))return;
         NotificationManager n=getSystemService(NotificationManager.class);
         if(n==null||!n.areNotificationsEnabled()||(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED))return;
         ActivityManager.RunningAppProcessInfo process=new ActivityManager.RunningAppProcessInfo();
