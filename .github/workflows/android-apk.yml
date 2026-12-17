@@ -119,11 +119,16 @@ jobs:
       - name: Probar reglas de seguridad de Firestore
         run: npm run test:rules
 
+      - name: Generar iconos oficiales KLK
+        run: |
+          python3 -m pip install --user Pillow CairoSVG
+          python3 scripts/generate-klk-icons.py
+
       - name: Preparar archivos web
         run: |
           set -e
           mkdir -p www
-          cp index.html icon.svg manifest.webmanifest www/
+          cp index.html icon.svg manifest.webmanifest icon-192.png icon-512.png icon-1024.png icon-maskable-512.png www/
           # El HTML importa muchos módulos JS/CSS; empaquetarlos todos evita errores 404 en APK.
           cp ./*.js ./*.mjs ./*.css www/
           # Matrix Rust Crypto carga este binario en tiempo de ejecución para abrir el almacén E2EE.
@@ -199,24 +204,8 @@ jobs:
           cp google-services.json android/app/google-services.json
           python3 scripts/configure-android-gradle.py
 
-      - name: Instalar herramienta para iconos Android
-        run: python3 -m pip install --user Pillow
-
-      - name: Aplicar icono oficial KLK a Android
-        run: |
-          set -e
-          test -s 'assets/klk-icono-oficial(1).png'
-          python3 - <<'PY'
-          from pathlib import Path
-          from PIL import Image
-          src = Image.open('assets/klk-icono-oficial(1).png').convert('RGBA')
-          for density, size in [('mdpi', 108), ('hdpi', 162), ('xhdpi', 216), ('xxhdpi', 324), ('xxxhdpi', 432)]:
-              dest = Path('android/app/src/main/res') / ('mipmap-' + density)
-              dest.mkdir(parents=True, exist_ok=True)
-              img = src.resize((size, size), Image.Resampling.LANCZOS)
-              for name in ('ic_launcher.png', 'ic_launcher_round.png', 'ic_launcher_foreground.png'):
-                  img.save(dest / name)
-          PY
+      - name: Aplicar icono oficial y adaptativo KLK a Android
+        run: python3 scripts/generate-klk-icons.py --android
 
       - name: Declarar permisos de cámara y micrófono
         run: |
