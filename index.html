@@ -1972,10 +1972,8 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
   <button type="button" class="stickerCategory" data-sticker-category="other" aria-label="Otros" title="Otros">🔥</button>
  </div>
  <div class="stickerPackBar" aria-label="Paquetes de stickers KLK">
-  <button type="button" class="stickerPackChoice active" data-klk-pack="all">✨ Todos <span>30</span></button>
-  <button type="button" class="stickerPackChoice" data-klk-pack="klk">👑 KLK <span>12</span></button>
-  <button type="button" class="stickerPackChoice" data-klk-pack="familia">💜 Familia <span>8</span></button>
-  <button type="button" class="stickerPackChoice" data-klk-pack="diario">☀️ Día a día <span>10</span></button>
+  <button type="button" class="stickerPackChoice active" data-klk-pack="all">✨ Todos <span></span></button>
+  <button type="button" class="stickerPackChoice" data-klk-pack="familia">💜 Familia <span>6</span></button>
   <button type="button" class="stickerPackChoice" data-klk-pack="basicos">😊 Básicos</button>
   <button type="button" class="stickerPackChoice" data-klk-pack="animados">✨ Animados <span>6</span></button><button type="button" class="stickerPackChoice" data-klk-pack="3d">💎 3D <span>6</span></button>
  </div>
@@ -9000,20 +8998,12 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
 .klkOriginalMessage{display:block!important;width:min(230px,62vw);aspect-ratio:1.8;background-image:url("assets/klk-30-stickers.webp");background-size:500% 600%;background-repeat:no-repeat;background-color:transparent!important;box-shadow:none!important;border:0!important;padding:0!important}
 </style><script>
 (function(){
-const labels=["KLK","¡Klk!","Amor","Risas","Estilo","Fiesta","Buenos días","Buenas tardes","Buenas noches","Gracias","De nada","OK","Perfecto","Listo","Entendido","Saludos","Feliz cumpleaños","Felicidades","Te espero","Estoy ocupado","Hablamos luego","En línea","Sin conexión","KLK Familia","Vamos","Tranquilo","Bendiciones","Cuídate","Te quiero","KLK 👍"];
-const stickerPackByIndex=["klk","klk","familia","diario","klk","klk","diario","diario","diario","familia","familia","klk","klk","klk","klk","klk","familia","familia","diario","diario","diario","diario","diario","klk","klk","diario","familia","familia","familia","klk"];
 const sprite="assets/klk-30-stickers.webp";
 function pos(n){return ((n%5)*25)+"% "+(Math.floor(n/5)*20)+"%";}
-function addStickers(){
-const grid=document.querySelector("#stickersPanel .stickersGrid");if(!grid||grid.querySelector('[data-sticker="KLK:01"]'))return;
-const fragment=document.createDocumentFragment();
-labels.forEach((label,i)=>{const b=document.createElement("button");b.type="button";b.className="stickerChoice klkOriginalChoice";b.dataset.sticker="KLK:"+String(i+1).padStart(2,"0");b.dataset.klkStickerPack=stickerPackByIndex[i];b.setAttribute("aria-label","KLK "+label);b.title=label;const pic=document.createElement("span");pic.className="klkOriginalThumb";pic.style.backgroundPosition=pos(i);b.appendChild(pic);fragment.appendChild(b);});
-grid.prepend(fragment);
-}
 function paintMessages(){
 document.querySelectorAll(".klkMessageSticker").forEach(el=>{const label=el.getAttribute("aria-label")||"";const m=label.match(/KLK:([0-9]{2})/);if(!m||Number(m[1])<1||Number(m[1])>30)return;el.classList.add("klkOriginalMessage");el.style.backgroundPosition=pos(Number(m[1])-1);el.replaceChildren();});
 }
-const img=new Image();img.onload=()=>{addStickers();paintMessages();const root=document.querySelector("#messages")||document.body;new MutationObserver(()=>paintMessages()).observe(root,{childList:true,subtree:true});};img.src=sprite;
+const img=new Image();img.onload=()=>{paintMessages();const root=document.querySelector("#messages")||document.body;new MutationObserver(()=>paintMessages()).observe(root,{childList:true,subtree:true});};img.src=sprite;
 })();
 </script><style>
 /* KLK animated stickers: no message bubble; regular text bubbles unchanged */
