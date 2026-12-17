@@ -152,24 +152,31 @@ exports.requestAccountDeletionCode = onCall({
 
 async function consumeAccountDeletionCode(db, uid, code) {
   const ref = db.collection("accountDeletionChallenges").doc(uid);
-  await db.runTransaction(async tx => {
+  const outcome = await db.runTransaction(async tx => {
     const snap = await tx.get(ref);
-    if (!snap.exists) throw new HttpsError("failed-precondition", "Solicita primero un código de seguridad.");
+    if (!snap.exists) return "missing";
     const data = snap.data();
     if (Date.now() > Number(data.expiresAtMs || 0)) {
       tx.delete(ref);
-      throw new HttpsError("deadline-exceeded", "El código ha caducado. Solicita uno nuevo.");
+      return "expired";
     }
     if (Number(data.attempts || 0) >= 5) {
       tx.delete(ref);
-      throw new HttpsError("resource-exhausted", "Se agotaron los intentos. Solicita un código nuevo.");
+      return "locked";
     }
     if (data.codeHash !== hashDeletionCode(uid, code)) {
-      tx.update(ref, {attempts: Number(data.attempts || 0) + 1});
-      throw new HttpsError("permission-denied", "El código no es correcto.");
+      const attempts = Number(data.attempts || 0) + 1;
+      if (attempts >= 5) tx.delete(ref);
+      else tx.update(ref, {attempts});
+      return "invalid";
     }
     tx.delete(ref);
+    return "ok";
   });
+  if (outcome === "missing") throw new HttpsError("failed-precondition", "Solicita primero un código de seguridad.");
+  if (outcome === "expired") throw new HttpsError("deadline-exceeded", "El código ha caducado. Solicita uno nuevo.");
+  if (outcome === "locked") throw new HttpsError("resource-exhausted", "Se agotaron los intentos. Solicita un código nuevo.");
+  if (outcome === "invalid") throw new HttpsError("permission-denied", "El código no es correcto.");
 }
 
 exports.deleteOwnKlkAccount = onCall({region: "us-central1", timeoutSeconds: 120}, async request => {
