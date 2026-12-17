@@ -1306,7 +1306,22 @@ html,body{overscroll-behavior-y:contain}
 html[data-theme="dark"] #klkChatFilters .klkChatFilter{color:#e0c8fa!important}
 html[data-theme="dark"] #klkChatFilters .klkChatFilter.active{background:#49305f!important;border-color:#6c488e!important}
 #klkChatFilters .klkChatFilter:focus-visible{outline:2px solid #9a60ce;outline-offset:2px}
-</style><style id="klkChatManageStyles">.chatRow.klkChatSelected{outline:2px solid #7b00bc;background:#f5e8ff!important;border-radius:15px}#klkChatActionMenu{position:fixed;z-index:9999;bottom:105px;left:12px;right:12px;background:linear-gradient(110deg,#570080,#8b00ba);color:#fff;border-radius:16px;padding:12px;display:flex;flex-direction:column;gap:8px;align-items:stretch;max-width:340px;margin:0 auto;max-height:65vh;overflow-y:auto;box-shadow:0 8px 24px #31004466}#klkChatActionMenu strong{width:100%;font-size:14px;padding:4px 2px}#klkChatActionMenu button{background:#fff;color:#510079;border:0;border-radius:12px;padding:10px 9px;font-weight:700;font-size:14px;width:100%;flex:none;text-align:left;min-height:44px}#klkChatActionMenu{position:fixed;left:auto;right:14px;bottom:auto;top:40%;width:min(270px,calc(100vw - 28px));max-width:none;margin:0;padding:9px;background:#fff;color:#321849;border:1px solid #eee4f5;border-radius:22px;box-shadow:0 12px 32px #29153c40;gap:2px}#klkChatActionMenu strong{display:none}#klkChatActionMenu button{background:transparent;color:#4e236d;text-align:left;padding:11px 14px;min-height:43px;border-radius:12px;font-size:14px}#klkChatActionMenu button[data-action="delete"]{background:#fff0f0;color:#c62531}#klkChatActionMenu button[data-action="close"]{display:none}</style><style id="klk-shutter-logo-style">
+</style><style id="klkChatManageStyles">
+#homeView .chatRow.klkChatSelected{outline:none!important;background:#f1e7fa!important;border-radius:12px!important;position:relative}
+#homeView .chatRow.klkChatSelected:after{content:"✓";position:absolute;left:35px;top:50%;transform:translateY(8px);width:22px;height:22px;display:grid;place-items:center;border:2px solid white;border-radius:50%;background:#783aab;color:white;font-size:14px;font-weight:700;pointer-events:none}
+#homeView .homeTitle:has(>#klkChatActionMenu)>:not(#klkChatActionMenu){display:none!important}
+#homeView #klkChatActionMenu{display:flex!important;align-items:center;gap:2px;position:relative;flex:1;min-width:0;color:var(--klk-text,#202027);background:var(--klk-surface,#fff);z-index:50}
+#homeView #klkChatActionMenu>strong{flex:1;min-width:22px;font-size:20px;font-weight:650;text-align:left}
+#homeView #klkChatActionMenu button,#homeView #klkChatActionMenu summary{display:grid!important;place-items:center;width:38px;min-width:38px;min-height:44px;margin:0;padding:6px!important;color:inherit;background:transparent!important;border:0!important;box-shadow:none!important;border-radius:10px;cursor:pointer}
+#homeView #klkChatActionMenu svg{width:23px;height:23px;display:block}
+#homeView #klkChatActionMenu details{position:relative;margin:0}
+#homeView #klkChatActionMenu summary{list-style:none}
+#homeView #klkChatActionMenu summary::-webkit-details-marker{display:none}
+#homeView #klkChatActionMenu .klkChatExtra{position:absolute;right:0;top:100%;min-width:210px;max-width:85vw;padding:6px;background:var(--klk-surface,#fff);border:1px solid #e6d9ef;border-radius:14px;box-shadow:0 8px 24px #31004430}
+#homeView #klkChatActionMenu .klkChatExtra button{display:flex!important;justify-content:flex-start;width:100%;gap:8px;text-align:left;font-size:14px}
+#homeView #klkChatActionMenu button[data-action="delete"]{color:#ba2537}
+@media(max-width:360px){#homeView #klkChatActionMenu>button,#homeView #klkChatActionMenu summary{width:32px;min-width:32px}}
+</style><style id="klk-shutter-logo-style">
 /* KLK status shutter: one perfectly circular control, no stretched bitmap. */
 #klkStatusCamera .klkShutterBar button.klkShutter{
  --klk-shutter-size:82px;
@@ -3950,19 +3965,56 @@ async function klkChatAction(action){
   klkSelectedChats.clear();document.getElementById("klkChatActionMenu")?.remove();renderConversations();return;
  }
  const prefs=klkChatPrefs();
- ids.forEach(uid=>{if(action==="block"){setContactBlocked(uid,true);return;}const item=prefs[uid]||{};if(action==="favorite")item.favorite=!item.favorite;if(action==="archive")item.archived=!item.archived;if(action==="mute")item.muted=!item.muted;prefs[uid]=item;});
+ const property={favorite:"favorite",archive:"archived",mute:"muted",pin:"pinned"}[action];
+ const enabled=property?!ids.every(uid=>!!prefs[uid]?.[property]):false;
+ ids.forEach(uid=>{if(action==="block"){setContactBlocked(uid,true);return;}if(property)prefs[uid]={...(prefs[uid]||{}),[property]:enabled};});
  klkSaveChatPrefs(prefs);klkSelectedChats.clear();document.getElementById("klkChatActionMenu")?.remove();renderConversations();
 }
-function klkShowChatActions(){document.getElementById("klkChatActionMenu")?.remove();if(!klkSelectedChats.size)return;
- const menu=document.createElement("div");menu.id="klkChatActionMenu";menu.setAttribute("role","menu");menu.setAttribute("aria-label","Acciones de chats seleccionados");
- const label=document.createElement("strong");label.textContent=klkSelectedChats.size+" seleccionado(s)";menu.append(label);
- [["☆ Favorito","favorite"],["▣ Archivar","archive"],[klkChatFilter==="Privados"?"🔓 Quitar protección":"🔒 Mover a privados","private"],["⊘ Bloquear","block"],["♩ Silenciar","mute"],["🗑 Vaciar chat","clear"],["🗑 Quitar chat de mi lista","delete"],["✕ Cerrar","close"]].forEach(([name,action])=>{const b=document.createElement("button");b.type="button";b.textContent=name;b.dataset.action=action;b.onclick=()=>{if(action==="close"){klkSelectedChats.clear();menu.remove();renderConversations()}else klkChatAction(action)};menu.append(b)});
- document.body.append(menu);
- const selected=document.querySelector(".chatRow.klkChatSelected");
- if(selected){const rect=selected.getBoundingClientRect();const height=menu.getBoundingClientRect().height;menu.style.top=Math.max(70,Math.min(window.innerHeight-height-78,rect.top+Math.min(48,rect.height)))+"px";}
- const dismiss=e=>{if(!menu.isConnected){document.removeEventListener("pointerdown",dismiss,true);return;}if(menu.contains(e.target)||e.target.closest?.(".chatRow.klkChatSelected"))return;menu.remove();klkSelectedChats.clear();document.removeEventListener("pointerdown",dismiss,true);renderConversations()};
- setTimeout(()=>document.addEventListener("pointerdown",dismiss,true),0);
+let klkChatActionBusy=false;
+function klkPaintChatSelection(){
+ $("chatsList")?.querySelectorAll(".chatRow").forEach(row=>{
+  const selected=klkSelectedChats.has(row.dataset.chatUid);
+  row.classList.toggle("klkChatSelected",selected);
+  if(klkSelectedChats.size)row.setAttribute("aria-pressed",String(selected));else row.removeAttribute("aria-pressed");
+ });
 }
+function klkResetChatSelection(){
+ klkSelectedChats.clear();document.getElementById("klkChatActionMenu")?.remove();klkPaintChatSelection();
+}
+function klkShowChatActions(){
+ const previous=document.getElementById("klkChatActionMenu");previous?.remove();
+ klkPaintChatSelection();if(!klkSelectedChats.size)return;
+ const header=$("homeView")?.querySelector(".homeTitle");if(!header)return;
+ const menu=document.createElement("div");menu.id="klkChatActionMenu";menu.dataset.noTabSwipe="1";menu.setAttribute("role","toolbar");menu.setAttribute("aria-label","Acciones de chats seleccionados");
+ const glyphs={close:'<path d="m12 5-7 7 7 7M5 12h14"/>',favorite:'<path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1 6.2-5.5-3-5.5 3 1-6.2L3 9.6l6.2-.9z"/>',pin:'<path d="m16 3 5 5-4 1-3 5v3l-3-1-6 6 5-7-1-3h3l3-5z"/>',mute:'<path d="M9 18h6m-3 4v-1M5 16l2-3V9a5 5 0 0 1 1-3m5-2a5 5 0 0 1 4 5v4l2 3M3 3l18 18"/>',clear:'<path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/>',archive:'<rect x="3" y="3" width="18" height="5" rx="1"/><path d="M5 8v13h14V8m-10 5 3 3 3-3m-3-4v7"/>',more:'<circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/>'};
+ const icon=key=>'<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+glyphs[key]+'</svg>';
+ const prefs=klkChatPrefs(),all=key=>[...klkSelectedChats].every(uid=>!!prefs[uid]?.[key]);
+ const make=(name,action,showText=false)=>{
+  const b=document.createElement("button");b.type="button";b.dataset.action=action;b.title=name;b.setAttribute("aria-label",name);
+  if(!showText&&glyphs[action])b.innerHTML=icon(action);else b.textContent=name;
+  b.onclick=async()=>{
+   if(action==="close"){klkResetChatSelection();return;}
+   if(klkChatActionBusy)return;
+   klkChatActionBusy=true;menu.querySelectorAll("button").forEach(el=>{if(el.dataset.action!=="close")el.disabled=true;});
+   try{await klkChatAction(action);}catch(error){alert("No se pudo completar la acción. "+(error.message||""));}
+   finally{klkChatActionBusy=false;if(klkSelectedChats.size)klkShowChatActions();}
+  };return b;
+ };
+ menu.append(make("Cancelar selección","close"));
+ const count=document.createElement("strong");count.setAttribute("role","status");count.setAttribute("aria-live","polite");count.textContent=String(klkSelectedChats.size);count.setAttribute("aria-label",klkSelectedChats.size+" chats seleccionados");menu.append(count);
+ for(const [name,action] of [[all("favorite")?"Quitar de favoritos":"Añadir a favoritos","favorite"],[all("pinned")?"Desfijar":"Fijar chats","pin"],[all("muted")?"Activar sonido":"Silenciar","mute"],["Vaciar chat","clear"],[all("archived")?"Desarchivar":"Archivar","archive"]])menu.append(make(name,action));
+ const more=document.createElement("details"),summary=document.createElement("summary"),extra=document.createElement("div");
+ summary.setAttribute("aria-label","Más acciones");summary.title="Más acciones";summary.innerHTML=icon("more");extra.className="klkChatExtra";
+ for(const [name,action] of [[klkChatFilter==="Privados"?"Quitar protección":"Mover a privados","private"],["Bloquear","block"],["Quitar chat de mi lista","delete"]])extra.append(make(name,action,true));
+ more.append(summary,extra);menu.append(more);header.append(menu);
+}
+document.addEventListener("click",event=>{
+ if(event.target.closest?.(".homeBottom button[data-tab],#klkChatFilters button"))klkResetChatSelection();
+},true);
+document.addEventListener("keydown",event=>{if(event.key==="Escape"&&klkSelectedChats.size&&!document.querySelector("dialog[open]")){event.preventDefault();klkResetChatSelection();}},true);
+document.addEventListener("visibilitychange",()=>{if(document.hidden)klkResetChatSelection();});
+auth?.onAuthStateChanged(()=>klkResetChatSelection());
+new MutationObserver(()=>{if($("homeView")?.dataset.klkTab&&$("homeView").dataset.klkTab!=="chats")klkResetChatSelection();}).observe($("homeView"),{attributes:true,attributeFilter:["data-klk-tab"]});
 // Local read state is scoped to the signed-in account and the exact conversation.
 const klkLocallyReadMessages=new Map();
 function klkLocalReadKey(owner,id){return JSON.stringify([owner,id]);}
@@ -3986,11 +4038,14 @@ function scheduleConversationRender(){if(conversationRenderDebounce!==null)retur
 function renderConversations() {
  const list=$("chatsList"); if(!list)return;
  list.innerHTML="";
- const prefs=klkChatPrefs();const rows=[...conversationCache.values()].filter(item=>!blockedUsers.has(item.uid)&&!prefs[item.uid]?.hidden&&(klkChatFilter==="Privados"?klkPrivateUnlocked()&&prefs[item.uid]?.private===true:!prefs[item.uid]?.private&&(klkChatFilter==="Favoritos"?!!prefs[item.uid]?.favorite:klkChatFilter==="Archivados"?!!prefs[item.uid]?.archived:!prefs[item.uid]?.archived))).sort((a,b)=>(b.sortTime||0)-(a.sortTime||0));
+ const prefs=klkChatPrefs();const rows=[...conversationCache.values()].filter(item=>!blockedUsers.has(item.uid)&&!prefs[item.uid]?.hidden&&(klkChatFilter==="Privados"?klkPrivateUnlocked()&&prefs[item.uid]?.private===true:!prefs[item.uid]?.private&&(klkChatFilter==="Favoritos"?!!prefs[item.uid]?.favorite:klkChatFilter==="Archivados"?!!prefs[item.uid]?.archived:!prefs[item.uid]?.archived))).sort((a,b)=>Number(!!prefs[b.uid]?.pinned)-Number(!!prefs[a.uid]?.pinned)||(b.sortTime||0)-(a.sortTime||0));
+ const available=new Set(rows.map(item=>item.uid));let changed=false;
+ for(const uid of klkSelectedChats)if(!available.has(uid)){klkSelectedChats.delete(uid);changed=true;}
+ if(changed)klkShowChatActions();
  if(!rows.length){list.textContent=klkChatFilter==="Privados"?"No hay chats privados. Mantén pulsado un chat para protegerlo.":klkChatFilter==="Archivados"?"No hay chats archivados.":"Todavía no tienes chats. Pulsa + para encontrar miembros y comenzar a conversar.";return;}
  const fragment=document.createDocumentFragment();let previousGroup=null;
  for(const item of rows){
-  const group=klkDateGroup(item.sortTime);
+  const group=prefs[item.uid]?.pinned?{key:"pinned",label:"Fijados"}:klkDateGroup(item.sortTime);
   if(group.key!==previousGroup){fragment.append(klkDateHeading(group));previousGroup=group.key;}
   const row=document.createElement("button");row.type="button";row.className="chatRow";
   const avatar=document.createElement("img");avatar.className="personAvatar";avatar.alt="Foto de "+item.name;avatar.loading="lazy";avatar.decoding="async";avatar.src=item.photoUrl||"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='32' fill='%23edf2ef'/%3E%3Ctext x='32' y='43' text-anchor='middle' font-size='32'%3E%F0%9F%91%A4%3C/text%3E%3C/svg%3E";
@@ -4002,15 +4057,21 @@ function renderConversations() {
   const meta=document.createElement("span");meta.className="klkChatMeta";if(item.time){const time=document.createElement("time");time.textContent=item.time;meta.append(time);}if(item.unreadCount>0){const badge=document.createElement("span");badge.className="klkUnreadBadge";badge.textContent=item.unreadCount>99?"99+":String(item.unreadCount);badge.setAttribute("aria-label",item.unreadCount+" mensajes sin leer");meta.append(badge);row.classList.add("klkHasUnread");}row.append(meta);
   row.dataset.chatUid=item.uid;
   if(klkSelectedChats.has(item.uid))row.classList.add("klkChatSelected");
-  let holdTimer=null,held=false;
-  const select=()=>{held=true;klkSelectedChats.has(item.uid)?klkSelectedChats.delete(item.uid):klkSelectedChats.add(item.uid);renderConversations();klkShowChatActions()};
-  row.addEventListener("pointerdown",e=>{if(e.pointerType!=="mouse")holdTimer=setTimeout(select,550)});
-  ["pointerup","pointercancel","pointerleave"].forEach(ev=>row.addEventListener(ev,()=>clearTimeout(holdTimer)));
-  row.addEventListener("contextmenu",e=>{e.preventDefault();clearTimeout(holdTimer);select()});
-  row.onclick=()=>{if(held){held=false;return}if(klkSelectedChats.size){select();return}openPrivateConversation(item.uid,item.name)};
+  if(klkSelectedChats.size)row.setAttribute("aria-pressed",String(klkSelectedChats.has(item.uid)));
+  let holdTimer=null,held=false,origin=null;
+  const stopHold=()=>{clearTimeout(holdTimer);holdTimer=null;origin=null;};
+  const select=()=>{if(klkChatActionBusy||!row.isConnected)return;klkSelectedChats.has(item.uid)?klkSelectedChats.delete(item.uid):klkSelectedChats.add(item.uid);klkShowChatActions();};
+  row.addEventListener("pointerdown",e=>{
+   stopHold();held=false;if(e.pointerType==="mouse"||!e.isPrimary||klkChatActionBusy)return;
+   origin={x:e.clientX,y:e.clientY,id:e.pointerId};holdTimer=setTimeout(()=>{stopHold();held=true;select();},550);
+  });
+  row.addEventListener("pointermove",e=>{if(origin&&e.pointerId===origin.id&&Math.hypot(e.clientX-origin.x,e.clientY-origin.y)>10)stopHold();});
+  ["pointerup","pointercancel","pointerleave"].forEach(ev=>row.addEventListener(ev,stopHold));
+  row.addEventListener("contextmenu",e=>{e.preventDefault();stopHold();if(!held){held=true;select();}});
+  row.onclick=()=>{if(klkChatActionBusy)return;if(held){held=false;return;}if(klkSelectedChats.size){select();return;}openPrivateConversation(item.uid,item.name);};
   fragment.append(row);
  }
- list.append(fragment);klkApplyChatDateSearch();
+ list.append(fragment);klkApplyChatDateSearch();klkPaintChatSelection();
 }
 // Chat identity is independent of the QR address book. Firestore still decides access.
 function klkChatProfile(entry,uid){
@@ -9696,7 +9757,7 @@ if(chats&&search&&!document.getElementById("klkChatFilters")){
    if(name==="Privados"&&klkChatFilter!=="Privados"&&(!await klkUnlockPrivate()||!klkPrivateUnlocked()))return;
    const nextFilter=klkChatFilter===name?"Chats":name;
    if(nextFilter!=="Privados")klkPrivateLock();
-   klkChatFilter=nextFilter;syncFilterSelection();renderConversations();
+   klkResetChatSelection();klkChatFilter=nextFilter;syncFilterSelection();renderConversations();
    const list=document.getElementById("chatsList");if(list)list.style.display="";
    document.getElementById("klkFilterEmpty")?.remove();
   };bar.append(b);
