@@ -1,6 +1,7 @@
 // This integration test is deliberately restricted to local emulators and synthetic users.
 import {test} from "node:test";
 import {removeOwnedFirestoreData} from "../functions/account-deletion-owned-data.mjs";
+import {inventoryKnownReferences} from "../functions/account-deletion-reference-inventory.mjs";
 import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
 import {createRequire} from "node:module";
@@ -40,6 +41,16 @@ test("administrative deletion rehearsal: revoke, disable, remove owned records, 
   await db.doc("klkStories/"+other+"/posts/keep").set({authorUid:other,text:"Keep"});
   await db.doc("userBlocks/"+other+"/blocked/"+uid).set({blockedUid:uid});
   await db.doc("accountDeletionRequests/"+uid).set({uid,status:"pending"});
+  await db.doc("qrContactRequests/"+uid+"_"+other).set({from:uid,to:other});
+  await db.doc("qrContactRequests/"+other+"_"+uid).set({from:other,to:uid});
+  await db.doc("restrictedStatuses/synthetic-"+uid).set({uid:other,audienceUids:[uid]});
+  const references=await inventoryKnownReferences({db,uid});
+  const count=(c,f)=>references.results.find(x=>x.collection===c&&x.field===f).count;
+  assert.equal(count("qrContactRequests","from"),1);
+  assert.equal(count("qrContactRequests","to"),1);
+  assert.equal(count("restrictedStatuses","audienceUids"),1);
+  assert.equal(references.complete,false);
+  assert.equal((await db.doc("restrictedStatuses/synthetic-"+uid).get()).exists,true);
   // Exercise the actual administrative module, not a duplicate cleanup algorithm.
   await assert.rejects(removeOwnedFirestoreData({auth:a,db,uid}),/execution disabled/);
   assert.equal((await a.getUser(uid)).disabled,false);
@@ -71,6 +82,7 @@ test("administrative deletion rehearsal: revoke, disable, remove owned records, 
  }finally{
   await db.doc("accountDeletionConfig/current").delete().catch(()=>{});
   if(uid){
+   for(const path of ["qrContactRequests/"+uid+"_"+other,"qrContactRequests/"+other+"_"+uid,"restrictedStatuses/synthetic-"+uid])await db.doc(path).delete().catch(()=>{});
    await a.deleteUser(uid).catch(()=>{});
    for(const path of ["users/"+uid,"abuseGuards/"+uid,"qrContacts/"+uid,"userBlocks/"+uid,"klkStories/"+uid])await db.recursiveDelete(db.doc(path)).catch(()=>{});
    for(const path of ["publicProfiles/"+uid,"contactPrivacy/"+uid,"accountDeletionRequests/"+uid])await db.doc(path).delete().catch(()=>{});
