@@ -72,3 +72,41 @@ test("room snapshots defer rendering in background but retain authorization inva
  assert.match(html,/klkRoomRenderDeferred=false;localRetryCount=0;void renderRoomSnapshot\(lastRoomSnapshot,true\)/);
  assert.match(html,/if\(klkPeerPresenceRefreshTimer!==null\)\{clearInterval\(klkPeerPresenceRefreshTimer\);klkPeerPresenceRefreshTimer=null;\}/);
 });
+
+test("presence heartbeat is less frequent and metadata-only profile updates do not repaint",()=>{
+ assert.match(html,/klkPresenceInterval=setInterval\(pulse,40000\)/);
+ const start=html.indexOf("function klkWatchChatProfile("),end=html.indexOf("let conversationListenersOwnerUid",start);
+ assert.ok(start>=0&&end>start);
+ const code=html.slice(start,end);
+ const profile={displayName:"Contacto",photoPath:"avatars/one"};
+ let paints=0,grants=0,onSnapshot,onError,forgot=0;
+ const entry={},subscriptions=new Map([["chat",entry]]);
+ const db={collection:()=>({doc:()=>({onSnapshot:(opts,cb,err)=>{onSnapshot=cb;onError=err;return()=>{};}})})};
+ const watch=new Function("auth","conversationSubscriptions","window","conversationCache","db","klkProfileGrant","klkForgetOfflineAvatar","activeConversationId",code+";return klkWatchChatProfile;")({currentUser:{uid:"owner"}},subscriptions,{klkRefreshCallContacts:()=>paints++},new Map(),db,()=>{grants++;},()=>forgot++,null);
+ watch("chat","peer",entry,"owner");
+ const event=p=>({metadata:{fromCache:false},exists:!!p,data:()=>p});
+ onSnapshot(event(profile));onSnapshot(event({...profile}));assert.equal(paints,1);assert.equal(grants,2);
+ onSnapshot(event({...profile,displayName:"Nuevo"}));assert.equal(paints,2);
+ onError({code:"permission-denied"});assert.equal(entry.profile,null);assert.equal(forgot,1);assert.equal(paints,3);
+});
+test("cipher memory reuses disk hits and keeps exact byte accounting and size bound",()=>{
+ const start=html.indexOf("function klkRememberCipherMemory("),end=html.indexOf("function klkClearCipherCache",start);
+ assert.ok(start>=0&&end>start);
+ const state=new Function("const klkCipherCache=new Map(),KLK_CIPHER_CACHE_LIMIT=10;let klkCipherBytes=0;"+html.slice(start,end)+";return {put:klkRememberCipherMemory,cache:klkCipherCache,bytes:()=>klkCipherBytes};")();
+ state.put("a",{size:4});state.put("a",{size:5});assert.equal(state.bytes(),5);
+ state.put("b",{size:6});assert.equal(state.bytes(),6);assert.equal(state.cache.has("a"),false);
+ state.put("c",{size:11});assert.equal(state.bytes(),6);assert.equal(state.cache.has("c"),false);
+ assert.match(html,/if\(disk\)\{klkRememberCipherMemory\(key,disk\)/);
+});
+test("preview ignores only settled metadata repeats and preserves expiry and changes",()=>{
+ const start=html.indexOf("const settled=!messages.metadata.fromCache"),end=html.indexOf("    const newest=",start);
+ assert.ok(start>=0&&end>start);
+ const code=html.slice(start,end),entry={messagesInitialized:true};
+ const run=new Function("messages","changes","entry","conversationCache","id","Date",code+";return true;");
+ let now=100;
+ const docs=[{data:()=>({expiresAt:{toMillis:()=>200}})}];
+ const invoke=(pending=false,changes=[],fromCache=false)=>run({metadata:{fromCache,hasPendingWrites:pending},docs},changes,entry,new Map([["chat",{}]]),"chat",{now:()=>now});
+ assert.equal(invoke(),true);assert.equal(invoke(),undefined);
+ assert.equal(invoke(true),true);assert.equal(invoke(),true);
+ assert.equal(invoke(false,[{}]),true);now=201;assert.equal(invoke(),true);
+});
