@@ -101,6 +101,7 @@ exports.manageKlkAccount = onCall({region: "us-central1", timeoutSeconds: 120}, 
   try {
     if (action === "suspend") {
       await authAdmin.updateUser(targetUid, {disabled: true});
+      await authAdmin.revokeRefreshTokens(targetUid);
     } else if (action === "reactivate") {
       await authAdmin.updateUser(targetUid, {disabled: false});
     } else {
