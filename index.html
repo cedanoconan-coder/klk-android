@@ -1715,7 +1715,8 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
   <details class="profileSubmenu"><summary><span>🔔 Notificaciones y apariencia</span><b>⌄</b></summary><div class="profileSubmenuBody"><p class="profileSubmenuHint">Personaliza sonidos, vibración, tema, tamaño y fondo.</p><button id="profileOpenSettings" class="profileAction" type="button"><span>Abrir preferencias<small>Ver y modificar los ajustes de klk</small></span><b>›</b></button></div></details>
   <details class="profileSubmenu"><summary><span>↪️ Sesión</span><b>⌄</b></summary><div class="profileSubmenuBody"><button id="profileLogout" class="profileAction" type="button"><span>Cerrar sesión<small>Salir de esta cuenta en este teléfono</small></span><b>›</b></button></div></details>
  </div></details>
- <div class="profileMood klkProfileMood"><span class="moodEmoji" id="myMoodEmoji">😊</span><div style="min-width:0;flex:1"><strong>Estado</strong><small id="myMoodLabel">Comparte cómo te sientes</small></div><select id="profileMoodSelect" aria-label="Elige tu estado de ánimo"><option value="😊 Feliz">😊 Feliz</option><option value="😌 Tranquilo">😌 Tranquilo</option><option value="❤️ Agradecido">❤️ Agradecido</option><option value="💪 Motivado">💪 Motivado</option><option value="😴 Cansado">😴 Cansado</option><option value="🤔 Pensativo">🤔 Pensativo</option><option value="😔 No muy bien">😔 No muy bien</option><option value="🎉 Emocionado">🎉 Emocionado</option></select></div>
+ <details class="profileSubmenu"><summary><span>⚠️ Eliminar cuenta</span><b>⌄</b></summary><div class="profileSubmenuBody"><p class="profileSubmenuHint">Solicita la eliminación permanente de tu acceso y de tus perfiles personales de KLK. Por seguridad tendrás que haber iniciado sesión recientemente. Los mensajes y archivos compartidos pueden conservarse para los demás participantes; esta acción no borra conversaciones de otras personas.</p><button id="profileDeleteAccount" class="profileAction" type="button" style="color:#b42318"><span><strong>Eliminar mi cuenta</strong><small>Acción permanente e irreversible</small></span><b>›</b></button><p id="profileDeleteStatus" class="hint" role="status" aria-live="polite"></p></div></details>
+  <div class="profileMood klkProfileMood"><span class="moodEmoji" id="myMoodEmoji">😊</span><div style="min-width:0;flex:1"><strong>Estado</strong><small id="myMoodLabel">Comparte cómo te sientes</small></div><select id="profileMoodSelect" aria-label="Elige tu estado de ánimo"><option value="😊 Feliz">😊 Feliz</option><option value="😌 Tranquilo">😌 Tranquilo</option><option value="❤️ Agradecido">❤️ Agradecido</option><option value="💪 Motivado">💪 Motivado</option><option value="😴 Cansado">😴 Cansado</option><option value="🤔 Pensativo">🤔 Pensativo</option><option value="😔 No muy bien">😔 No muy bien</option><option value="🎉 Emocionado">🎉 Emocionado</option></select></div>
 </section>
 <div class="homeSearch"><input id="chatSearch" type="search" placeholder="Buscar..." aria-label="Buscar conversaciones"></div>
  <p id="homeStatus" class="hint" role="status" aria-live="polite" style="padding:0 20px;min-height:18px"></p>
@@ -2271,6 +2272,7 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
 <script src="./klk-vendor-firebase-auth.js"></script>
 <script src="./klk-vendor-firebase-firestore.js"></script>
 <script src="./klk-vendor-firebase-messaging.js"></script>
+<script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-functions-compat.js"></script>
 <script>
 window.klkLoadSupabaseFallback=function(){
  const fallback=document.createElement("script");
@@ -2866,6 +2868,27 @@ window.auth = auth || null;
 // Client-side visibility is not authorization for real payments. Production needs server-side roles.
 if(auth)auth.onAuthStateChanged(user=>{if(!user){window.klkDecryptedMessageCache?.clear();if(window.klkE2EECryptoEngine){window.klkE2EECryptoEngine.close();window.klkE2EECryptoEngine=null;window.klkE2EEAutoInitError=null;}}if(user&&window.klkEnsureE2EEEngine)window.klkEnsureE2EEEngine({localHistory:true}).then(()=>{if(navigator.onLine&&auth?.currentUser===user)return window.klkEnsureE2EEEngine();}).catch(error=>console.warn("Preparación automática E2EE pendiente:",error));const allowed=user?.uid==="BMJ63X7P9oSvv9NuxtNogZ20FIH2";const panel=document.getElementById("klkDataPanel");if(panel){panel.hidden=!allowed;if(!allowed)panel.open=false;}if(allowed)klkRenderDataUsage();for(const id of ["klkAdminRegistrationLink"]){const el=document.getElementById(id);if(el)el.style.display=allowed?"block":"none";}});
 window.db = db || null;
+$("profileDeleteAccount")?.addEventListener("click",async()=>{
+ const user=auth?.currentUser,status=$("profileDeleteStatus"),button=$("profileDeleteAccount");
+ if(!user){if(status)status.textContent="Inicia sesión para continuar.";return;}
+ if(!confirm("¿Quieres eliminar permanentemente tu cuenta de KLK Familia? Esta acción no se puede deshacer."))return;
+ const typed=prompt('Para confirmar, escribe ELIMINAR en mayúsculas:');
+ if(typed!=="ELIMINAR"){if(status)status.textContent="No se confirmó la eliminación.";return;}
+ if(!navigator.onLine){if(status)status.textContent="Necesitas conexión a Internet para eliminar tu cuenta.";return;}
+ button.disabled=true;if(status)status.textContent="Verificando seguridad…";
+ try{
+  const callable=firebase.functions("us-central1").httpsCallable("deleteOwnKlkAccount");
+  await callable({confirmation:"ELIMINAR"});
+  if(status)status.textContent="Cuenta eliminada. Cerrando sesión…";
+  await auth.signOut();
+ }catch(error){
+  console.error("No se pudo eliminar la cuenta KLK:",error);
+  const code=error?.code||"";
+  const messages={"functions/unauthenticated":"Tu sesión no está activa. Vuelve a iniciar sesión.","functions/failed-precondition":"Por seguridad, cierra sesión y vuelve a entrar para confirmar tu identidad; después repite la eliminación.","functions/permission-denied":"No tienes autorización para realizar esta acción.","functions/unavailable":"El servicio de eliminación todavía no está disponible. Inténtalo más tarde."};
+  if(status)status.textContent=messages[code]||error?.message||"No se pudo eliminar la cuenta.";
+  button.disabled=false;
+ }
+});
 window.addEventListener("online",()=>{if(auth?.currentUser)void window.klkEnsureE2EEEngine().catch(error=>console.warn("Sincronización de claves pendiente:",error));});
 $("authForm").addEventListener("submit", async event => {
  event.preventDefault(); $("status").textContent = "";
