@@ -38,7 +38,7 @@ jobs:
           test -f "$jar"
           work="$(mktemp -d)"
           mkdir -p "$work/classes" "$work/dex" "$work/out"
-          javac -source 8 -target 8 -bootclasspath "$jar" -d "$work/classes" qa/offline-lab/MainActivity.java
+          javac --release 8 -classpath "$jar" -d "$work/classes" qa/offline-lab/MainActivity.java
           mapfile -t classes < <(find "$work/classes" -name '*.class')
           "$bt/d8" --lib "$jar" --min-api 23 --output "$work/dex" "${classes[@]}"
           "$bt/aapt2" link -I "$jar" --manifest qa/offline-lab/AndroidManifest.xml -o "$work/unsigned.apk"
