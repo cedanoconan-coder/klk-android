@@ -91,7 +91,7 @@ function createAdmin() {
 }
 
 class ScopeCheckError extends Error {
-  constructor(public readonly status: number, message: string) { super(message); }
+  constructor(public readonly status: number, message: string, public readonly quota = false) { super(message); }
 }
 
 async function verifyScopeWith(fetchScope: () => Promise<Response>, wait: (ms: number) => Promise<void>, uid: string, maxMembers: number): Promise<string[] | null> {
@@ -112,7 +112,7 @@ async function verifyScopeWith(fetchScope: () => Promise<Response>, wait: (ms: n
       const googleStatus = typeof rawStatus === "string" && /^[A-Z_]{1,40}$/.test(rawStatus) ? rawStatus : "UNKNOWN";
       console.warn("Firestore scope upstream:", response.status, googleStatus);
       if (googleStatus === "RESOURCE_EXHAUSTED" || response.status === 429) {
-        throw new ScopeCheckError(503, "Firebase alcanzó un límite de consultas. Intenta más tarde.");
+        throw new ScopeCheckError(503, "Firebase alcanzó un límite de consultas. Intenta más tarde.", true);
       }
       const retryable = response.status === 404 || response.status === 408 || response.status >= 500;
       if (retryable && attempt < 2) { await wait(150 * (attempt + 1)); continue; }
@@ -135,20 +135,52 @@ async function verifyScopeWith(fetchScope: () => Promise<Response>, wait: (ms: n
   throw new ScopeCheckError(503, "No se pudo verificar el chat. Intenta nuevamente.");
 }
 
+// Coalesce only live checks for the exact authenticated token and conversation.
+// Never cache completed authorization decisions or bypass Firestore rules.
+const scopeChecksInFlight = new Map<string, Promise<string[] | null>>();
+const scopeQuotaUntil = new Map<string, number>();
+const SCOPE_QUOTA_PAUSE_MS = 30_000;
+const MAX_SCOPE_TRACKED = 512;
+const INBOX_SCOPE_CONCURRENCY = 8;
+
 async function verifyScope(
   scopeType: "dm" | "group",
   scopeId: string,
   user: AuthenticatedUser,
 ): Promise<string[] | null> {
+  const now = Date.now();
+  const pausedUntil = scopeQuotaUntil.get(user.uid) ?? 0;
+  if (pausedUntil > now) {
+    throw new ScopeCheckError(503, "Firebase alcanzó un límite de consultas. Intenta más tarde.", true);
+  }
+  if (pausedUntil) scopeQuotaUntil.delete(user.uid);
+  const key = JSON.stringify([user.uid, user.token, scopeType, scopeId]);
+  const existing = scopeChecksInFlight.get(key);
+  if (existing) return existing;
   const collection = scopeType === "dm" ? "conversations" : "klkGroups";
   const url = `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents/${collection}/${encodeURIComponent(scopeId)}`;
-  // Always use the caller's Firebase token; never bypass Firestore rules.
-  return verifyScopeWith(
+  // Always use the caller\'s Firebase token; never bypass Firestore rules.
+  const pending = verifyScopeWith(
     () => fetch(url, { headers: { Authorization: `Bearer ${user.token}` }, signal: AbortSignal.timeout(4000) }),
     (ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
     user.uid,
     scopeType === "dm" ? 2 : 50,
-  );
+  ).catch((error) => {
+    if (error instanceof ScopeCheckError && error.quota) {
+      for (const [uid, until] of scopeQuotaUntil) {
+        if (until <= Date.now()) scopeQuotaUntil.delete(uid);
+      }
+      if (scopeQuotaUntil.size < MAX_SCOPE_TRACKED || scopeQuotaUntil.has(user.uid)) {
+        scopeQuotaUntil.set(user.uid, Date.now() + SCOPE_QUOTA_PAUSE_MS);
+      }
+    }
+    throw error;
+  });
+  if (scopeChecksInFlight.size < MAX_SCOPE_TRACKED) scopeChecksInFlight.set(key, pending);
+  try { return await pending; }
+  finally {
+    if (scopeChecksInFlight.get(key) === pending) scopeChecksInFlight.delete(key);
+  }
 }
 
 async function activeDevice(admin: ReturnType<typeof createAdmin>, uid: string, deviceId: string) {
@@ -486,7 +518,10 @@ async function handleAction(admin: ReturnType<typeof createAdmin>, user: Authent
       }
     }
     const scopes = [...scopeMap.values()];
-    const checks = await Promise.all(scopes.map(async (scope) => {
+    const checks: { key: string; state: string }[] = [];
+    // Avoid a burst of up to 100 Firestore document reads from one inbox poll.
+    for (let offset = 0; offset < scopes.length; offset += INBOX_SCOPE_CONCURRENCY) {
+      const batch = await Promise.all(scopes.slice(offset, offset + INBOX_SCOPE_CONCURRENCY).map(async (scope) => {
       const key = scope.scopeType + ":" + scope.scopeId;
       try {
         const members = await verifyScope(scope.scopeType, scope.scopeId, user);
@@ -496,7 +531,9 @@ async function handleAction(admin: ReturnType<typeof createAdmin>, user: Authent
         // A transient failure is not proof of lost membership. Preserve pending keys.
         return { key, state: "deferred" };
       }
-    }));
+      }));
+      checks.push(...batch);
+    }
     const allowedScopes = new Set(checks.filter((check) => check.state === "allowed").map((check) => check.key));
     const deniedScopes = new Set(checks.filter((check) => check.state === "denied").map((check) => check.key));
     const allowedEvents = events.filter((event) => allowedScopes.has(event.scope_type + ":" + event.scope_id));
