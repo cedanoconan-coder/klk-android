@@ -20,8 +20,10 @@ test("login animation is bounded and core feature entry points remain",()=>{
 });
 
 test("successful message deletion is silent but failures are visible",async()=>{
- const source=html.slice(html.indexOf(" async function deleteSelected(){"),html.indexOf(" async function forwardSelected(){"));
- assert.ok(source.includes("async function deleteSelected"));
+ const start=html.indexOf(" async function deleteSelected(){\n  const items=ordered();");
+ const end=html.indexOf(" async function forwardSelected(){",start);
+ assert.ok(start>=0&&end>start);
+ const source=html.slice(start,end);
  const status={textContent:""},writes=[];
  const owner={uid:"owner"};
  const items=[{data:{uid:"owner"},ref:{delete:async()=>writes.push("delete")}},
