@@ -1,0 +1,35 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+const read=p=>readFileSync(p,"utf8");
+const dir="docs/legal-preview/";
+const pages=["privacidad","terminos","convivencia","eliminacion"];
+
+test("borradores legales aislados: navegación válida y sin acciones de usuario",()=>{
+ for(const name of pages){
+  const html=read(dir+name+".html");
+  assert.match(html,/<html lang="es">/);
+  assert.match(html,/name="robots" content="noindex,nofollow"/);
+  assert.match(html,/Borrador interno no vigente/);
+  assert.doesNotMatch(html,/<(?:script|form|iframe|input|button)\b/i);
+  const hrefs=[...html.matchAll(/href="([^"]+)"/g)].map(m=>m[1]);
+  assert.deepEqual(hrefs.sort(),pages.map(p=>"./"+p+".html").sort());
+ }
+ const app=read("index.html");
+ assert.doesNotMatch(app,/href=["'][^"']*legal-preview\//);
+ const preview=app.match(/<input id="klkLegalPreviewCheckbox"[^>]*>/)?.[0];
+ assert.ok(preview);
+ assert.doesNotMatch(preview,/\b(?:required|checked|name|onchange)\b/i);
+});
+test("estado legal cerrado por defecto; no fingir aprobación",()=>{
+ const approval=JSON.parse(read(dir+"approval.json"));
+ assert.equal(approval.status,"draft");
+ assert.equal(approval.effectiveDate,null);
+ assert.equal(approval.productionPublicationAuthorized,false);
+ assert.equal(approval.ownerApproval,false);
+ assert.equal(approval.legalReviewApproved,false);
+ assert.equal(approval.accountDeletionVerified,false);
+ assert.equal(approval.controller.emailVerified,false);
+ assert.equal(approval.controller.legalName,null);
+ assert.equal(approval.audience.minimumAge,null);
+});
