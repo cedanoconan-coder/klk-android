@@ -116,3 +116,24 @@ exports.manageKlkAccount = onCall({region: "us-central1", timeoutSeconds: 120}, 
     throw new HttpsError("internal", "No se pudo completar la operación sobre esta cuenta.");
   }
 });
+
+
+exports.listKlkAccounts = onCall({region: "us-central1", timeoutSeconds: 60}, async request => {
+  if (!request.auth || request.auth.uid !== ADMIN_UID) {
+    throw new HttpsError("permission-denied", "Solo el administrador autorizado puede consultar las cuentas.");
+  }
+  const [users, profiles] = await Promise.all([
+    getAuth().listUsers(1000),
+    getFirestore().collection("users").limit(1000).get()
+  ]);
+  const profileByUid = new Map(profiles.docs.map(doc => [doc.id, doc.data()]));
+  return {accounts: users.users.map(user => {
+    const profile = profileByUid.get(user.uid) || {};
+    return {
+      uid: user.uid, email: user.email || "",
+      displayName: String(profile.displayName || user.displayName || "Sin nombre").slice(0, 100),
+      disabled: !!user.disabled, emailVerified: !!user.emailVerified,
+      createdAt: user.metadata.creationTime || ""
+    };
+  })};
+});
