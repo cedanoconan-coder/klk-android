@@ -11,12 +11,15 @@ test("borradores legales aislados: navegación válida y sin acciones de usuario
   assert.match(html,/<html lang="es">/);
   assert.match(html,/name="robots" content="noindex,nofollow"/);
   assert.match(html,/Borrador interno no vigente/);
+  assert.ok(html.includes("klkfamilia01@gmail.com"));
+  assert.ok(!html.includes("klkfamilia@gmail.com"));
   assert.doesNotMatch(html,/<(?:script|form|iframe|input|button)\b/i);
   const hrefs=[...html.matchAll(/href="([^"]+)"/g)].map(m=>m[1]);
   assert.deepEqual(hrefs.sort(),pages.map(p=>"./"+p+".html").sort());
  }
  const app=read("index.html");
  assert.doesNotMatch(app,/href=["'][^"']*legal-preview\//);
+ assert.equal(app.split("Correo oficial declarado por el titular: klkfamilia01@gmail.com").length-1,2);
  const preview=app.match(/<input id="klkLegalPreviewCheckbox"[^>]*>/)?.[0];
  assert.ok(preview);
  const age=app.match(/<input id="klkAgePreviewCheckbox"[^>]*>/)?.[0];
@@ -33,6 +36,10 @@ test("estado legal cerrado por defecto; no fingir aprobación",()=>{
  assert.equal(approval.legalReviewApproved,false);
  assert.equal(approval.accountDeletionVerified,false);
  assert.equal(approval.controller.emailVerified,false);
+ assert.equal(approval.controller.privacyEmail,null);
+ assert.equal(approval.controller.proposedPrivacyEmail,"klkfamilia01@gmail.com");
+ assert.equal(approval.controller.emailCreated,true);
+ assert.equal(approval.controller.emailConfirmedByOwner,true);
  assert.equal(typeof approval.controller.legalName,"string");
  assert.ok(approval.controller.legalName.trim().length>0);
  assert.equal(approval.controller.legalType,"natural_person");
