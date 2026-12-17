@@ -32,3 +32,87 @@ exports.notifyIncomingCall = onDocumentCreated("calls/{callId}", async event => 
     await Promise.all(tokensSnap.docs.filter(doc => doc.data().token === invalid).map(doc => doc.ref.delete()));
   }));
 });
+
+
+// Account lifecycle operations are privileged server-side callables.
+// Shared conversations/messages are intentionally preserved for their other participants.
+const {onCall, HttpsError} = require("firebase-functions/v2/https");
+const {getAuth} = require("firebase-admin/auth");
+const ADMIN_UID = "BMJ63X7P9oSvv9NuxtNogZ20FIH2";
+const ACCOUNT_ROOTS = ["users", "publicProfiles", "userBlocks", "contactPrivacy", "qrContacts"];
+
+function requireRecentIdentity(request) {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Inicia sesión para continuar.");
+  const authTime = Number(request.auth.token.auth_time || 0);
+  const now = Math.floor(Date.now() / 1000);
+  if (!authTime || now - authTime > 300 || authTime > now + 60) {
+    throw new HttpsError("failed-precondition", "Vuelve a iniciar sesión para confirmar tu identidad.");
+  }
+  return request.auth.uid;
+}
+
+async function removeOwnedAccountData(db, uid) {
+  // Only documents rooted in this account are removed. Shared chats, messages,
+  // groups, reports, and media are not recursively deleted.
+  for (const collection of ACCOUNT_ROOTS) {
+    await db.recursiveDelete(db.collection(collection).doc(uid));
+  }
+}
+
+async function writeAccountAudit(db, actorUid, targetUid, action, outcome) {
+  await db.collection("accountAdminAudit").add({
+    actorUid, targetUid, action, outcome,
+    createdAt: require("firebase-admin/firestore").FieldValue.serverTimestamp()
+  });
+}
+
+exports.deleteOwnKlkAccount = onCall({region: "us-central1", timeoutSeconds: 120}, async request => {
+  const uid = requireRecentIdentity(request);
+  if (request.data?.confirmation !== "ELIMINAR") {
+    throw new HttpsError("invalid-argument", "Falta la confirmación de eliminación.");
+  }
+  if (uid === ADMIN_UID) {
+    throw new HttpsError("failed-precondition", "La cuenta administradora principal no puede eliminarse desde esta opción.");
+  }
+  const db = getFirestore();
+  await writeAccountAudit(db, uid, uid, "self_delete_started", "started");
+  try {
+    await removeOwnedAccountData(db, uid);
+    await getAuth().deleteUser(uid);
+    await writeAccountAudit(db, uid, uid, "self_delete", "completed");
+    return {success: true};
+  } catch (error) {
+    await writeAccountAudit(db, uid, uid, "self_delete", "failed");
+    console.error("Self-service account deletion failed", {uid, code: error.code || "unknown"});
+    throw new HttpsError("internal", "No se pudo completar la eliminación. Contacta al soporte de KLK.");
+  }
+});
+
+exports.manageKlkAccount = onCall({region: "us-central1", timeoutSeconds: 120}, async request => {
+  const actorUid = requireRecentIdentity(request);
+  if (actorUid !== ADMIN_UID) throw new HttpsError("permission-denied", "Solo el administrador autorizado puede gestionar cuentas.");
+  const targetUid = String(request.data?.targetUid || "").trim();
+  const action = String(request.data?.action || "");
+  if (!targetUid || targetUid.length > 128 || !["suspend", "reactivate", "delete"].includes(action)) {
+    throw new HttpsError("invalid-argument", "La acción o el usuario no son válidos.");
+  }
+  if (targetUid === ADMIN_UID) throw new HttpsError("failed-precondition", "La cuenta administradora principal está protegida.");
+  const db = getFirestore(), authAdmin = getAuth();
+  try {
+    if (action === "suspend") {
+      await authAdmin.updateUser(targetUid, {disabled: true});
+    } else if (action === "reactivate") {
+      await authAdmin.updateUser(targetUid, {disabled: false});
+    } else {
+      await removeOwnedAccountData(db, targetUid);
+      await authAdmin.deleteUser(targetUid);
+    }
+    await writeAccountAudit(db, actorUid, targetUid, action, "completed");
+    return {success: true, action, targetUid};
+  } catch (error) {
+    await writeAccountAudit(db, actorUid, targetUid, action, "failed");
+    if (error instanceof HttpsError) throw error;
+    console.error("Admin account operation failed", {actorUid, targetUid, action, code: error.code || "unknown"});
+    throw new HttpsError("internal", "No se pudo completar la operación sobre esta cuenta.");
+  }
+});
