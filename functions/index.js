@@ -53,11 +53,12 @@ function requireRecentIdentity(request) {
   return request.auth.uid;
 }
 
-async function removeSupabaseOwnedMedia(request, uid) {
+async function removeSupabaseOwnedMedia(request, uid, targetUid = uid) {
   const authorization = request.rawRequest?.headers?.authorization || "";
   if (!authorization.startsWith("Bearer ")) throw new HttpsError("unauthenticated", "No se pudo verificar la sesión para limpiar los archivos.");
   const endpoint = "https://nrnqzzhhvjramxkahkqs.supabase.co/functions/v1/media";
-  const response = await fetch(endpoint, { method: "POST", headers: {Authorization: authorization, "Content-Type": "application/json"}, body: JSON.stringify({action: "delete-own-account-media"}) });
+  const body = targetUid === uid ? {action: "delete-own-account-media"} : {action: "delete-account-media-admin", targetUid};
+  const response = await fetch(endpoint, { method: "POST", headers: {Authorization: authorization, "Content-Type": "application/json"}, body: JSON.stringify(body) });
   const result = await response.json().catch(() => ({}));
   if (!response.ok || result.success !== true) {
     console.error("Supabase account media cleanup failed", {uid, status: response.status, code: result.code || "unknown"});
@@ -133,7 +134,9 @@ exports.manageKlkAccount = onCall({region: "us-central1", timeoutSeconds: 120}, 
     } else if (action === "reactivate") {
       await authAdmin.updateUser(targetUid, {disabled: false});
     } else {
-      throw new HttpsError("failed-precondition", "La eliminación administrativa requiere que el usuario complete primero la limpieza segura de sus archivos de Supabase.");
+      await removeSupabaseOwnedMedia(request, actorUid, targetUid);
+      await removeOwnedAccountData(db, targetUid);
+      await authAdmin.deleteUser(targetUid);
     }
     await writeAccountAudit(db, actorUid, targetUid, action, "completed");
     return {success: true, action, targetUid};
