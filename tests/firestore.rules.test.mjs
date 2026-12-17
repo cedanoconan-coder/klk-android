@@ -673,7 +673,15 @@ test("invitations reciprocal contacts require opted-in invite and verified atomi
   assert.equal((await assertSucceeds(getDoc(doc(accepted,"qrContacts/accepted/members/"+owner)))).exists(),true);
   assert.equal((await assertSucceeds(getDoc(doc(creator,"qrContacts/"+owner+"/members/accepted")))).exists(),true);
   await assertFails(setDoc(doc(accepted,"qrContacts/"+owner+"/members/unrelated"),{uid:"unrelated",addedAt:serverTimestamp()}));
-  await assertSucceeds(redeemPair("declined",code,2,{pair:false}));
+  await assertFails(setDoc(doc(accepted,"invitations/"+plain),{autoContact:true},{merge:true}));
+  await assertSucceeds(setDoc(doc(creator,"invitations/"+plain),{autoContact:true},{merge:true}));
+  await assertSucceeds(redeemPair("old-code-opted-in",plain,1));
+  await testEnv.withSecurityRulesDisabled(async ctx=>{
+    await setDoc(doc(ctx.firestore(),"userBlocks/"+owner+"/blocked/blocked-registrant"),{uid:"blocked-registrant"});
+  });
+  await assertFails(redeemPair("blocked-registrant",code,2));
+  await assertSucceeds(redeemPair("blocked-registrant",code,2,{pair:false}));
+  await assertSucceeds(redeemPair("declined",code,3,{pair:false}));
   assert.equal((await assertSucceeds(getDoc(doc(creator,"qrContacts/"+owner+"/members/declined")))).exists(),false);
 });
 test("permanent invitations enforce limits and allow both Google and email registrations",async()=>{
