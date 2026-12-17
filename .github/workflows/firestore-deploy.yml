@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   deploy:
-    if: github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'Deploy tested permanent invitation rules before KLK client release' || startsWith(github.event.head_commit.message, 'KLK_CALL_RULES_20261212')
+    if: github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'Deploy tested permanent invitation rules before KLK client release' || startsWith(github.event.head_commit.message, 'KLK_CALL_RULES_20261212') || github.event.head_commit.message == 'KLK_INVITE_CONTACT_RULES_20261216'
     name: Desplegar reglas
     runs-on: ubuntu-latest
 
@@ -31,7 +31,7 @@ jobs:
         with:
           persist-credentials: false
           # Stage the tested server rules before publishing the matching clients.
-          ref: ${{ github.event_name == 'push' && (startsWith(github.event.head_commit.message, 'KLK_CALL_RULES_20261212') && 'cf3b6a438f624d3915e09365b62a7db2f16b3922' || '146d86b818f34039fe89e293a0b5dd599776b182') || github.sha }}
+          ref: ${{ github.event_name == 'push' && (github.event.head_commit.message == 'KLK_INVITE_CONTACT_RULES_20261216' && '60ff0011be8cade7851ce84b2ee6eb1aa8c31c84' || startsWith(github.event.head_commit.message, 'KLK_CALL_RULES_20261212') && 'cf3b6a438f624d3915e09365b62a7db2f16b3922' || '146d86b818f34039fe89e293a0b5dd599776b182') || github.sha }}
 
       - name: Preparar Node.js
         uses: actions/setup-node@v4
@@ -64,7 +64,9 @@ jobs:
           test -s firebase.json
           test -s firestore.rules
           if [ "$GITHUB_EVENT_NAME" = push ]; then
-            if [ "$GITHUB_SHA" != "$(git rev-parse HEAD)" ] && [ "$(git rev-parse HEAD)" = cf3b6a438f624d3915e09365b62a7db2f16b3922 ]; then
+            if [ "$(git rev-parse HEAD)" = 60ff0011be8cade7851ce84b2ee6eb1aa8c31c84 ]; then
+              test "$(git hash-object firestore.rules)" = 5ca648b0fdf03b5e8917994f2d6f4b79b88d00c7
+            elif [ "$GITHUB_SHA" != "$(git rev-parse HEAD)" ] && [ "$(git rev-parse HEAD)" = cf3b6a438f624d3915e09365b62a7db2f16b3922 ]; then
               test "$(git hash-object firestore.rules)" = a099acbdb638ff4b8c19ff8aae00a0e91ab3b89c
             else
               test "$(git hash-object firestore.rules)" = e51c21de58b6d638a6abde972f52b83ce3493c47
