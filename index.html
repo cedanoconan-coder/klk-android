@@ -2870,13 +2870,22 @@ window.db = db || null;
 $("profileDeleteAccount")?.addEventListener("click",async()=>{
  const user=auth?.currentUser,status=$("profileDeleteStatus"),button=$("profileDeleteAccount");
  if(!user){if(status)status.textContent="Inicia sesión para continuar.";return;}
- if(!confirm("¿Quieres eliminar permanentemente tu cuenta de KLK Familia? Esta acción no se puede deshacer."))return;
- const typed=prompt('Para confirmar, escribe ELIMINAR en mayúsculas:');
- if(typed!=="ELIMINAR"){if(status)status.textContent="No se confirmó la eliminación.";return;}
  if(!navigator.onLine){if(status)status.textContent="Necesitas conexión a Internet para eliminar tu cuenta.";return;}
- button.disabled=true;if(status)status.textContent="Verificando seguridad…";
+ if(!user.email||!user.providerData?.some(p=>p.providerId==="password")){
+  if(status)status.textContent="Esta cuenta no permite confirmar con contraseña. Contacta al soporte de KLK para verificar tu identidad.";
+  return;
+ }
+ const password=prompt("Por seguridad, vuelve a escribir tu contraseña actual de KLK. Nunca compartiremos esta contraseña.");
+ if(password===null)return;
+ if(!password){if(status)status.textContent="Debes introducir tu contraseña para continuar.";return;}
+ if(!confirm("Después de verificar tu contraseña, podrás confirmar la eliminación permanente. ¿Deseas continuar?"))return;
+ const typed=prompt('Última confirmación: escribe ELIMINAR en mayúsculas:');
+ if(typed!=="ELIMINAR"){if(status)status.textContent="No se confirmó la eliminación.";return;}
+ button.disabled=true;if(status)status.textContent="Comprobando tu contraseña…";
  try{
-  const token=await user.getIdToken();
+  const credential=firebase.auth.EmailAuthProvider.credential(user.email,password);
+  await user.reauthenticateWithCredential(credential);
+  const token=await user.getIdToken(true);
   const response=await fetch("https://us-central1-klk-familia.cloudfunctions.net/deleteOwnKlkAccount",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+token},body:JSON.stringify({data:{confirmation:"ELIMINAR"}})});
   const payload=await response.json();
   if(!response.ok||payload.error)throw new Error(payload.error?.message||"No se pudo completar la eliminación.");
@@ -2885,8 +2894,17 @@ $("profileDeleteAccount")?.addEventListener("click",async()=>{
  }catch(error){
   console.error("No se pudo eliminar la cuenta KLK:",error);
   const code=error?.code||"";
-  const messages={"functions/unauthenticated":"Tu sesión no está activa. Vuelve a iniciar sesión.","functions/failed-precondition":"Por seguridad, cierra sesión y vuelve a entrar para confirmar tu identidad; después repite la eliminación.","functions/permission-denied":"No tienes autorización para realizar esta acción.","functions/unavailable":"El servicio de eliminación todavía no está disponible. Inténtalo más tarde."};
-  if(status)status.textContent=messages[code]||error?.message||"No se pudo eliminar la cuenta.";
+  const messages={
+   "auth/wrong-password":"La contraseña no es correcta. La cuenta sigue intacta.",
+   "auth/invalid-credential":"No se pudo verificar la contraseña. Comprueba tus datos e inténtalo de nuevo.",
+   "auth/too-many-requests":"Demasiados intentos. Espera un momento antes de volver a intentarlo.",
+   "auth/network-request-failed":"No hay conexión estable. La cuenta sigue intacta.",
+   "functions/unauthenticated":"Tu sesión no está activa. Vuelve a iniciar sesión.",
+   "functions/failed-precondition":"Por seguridad, vuelve a iniciar sesión y repite el proceso.",
+   "functions/permission-denied":"No tienes autorización para realizar esta acción.",
+   "functions/unavailable":"El servicio de eliminación todavía no está disponible. Inténtalo más tarde."
+  };
+  if(status)status.textContent=messages[code]||error?.message||"No se pudo verificar tu identidad. La cuenta sigue intacta.";
   button.disabled=false;
  }
 });
