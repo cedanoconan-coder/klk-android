@@ -6,7 +6,7 @@ Versión de trabajo 0.2 · 17 de diciembre de 2026 · República Dominicana
 ## A. Política de privacidad (texto propuesto para usuarios)
 
 ### 1. Responsable y alcance
-KLK Familia es un servicio de comunicación para Android y web. Esta política explica el tratamiento de información para prestar el servicio. Responsable: [nombre legal completo de persona física o jurídica]; domicilio y contacto: [domicilio comercial y canal de privacidad verificado]. Correo propuesto: klkfamilia@gmail.com (pendiente de confirmar existencia, titularidad, recepción y atención). Fecha de vigencia: [fecha real de publicación y aprobación]. Aplica a las versiones y funciones efectivamente habilitadas.
+KLK Familia es un servicio de comunicación para Android y web. Esta política explica el tratamiento de información para prestar el servicio. Responsable: Conan Cedano De Leon, persona física, titular propuesto de KLK Familia (identidad declarada por el titular; formalización pendiente de revisión); domicilio y contacto: [domicilio comercial y canal de privacidad verificado]. Correo propuesto: klkfamilia@gmail.com (pendiente de confirmar existencia, titularidad, recepción y atención). Fecha de vigencia: [fecha real de publicación y aprobación]. Aplica a las versiones y funciones efectivamente habilitadas.
 
 ### 2. Información que tratamos
 - Cuenta: identificador, correo, perfil, foto, credenciales gestionadas por el servicio de autenticación, invitaciones y datos de sesión. Si se habilita Google, los datos que el usuario autorice mediante ese acceso.
@@ -42,7 +42,7 @@ Publicar versiones fechadas, comunicar cambios materiales y solicitar consentimi
 
 ## B. Términos y condiciones (texto propuesto)
 
-1. **Servicio y aceptación.** KLK Familia permite comunicación y herramientas asociadas. Titular [identidad legal]. Estos términos y las normas de convivencia se mostrarán antes del registro y podrán consultarse posteriormente. Registrar aceptación expresa con versión y fecha; separar consentimientos opcionales.
+1. **Servicio y aceptación.** KLK Familia permite comunicación y herramientas asociadas. Titular propuesto: Conan Cedano De Leon, persona física en República Dominicana. Estos términos y las normas de convivencia se mostrarán antes del registro y podrán consultarse posteriormente. Registrar aceptación expresa con versión y fecha; separar consentimientos opcionales.
 2. **Elegibilidad y cuenta.** Cumplir la edad mínima que se apruebe, facilitar información veraz y proteger credenciales. El registro por invitación durante beta no garantiza acceso futuro. Avisar de accesos no autorizados. No compartir claves o códigos de recuperación.
 3. **Uso permitido.** Respetar a otros usuarios, derechos de autor, privacidad y legislación. Prohibidos fraude, suplantación, acoso, amenazas, spam, explotación sexual infantil, difusión de material de abuso sexual infantil, malware, divulgación ilícita de datos, explotación de vulnerabilidades y acceso no autorizado. No recopilar datos masivamente ni evadir medidas antiabuso.
 4. **Contenido.** El usuario conserva sus derechos sobre el contenido; autoriza únicamente el tratamiento técnico necesario para entregar y almacenar lo que solicita, según las funciones y la política. No se concede una licencia comercial general. Compartir únicamente contenido sobre el que se tienen derechos o permiso. Respetar la privacidad de los destinatarios.
@@ -77,7 +77,8 @@ Ruta propuesta: Perfil > Privacidad y seguridad > Eliminar mi cuenta. Alternativ
 No marcar respuestas de Play hasta auditar APK/AAB y web finales, SDK y red real. Diferenciar datos tratados en dispositivo, recopilados, compartidos, cifrados, efímeros y excepciones según definición vigente de Play. Confirmar cifrado en tránsito, eliminación, uso publicitario y datos de terceros.
 
 ## F. Lista de aprobación legal y técnica
-- [ ] Identificar titular, domicilio comercial, correo operativo, audiencia y entidad que aparece en Play; revisar registro mercantil/RNC/marca según forma de operación, sin asumir empresa constituida.
+- [x] Nombre y modalidad de titularidad declarados por el propietario: Conan Cedano De Leon, persona física.
+- [ ] Verificar identidad y formalización del titular, domicilio comercial, correo operativo, audiencia y entidad que aparece en Play; revisar registro mercantil/RNC/marca según forma de operación, sin asumir empresa constituida.
 - [ ] Asesoría dominicana: Constitución art. 44, Ley 172-13, Ley 358-05, Ley 126-02 y Ley 136-03 según aplicabilidad; confirmar fundamentos, transferencias, derechos y plazos. Revisar marcas/licencias de música, stickers, textos y recursos.
 - [ ] Inventariar datos, SDK, permisos, proveedores, regiones, contratos, seguridad, retención y eliminación. Aprobar política exacta por función.
 - [ ] Verificar bloqueo, denuncia, moderación, seguridad infantil, canal de derechos y eliminación efectiva desde app y web.
@@ -94,4 +95,4 @@ No marcar respuestas de Play hasta auditar APK/AAB y web finales, SDK y red real
 - Data safety: https://support.google.com/googleplay/android-developer/answer/10787469
 - Políticas de desarrolladores: https://support.google.com/googleplay/android-developer/answer/18977446
 
-**No publicar este expediente interno como política.** Preparar las páginas finales a partir de A–D cuando todos los campos y afirmaciones estén confirmados. No se ha verificado el titular, correo, infraestructura real, retención ni cumplimiento jurídico integral.
+**No publicar este expediente interno como política.** Preparar las páginas finales a partir de A–D cuando todos los campos y afirmaciones estén confirmados. El propietario ha confirmado su nombre y modalidad de titularidad; no se ha verificado documentalmente su identidad, correo, infraestructura real, retención ni cumplimiento jurídico integral.
