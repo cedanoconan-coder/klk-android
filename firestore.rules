@@ -155,7 +155,8 @@ service cloud.firestore {
     match /invitations/{code} {
       function permanent() { return resource.data.keys().hasAny(['maxUses']); }
       function newPermanent() {
-        return request.resource.data.keys().hasOnly(['createdBy','createdAt','maxUses','uses','revoked'])
+        return request.resource.data.keys().hasOnly(['createdBy','createdAt','maxUses','uses','revoked','autoContact'])
+          && request.resource.data.get('autoContact', false) is bool
           && request.resource.data.keys().hasAll(['createdBy','createdAt','maxUses','uses','revoked'])
           && request.resource.data.maxUses is int
           && ((request.resource.data.maxUses >= 1 && request.resource.data.maxUses <= 1000)
@@ -363,13 +364,31 @@ service cloud.firestore {
           && get(/databases/$(database)/documents/qrContactRequests/$(otherUid + '_' + uid)).data.status == 'approved');
       }
       allow get, list: if signedIn() && request.auth.uid == uid;
-      allow create: if signedIn() && request.auth.uid == uid && uid != otherUid
+      // A verified new registrant may create only the reciprocal pair in the
+      // same transaction as redeeming an explicitly opted-in invitation.
+      function invitationLink() {
+        let actor = request.auth.uid;
+        let profile = /databases/$(database)/documents/users/$(actor);
+        let p = getAfter(profile).data;
+        let invite = /databases/$(database)/documents/invitations/$(p.inviteCode);
+        let inviter = p.invitedBy;
+        return request.auth.token.get('email_verified', false) == true
+          && !exists(profile) && existsAfter(profile)
+          && actor != inviter
+          && ((uid == actor && otherUid == inviter) || (uid == inviter && otherUid == actor))
+          && exists(/databases/$(database)/documents/users/$(inviter))
+          && get(invite).data.createdBy == inviter
+          && get(invite).data.get('autoContact', false) == true
+          && existsAfter(/databases/$(database)/documents/qrContacts/$(actor)/members/$(inviter))
+          && existsAfter(/databases/$(database)/documents/qrContacts/$(inviter)/members/$(actor));
+      }
+      allow create: if authenticated() && uid != otherUid
         && request.resource.data.keys().hasOnly(['uid','addedAt'])
         && request.resource.data.uid == otherUid
         && request.resource.data.addedAt == request.time
         && !exists(/databases/$(database)/documents/userBlocks/$(uid)/blocked/$(otherUid))
         && !exists(/databases/$(database)/documents/userBlocks/$(otherUid)/blocked/$(uid))
-        && allowedLink();
+        && ((signedIn() && request.auth.uid == uid && allowedLink()) || invitationLink());
       allow delete: if signedIn() && request.auth.uid == uid;
       allow update: if false;
     }
