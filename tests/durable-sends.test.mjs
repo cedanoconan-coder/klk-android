@@ -87,13 +87,15 @@ test("open chat notifications are deferred until the incoming bubble is painted"
  assert.match(room,/pendingRoomAlerts\.add\(change\.doc\.id\)/);
  assert.match(room,/slot\.replaceWith\(renderedMessages\);if\(receiptReady\)\{alertRenderedMessage\(doc\)/);
  const alert=room.slice(room.indexOf("function alertRenderedMessage"),room.indexOf("function acknowledgeRenderedMessage"));
- const frames=[],sounds=[],pending=new Set(["m1","m2"]);
- let visible=true,owner="owner",nodes=[];
- const notify=new Function("pendingRoomAlerts","klkRoomVisible","klkIsPrivateChat","auth","readOwner","requestAnimationFrame","loadEpoch","klkMessagesLoadEpoch","conversationId","pane","window","activeConversationPeerUid",alert+";return alertRenderedMessage;")(pending,()=>visible,()=>false,{get currentUser(){return {uid:owner}}},"owner",fn=>frames.push(fn),1,1,"chat",{querySelectorAll:()=>nodes},{klkPlayNotificationSound:()=>sounds.push("played")},"peer");
+ const frames=[],sounds=[],pending=new Set(["m1","m2","m3","m4"]);
+ let visible=true,muted=false,owner="owner",nodes=[];
+ const notify=new Function("pendingRoomAlerts","klkRoomVisible","klkIsPrivateChat","klkIsChatMuted","auth","readOwner","requestAnimationFrame","loadEpoch","klkMessagesLoadEpoch","conversationId","pane","window","activeConversationPeerUid",alert+";return alertRenderedMessage;")(pending,()=>visible,()=>false,()=>muted,{get currentUser(){return {uid:owner}}},"owner",fn=>frames.push(fn),1,1,"chat",{querySelectorAll:()=>nodes},{klkPlayNotificationSound:()=>sounds.push("played")},"peer");
  notify({id:"m1"});assert.equal(sounds.length,0);
  nodes=[{dataset:{messageId:"m1"},hidden:false}];frames.shift()();assert.equal(sounds.length,0);frames.shift()();assert.equal(sounds.length,1);
  notify({id:"m1"});assert.equal(frames.length,0);
  notify({id:"m2"});visible=false;frames.shift()();frames.shift()();assert.equal(sounds.length,1);
+ visible=true;muted=true;nodes=[{dataset:{messageId:"m3"},hidden:false}];notify({id:"m3"});frames.shift()();frames.shift()();assert.equal(sounds.length,1,"muted chat remains silent after rendering");
+ muted=false;nodes=[{dataset:{messageId:"m4"},hidden:false}];notify({id:"m4"});frames.shift()();frames.shift()();assert.equal(sounds.length,2,"unmuted chat resumes normal sound");
 });
 test("room reconciliation keeps pending local bubbles attached",()=>{
  const src=html.slice(html.indexOf("function klkReconcileRoomNodes"),html.indexOf("function klkMessageContentFingerprint"));
