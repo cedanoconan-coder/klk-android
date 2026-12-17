@@ -2526,63 +2526,6 @@ function klkCollectRoomView(pane,records,id,uid,validMedia){
  }
  return {nodes,records:safeRecords};
 }
-// Independent visual control; do not alter the existing history tracking listeners.
-function klkInstallJumpLatest(){
- const p=klkLatestPane();if(!p||document.getElementById('klkJumpLatest'))return;
- const chat=document.getElementById("chat");
- const jump=document.createElement("button");
- jump.id="klkJumpLatest";jump.type="button";jump.hidden=true;
- jump.setAttribute("aria-label","Ir al último mensaje");jump.title="Ir al último mensaje";
- jump.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 7 6 6 6-6m-12 6 6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
- const jumpStyle=document.createElement("style");
- jumpStyle.textContent=`
-  html body #chat #klkJumpLatest{position:fixed!important;z-index:35!important;display:grid!important;place-items:center!important;width:44px!important;height:44px!important;min-width:44px!important;min-height:44px!important;margin:0!important;padding:0!important;border:1px solid var(--klk-line,#e7e2ec)!important;border-radius:50%!important;background:var(--klk-surface,#fff)!important;color:var(--klk-accent,#7542a3)!important;box-shadow:0 2px 8px #0002!important;touch-action:manipulation!important}
-  html body #chat #klkJumpLatest[hidden],html body #chat:not(.room-open) #klkJumpLatest,html body #chat.profile-open #klkJumpLatest{display:none!important}
-  #klkJumpLatest svg{width:25px;height:25px;pointer-events:none}
-  #klkJumpLatest:focus-visible{outline:2px solid var(--klk-accent,#7542a3);outline-offset:2px}
- `;
- document.head.append(jumpStyle);p.after(jump);
- let jumpFrame=0,jumpTimer=0,jumpRoom=null;
- const roomVisible=()=>chat?.classList.contains("room-open")&&!chat.classList.contains("profile-open")&&p.clientHeight>0;
- const distance=()=>Math.max(0,p.scrollHeight-p.clientHeight-p.scrollTop);
- function cancelJump(){if(jumpTimer)clearTimeout(jumpTimer);jumpTimer=0;jumpRoom=null;}
- function updateJump(){
-  jumpFrame=0;
-  if(!roomVisible()){cancelJump();jump.hidden=true;return;}
-  if(jumpRoom!==null&&jumpRoom!==activeConversationId)cancelJump();
-  const gap=distance();
-  jump.hidden=jump.hidden?gap<=120:gap<=24;
-  if(!jump.hidden){
-   const rect=p.getBoundingClientRect();
-   jump.style.left=Math.max(0,rect.right-56)+"px";
-   jump.style.top=Math.max(rect.top,rect.bottom-56)+"px";
-  }
- }
- function scheduleJump(){if(!jumpFrame)jumpFrame=requestAnimationFrame(updateJump);}
- function completeJump(){
-  const same=jumpRoom!==null&&jumpRoom===activeConversationId&&roomVisible();
-  cancelJump();if(same){klkKeepLatest(true);klkScheduleLatest();}scheduleJump();
- }
- jump.addEventListener("click",()=>{
-  if(!roomVisible()||!activeConversationId)return;
-  cancelJump();klkUnpinLatest();klkLatestUserUntil=0;jumpRoom=activeConversationId;
-  const reduced=window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  if(reduced){completeJump();return;}
-  p.scrollTo({top:p.scrollHeight,behavior:"smooth"});
-  jumpTimer=setTimeout(completeJump,850);
- });
- p.addEventListener("scrollend",()=>{if(jumpRoom!==null&&distance()<=24)completeJump();},{passive:true});
- const cancelByUser=()=>{if(jumpRoom!==null){cancelJump();p.scrollTo({top:p.scrollTop,behavior:"instant"});}};
- for(const event of ["wheel","touchstart","pointerdown","keydown"])p.addEventListener(event,cancelByUser,{passive:true});
- p.addEventListener("scroll",()=>{if(jumpRoom!==null&&distance()<=4)completeJump();scheduleJump();},{passive:true});
- p.addEventListener("load",scheduleJump,true);p.addEventListener("loadedmetadata",scheduleJump,true);
- new MutationObserver(scheduleJump).observe(p,{childList:true,subtree:true});
- if(chat)new MutationObserver(()=>{if(!roomVisible())cancelJump();scheduleJump();}).observe(chat,{attributes:true,attributeFilter:["class"]});
- if(typeof ResizeObserver==="function"){const observer=new ResizeObserver(scheduleJump);observer.observe(p);}
- window.visualViewport?.addEventListener("resize",scheduleJump);window.addEventListener("resize",scheduleJump);
- scheduleJump();
-}
-klkInstallJumpLatest();
 function klkRememberRoomView(){
  const uid=auth?.currentUser?.uid,id=activeConversationId,pane=document.getElementById("messages"),records=window.klkMessageRecords;
  if(!uid||!id||(activeConversationPeerUid&&klkIsPrivateChat(activeConversationPeerUid))||renderedMessagesConversationId!==id||!pane||!records?.size)return;
@@ -7223,6 +7166,65 @@ window.addEventListener("online",()=>{
 });
 
 /* Enter envía; Shift+Enter conserva el salto de línea. */
+</script>
+<script id="klk-jump-latest-ui">
+// Independent visual control; do not alter the existing history tracking listeners.
+function klkInstallJumpLatest(){
+ const p=klkLatestPane();if(!p||document.getElementById('klkJumpLatest'))return;
+ const chat=document.getElementById("chat");
+ const jump=document.createElement("button");
+ jump.id="klkJumpLatest";jump.type="button";jump.hidden=true;
+ jump.setAttribute("aria-label","Ir al último mensaje");jump.title="Ir al último mensaje";
+ jump.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 7 6 6 6-6m-12 6 6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+ const jumpStyle=document.createElement("style");
+ jumpStyle.textContent=`
+  html body #chat #klkJumpLatest{position:fixed!important;z-index:35!important;display:grid!important;place-items:center!important;width:44px!important;height:44px!important;min-width:44px!important;min-height:44px!important;margin:0!important;padding:0!important;border:1px solid var(--klk-line,#e7e2ec)!important;border-radius:50%!important;background:var(--klk-surface,#fff)!important;color:var(--klk-accent,#7542a3)!important;box-shadow:0 2px 8px #0002!important;touch-action:manipulation!important}
+  html body #chat #klkJumpLatest[hidden],html body #chat:not(.room-open) #klkJumpLatest,html body #chat.profile-open #klkJumpLatest{display:none!important}
+  #klkJumpLatest svg{width:25px;height:25px;pointer-events:none}
+  #klkJumpLatest:focus-visible{outline:2px solid var(--klk-accent,#7542a3);outline-offset:2px}
+ `;
+ document.head.append(jumpStyle);p.after(jump);
+ let jumpFrame=0,jumpTimer=0,jumpRoom=null;
+ const roomVisible=()=>chat?.classList.contains("room-open")&&!chat.classList.contains("profile-open")&&p.clientHeight>0;
+ const distance=()=>Math.max(0,p.scrollHeight-p.clientHeight-p.scrollTop);
+ function cancelJump(){if(jumpTimer)clearTimeout(jumpTimer);jumpTimer=0;jumpRoom=null;}
+ function updateJump(){
+  jumpFrame=0;
+  if(!roomVisible()){cancelJump();jump.hidden=true;return;}
+  if(jumpRoom!==null&&jumpRoom!==activeConversationId)cancelJump();
+  const gap=distance();
+  jump.hidden=jump.hidden?gap<=120:gap<=24;
+  if(!jump.hidden){
+   const rect=p.getBoundingClientRect();
+   jump.style.left=Math.max(0,rect.right-56)+"px";
+   jump.style.top=Math.max(rect.top,rect.bottom-56)+"px";
+  }
+ }
+ function scheduleJump(){if(!jumpFrame)jumpFrame=requestAnimationFrame(updateJump);}
+ function completeJump(){
+  const same=jumpRoom!==null&&jumpRoom===activeConversationId&&roomVisible();
+  cancelJump();if(same){klkKeepLatest(true);klkScheduleLatest();}scheduleJump();
+ }
+ jump.addEventListener("click",()=>{
+  if(!roomVisible()||!activeConversationId)return;
+  cancelJump();klkUnpinLatest();klkLatestUserUntil=0;jumpRoom=activeConversationId;
+  const reduced=window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if(reduced){completeJump();return;}
+  p.scrollTo({top:p.scrollHeight,behavior:"smooth"});
+  jumpTimer=setTimeout(completeJump,850);
+ });
+ p.addEventListener("scrollend",()=>{if(jumpRoom!==null&&distance()<=24)completeJump();},{passive:true});
+ const cancelByUser=()=>{if(jumpRoom!==null){cancelJump();p.scrollTo({top:p.scrollTop,behavior:"instant"});}};
+ for(const event of ["wheel","touchstart","pointerdown","keydown"])p.addEventListener(event,cancelByUser,{passive:true});
+ p.addEventListener("scroll",()=>{if(jumpRoom!==null&&distance()<=4)completeJump();scheduleJump();},{passive:true});
+ p.addEventListener("load",scheduleJump,true);p.addEventListener("loadedmetadata",scheduleJump,true);
+ new MutationObserver(scheduleJump).observe(p,{childList:true,subtree:true});
+ if(chat)new MutationObserver(()=>{if(!roomVisible())cancelJump();scheduleJump();}).observe(chat,{attributes:true,attributeFilter:["class"]});
+ if(typeof ResizeObserver==="function"){const observer=new ResizeObserver(scheduleJump);observer.observe(p);}
+ window.visualViewport?.addEventListener("resize",scheduleJump);window.addEventListener("resize",scheduleJump);
+ scheduleJump();
+}
+klkInstallJumpLatest();
 </script>
 <script>
 (()=>{const $=id=>document.getElementById(id);const expiryMs=86400000;
