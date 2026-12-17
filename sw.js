@@ -42,7 +42,17 @@ firebase.initializeApp({
   measurementId: "G-DXX2PHDNN0"
 });
 const messaging = firebase.messaging();
-messaging.onBackgroundMessage(payload => {
+async function klkWebRoomMuted(data){
+ if(typeof data.conversationId!=="string"||typeof data.senderUid!=="string")return false;
+ try{
+  const cache=await caches.open("klk-notification-prefs-v1");
+  const response=await cache.match(new URL("./klk-local-muted-rooms",self.registration.scope));
+  if(!response)return false;
+  const p=await response.json();
+  return typeof p.owner==="string"&&p.owner!==data.senderUid&&data.conversationId===[p.owner,data.senderUid].sort().join("__")&&Array.isArray(p.rooms)&&p.rooms.includes(data.conversationId);
+ }catch{return false;}
+}
+messaging.onBackgroundMessage(async payload => {
   const data = payload && payload.data ? payload.data : {};
   if (data.type === "incoming_call" && typeof data.callId === "string" && /^[a-zA-Z0-9_-]{1,128}$/.test(data.callId)) {
     const video = data.mode === "video";
@@ -57,6 +67,7 @@ messaging.onBackgroundMessage(payload => {
       actions: [{action:"answer",title:"Abrir llamada"},{action:"decline",title:"Cerrar aviso"}]
     });
   }
+  const muted=await klkWebRoomMuted(data);
   const title = data.title || "klk · Nuevo mensaje";
   const body = typeof data.body === "string" && data.body.trim() ? data.body.trim().slice(0,240) : "Tienes un mensaje nuevo";
   return self.registration.showNotification(title, {
@@ -67,11 +78,10 @@ messaging.onBackgroundMessage(payload => {
     data: { url: "./?from=notification" },
     actions: [{action:"open",title:"Ver conversación"}],
     timestamp: Date.now(),
-    renotify: true,
-    vibrate: [180, 80, 180]
+    ...(muted?{silent:true,renotify:false}:{renotify:true,vibrate:[180,80,180]})
   });
 });
-const CACHE_NAME = "klk-shell-gestos-seleccion-chat-v2";
+const CACHE_NAME = "klk-shell-gestos-seleccion-chat-v3";
 // Only bound network-first requests when a same-version shell fallback exists.
 async function klkShellNetwork(request, cached){
   const controller=new AbortController();
