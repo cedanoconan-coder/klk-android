@@ -53,6 +53,18 @@ function requireRecentIdentity(request) {
   return request.auth.uid;
 }
 
+async function removeSupabaseOwnedMedia(request, uid) {
+  const authorization = request.rawRequest?.headers?.authorization || "";
+  if (!authorization.startsWith("Bearer ")) throw new HttpsError("unauthenticated", "No se pudo verificar la sesión para limpiar los archivos.");
+  const endpoint = "https://nrnqzzhhvjramxkahkqs.supabase.co/functions/v1/media";
+  const response = await fetch(endpoint, { method: "POST", headers: {Authorization: authorization, "Content-Type": "application/json"}, body: JSON.stringify({action: "delete-own-account-media"}) });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok || result.success !== true) {
+    console.error("Supabase account media cleanup failed", {uid, status: response.status, code: result.code || "unknown"});
+    throw new HttpsError("failed-precondition", "No se pudieron limpiar los archivos personales de Supabase; la cuenta no se eliminará.");
+  }
+  return Number(result.removed || 0);
+}
 async function removeOwnedAccountData(db, uid) {
   // Remove only the Firebase Storage profile prefix explicitly defined by
   // storage.rules. Shared chat attachments are deliberately not touched.
@@ -88,10 +100,11 @@ exports.deleteOwnKlkAccount = onCall({region: "us-central1", timeoutSeconds: 120
   const db = getFirestore();
   await writeAccountAudit(db, uid, uid, "self_delete_started", "started");
   try {
+    const supabaseMediaRemoved = await removeSupabaseOwnedMedia(request, uid);
     await removeOwnedAccountData(db, uid);
     await getAuth().deleteUser(uid);
     await writeAccountAudit(db, uid, uid, "self_delete", "completed");
-    return {success: true};
+    return {success: true, supabaseMediaRemoved};
   } catch (error) {
     await writeAccountAudit(db, uid, uid, "self_delete", "failed");
     console.error("Self-service account deletion failed", {uid, code: error.code || "unknown"});
@@ -120,8 +133,7 @@ exports.manageKlkAccount = onCall({region: "us-central1", timeoutSeconds: 120}, 
     } else if (action === "reactivate") {
       await authAdmin.updateUser(targetUid, {disabled: false});
     } else {
-      await removeOwnedAccountData(db, targetUid);
-      await authAdmin.deleteUser(targetUid);
+      throw new HttpsError("failed-precondition", "La eliminación administrativa requiere que el usuario complete primero la limpieza segura de sus archivos de Supabase.");
     }
     await writeAccountAudit(db, actorUid, targetUid, action, "completed");
     return {success: true, action, targetUid};
