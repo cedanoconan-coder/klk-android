@@ -2502,7 +2502,50 @@ function klkUnpinLatest(){klkLatestPinned=false;const p=klkLatestPane();if(p)p.s
 function klkInstallLatestTracking(){
  const p=klkLatestPane();if(!p)return;
  let previousTop=p.scrollTop;
- const user=()=>{klkLatestUserUntil=performance.now()+1500;};
+ const chat=document.getElementById("chat");
+ const jump=document.createElement("button");
+ jump.id="klkJumpLatest";jump.type="button";jump.hidden=true;
+ jump.setAttribute("aria-label","Ir al último mensaje");jump.title="Ir al último mensaje";
+ jump.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 7 6 6 6-6m-12 6 6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+ const jumpStyle=document.createElement("style");
+ jumpStyle.textContent=`
+  html body #chat #klkJumpLatest{position:fixed!important;z-index:35!important;display:grid!important;place-items:center!important;width:44px!important;height:44px!important;min-width:44px!important;min-height:44px!important;margin:0!important;padding:0!important;border:1px solid var(--klk-line,#e7e2ec)!important;border-radius:50%!important;background:var(--klk-surface,#fff)!important;color:var(--klk-accent,#7542a3)!important;box-shadow:0 2px 8px #0002!important;touch-action:manipulation!important}
+  html body #chat #klkJumpLatest[hidden],html body #chat:not(.room-open) #klkJumpLatest,html body #chat.profile-open #klkJumpLatest{display:none!important}
+  #klkJumpLatest svg{width:25px;height:25px;pointer-events:none}
+  #klkJumpLatest:focus-visible{outline:2px solid var(--klk-accent,#7542a3);outline-offset:2px}
+ `;
+ document.head.append(jumpStyle);p.after(jump);
+ let jumpFrame=0,jumpTimer=0,jumpRoom=null;
+ const roomVisible=()=>chat?.classList.contains("room-open")&&!chat.classList.contains("profile-open")&&p.clientHeight>0;
+ const distance=()=>Math.max(0,p.scrollHeight-p.clientHeight-p.scrollTop);
+ function cancelJump(){if(jumpTimer)clearTimeout(jumpTimer);jumpTimer=0;jumpRoom=null;}
+ function updateJump(){
+  jumpFrame=0;
+  if(!roomVisible()){cancelJump();jump.hidden=true;return;}
+  if(jumpRoom!==null&&jumpRoom!==activeConversationId)cancelJump();
+  const gap=distance();
+  jump.hidden=jump.hidden?gap<=120:gap<=24;
+  if(!jump.hidden){
+   const rect=p.getBoundingClientRect();
+   jump.style.left=Math.max(0,rect.right-56)+"px";
+   jump.style.top=Math.max(rect.top,rect.bottom-56)+"px";
+  }
+ }
+ function scheduleJump(){if(!jumpFrame)jumpFrame=requestAnimationFrame(updateJump);}
+ function completeJump(){
+  const same=jumpRoom!==null&&jumpRoom===activeConversationId&&roomVisible();
+  cancelJump();if(same){klkKeepLatest(true);klkScheduleLatest();}scheduleJump();
+ }
+ jump.addEventListener("click",()=>{
+  if(!roomVisible()||!activeConversationId)return;
+  cancelJump();klkUnpinLatest();klkLatestUserUntil=0;jumpRoom=activeConversationId;
+  const reduced=window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if(reduced){completeJump();return;}
+  p.scrollTo({top:p.scrollHeight,behavior:"smooth"});
+  jumpTimer=setTimeout(completeJump,850);
+ });
+ p.addEventListener("scrollend",()=>{if(jumpRoom!==null&&distance()<=24)completeJump();},{passive:true});
+ const user=()=>{if(jumpRoom!==null){cancelJump();p.scrollTo({top:p.scrollTop,behavior:"instant"});}klkLatestUserUntil=performance.now()+1500;};
  p.addEventListener("wheel",e=>{previousTop=p.scrollTop;user();if(e.deltaY<0)klkUnpinLatest();},{passive:true});
  p.addEventListener("touchstart",e=>{previousTop=p.scrollTop;klkLatestTouchY=e.touches.length===1?e.touches[0].clientY:null;user();},{passive:true});
  p.addEventListener("touchmove",e=>{if(e.touches.length!==1){klkLatestTouchY=null;return;}const y=e.touches[0].clientY;user();if(klkLatestTouchY!=null){if(y-klkLatestTouchY>5){klkUnpinLatest();klkLatestTouchY=y;}else if(y<klkLatestTouchY)klkLatestTouchY=y;}},{passive:true});
@@ -2510,11 +2553,14 @@ function klkInstallLatestTracking(){
  p.addEventListener("touchcancel",()=>{klkLatestTouchY=null;},{passive:true});
  p.addEventListener("pointerdown",user,{passive:true});
  p.addEventListener("keydown",e=>{if(["ArrowUp","PageUp","Home"].includes(e.key)){user();klkUnpinLatest();}});
- p.addEventListener("scroll",()=>{if(!p.clientHeight)return;const top=p.scrollTop,towardLatest=top>previousTop;previousTop=top;if(klkNearLatest(p)){if(towardLatest&&performance.now()<klkLatestUserUntil)klkLatestPinned=true;}else if(performance.now()<klkLatestUserUntil&&Math.abs(top-klkLatestExpectedTop)>2)klkUnpinLatest();},{passive:true});
- p.addEventListener("load",klkScheduleLatest,true);p.addEventListener("loadedmetadata",klkScheduleLatest,true);
- new MutationObserver(klkScheduleLatest).observe(p,{childList:true,subtree:true});
- if(typeof ResizeObserver==="function"){const observer=new ResizeObserver(klkScheduleLatest);observer.observe(p);}
- window.visualViewport?.addEventListener("resize",klkScheduleLatest);window.addEventListener("resize",klkScheduleLatest);
+ p.addEventListener("scroll",()=>{scheduleJump();if(!p.clientHeight)return;const top=p.scrollTop,towardLatest=top>previousTop;previousTop=top;if(jumpRoom!==null&&distance()<=4){completeJump();return;}if(klkNearLatest(p)){if(towardLatest&&performance.now()<klkLatestUserUntil)klkLatestPinned=true;}else if(performance.now()<klkLatestUserUntil&&Math.abs(top-klkLatestExpectedTop)>2)klkUnpinLatest();},{passive:true});
+ const refresh=()=>{klkScheduleLatest();scheduleJump();};
+ p.addEventListener("load",refresh,true);p.addEventListener("loadedmetadata",refresh,true);
+ new MutationObserver(refresh).observe(p,{childList:true,subtree:true});
+ if(chat)new MutationObserver(()=>{if(!roomVisible())cancelJump();scheduleJump();}).observe(chat,{attributes:true,attributeFilter:["class"]});
+ if(typeof ResizeObserver==="function"){const observer=new ResizeObserver(refresh);observer.observe(p);}
+ window.visualViewport?.addEventListener("resize",refresh);window.addEventListener("resize",refresh);
+ scheduleJump();
 }
 klkInstallLatestTracking();
 function klkCollectRoomView(pane,records,id,uid,validMedia){
@@ -9042,7 +9088,7 @@ function install(){
   const active=forced||home.dataset.klkTab||nav.querySelector('[data-tab].active')?.dataset.tab||'chats';
   if(!ids[active])return;
   if(home.dataset.klkTab!==active)home.dataset.klkTab=active;
-  Object.entries(ids).forEach(([tab,id])=>{const el=document.getElementById(id);if(!el)return;const visible=tab===active;const display=visible?'block':'none';if(el.hidden===visible)el.hidden=!visible;if(el.style.getPropertyValue('display')!==display||el.style.getPropertyPriority('display')!=='important')el.style.setProperty('display',display,'important')});
+  Object.entries(ids).forEach(([tab,id])=>{const el=document.getElementById(id);if(!el)return;const visible=tab===active;if(!visible&&el.hasAttribute('data-klk-swipe-preview'))return;const display=visible?'block':'none';if(el.hidden===visible)el.hidden=!visible;if(el.style.getPropertyValue('display')!==display||el.style.getPropertyPriority('display')!=='important')el.style.setProperty('display',display,'important')});
   if(active==='chats'){const assistant=document.getElementById('assistantPanel');if(assistant){assistant.hidden=true;assistant.style.setProperty('display','none','important')}}
  }
  nav.addEventListener('click',e=>{const b=e.target.closest('[data-tab]');if(b)sync(b.dataset.tab)},true);
@@ -9116,6 +9162,7 @@ if(home.dataset.klkTab!==tab)home.dataset.klkTab=tab;
 for(const [key,id] of Object.entries({chats:"chatsPanel",calls:"callsPanel",updates:"updatesPanel",tools:"toolsPanel"})){
 const panel=document.getElementById(id);if(!panel)continue;
 const show=key===tab;
+if(!show&&panel.hasAttribute("data-klk-swipe-preview"))continue;
 if(panel.hidden===show)panel.hidden=!show;
 if(panel.style.getPropertyValue("display")!==(show?"block":"none")||panel.style.getPropertyPriority("display")!=="important")panel.style.setProperty("display",show?"block":"none","important");
 }
