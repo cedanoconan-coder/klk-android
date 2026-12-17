@@ -11,6 +11,7 @@
  const MAX=30*1024*1024,scope="https://www.googleapis.com/auth/drive.appdata";
  const status=message=>{feedback.textContent=message;};
  const owner=()=>window.auth?.currentUser?.uid||"";
+ const checkDeletion=async uid=>(await import("./klk-backup-deletion-guard.mjs")).checkCurrentBackup(uid);
  const unlocked=()=>getComputedStyle($("biometricLock")).display==="none";
  const guard=uid=>{if(!uid||owner()!==uid||!unlocked())throw Error("La sesión cambió o KLK está bloqueado.");};
  const sync=()=>{for(const b of [save,restore,driveSave,driveList])b.disabled=busy;driveRestore.disabled=busy||!versions.value;};
@@ -40,7 +41,7 @@
   return raw;
  }
  async function exportKeys(uid,password){
-  guard(uid);const engine=await window.klkEnsureE2EEEngine();guard(uid);
+  guard(uid);await checkDeletion(uid);guard(uid);const engine=await window.klkEnsureE2EEEngine();guard(uid);
   const raw=validateEnvelope(await engine.exportEncryptedRoomKeyBackup(password));guard(uid);return raw;
  }
  async function importKeys(uid,password,raw){
@@ -88,6 +89,7 @@
   const account=await namespace(uid);guard(uid);
   const boundary="klk_"+crypto.randomUUID(),metadata={name:filename(),parents:["appDataFolder"],appProperties:{klkKind:"room-keys-v1",klkAccount:account}};
   const body=new Blob(["--"+boundary+"\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n",JSON.stringify(metadata),"\r\n--"+boundary+"\r\nContent-Type: application/json\r\n\r\n",raw,"\r\n--"+boundary+"--"],{type:"multipart/related; boundary="+boundary});
+  await checkDeletion(uid);guard(uid);
   const response=await api("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id",token,{method:"POST",headers:{"Content-Type":body.type},body});
   if(!(await response.json()).id)throw Error("Drive no confirmó el respaldo.");
   guard(uid);status("Nueva copia cifrada guardada en Google Drive. Se conservaron las versiones anteriores.");
@@ -115,7 +117,7 @@
    finally{if(clear){secret.value="";repeat.value="";}busy=false;sync();}
   };
  }
- save.onclick=run(async uid=>{const password=pass(true);status("Protegiendo las claves de tus conversaciones…");const raw=await exportKeys(uid,password);const saved=await saveLocal(raw);guard(uid);status(saved?"Copia cifrada preparada. Conserva el archivo y la frase en lugares separados.":"Guardado cancelado.");});
+ save.onclick=run(async uid=>{const password=pass(true);status("Protegiendo las claves de tus conversaciones…");const raw=await exportKeys(uid,password);await checkDeletion(uid);guard(uid);const saved=await saveLocal(raw);guard(uid);status(saved?"Copia cifrada preparada. Conserva el archivo y la frase en lugares separados.":"Guardado cancelado.");});
  restore.onclick=run(async uid=>{const password=pass(false),selected=file.files?.[0];if(!selected||selected.size>MAX)throw Error("Selecciona una copia válida de hasta 30 MB.");status("Recuperando claves…");await importKeys(uid,password,await selected.text());file.value="";});
  driveSave.onclick=run(async uid=>{const password=pass(true),token=await accessToken(uid);status("Cifrando y guardando en Drive…");await driveUpload(uid,token,await exportKeys(uid,password));});
  driveList.onclick=run(async uid=>{const token=await accessToken(uid);await driveFind(uid,token);},{clear:false});

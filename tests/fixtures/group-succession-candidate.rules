@@ -1,0 +1,31 @@
+// Emulator-only rule fragment. Not part of deployed firestore.rules.
+    match /accountDeletionGroupSuccession/{groupId} {
+      function offerGroup() {
+        return get(/databases/$(database)/documents/klkGroups/$(groupId)).data;
+      }
+      function departingRequest() {
+        return get(/databases/$(database)/documents/accountDeletionRequests/$(resource.data.departingUid)).data;
+      }
+      function invitedSuccessor() {
+        return signedIn() && resource.data.candidateUid == request.auth.uid;
+      }
+      allow get: if invitedSuccessor();
+      allow list, create, delete: if false;
+      allow update: if invitedSuccessor()
+        && resource.data.status == 'pending'
+        && resource.data.groupId == groupId
+        && resource.data.departingUid != request.auth.uid
+        && resource.data.expiresAt is timestamp
+        && request.time < resource.data.expiresAt
+        && offerGroup().admin == resource.data.departingUid
+        && resource.data.departingUid in offerGroup().members
+        && request.auth.uid in offerGroup().members
+        && offerGroup().members.size() >= 3
+        && !offerGroup().keys().hasAny(['encryptionVersion'])
+        && departingRequest().uid == resource.data.departingUid
+        && departingRequest().status == 'processing'
+        && !exists(/databases/$(database)/documents/accountDeletionRequests/$(request.auth.uid))
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','acceptedAt'])
+        && request.resource.data.status == 'accepted'
+        && request.resource.data.acceptedAt == request.time;
+    }

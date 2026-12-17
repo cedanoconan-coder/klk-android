@@ -9,6 +9,7 @@
  const ready=uid=>!!uid&&owner()===uid&&unlocked()&&!document.hidden&&navigator.onLine&&window.klkShareProfileReady===uid;
  let databasePromise,active=null,epoch=0,authGeneration=0,busy=false,retryAfter=0,folderDraft="",loadedUid="";
  const mod=()=>import("./klk-backup-schedule.mjs");
+ const checkDeletion=async uid=>(await import("./klk-backup-deletion-guard.mjs")).checkCurrentBackup(uid);
  function database(){
   if(!databasePromise)databasePromise=new Promise((resolve,reject)=>{
    const r=indexedDB.open("klk-backup-schedule-v1",1);
@@ -66,6 +67,7 @@
    let vault=active?.vault;
    if(secret.value||!vault){const p=secret.value;if(p.length<16||p.length>256||p!==repeat.value)throw Error("Escribe y confirma la frase de recuperación de arriba.");vault=await protect(uid,p);}
    if(owner()!==uid||e!==epoch||!unlocked())throw Error("La sesión cambió.");
+   await checkDeletion(uid);guard(uid,e);
    const record={id:crypto.randomUUID(),frequency:f,vault,folder:folderDraft,chat:selection,last:0};
    await put(uid,record);if(owner()===uid&&e===epoch){active=record;retryAfter=0;ui();status("Frecuencia guardada.");}
   }catch(err){if(owner()===uid)status(err.message);}finally{secret.value=repeat.value="";busy=false;sync();void tick();}
@@ -79,8 +81,8 @@
   if(record.chat){chat=await window.klkScheduledArchive.build(uid,password,record.chat,()=>guard(uid,e));guard(uid,e);}
   const stamp=new Date().toISOString().replace(/[:.]/g,"-")+"-"+crypto.randomUUID();
   if(isNative){
-   if(chat){await native().writeScheduledBackup({folder:record.folder,name:"klk-chat-"+stamp+".json",content:chat.raw});guard(uid,e);}
-   await native().writeScheduledBackup({folder:record.folder,name:"klk-claves-"+stamp+".json",content:raw});
+   if(chat){await checkDeletion(uid);guard(uid,e);await native().writeScheduledBackup({folder:record.folder,name:"klk-chat-"+stamp+".json",content:chat.raw});guard(uid,e);}
+   await checkDeletion(uid);guard(uid,e);await native().writeScheduledBackup({folder:record.folder,name:"klk-claves-"+stamp+".json",content:raw});
   }else await window.klkScheduledRecovery.upload(uid,raw);
   guard(uid,e);
   const updated=await markSuccess(uid,record,Date.now());guard(uid,e);

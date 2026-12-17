@@ -1,3 +1,4 @@
+import { memberAccess } from "../_shared/member-access.mjs";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { createRemoteJWKSet, jwtVerify } from "npm:jose@5";
 
@@ -132,6 +133,8 @@ Deno.serve(async (request) => {
   if (!uid) return reply(401, { error: "Sesión de Firebase no válida." });
   const authHeader = request.headers.get("Authorization") ?? "";
   const firebaseToken = authHeader.startsWith("Bearer ") ? authHeader.slice(7) : "";
+  const access = await memberAccess({projectId:PROJECT_ID,uid,token:firebaseToken});
+  if (access !== 200) return reply(access, {error:"No se pudo autorizar el acceso a archivos."});
 
   let body: { action?: string; type?: string; size?: number; mimeType?: string; path?: string; conversationId?: string; statusId?: string; encrypted?: boolean; viewOnce?: boolean; messageId?: string };
   try {
