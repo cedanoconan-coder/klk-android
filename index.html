@@ -617,6 +617,7 @@ html[data-theme="dark"] #openUsersFab{background:linear-gradient(145deg,#21a391,
 .loginBrand img{display:block;width:116px;height:116px;border-radius:27px;box-shadow:0 8px 24px #075e5426}
 .loginBrand>span{margin-top:10px;font-size:30px;font-weight:900;letter-spacing:-1px;color:#075e54}
 .loginBrand p{margin:3px 0 0;font-size:13px;color:#68736f}
+#login .loginBrand{margin-bottom:12px}#login .loginBrand img{width:84px;height:84px;border-radius:20px}#login .loginBrand>span{font-size:25px}#login .klkLoginTextAction{background:transparent;color:#65338c;border:0;box-shadow:none;font-size:14px}#login .klkLoginDisclosure{margin:10px 0;border:1px solid #d9dce1;border-radius:12px;padding:0 12px}#login .klkLoginDisclosure>summary{cursor:pointer;font-size:14px;font-weight:600;color:#65338c;padding:12px 0;min-height:44px;box-sizing:border-box}#login .klkLoginNested{border:0;padding:0;margin:5px 0}#login .klkLoginNested>summary{font-weight:500;color:#68736f}#login .klkLoginDisclosure[open]{padding-bottom:8px}#login [hidden]{display:none!important}
 #login h2{text-align:center;margin-bottom:6px}
 #login>p:not(.hint){text-align:center;margin-top:0}
 @media(max-width:520px){.brandMark{width:42px;height:42px;flex-basis:42px}.brandWords>span{font-size:27px}.loginBrand img{width:108px;height:108px}}
@@ -1602,22 +1603,21 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
 </script>
 <section id="login" class="card" style="display:none">
 <div class="loginBrand"><img onerror="this.onerror=null;this.src='./icon.svg'" src="./assets/animaci%C3%B3n_ne%C3%B3n_del_logo_klk.png?v=137" alt="Personajes animados de KLK" decoding="async"><span>klk</span><p>Conecta. Comparte. Dale 👍.</p></div>
-<h2>Bienvenido a klk</h2><p>Entra o crea tu cuenta familiar.</p>
+<h2>Bienvenido a KLK Familia</h2>
 <form id="authForm">
 <input id="email" type="email" autocomplete="email" placeholder="Correo electrónico" required>
-<input id="password" type="password" autocomplete="current-password" placeholder="Contraseña (mínimo 6 caracteres)" minlength="6" required>
+<input id="password" type="password" autocomplete="current-password" placeholder="Contraseña" minlength="6" required>
 <button id="enter" type="submit">Iniciar sesión</button>
 </form>
+<button id="forgot" class="secondary klkLoginTextAction" type="button">Olvidé mi contraseña</button>
+<details id="klkLoginRegistration" class="klkLoginDisclosure"><summary>Crear cuenta con invitación</summary><p class="hint">Escribe tu correo y contraseña arriba, e introduce tu código de invitación. También puedes registrarte con Google.</p>
 <input id="invitationCode" type="text" autocomplete="one-time-code" autocapitalize="characters" placeholder="Código de invitación para crear cuenta">
 <label style="display:flex;align-items:center;gap:8px;margin:10px 0;font-size:13px"><input id="klkAcceptInviter" type="checkbox" style="width:auto;margin:0">Acepto agregar a quien me invitó como contacto mutuo, si su código lo permite.</label>
-<label for="klkGooglePhone" style="display:block;margin-top:8px;font-size:13px">Teléfono (opcional para cuentas nuevas, sin verificar)</label><input id="klkGooglePhone" type="tel" autocomplete="tel" inputmode="tel" maxlength="25" placeholder="+18091234567">
-<button id="klkGoogleLogin" class="secondary" type="button" style="border:1px solid #ddc8ef;background:#fff;color:#65338c">Continuar con Google</button><p id="klkGoogleHint" class="hint">Sin SMS ni costo de verificación. Para una cuenta nueva necesitas invitación. Si ya tienes cuenta KLK, entra con tu contraseña y vincula Google desde Configuración.</p>
-<button id="register" class="secondary" type="button">Crear cuenta con invitación</button><button id="verifyInviteEmail" class="secondary" type="button">Ya confirmé mi correo · Activar invitación</button><button id="resendInviteEmail" class="secondary" type="button">Reenviar correo de confirmación</button>
-<p class="hint">El registro está cerrado: necesitas un código de invitación de un miembro de klk.</p>
-<button id="forgot" class="secondary" type="button">Olvidé mi contraseña</button>
+<details class="klkLoginDisclosure klkLoginNested"><summary>Añadir teléfono (opcional con Google)</summary><label for="klkGooglePhone" class="hint">Número internacional, sin verificar</label><input id="klkGooglePhone" type="tel" autocomplete="tel" inputmode="tel" maxlength="25" placeholder="+18091234567"></details>
+<button id="register" class="secondary" type="button">Crear cuenta</button><details id="klkLoginActivation" class="klkLoginDisclosure klkLoginNested"><summary>Confirmar o recuperar activación</summary><button id="verifyInviteEmail" class="secondary" type="button">Ya confirmé mi correo · Activar invitación</button><button id="resendInviteEmail" class="secondary" type="button">Reenviar correo de confirmación</button></details></details>
+<button id="klkGoogleLogin" class="secondary" type="button" style="border:1px solid #ddc8ef;background:#fff;color:#65338c">Continuar con Google</button><details class="klkLoginDisclosure klkLoginNested"><summary>Ayuda para entrar con Google</summary><p id="klkGoogleHint" class="hint">Sin SMS ni costo de verificación. Para una cuenta nueva necesitas invitación. Si ya tienes cuenta KLK, entra con tu contraseña y vincula Google desde Configuración.</p></details>
 <div id="registrationProgress" hidden style="margin:12px 0;padding:14px;border:1px solid #cfe4dc;border-radius:14px;background:#f5faf8" role="status" aria-live="polite"><strong>Registro en KLK</strong><ol id="registrationSteps" style="padding-left:23px;line-height:1.8;margin:8px 0 0"></ol></div>
 <p id="status" role="status" aria-live="polite"></p>
-<p class="hint">Necesitas conexión a internet para iniciar sesión y enviar mensajes.</p>
 </section>
 <script>
 // Deja disponible el acceso desde el primer render, sin esperar a Firebase.
@@ -2785,14 +2785,17 @@ const registrationLabels=["Validando invitación","Creando o recuperando cuenta"
 function registrationStep(index, message){
  const panel=$("registrationProgress"),list=$("registrationSteps");panel.hidden=false;
  list.replaceChildren();registrationLabels.forEach((label,i)=>{const li=document.createElement("li");li.textContent=(i<index?"✓ ":i===index?"● ":"○ ")+label;li.style.color=i<=index?"#075e54":"#68736f";li.style.fontWeight=i===index?"700":"400";list.appendChild(li)});
+ if(index<4)$("klkLoginRegistration").open=true;
+ if(index===2)$("klkLoginActivation").open=true;
  if(message)$("status").textContent=message;
 }
 function setInvitationMode(code){
  if(!/^[A-Z0-9]{8,16}$/.test(code))return;
  $("invitationCode").value=code;$("invitationCode").hidden=true;
  $("register").textContent="Crear cuenta y entrar a KLK";
- $("enter").hidden=true;$("verifyInviteEmail").hidden=true;
- $("resendInviteEmail").hidden=true;
+ $("enter").hidden=true;
+ $("klkLoginRegistration").open=true;
+ if(localStorage.getItem("klkPendingInvite")||sessionStorage.getItem("klkPendingInvite"))$("klkLoginActivation").open=true;
  registrationStep(0,"Invitación recibida. Escribe tu correo y crea una contraseña.");
 }
 
