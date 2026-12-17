@@ -145,7 +145,9 @@
  const ICE_CONFIG={iceServers:[{urls:["stun:stun.l.google.com:19302","stun:stun1.l.google.com:19302"]},...configuredTurn]};
  let currentUid=null, incomingUnsub=null, activeCallUnsub=null, localStream=null, remoteAudioTrack=null, peer=null, callRef=null;
  let callPeople=new Map(), callDirectoryPeople=new Map(), callConversationPeople=new Map();
- let callPeopleUnsub=null, callConversationUnsub=null;
+ let callProfileEpoch=0;
+ const callProfileReads=new Map();
+ const CALL_PROFILE_TTL=300000;
  let callRole=null, callMode="audio", callState=null, callStarting=false, remoteCandidatesUnsub=null, localCandidatesUnsub=null, queuedCandidates=[];
  let cameraSwitchOperation=null;
  let incomingCall=null, incomingDocUnsub=null, ringTimeout=null, muted=false, cameraOff=false, cameraFacingMode="user", ending=false, pendingLocalCandidates=[];
@@ -455,20 +457,41 @@
   for(const [peerUid,profile] of callDirectoryPeople)callPeople.set(peerUid,profile);
   renderCallContacts();
  }
- function watchCallContacts(uid){
-  if(callPeopleUnsub){callPeopleUnsub();callPeopleUnsub=null;}
-  if(callConversationUnsub){callConversationUnsub();callConversationUnsub=null;}
-  callPeopleUnsub=window.db.collection("publicProfiles").where("directoryVisible","==",true).onSnapshot(snapshot=>{
-   callDirectoryPeople.clear();
-   snapshot.docs.forEach(doc=>callDirectoryPeople.set(doc.id,doc.data()));
+ // Read only the profile of a real call participant. Never subscribe to the public directory.
+ async function readCallProfile(uid,{fresh=false}={}){
+  const owner=currentUid,epoch=callProfileEpoch;
+  if(!uid||!owner||uid===owner||window.auth?.currentUser?.uid!==owner)return null;
+  const current=()=>currentUid===owner&&callProfileEpoch===epoch&&window.auth?.currentUser?.uid===owner;
+  const known=window.klkGetCallKnownProfile?.(owner,uid);
+  if(!fresh&&known!==undefined){callDirectoryPeople.delete(uid);return known;}
+  const prior=callProfileReads.get(uid);
+  if(prior?.pending)return prior.pending;
+  if(!fresh&&prior&&prior.until>Date.now())return prior.profile;
+  const entry={until:0,profile:null,pending:null};
+  entry.pending=(async()=>{
+   try{
+    const snap=await window.db.collection("publicProfiles").doc(uid).get({source:"server"});
+    if(!current())return null;
+    entry.profile=snap.exists&&snap.data().directoryVisible===true?snap.data():null;
+   }catch(error){if(!current())return null;entry.profile=null;if(error?.code!=="permission-denied")console.debug("Perfil de llamada no disponible",error);}
+   if(!current())return null;
+   entry.until=Date.now()+(entry.profile?CALL_PROFILE_TTL:30000);
+   if(entry.profile)callDirectoryPeople.set(uid,entry.profile);else callDirectoryPeople.delete(uid);
    updateCallPeople();
-  },error=>{
-   console.error("Directorio de llamadas:",error);
-   $("callContacts").textContent="No se pudo cargar el directorio: "+error.message;
-  });
-  // The main chat list owns this query. Reuse its snapshot instead of listening twice.
-  callConversationPeople=new Map(window.klkCallConversationOwner===currentUid?(window.klkCallConversationPeers||[]):[]);
-  updateCallPeople();
+   return entry.profile;
+  })();
+  callProfileReads.set(uid,entry);
+  while(callProfileReads.size>256){const oldest=callProfileReads.keys().next().value;callProfileReads.delete(oldest);callDirectoryPeople.delete(oldest);}
+  try{return await entry.pending;}finally{entry.pending=null;}
+ }
+ function hydrateCallHistoryProfiles(){
+  const peers=new Set([...((window.klkCallHistory||new Map()).values())].map(({data})=>data.callerUid===currentUid?data.calleeUid:data.callerUid));
+  for(const uid of peers)if(uid&&!window.klkGetCallKnownProfile?.(currentUid,uid)&&window.klkGetCallKnownProfile?.(currentUid,uid)!==null)void readCallProfile(uid);
+ }
+ function watchCallContacts(uid){
+  if(uid!==currentUid)return;
+  // Chat membership and verified profiles are already maintained by the main list.
+  window.klkRefreshCallContacts?.();
  }
  function formatCallTime(value){
   if(!value)return "Fecha no disponible";
@@ -540,7 +563,7 @@
   if(!uid||window.auth?.currentUser?.uid!==uid||callHistoryOwner===uid)return;
   stopCallHistory();callHistoryOwner=uid;
   const history=new Map();window.klkCallHistory=history;
-  const render=()=>renderCallContacts();
+  const render=()=>{renderCallContacts();hydrateCallHistoryProfiles();};
   const handle=snapshot=>{if(callHistoryOwner!==uid||window.auth?.currentUser?.uid!==uid)return;snapshot.docChanges().forEach(change=>{const doc=change.doc;if(change.type==="removed")history.delete(doc.id);else history.set(doc.id,{id:doc.id,data:doc.data()});});render();};
   const a=window.db.collection("calls").where("callerUid","==",uid).onSnapshot(handle,error=>{console.error("Historial de llamadas realizadas:",error);setStatus("No se pudo cargar el historial: "+error.message);});
   const b=window.db.collection("calls").where("calleeUid","==",uid).onSnapshot(handle,error=>{console.error("Historial de llamadas recibidas:",error);setStatus("No se pudo cargar el historial: "+error.message);});
@@ -884,8 +907,13 @@
  function setTimeoutSafeCleanup(){const endingId=callRef?.id;window.setTimeout(()=>{if(callRef?.id===endingId)cleanup()},1600);}
  async function startCall(uid,name,mode){
   if(callRef||callStarting||window.klkGroupCallActive){setStatus("Ya tienes una llamada en curso o preparándose.");return;}
-  if(!window.auth||!window.auth.currentUser||!isCallContactAccepted(uid)){setStatus("Solo puedes llamar a miembros visibles en el directorio de klk.");return;}
+  if(!window.auth||!window.auth.currentUser||!uid||uid===currentUid){setStatus("Selecciona un contacto válido.");return;}
+  const owner=currentUid,epoch=callProfileEpoch;
   callStarting=true;
+  if(!callConversationPeople.has(uid)){
+   const profile=await readCallProfile(uid,{fresh:true});
+   if(!profile||currentUid!==owner||callProfileEpoch!==epoch||window.auth?.currentUser?.uid!==owner){callStarting=false;setStatus("Solo puedes llamar a miembros visibles en el directorio de klk.");return;}
+  }
   klkPrepareOutgoingRing();
   try{
    callMode=mode;callRole="caller";klkPeerUid=uid;showOverlay(name,mode==="video"?"Solicitando cámara y micrófono...":"Solicitando micrófono...");
@@ -968,6 +996,7 @@
    const person=callPeople.get(data.callerUid)||{};
    klkPeerUid=data.callerUid;showOverlay(person.displayName||person.email||"Llamada entrante",callMode==="video"?"Videollamada entrante":"Llamada de voz entrante");
    if(window.klkStartIncomingCallSound)window.klkStartIncomingCallSound();
+   if(!person.displayName||person.displayName==="Contacto")void readCallProfile(data.callerUid).then(profile=>{if(profile&&incomingCall?.ref.id===doc.id&&klkPeerUid===data.callerUid&&currentUid===uid){$("callPeerName").textContent=profile.displayName||"Llamada entrante";void klkCallAvatar(data.callerUid);}});
    $("answerCall").hidden=false;$("rejectCall").hidden=false;klkSetIncomingSwipe(true);
    $("answerCall").textContent="Responder";$("rejectCall").textContent="Rechazar";
    if(navigator.vibrate)navigator.vibrate([250,120,250]);
@@ -1075,13 +1104,15 @@
   if($("callsPanel"))$("callsPanel").style.display="none";
  }));
  const callHome=$("homeView");
- const loadVisibleCallHistory=()=>{if(callHome?.dataset.klkTab==="calls"&&currentUid)watchCallHistory(currentUid);};
+ const loadVisibleCallHistory=()=>{if(callHome?.dataset.klkTab==="calls"&&currentUid){watchCallHistory(currentUid);hydrateCallHistoryProfiles();}};
  if(callHome)new MutationObserver(loadVisibleCallHistory).observe(callHome,{attributes:true,attributeFilter:["data-klk-tab"]});
  if(window.auth)window.auth.onAuthStateChanged(user=>{
   if(callHistoryOwner&&callHistoryOwner!==user?.uid)stopCallHistory();
-  currentUid=user?user.uid:null;
+  const nextUid=user?user.uid:null;
+  if(currentUid!==nextUid){++callProfileEpoch;callProfileReads.clear();callDirectoryPeople.clear();callConversationPeople.clear();callPeople.clear();}
+  currentUid=nextUid;
   if(incomingUnsub){incomingUnsub();incomingUnsub=null;}
-  if(!user){if(callRef)endCall();cleanup();stopCallHistory();callPeople.clear();callDirectoryPeople.clear();callConversationPeople.clear();[callPeopleUnsub,callConversationUnsub].forEach(stop=>{if(stop)stop();});callPeopleUnsub=callConversationUnsub=null;renderCallContacts();return;}
+  if(!user){if(callRef)endCall();cleanup();stopCallHistory();callPeople.clear();callDirectoryPeople.clear();callConversationPeople.clear();callProfileReads.clear();renderCallContacts();return;}
   listenIncoming(user.uid);watchCallContacts(user.uid);loadVisibleCallHistory();renderCallContacts();
  });
 
@@ -1141,8 +1172,9 @@
  window.klkRefreshCallContacts=()=>{
   if(!currentUid||window.auth?.currentUser?.uid!==currentUid)return;
   callConversationPeople=new Map(window.klkCallConversationOwner===currentUid?(window.klkCallConversationPeers||[]):[]);
-  for(const person of (window.klkGetCallInviteContacts?.()||[])){
-   if(callConversationPeople.has(person.uid))callConversationPeople.set(person.uid,{displayName:person.name,photoURL:person.photoURL,photoPath:person.photoPath});
+  for(const uid of callConversationPeople.keys()){
+   const profile=window.klkGetCallKnownProfile?.(currentUid,uid);
+   if(profile!==undefined){callDirectoryPeople.delete(uid);if(profile)callConversationPeople.set(uid,profile);}
   }
   updateCallPeople();
  };
