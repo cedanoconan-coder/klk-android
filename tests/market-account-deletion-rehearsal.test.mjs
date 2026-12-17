@@ -122,19 +122,28 @@ test("group transfer is atomic, preserves history, rejects expired consent and e
   await assert.rejects(run(),/Consent/);
   await offer.set({...consent,expiresAt:new Date(now-1)});
   await assert.rejects(run(),/Consent/);
-  await offer.set(consent);await candidateRequest.set({uid:candidate,status:"pending"});
+  await offer.set(consent);
+  await cfg.set({enabled:true,executionEnabled:false});
+  await assert.rejects(run(),/Execution disabled/);
+  await cfg.set({enabled:true,executionEnabled:true});
+  await db.doc("users/"+uid).set({uid});
+  await assert.rejects(run(),/Departure not ready/);
+  await db.doc("users/"+uid).delete();
+  await candidateRequest.set({uid:candidate,status:"pending"});
   await assert.rejects(run(),/eligible/);await candidateRequest.delete();
   await group.set({...data,encryptionVersion:1});await assert.rejects(run(),/Encrypted/);
   await group.set(data);
   assert.equal((await offer.get()).data().status,"accepted");
   assert.equal((await group.get()).data().admin,uid);
-  assert.deepEqual(await run(),{stage:"group-transferred",identityDeleted:false});
+  const outcomes=await Promise.all([run(),run()]);
+  assert.deepEqual(outcomes.map(x=>x.stage).sort(),["already-applied","group-transferred"]);
+  assert.ok(outcomes.every(x=>x.identityDeleted===false));
   assert.deepEqual((await group.get()).data(),{...data,members:[candidate,other],admin:candidate});
   assert.equal((await offer.get()).data().status,"applied");
   assert.equal((await message.get()).data().text,"Preserve");
   assert.deepEqual(await run(),{stage:"already-applied",identityDeleted:false});
  }finally{
-  await db.recursiveDelete(group);for(const ref of [offer,request,profile,candidateRequest,cfg])await ref.delete();
+  await db.recursiveDelete(group);for(const ref of [offer,request,profile,candidateRequest,cfg,db.doc("users/"+uid)])await ref.delete();
   await db.terminate();await adminDelete(admin);
  }
 });
