@@ -119,11 +119,16 @@ jobs:
       - name: Probar reglas de seguridad de Firestore
         run: npm run test:rules
 
+      - name: Generar iconos oficiales KLK
+        run: |
+          python3 -m pip install --user Pillow CairoSVG
+          python3 scripts/generate-klk-icons.py
+
       - name: Preparar archivos web
         run: |
           set -e
           mkdir -p www
-          cp index.html icon.svg manifest.webmanifest www/
+          cp index.html icon.svg manifest.webmanifest icon-192.png icon-512.png icon-1024.png icon-maskable-512.png www/
           # El HTML importa muchos módulos JS/CSS; empaquetarlos todos evita errores 404 en APK.
           cp ./*.js ./*.mjs ./*.css www/
           # Matrix Rust Crypto carga este binario en tiempo de ejecución para abrir el almacén E2EE.
@@ -199,24 +204,8 @@ jobs:
           cp google-services.json android/app/google-services.json
           python3 scripts/configure-android-gradle.py
 
-      - name: Instalar herramienta para iconos Android
-        run: python3 -m pip install --user Pillow
-
-      - name: Aplicar icono oficial KLK a Android
-        run: |
-          set -e
-          test -s 'assets/klk-icono-oficial(1).png'
-          python3 - <<'PY'
-          from pathlib import Path
-          from PIL import Image
-          src = Image.open('assets/klk-icono-oficial(1).png').convert('RGBA')
-          for density, size in [('mdpi', 108), ('hdpi', 162), ('xhdpi', 216), ('xxhdpi', 324), ('xxxhdpi', 432)]:
-              dest = Path('android/app/src/main/res') / ('mipmap-' + density)
-              dest.mkdir(parents=True, exist_ok=True)
-              img = src.resize((size, size), Image.Resampling.LANCZOS)
-              for name in ('ic_launcher.png', 'ic_launcher_round.png', 'ic_launcher_foreground.png'):
-                  img.save(dest / name)
-          PY
+      - name: Aplicar icono oficial y adaptativo KLK a Android
+        run: python3 scripts/generate-klk-icons.py --android
 
       - name: Declarar permisos de cámara y micrófono
         run: |
@@ -513,6 +502,8 @@ jobs:
   # begins with KLK_RELEASE_OFFICIAL: . Never release ordinary merges or PR builds.
   publish-official-update:
     needs: build-apk
+    outputs:
+      icon_update: ${{ steps.publish.outputs.icon_update }}
     if: >-
       github.ref == 'refs/heads/main' && ((github.event_name == 'workflow_dispatch' && inputs.publish_update) || (github.event_name == 'push' && startsWith(github.event.head_commit.message, 'KLK_RELEASE_OFFICIAL: ')))
     runs-on: ubuntu-24.04
@@ -528,6 +519,7 @@ jobs:
           name: klk-familia-android-firmada
           path: release-apk
       - name: Publicar actualización oficial
+        id: publish
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION_CODE: ${{ needs.build-apk.outputs.version_code }}
@@ -537,8 +529,10 @@ jobs:
           cd release-apk
           sha256sum -c SHA256SUMS.txt
           latest="$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName,isLatest --jq '.[] | select(.isLatest) | .tagName')"
+          previous_body=""
           if [ -n "$latest" ]; then
-            previous="$(gh release view "$latest" --repo "$GITHUB_REPOSITORY" --json body --jq '.body' | sed -n 's/.*KLK_VERSION_CODE=\([0-9][0-9]*\).*/\1/p' | head -n 1)"
+            previous_body="$(gh release view "$latest" --repo "$GITHUB_REPOSITORY" --json body --jq '.body')"
+            previous="$(printf '%s\n' "$previous_body" | sed -n 's/.*KLK_VERSION_CODE=\([0-9][0-9]*\).*/\1/p' | head -n 1)"
             [[ "$previous" =~ ^[0-9]+$ ]] || { echo "::error::La publicación actual no tiene versionCode verificable"; exit 1; }
             if [ "$previous" -ge "$VERSION_CODE" ]; then
               echo "::error::No se permite reemplazar una versión igual o más reciente"
@@ -547,7 +541,15 @@ jobs:
           fi
           cp app-release.apk klk-manin.apk
           sha256sum klk-manin.apk > KLK-SHA256.txt
-          gh release create "android-$VERSION_CODE" klk-manin.apk KLK-SHA256.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "KLK Familia Android $VERSION_CODE" --notes "Actualización oficial firmada y validada en Android 14 y 15. KLK_VERSION_CODE=$VERSION_CODE" --latest
+          icon_update=false
+          notes="Actualización oficial firmada y validada en Android 14 y 15."
+          if ! printf '%s\n' "$previous_body" | grep -Fxq 'KLK_ICON_REV=20261216'; then
+            icon_update=true
+            notes="¡Tenemos un nuevo icono! Actualiza KLK Familia para disfrutar del nuevo diseño de nuestro icono. Conserva tus conversaciones, cuenta y archivos."
+          fi
+          printf '%s\n\nKLK_VERSION_CODE=%s\nKLK_ICON_REV=20261216\n' "$notes" "$VERSION_CODE" > release-notes.txt
+          gh release create "android-$VERSION_CODE" klk-manin.apk KLK-SHA256.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "KLK Familia Android $VERSION_CODE" --notes-file release-notes.txt --latest
+          echo "icon_update=$icon_update" >> "$GITHUB_OUTPUT"
 
   notify-official-update:
     needs: [build-apk, publish-official-update]
@@ -571,6 +573,7 @@ jobs:
       - name: Notificar la nueva publicación
         env:
           FCM_ACCESS_TOKEN: ${{ steps.google_auth.outputs.access_token }}
+          ICON_UPDATE: ${{ needs.publish-official-update.outputs.icon_update }}
           VERSION_CODE: ${{ needs.build-apk.outputs.version_code }}
         run: |
           python3 - <<'PY'
@@ -578,13 +581,16 @@ jobs:
           code = os.environ["VERSION_CODE"]
           if not code.isdigit():
               raise SystemExit("Invalid version code")
+          icon_update = os.environ.get("ICON_UPDATE") == "true"
+          title = "¡KLK Familia tiene un nuevo icono!" if icon_update else "Nueva versión de KLK Familia"
+          body = "Actualiza KLK Familia para disfrutar del nuevo diseño de nuestro icono. Conserva tus conversaciones, cuenta y archivos." if icon_update else "Abre KLK y consulta la actualización oficial."
           payload = {"message": {
               "topic": "klk_official_android_updates",
               "notification": {
-                  "title": "Nueva versión de KLK Familia",
-                  "body": "Abre KLK y consulta la actualización oficial."
+                  "title": title,
+                  "body": body
               },
-              "data": {"type": "klk_official_update", "versionCode": code},
+              "data": {"type": "klk_official_update", "versionCode": code, "reason": "icon_design" if icon_update else "general"},
               "android": {"priority": "normal", "ttl": "86400s",
                           "notification": {"channel_id": "klk_app_updates", "tag": "klk_official_update"}}
           }}
