@@ -6,7 +6,9 @@ export const REFERENCE_QUERIES=Object.freeze([
  ["users","invitedBy","=="],["statuses","uid","=="],
  ["restrictedStatuses","uid","=="],["restrictedStatuses","audienceUids","array-contains"],
  ["calls","callerUid","=="],["calls","calleeUid","=="],
- ["groupCalls","hostUid","=="],["groupCalls","memberUids","array-contains"]
+ ["groupCalls","hostUid","=="],["groupCalls","memberUids","array-contains"],
+ ["conversations","members","array-contains"],["klkGroups","members","array-contains"],
+ ["klkGroups","admin","=="]
 ].map(Object.freeze));
 const LIMIT=500;
 export async function inventoryKnownReferences({db,uid}={}){
