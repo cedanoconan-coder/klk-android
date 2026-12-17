@@ -507,6 +507,7 @@
   return Math.floor(seconds/60)+" min "+(seconds%60)+" s";
  }
  function renderCallContacts(){
+  if(document.hidden&&window.auth?.currentUser)return;
   const list=$("callContacts"); if(!list)return;
   list.innerHTML="";
   if(!window.auth||!window.auth.currentUser){list.textContent="Inicia sesión para consultar tu historial de llamadas.";return;}
@@ -1105,9 +1106,24 @@
   if($("callsPanel"))$("callsPanel").style.display="none";
  }));
  const callHome=$("homeView");
- const loadVisibleCallHistory=()=>{if(callHome?.dataset.klkTab==="calls"&&currentUid){watchCallHistory(currentUid);hydrateCallHistoryProfiles();}};
+ let callHistoryIdleTimer=null;
+ const loadVisibleCallHistory=()=>{
+  if(callHistoryIdleTimer!==null){clearTimeout(callHistoryIdleTimer);callHistoryIdleTimer=null;}
+  if(!currentUid)return;
+  if(callHome?.dataset.klkTab==="calls"&&!document.hidden){
+   watchCallHistory(currentUid);renderCallContacts();hydrateCallHistoryProfiles();return;
+  }
+  // A short grace period avoids repeating the initial history query on quick tab switches.
+  // Incoming call and active call signaling have independent listeners and stay active.
+  if(callHistoryOwner)callHistoryIdleTimer=setTimeout(()=>{
+   callHistoryIdleTimer=null;
+   if(document.hidden||callHome?.dataset.klkTab!=="calls")stopCallHistory();
+  },30000);
+ };
+ document.addEventListener("visibilitychange",loadVisibleCallHistory);
  if(callHome)new MutationObserver(loadVisibleCallHistory).observe(callHome,{attributes:true,attributeFilter:["data-klk-tab"]});
  if(window.auth)window.auth.onAuthStateChanged(user=>{
+  if(callHistoryIdleTimer!==null){clearTimeout(callHistoryIdleTimer);callHistoryIdleTimer=null;}
   if(callHistoryOwner&&callHistoryOwner!==user?.uid)stopCallHistory();
   const nextUid=user?user.uid:null;
   if(currentUid!==nextUid){++callProfileEpoch;callProfileReads.clear();callDirectoryPeople.clear();callConversationPeople.clear();callPeople.clear();}
