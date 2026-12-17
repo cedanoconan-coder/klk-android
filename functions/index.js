@@ -3,6 +3,7 @@ const {onDocumentCreated} = require("firebase-functions/v2/firestore");
 const {initializeApp} = require("firebase-admin/app");
 const {getFirestore} = require("firebase-admin/firestore");
 const {getMessaging} = require("firebase-admin/messaging");
+const {getStorage} = require("firebase-admin/storage");
 initializeApp();
 
 // Only the backend may send notifications. Never trust client-supplied tokens or caller names.
@@ -39,7 +40,8 @@ exports.notifyIncomingCall = onDocumentCreated("calls/{callId}", async event => 
 const {onCall, HttpsError} = require("firebase-functions/v2/https");
 const {getAuth} = require("firebase-admin/auth");
 const ADMIN_UID = "BMJ63X7P9oSvv9NuxtNogZ20FIH2";
-const ACCOUNT_ROOTS = ["users", "publicProfiles", "userBlocks", "contactPrivacy", "qrContacts"];
+const ACCOUNT_ROOTS = ["users", "publicProfiles", "userBlocks", "contactPrivacy", "qrContacts", "activity"];
+const ACCOUNT_SUBCOLLECTION_ROOTS = ["klkStories"];
 
 function requireRecentIdentity(request) {
   if (!request.auth) throw new HttpsError("unauthenticated", "Inicia sesión para continuar.");
@@ -91,6 +93,10 @@ exports.deleteOwnKlkAccount = onCall({region: "us-central1", timeoutSeconds: 120
 exports.manageKlkAccount = onCall({region: "us-central1", timeoutSeconds: 120}, async request => {
   const actorUid = requireRecentIdentity(request);
   if (actorUid !== ADMIN_UID) throw new HttpsError("permission-denied", "Solo el administrador autorizado puede gestionar cuentas.");
+  const authTime = Number(request.auth.token.auth_time || 0);
+  if (Math.floor(Date.now() / 1000) - authTime > 300) {
+    throw new HttpsError("failed-precondition", "Por seguridad, vuelve a iniciar sesión antes de administrar cuentas.");
+  }
   const targetUid = String(request.data?.targetUid || "").trim();
   const action = String(request.data?.action || "");
   if (!targetUid || targetUid.length > 128 || !["suspend", "reactivate", "delete"].includes(action)) {
