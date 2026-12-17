@@ -241,15 +241,18 @@
         // Android WebView may deliver non-cancelable moves even with pan-y.
         // Keep tracking horizontal movement; never cancel a vertical scroll.
         if (event.cancelable) event.preventDefault();
-        trackVisual(swipe,dx);
+        if(!reduced())trackVisual(swipe,dx);
       }
     },{passive:false});
     home.addEventListener("touchend", event => {
       const start=swipe;swipe=null;
       if (!start || event.touches.length || current()!==start.tab || !mainOpen()) {clearVisual();return;}
       const t=Array.from(event.changedTouches).find(t=>t.identifier===start.id);
-      if (!t || start.axis!=="x") {clearVisual();return;}
+      if (!t) {clearVisual();return;}
       const dx=t.clientX-start.x,dy=t.clientY-start.y;
+      // Some Android gestures arrive with only start/end events.
+      if(start.axis!=="x"&&!(Math.abs(dx)>=12&&Math.abs(dx)>Math.abs(dy)*1.5)){clearVisual();return;}
+      if(!reduced()&&Math.abs(dx)>=12)trackVisual(start,dx);
       const list=buttons(), index=list.findIndex(b=>b.dataset.tab===start.tab);
       const direction=dx<0?1:-1, next=list[index+direction];
       const commit=index>=0&&!!next&&Math.abs(dx)>=Math.max(52,Math.min(100,start.width*.16))&&Math.abs(dx)>=Math.abs(dy)*1.5;
