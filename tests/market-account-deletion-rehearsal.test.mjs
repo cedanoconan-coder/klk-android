@@ -2,6 +2,7 @@
 import {test} from "node:test";
 import {removeOwnedFirestoreData} from "../functions/account-deletion-owned-data.mjs";
 import {inventoryKnownReferences} from "../functions/account-deletion-reference-inventory.mjs";
+import {rehearseGroupTransfer} from "../functions/account-deletion-group-transfer-rehearsal.mjs";
 import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
 import {createRequire} from "node:module";
@@ -103,5 +104,37 @@ test("administrative deletion rehearsal: revoke, disable, remove owned records, 
   await deleteApp(client);
   await db.terminate();
   await adminDelete(admin);
+ }
+});
+
+test("group transfer is atomic, preserves history, rejects expired consent and encrypted groups",{timeout:60000},async()=>{
+ const admin=adminInit({projectId},"group-transfer-"+randomUUID()),db=getFirestore(admin);
+ const uid="departing-"+randomUUID(),candidate="successor-"+randomUUID(),other="member-"+randomUUID(),groupId="group-"+randomUUID();
+ const group=db.doc("klkGroups/"+groupId),offer=db.doc("accountDeletionGroupSuccession/"+groupId),request=db.doc("accountDeletionRequests/"+uid),profile=db.doc("users/"+candidate),candidateRequest=db.doc("accountDeletionRequests/"+candidate),cfg=db.doc("accountDeletionConfig/current"),message=group.collection("messages").doc("keep");
+ const now=Date.now(),data={members:[uid,candidate,other],admin:uid,name:"Synthetic"},consent={groupId,departingUid:uid,candidateUid:candidate,status:"accepted",acceptedAt:new Date(now-1000),expiresAt:new Date(now+60000)};
+ const run=()=>rehearseGroupTransfer({db,uid,groupId,now});
+ try{
+  await cfg.set({enabled:true,executionEnabled:true});
+  await request.set({uid,status:"processing",stage:"owned-data-removed"});
+  await profile.set({uid:candidate});
+  await group.set(data);await message.set({uid:other,text:"Preserve"});
+  await offer.set({...consent,status:"pending"});
+  await assert.rejects(run(),/Consent/);
+  await offer.set({...consent,expiresAt:new Date(now-1)});
+  await assert.rejects(run(),/Consent/);
+  await offer.set(consent);await candidateRequest.set({uid:candidate,status:"pending"});
+  await assert.rejects(run(),/eligible/);await candidateRequest.delete();
+  await group.set({...data,encryptionVersion:1});await assert.rejects(run(),/Encrypted/);
+  await group.set(data);
+  assert.equal((await offer.get()).data().status,"accepted");
+  assert.equal((await group.get()).data().admin,uid);
+  assert.deepEqual(await run(),{stage:"group-transferred",identityDeleted:false});
+  assert.deepEqual((await group.get()).data(),{...data,members:[candidate,other],admin:candidate});
+  assert.equal((await offer.get()).data().status,"applied");
+  assert.equal((await message.get()).data().text,"Preserve");
+  assert.deepEqual(await run(),{stage:"already-applied",identityDeleted:false});
+ }finally{
+  await db.recursiveDelete(group);for(const ref of [offer,request,profile,candidateRequest,cfg])await ref.delete();
+  await db.terminate();await adminDelete(admin);
  }
 });
