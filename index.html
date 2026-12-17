@@ -2592,7 +2592,7 @@ function klkRenderPeerPresence(){
 function klkStartPresence(){
  if(klkPresenceInterval)clearInterval(klkPresenceInterval);
  const pulse=()=>{if(activeConversationId&&document.visibilityState==="visible"&&auth?.currentUser&&!voiceHoldActive&&mediaRecorder?.state!=="recording"&&!document.getElementById("message")?.value.trim())void klkPublishActivity("online")};
- pulse();klkPresenceInterval=setInterval(pulse,25000);
+ pulse();klkPresenceInterval=setInterval(pulse,40000);
  if(klkPeerPresenceRefreshTimer!==null)clearInterval(klkPeerPresenceRefreshTimer);
  klkPeerPresenceRefreshTimer=setInterval(()=>{if(!document.hidden&&activeConversationId&&document.getElementById("chat")?.classList.contains("room-open"))klkRenderPeerPresence();},10000);
 }
@@ -4079,6 +4079,10 @@ function klkWatchChatProfile(id,uid,entry,owner){
  const current=()=>auth?.currentUser?.uid===owner&&conversationSubscriptions.get(id)===entry;
  const apply=profile=>{
   if(!current())return;
+  // Metadata-only updates do not need to rebuild contact rows or resolve avatars.
+  const fingerprint=JSON.stringify(profile??null);
+  if(entry.profile!==undefined&&entry.profileFingerprint===fingerprint)return;
+  entry.profileFingerprint=fingerprint;
   const oldPath=entry.profile?.photoPath;
   if(oldPath&&oldPath!==profile?.photoPath)klkForgetOfflineAvatar(owner,oldPath);
   entry.profile=profile;
@@ -4190,15 +4194,22 @@ function syncConversationListeners(){
     klkCountQuotaActivity("previewSubscriptions",1);
     entry.messages=db.collection("conversations").doc(id).collection("messages").orderBy("createdAt","desc").limit(20).onSnapshot({includeMetadataChanges:true},messages=>{
     if(!entryCurrent())return;
-    if(!messages.metadata.fromCache){entry.attempt=0;klkCountQuotaActivity("previewChanges",messages.docChanges().length);}
+    const changes=messages.docChanges();
+    if(!messages.metadata.fromCache){entry.attempt=0;if(changes.length)klkCountQuotaActivity("previewChanges",changes.length);}
     if(messages.metadata.fromCache&&conversationCache.has(id)&&!messages.metadata.hasPendingWrites)return;
+    // A repeated server metadata event has no new content. Keep expiry processing
+    // and the first authoritative snapshot, and never skip a pending-write transition.
+    const settled=!messages.metadata.fromCache&&!messages.metadata.hasPendingWrites;
+    if(settled&&entry.previewSettled&&entry.messagesInitialized&&conversationCache.has(id)&&!changes.length&&Date.now()<(entry.previewNextExpiry??Infinity))return;
+    entry.previewSettled=settled;
+    entry.previewNextExpiry=messages.docs.reduce((next,doc)=>{const time=doc.data().expiresAt?.toMillis?.();return time>Date.now()?Math.min(next,time):next;},Infinity);
     const newest=messages.empty?null:messages.docs[0];
     const lastDoc=messages.docs.find(doc=>{const d=doc.data();return !d.deletedFor?.includes(user.uid)&&!(d.expiresAt?.toMillis?.()<=Date.now());})||null;
     const last=lastDoc?lastDoc.data():null;
     if(entry.messagesInitialized&&newest&&newest.id!==entry.lastMessageId&&lastDoc?.id===newest.id&&last&&last.uid!==user.uid){
      if(!klkRoomVisible(id)&&!klkIsPrivateChat(uid)&&window.klkPlayNotificationSound)window.klkPlayNotificationSound();
     }
-    if(entry.messagesInitialized&&messages.docChanges().some(c=>c.type==="removed"||(c.type==="modified"&&(c.doc.data().deletedFor?.length||c.doc.data().expiresAt||c.doc.data().viewOnceOpenedAt))))klkRoomViews.delete(id);
+    if(entry.messagesInitialized&&changes.some(c=>c.type==="removed"||(c.type==="modified"&&(c.doc.data().deletedFor?.length||c.doc.data().expiresAt||c.doc.data().viewOnceOpenedAt))))klkRoomViews.delete(id);
     entry.messagesInitialized=true;entry.lastMessageId=newest?newest.id:null;
     const latestPerson=klkChatProfile(entry,uid)||{};
     const unreadIds=klkUnreadMessageIds(messages.docs,user.uid,klkLocallyReadMessages.get(klkLocalReadKey(user.uid,id)));const unreadCount=unreadIds.size;
@@ -4211,7 +4222,7 @@ function syncConversationListeners(){
     scheduleConversationRender();
    },error=>{
     if(!entryCurrent())return;
-    entry.messages=null;
+    entry.messages=null;entry.previewSettled=false;
     if(klkChatRetryable(error)){
      entry.retry=setTimeout(listen,klkChatRetryDelay(entry.attempt||0));entry.attempt=(entry.attempt||0)+1;
     }else{
@@ -4478,6 +4489,15 @@ function klkWriteCipherDisk(uid,path,blob,valid){return klkCipherDiskJob(async()
 function klkCipherPersistentAllowed(data,peer){return !data.expiresAt&&!data.viewOnceOpenedAt&&!klkIsPrivateChat(peer);}
 
 let klkCipherBytes=0,klkCipherEpoch=0;
+function klkRememberCipherMemory(key,blob){
+ if(!blob?.size||blob.size>KLK_CIPHER_CACHE_LIMIT)return;
+ const old=klkCipherCache.get(key);
+ if(old){klkCipherBytes-=old.size;klkCipherCache.delete(key);}
+ while(klkCipherBytes+blob.size>KLK_CIPHER_CACHE_LIMIT&&klkCipherCache.size){
+  const oldest=klkCipherCache.keys().next().value;klkCipherBytes-=klkCipherCache.get(oldest).size;klkCipherCache.delete(oldest);
+ }
+ klkCipherCache.set(key,blob);klkCipherBytes+=blob.size;
+}
 function klkClearCipherCache(){klkExplicitMediaRequests.clear();klkCipherCache.clear();klkCipherPending.clear();klkCipherBytes=0;++klkCipherEpoch;void klkCipherDiskJob(async()=>{if(globalThis.caches)for(const name of await caches.keys())if(name.startsWith(KLK_CIPHER_DISK_PREFIX))await caches.delete(name);});}
 async function klkGetCipherBlob(path,conversationId,signedUrl,{persistent=false,offlineAuthorized=false,isCurrent=()=>true}={}){
  const user=auth?.currentUser,epoch=klkCipherEpoch;
@@ -4487,7 +4507,7 @@ async function klkGetCipherBlob(path,conversationId,signedUrl,{persistent=false,
  if(!valid())throw Error("La sesión cambió.");
  const previous=klkCipherCache.get(key);
  if(previous){klkCipherCache.delete(key);klkCipherCache.set(key,previous);klkRecordDataUsage("cipherHits",1);return {blob:previous,downloaded:false};}
- if(persistent&&globalThis.caches){const disk=await klkReadCipherDisk(user.uid,path,valid);if(!valid())throw Error("La sesión cambió.");if(disk){klkRecordDataUsage("cipherHits",1);return {blob:disk,downloaded:false};}}
+ if(persistent&&globalThis.caches){const disk=await klkReadCipherDisk(user.uid,path,valid);if(!valid())throw Error("La sesión cambió.");if(disk){klkRememberCipherMemory(key,disk);klkRecordDataUsage("cipherHits",1);return {blob:disk,downloaded:false};}}
  if(!signedUrl)throw Error("Archivo no guardado en este teléfono.");
  // Reuse only a still-authorized ciphertext transfer for the same account and path.
  const previousTask=klkCipherPending.get(key);
@@ -4503,12 +4523,7 @@ async function klkGetCipherBlob(path,conversationId,signedUrl,{persistent=false,
   }finally{clearTimeout(timer);}
   if(!valid())throw Error("La sesión cambió.");
   klkRecordDataUsage("cipherDownloads",blob.size);
-  if(blob.size&&blob.size<=KLK_CIPHER_CACHE_LIMIT){
-   while(klkCipherBytes+blob.size>KLK_CIPHER_CACHE_LIMIT&&klkCipherCache.size){
-    const oldest=klkCipherCache.keys().next().value;klkCipherBytes-=klkCipherCache.get(oldest).size;klkCipherCache.delete(oldest);
-   }
-   klkCipherCache.set(key,blob);klkCipherBytes+=blob.size;
-  }
+  klkRememberCipherMemory(key,blob);
   return blob;
  })();
  const entry={promise:task,valid};klkCipherPending.set(key,entry);
@@ -4730,7 +4745,7 @@ function klkDataKey(){return "klk-owner-usage-v1-"+KLK_DATA_OWNER;}
 const klkUsageFields=["uploads","downloads","hits","files","cipherDownloads","cipherHits","cipherImages","cipherVideos","cipherAudio","cipherOther"];
 function klkReadDataUsage(){let d={};try{d=JSON.parse(localStorage.getItem(klkDataKey())||"{}")||{};}catch{}return {...Object.fromEntries(klkUsageFields.map(k=>[k,Math.max(0,Number(d[k])||0)])),since:d.since||new Date().toISOString()};}
 function klkRenderDataUsage(){if(auth?.currentUser?.uid!==KLK_DATA_OWNER)return;const d=klkReadDataUsage(),format=n=>(n/1048576).toFixed(2)+" MB";for(const [id,value] of Object.entries({klkDataUploads:format(d.uploads),klkDataDownloads:format(d.downloads+d.cipherDownloads),klkDataCacheHits:String(d.hits+d.cipherHits),klkDataFiles:String(d.files),klkDataPeriod:"Contador desde "+new Date(d.since).toLocaleDateString("es-DO")})){const el=document.getElementById(id);if(el)el.textContent=value;}}
-function klkRecordDataUsage(field,amount){if(auth?.currentUser?.uid!==KLK_DATA_OWNER||!klkUsageFields.includes(field)||!Number.isFinite(Number(amount)))return;try{const d=klkReadDataUsage();d[field]+=Math.max(0,Number(amount)||0);localStorage.setItem(klkDataKey(),JSON.stringify(d));klkRenderDataUsage();}catch{}}
+function klkRecordDataUsage(field,amount){if(auth?.currentUser?.uid!==KLK_DATA_OWNER||!klkUsageFields.includes(field)||!Number.isFinite(Number(amount)))return;try{const d=klkReadDataUsage();d[field]+=Math.max(0,Number(amount)||0);localStorage.setItem(klkDataKey(),JSON.stringify(d));const panel=document.getElementById("klkDataPanel");if(panel?.open&&!panel.hidden&&!document.hidden)klkRenderDataUsage();}catch{}}
 function klkRenderDataBreakdown(){
  if(auth?.currentUser?.uid!==KLK_DATA_OWNER)return;
  const d=klkReadDataUsage(),el=document.getElementById("klkDataBreakdown");
