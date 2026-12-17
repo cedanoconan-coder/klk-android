@@ -8955,7 +8955,7 @@ async function klkForwardEncrypted(items,status,onSuccess,options={}){
     if(all&&item.data.uid===auth.currentUser.uid)await item.ref.delete();
     else await item.ref.update({deletedFor:firebase.firestore.FieldValue.arrayUnion(auth.currentUser.uid)});
    }
-   document.getElementById("chatStatus").textContent="Mensajes eliminados.";
+   document.getElementById("chatStatus").textContent="";
    cancel();
   }catch(error){document.getElementById("chatStatus").textContent="No se pudieron eliminar todos los mensajes: "+(error.message||"error");}
  }
