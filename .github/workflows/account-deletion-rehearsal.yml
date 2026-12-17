@@ -13,6 +13,8 @@ on:
       - 'functions/account-deletion-backup-inventory.mjs'
       - 'functions/account-deletion-upload-drain.mjs'
       - 'functions/account-deletion-reference-inventory.mjs'
+      - 'functions/account-deletion-group-departure.mjs'
+      - 'tests/account-deletion-group-departure.test.mjs'
       - 'tests/account-deletion-reference-inventory.test.mjs'
       - 'tests/account-deletion-upload-drain.test.mjs'
       - 'klk-backup-deletion-guard.mjs'
@@ -53,6 +55,6 @@ jobs:
       - run: npm install --no-package-lock
       - run: npm install --prefix functions --no-package-lock
       - name: Validate media ownership inventory (no storage mutations)
-        run: node --test tests/account-deletion-media-plan.test.mjs tests/account-deletion-member-access.test.mjs tests/account-deletion-reviewed-media.test.mjs tests/account-deletion-relay.test.mjs tests/account-deletion-closure-gate.test.mjs tests/account-deletion-firebase-profile.test.mjs tests/account-deletion-backup-inventory.test.mjs tests/account-deletion-backup-guard.test.mjs tests/account-deletion-upload-drain.test.mjs tests/account-deletion-reference-inventory.test.mjs
+        run: node --test tests/account-deletion-media-plan.test.mjs tests/account-deletion-member-access.test.mjs tests/account-deletion-reviewed-media.test.mjs tests/account-deletion-relay.test.mjs tests/account-deletion-closure-gate.test.mjs tests/account-deletion-firebase-profile.test.mjs tests/account-deletion-backup-inventory.test.mjs tests/account-deletion-backup-guard.test.mjs tests/account-deletion-upload-drain.test.mjs tests/account-deletion-reference-inventory.test.mjs tests/account-deletion-group-departure.test.mjs
       - name: Rehearse deletion of synthetic account only
         run: npx firebase emulators:exec --config firebase.deletion-emulator.json --only auth,firestore,storage --project demo-klk "node --test --test-concurrency=1 tests/market-account-deletion-rehearsal.test.mjs tests/account-deletion-storage-fence.test.mjs"
