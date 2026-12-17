@@ -80,6 +80,7 @@
     const panel = tab => document.getElementById(ids[tab]);
     const visible = el => !!el && !el.hidden && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== "hidden";
     const mainOpen = () => visible(home) && visible(nav) &&
+      !document.getElementById("klkChatActionMenu") &&
       !chat.classList.contains("room-open") && !chat.classList.contains("profile-open") &&
       !document.querySelector("dialog[open]") &&
       !["usersOverlay","settingsPanel","invitePanel","explorerPanel","contactProfilePanel","assistantPanel","callOverlay","statusViewer"].some(id => visible(document.getElementById(id)));
