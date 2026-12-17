@@ -58,3 +58,16 @@ test("call directory does not subscribe to all public profiles; only fetches a p
  assert.match(calls,/listenIncoming\(user\.uid\)/);
  assert.match(html,/window\.klkGetCallKnownProfile=\(owner,uid\)=>/);
 });
+
+test("login only writes changed profile fields, not a new timestamp on every launch",()=>{
+ const source=html.match(/function klkProfileFieldsChanged\(existing,desired\)\{[^\n]+\}/)?.[0];
+ assert.ok(source);
+ const changed=new Function(source+";return klkProfileFieldsChanged;")();
+ const base={uid:"u",displayName:"Nombre",directoryVisible:true,updatedAt:100};
+ assert.equal(changed(base,{uid:"u",displayName:"Nombre",directoryVisible:true}),false);
+ assert.equal(changed(base,{directoryVisible:false}),true);
+ assert.equal(changed(base,{displayName:"Nuevo"}),true);
+ assert.equal(changed({}, {uid:"u"}),true);
+ assert.match(html,/if\(!publicSnap\.exists\|\|klkProfileFieldsChanged\(publicSnap\.data\(\),publicFields\)\)tx\.set/);
+ assert.match(html,/Promise\.all\(\[tx\.get\(profileRef\),tx\.get\(publicRef\)\]\)/);
+});
