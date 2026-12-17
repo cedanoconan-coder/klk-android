@@ -54,9 +54,12 @@ function requireRecentIdentity(request) {
 }
 
 async function removeOwnedAccountData(db, uid) {
-  // Only documents rooted in this account are removed. Shared chats, messages,
-  // groups, reports, and media are not recursively deleted.
+  // Only UID-owned profile roots and author-owned story roots are removed.
+  // Shared conversations, messages, groups, invitations and reports stay intact.
   for (const collection of ACCOUNT_ROOTS) {
+    await db.recursiveDelete(db.collection(collection).doc(uid));
+  }
+  for (const collection of ACCOUNT_SUBCOLLECTION_ROOTS) {
     await db.recursiveDelete(db.collection(collection).doc(uid));
   }
 }
