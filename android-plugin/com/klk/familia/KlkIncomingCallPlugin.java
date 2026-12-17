@@ -8,6 +8,9 @@ import android.os.Build;
 import android.os.PowerManager;
 import android.provider.Settings;
 import com.getcapacitor.JSObject;
+import com.getcapacitor.JSArray;
+import java.util.HashSet;
+import java.util.Set;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
@@ -22,7 +25,10 @@ public class KlkIncomingCallPlugin extends Plugin {
         if(uid.isEmpty() || uid.length()>128){call.reject("Sesión inválida");return;}
         Context c=getContext();
         synchronized(KlkIncomingCallService.class){
-            if(!uid.equals(c.getSharedPreferences("klk_incoming_call",0).getString("uid","")))KlkIncomingCallService.clearAvatars(c);
+            if(!uid.equals(c.getSharedPreferences("klk_incoming_call",0).getString("uid",""))){
+                KlkIncomingCallService.clearAvatars(c);
+                c.getSharedPreferences("klk_incoming_call",0).edit().remove("mutedRooms").commit();
+            }
             c.getSharedPreferences("klk_incoming_call",0).edit().putString("uid",uid).commit();
         }
         KlkIncomingCallService.channel(c);
@@ -31,10 +37,27 @@ public class KlkIncomingCallPlugin extends Plugin {
             JSObject data=new JSObject();data.put("token",token);data.put("nativeMessageAlerts",true);call.resolve(data);
         }).addOnFailureListener(e->call.reject("Firebase no entregó el token",e));
     }
+    @PluginMethod public void setMutedRooms(PluginCall call){
+        String uid=call.getString("uid","");
+        JSArray rooms=call.getArray("rooms");
+        if(uid.isEmpty()||rooms==null){call.reject("Preferencias inválidas");return;}
+        Set<String> muted=new HashSet<>();
+        for(int i=0;i<rooms.length();i++){
+            String room=rooms.optString(i,"");
+            if(!room.matches("[A-Za-z0-9_-]{10,140}")){call.reject("Chat inválido");return;}
+            muted.add(room);
+        }
+        Context c=getContext();
+        synchronized(KlkIncomingCallService.class){
+            if(!uid.equals(c.getSharedPreferences("klk_incoming_call",0).getString("uid",""))){call.reject("Sesión modificada");return;}
+            if(!c.getSharedPreferences("klk_incoming_call",0).edit().putStringSet("mutedRooms",muted).commit()){call.reject("No se pudo guardar el silencio");return;}
+        }
+        call.resolve();
+    }
     @PluginMethod public void clear(PluginCall call){
         Context c=getContext();
         synchronized(KlkIncomingCallService.class){
-            c.getSharedPreferences("klk_incoming_call",0).edit().remove("uid").commit();
+            c.getSharedPreferences("klk_incoming_call",0).edit().remove("uid").remove("mutedRooms").commit();
             KlkIncomingCallService.clearAvatars(c);
         }
         KlkIncomingCallService.cancelAll(c);call.resolve();
