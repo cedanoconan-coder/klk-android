@@ -3039,8 +3039,7 @@ $("verifyInviteEmail").addEventListener("click",async()=>{
    tx.set(profileRef,{uid:user.uid,email:user.email,displayName:user.displayName||user.email.split("@")[0],inviteCode:code,invitedBy:invitation.data().createdBy,directoryVisible:true,updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
   });
   klkMarkNewAndroidRegistration(user.uid);
-  localStorage.removeItem(klkInviteContactKey(user.uid,code));
-  sessionStorage.removeItem("klkPendingInvite");localStorage.removeItem("klkPendingInvite");registrationStep(4,"Cuenta activada. Entrando a KLK…");window.location.reload();
+  sessionStorage.removeItem("klkPendingInvite");localStorage.removeItem(klkInviteContactKey(user.uid,code));localStorage.removeItem("klkPendingInvite");registrationStep(4,"Cuenta activada. Entrando a KLK…");window.location.reload();
  }catch(e){status.textContent=e.message||"No se pudo activar la invitación."}
  finally { klkInviteVerificationBusy = false; }
 });
