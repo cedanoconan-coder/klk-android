@@ -4056,6 +4056,7 @@ function klkWatchChatProfile(id,uid,entry,owner){
   const oldPath=entry.profile?.photoPath;
   if(oldPath&&oldPath!==profile?.photoPath)klkForgetOfflineAvatar(owner,oldPath);
   entry.profile=profile;
+  window.klkRefreshCallContacts?.();
   const cached=conversationCache.get(id);
   if(cached){klkApplyConversationProfile(id,cached,profile);scheduleConversationRender();}
   if(activeConversationId===id&&activeConversationPeerUid===uid){
@@ -4085,6 +4086,13 @@ function klkWatchChatProfile(id,uid,entry,owner){
  });
 }
 let conversationListenersOwnerUid = null;
+// Reuse the existing per-conversation profile instead of a second directory listener.
+window.klkGetCallKnownProfile=(owner,uid)=>{
+ if(!owner||auth?.currentUser?.uid!==owner||conversationListenersOwnerUid!==owner)return undefined;
+ const entry=conversationSubscriptions.get([owner,uid].sort().join("__"));
+ if(!entry||entry.profile===undefined)return undefined;
+ return entry.profile;
+};
 let klkConversationListRetry=null,klkConversationListAttempt=0,klkConversationListEpoch=0;
 function klkChatRetryable(error){
  return ["unavailable","deadline-exceeded","aborted","internal","unknown","resource-exhausted"].includes(String(error?.code||"").split("/").pop());
