@@ -646,6 +646,36 @@ function inviteRedemption(db,uid,code,owner,uses){
   batch.set(doc(db,"invitations/"+code+"/registrations/"+uid),{displayName:uid,registeredAt:serverTimestamp()});
   return batch.commit();
 }
+test("invitations reciprocal contacts require opted-in invite and verified atomic redemption",async()=>{
+  const owner="pair-owner",code="PAIRCODE12",plain="PLAINCODE12";
+  await seedInviteOwner(owner);
+  const creator=verifiedInviteUser(owner);
+  await assertSucceeds(setDoc(doc(creator,"invitations/"+code),{...permanentInvite(owner,5),autoContact:true}));
+  await assertSucceeds(setDoc(doc(creator,"invitations/"+plain),permanentInvite(owner,2)));
+  function redeemPair(uid,invite,uses,{pair=true,other=owner,half=false,verified=true}={}){
+    const db=verified?verifiedInviteUser(uid):testEnv.authenticatedContext(uid,{email_verified:false}).firestore();
+    const b=writeBatch(db);
+    b.update(doc(db,"invitations/"+invite),{uses});
+    b.set(doc(db,"users/"+uid),{uid,email:uid+"@example.com",displayName:uid,inviteCode:invite,invitedBy:owner,updatedAt:serverTimestamp()});
+    b.set(doc(db,"invitations/"+invite+"/registrations/"+uid),{displayName:uid,registeredAt:serverTimestamp()});
+    if(pair){
+      b.set(doc(db,"qrContacts/"+uid+"/members/"+other),{uid:other,addedAt:serverTimestamp()});
+      if(!half)b.set(doc(db,"qrContacts/"+other+"/members/"+uid),{uid,addedAt:serverTimestamp()});
+    }
+    return b.commit();
+  }
+  await assertFails(redeemPair("half",code,1,{half:true}));
+  await assertFails(redeemPair("wrong",code,1,{other:"unrelated"}));
+  await assertFails(redeemPair("unverified",code,1,{verified:false}));
+  await assertFails(redeemPair("plain",plain,1));
+  await assertSucceeds(redeemPair("accepted",code,1));
+  const accepted=verifiedInviteUser("accepted");
+  assert.equal((await assertSucceeds(getDoc(doc(accepted,"qrContacts/accepted/members/"+owner)))).exists(),true);
+  assert.equal((await assertSucceeds(getDoc(doc(creator,"qrContacts/"+owner+"/members/accepted")))).exists(),true);
+  await assertFails(setDoc(doc(accepted,"qrContacts/"+owner+"/members/unrelated"),{uid:"unrelated",addedAt:serverTimestamp()}));
+  await assertSucceeds(redeemPair("declined",code,2,{pair:false}));
+  assert.equal((await assertSucceeds(getDoc(doc(creator,"qrContacts/"+owner+"/members/declined")))).exists(),false);
+});
 test("permanent invitations enforce limits and allow both Google and email registrations",async()=>{
   const owner="invite-owner",code="PERMANENT12";
   await seedInviteOwner(owner);
