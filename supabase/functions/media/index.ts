@@ -63,6 +63,26 @@ async function mediaFirestoreFetch(url: string, token: string) {
   return response;
 }
 
+async function listOwnedObjects(admin: ReturnType<typeof createClient>, prefix: string): Promise<string[]> {
+  const bucket = admin.storage.from(BUCKET);
+  const paths: string[] = [];
+  const walk = async (folder: string): Promise<void> => {
+    let offset = 0;
+    while (true) {
+      const { data, error } = await bucket.list(folder, { limit: 1000, offset, sortBy: { column: "name", order: "asc" } });
+      if (error) throw error;
+      const entries = data ?? [];
+      for (const entry of entries) {
+        if (entry.id === null) await walk(folder ? folder + "/" + entry.name : entry.name);
+        else { paths.push(folder ? folder + "/" + entry.name : entry.name); if (paths.length > 20000) throw new Error("ACCOUNT_MEDIA_DELETE_LIMIT"); }
+      }
+      if (entries.length < 1000) break;
+      offset += entries.length;
+    }
+  };
+  await walk(prefix.replace(/\/$/, ""));
+  return paths;
+}
 async function verifyConversationMember(conversationId: string, token: string, uid: string): Promise<string[] | null> {
   if (!/^[A-Za-z0-9_-]{1,256}$/.test(conversationId)) return null;
   const url = `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents/conversations/${encodeURIComponent(conversationId)}`;
@@ -140,6 +160,20 @@ Deno.serve(async (request) => {
     return reply(400, { error: "Solicitud inválida." });
   }
 
+  if (body.action === "delete-own-account-media") {
+    // UID-scoped profile/status objects only. Shared dm/ and once/ objects are preserved.
+    const prefixes = ["avatars/" + uid + "/", "covers/" + uid + "/", "statuses/" + uid + "/", uid + "/"];
+    let removed = 0;
+    for (const prefix of prefixes) {
+      const paths = await listOwnedObjects(admin, prefix);
+      for (let index = 0; index < paths.length; index += 1000) {
+        const { error } = await admin.storage.from(BUCKET).remove(paths.slice(index, index + 1000));
+        if (error) throw error;
+        removed += Math.min(1000, paths.length - index);
+      }
+    }
+    return reply(200, { success: true, removed });
+  }
   // Authenticated, read-only readiness check for private status attachments.
   if (body.action === "status-privacy-capability") return reply(200, { restrictedStatuses: true, version: 1 });
 
