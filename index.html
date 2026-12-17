@@ -1609,6 +1609,7 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
 <button id="enter" type="submit">Iniciar sesión</button>
 </form>
 <input id="invitationCode" type="text" autocomplete="one-time-code" autocapitalize="characters" placeholder="Código de invitación para crear cuenta">
+<label style="display:flex;align-items:center;gap:8px;margin:10px 0;font-size:13px"><input id="klkAcceptInviter" type="checkbox" style="width:auto;margin:0">Acepto agregar a quien me invitó como contacto mutuo, si su código lo permite.</label>
 <label for="klkGooglePhone" style="display:block;margin-top:8px;font-size:13px">Teléfono (opcional para cuentas nuevas, sin verificar)</label><input id="klkGooglePhone" type="tel" autocomplete="tel" inputmode="tel" maxlength="25" placeholder="+18091234567">
 <button id="klkGoogleLogin" class="secondary" type="button" style="border:1px solid #ddc8ef;background:#fff;color:#65338c">Continuar con Google</button><p id="klkGoogleHint" class="hint">Sin SMS ni costo de verificación. Para una cuenta nueva necesitas invitación. Si ya tienes cuenta KLK, entra con tu contraseña y vincula Google desde Configuración.</p>
 <button id="register" class="secondary" type="button">Crear cuenta con invitación</button><button id="verifyInviteEmail" class="secondary" type="button">Ya confirmé mi correo · Activar invitación</button><button id="resendInviteEmail" class="secondary" type="button">Reenviar correo de confirmación</button>
@@ -1764,11 +1765,13 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
    <label for="inviteMaxUses">Personas que podrán registrarse</label>
    <select id="inviteMaxUses" style="width:100%;padding:12px;border-radius:12px;margin:8px 0"><option value="1">1 persona</option><option value="5">5 personas</option><option value="10">10 personas</option><option value="50">50 personas</option><option value="100">100 personas</option><option value="custom">Cantidad personalizada</option></select>
    <input id="inviteCustomUses" type="number" min="1" max="1000" step="1" placeholder="Cantidad (1–1000)" hidden>
+   <label style="display:flex;align-items:center;gap:8px;margin:10px 0"><input id="klkInviteAutoContact" type="checkbox" checked style="width:auto;margin:0">Agregar a mis contactos a quienes se registren y acepten.</label>
    <div class="klkInviteCodeRow" hidden><p id="inviteCodeDisplay"></p><button id="copyInviteCode" type="button" aria-label="Copiar código" title="Copiar código"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></svg></button></div>
    <div id="inviteQr" aria-label="Código QR de invitación" style="display:none"></div>
    <div class="klkInviteScanHint"><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="4"/></svg></span><p id="inviteQrHint" class="hint">Crea una invitación para obtener el código QR.</p></div>
    <button id="createInvite" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v8m-4-4h8"/></svg><span>Crear invitación</span></button>
    <button id="shareInvite" class="secondary" type="button" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m9 10 6-3m-6 7 6 3"/></svg><span>Compartir invitación</span></button>
+   <button id="klkToggleInviteContact" type="button" class="secondary" hidden></button>
    <button id="revokeInvite" type="button" class="secondary" hidden>Cancelar esta invitación</button>
    <p id="inviteStatus" class="hint" role="status" aria-live="polite"></p>
    <details id="myInvites"><summary>Mis invitaciones</summary><button type="button" id="refreshInvites" class="secondary">Actualizar invitaciones</button><div id="myInvitesList"></div><button type="button" id="moreInvites" class="secondary" hidden>Ver más invitaciones</button></details>
@@ -2801,6 +2804,18 @@ function klkInvitationAvailable(data){
  if(Object.prototype.hasOwnProperty.call(data,"maxUses"))return Number.isInteger(data.maxUses)&&Number.isInteger(data.uses)&&(data.maxUses===0||data.uses<data.maxUses);
  return !data.redeemedBy&&typeof data.expiresAt?.toMillis==="function"&&data.expiresAt.toMillis()>Date.now();
 }
+function klkInviteContactKey(uid,code){return "klkInviteContactConsent:"+uid+":"+code;}
+function klkAddInvitationPair(tx,data,uid,consent){
+ const other=data.createdBy;
+ if(!consent||data.autoContact!==true||!other||other===uid)return;
+ const root=db.collection("qrContacts");
+ tx.set(root.doc(uid).collection("members").doc(other),{uid:other,addedAt:firebase.firestore.FieldValue.serverTimestamp()});
+ tx.set(root.doc(other).collection("members").doc(uid),{uid,addedAt:firebase.firestore.FieldValue.serverTimestamp()});
+}
+$("klkAcceptInviter").addEventListener("change",()=>{
+ const uid=auth?.currentUser?.uid,code=(localStorage.getItem("klkPendingInvite")||"").trim().toUpperCase();
+ if(uid&&code&&code===$("invitationCode").value.trim().toUpperCase())localStorage.setItem(klkInviteContactKey(uid,code),$("klkAcceptInviter").checked?"yes":"no");
+});
 function klkConsumeInvitation(tx,ref,data,uid,name){
  if(!klkInvitationAvailable(data))throw new Error("Invitación agotada, cancelada o caducada.");
  if(Object.prototype.hasOwnProperty.call(data,"maxUses")){
@@ -2815,6 +2830,7 @@ $("register").addEventListener("click", async () => {
  registrationStep(0,"Validando invitación…");
  const email = $("email").value.trim(), password = $("password").value;
  const code = $("invitationCode").value.trim().toUpperCase();
+ const acceptInviter=$("klkAcceptInviter").checked;
  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { $("status").textContent = "Escribe un correo electrónico válido."; return; }
  if (password.length < 8 || !/[A-Z]/.test(password) || !/[a-z]/.test(password) || !/[0-9]/.test(password)) { $("status").textContent = "Para crear una cuenta, usa una contraseña de al menos 8 caracteres con mayúscula, minúscula y número. Las cuentas existentes pueden seguir iniciando sesión con su contraseña actual."; return; }
  if (!/^[A-Z0-9]{8,16}$/.test(code)) { $("status").textContent = "Escribe un código de invitación válido."; return; }
@@ -2839,6 +2855,7 @@ $("register").addEventListener("click", async () => {
   }
   const newUser = credential.user;
   if(!newUser.emailVerified){
+    localStorage.setItem(klkInviteContactKey(newUser.uid,code),acceptInviter?"yes":"no");
     registrationStep(2,"Enviando correo de confirmación…");
     sessionStorage.setItem("klkPendingInvite",code);localStorage.setItem("klkPendingInvite",code);
     await newUser.sendEmailVerification({url:window.location.origin+window.location.pathname});
@@ -2855,6 +2872,7 @@ $("register").addEventListener("click", async () => {
    if (existingProfile.exists) throw new Error("Esta cuenta ya está activada. Inicia sesión desde la pantalla principal.");
    if (!fresh.exists || !klkInvitationAvailable(fresh.data())) throw new Error("La invitación ya no está disponible.");
    klkConsumeInvitation(transaction,invitationRef,fresh.data(),newUser.uid,newUser.displayName || email.split("@")[0]);
+   klkAddInvitationPair(transaction,fresh.data(),newUser.uid,acceptInviter);
    transaction.set(profileRef,{
     uid:newUser.uid,email:newUser.email || email,displayName:newUser.displayName || email.split("@")[0],
     inviteCode:code,invitedBy:fresh.data().createdBy,directoryVisible:true,
@@ -2899,6 +2917,7 @@ $("register").addEventListener("click", async () => {
   if(klkGoogleBusy||$("register").disabled||!auth||!db)return;
   if(auth.currentUser){$("status").textContent="Ya existe una sesión. Activa tu invitación pendiente o cierra sesión antes de elegir otra cuenta.";return;}
   const code=$("invitationCode").value.trim().toUpperCase(),phone=$("klkGooglePhone").value.replace(/[\s().-]/g,"");
+  const acceptInviter=$("klkAcceptInviter").checked;
   if(phone&&!/^\+[1-9]\d{7,14}$/.test(phone)){$("status").textContent="Introduce el teléfono con prefijo internacional o déjalo vacío.";return;}
   klkGoogleBusy=true;invitationActivationInProgress=true;setBusy(true);$("klkGoogleLogin").disabled=true;
   let user=null,active=false;
@@ -2918,6 +2937,7 @@ $("register").addEventListener("click", async () => {
      if(!invitation.exists||!klkInvitationAvailable(invitation.data()))throw Error("La invitación ya no está disponible.");
      const name=String(user.displayName||user.email.split("@")[0]).trim().slice(0,100)||"Miembro";
      klkConsumeInvitation(tx,inviteRef,invitation.data(),user.uid,name);
+     klkAddInvitationPair(tx,invitation.data(),user.uid,acceptInviter);
      tx.set(profileRef,{uid:user.uid,email:user.email,displayName:name,inviteCode:code,invitedBy:invitation.data().createdBy,directoryVisible:true,updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
      if(phone)tx.set(klkPhonePrivateRef(user.uid),{number:phone,updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
      return true;
@@ -2983,7 +3003,9 @@ async function klkAutoActivateVerifiedInvite(user) {
   if (!user.emailVerified) return false;
   const profile = await db.collection("users").doc(user.uid).get({source:"server"});
   if (profile.exists) { sessionStorage.removeItem("klkPendingInvite");localStorage.removeItem("klkPendingInvite"); return false; }
-  registrationStep(3,"Correo confirmado. Activando tu perfil automáticamente…");
+  const savedConsent=localStorage.getItem(klkInviteContactKey(user.uid,code));
+   if(savedConsent!==null)$("klkAcceptInviter").checked=savedConsent==="yes";
+   registrationStep(3,"Correo confirmado. Activando tu perfil automáticamente…");
   $("verifyInviteEmail").click();
   return true;
  } catch(error) {
@@ -3003,6 +3025,8 @@ $("verifyInviteEmail").addEventListener("click",async()=>{
   if(!auth.currentUser.emailVerified){status.textContent="Todavía no se confirmó el correo. Abre el enlace que recibiste y vuelve a intentarlo.";return}
   const code=(sessionStorage.getItem("klkPendingInvite")||localStorage.getItem("klkPendingInvite")||$("invitationCode").value).trim().toUpperCase();
   if(!/^[A-Z0-9]{8,16}$/.test(code)){status.textContent="Introduce tu código de invitación para activar la cuenta.";return}
+  const storedConsent=localStorage.getItem(klkInviteContactKey(user.uid,code));
+  const acceptInviter=storedConsent===null?$("klkAcceptInviter").checked:storedConsent==="yes";
   registrationStep(3,"Activando perfil e invitación…");
   await user.getIdToken(true);
   const invitationRef=db.collection("invitations").doc(code),profileRef=db.collection("users").doc(user.uid);
@@ -3011,10 +3035,11 @@ $("verifyInviteEmail").addEventListener("click",async()=>{
    if(profile.exists)throw new Error("Tu cuenta ya está activada.");
    if(!invitation.exists||!klkInvitationAvailable(invitation.data()))throw new Error("La invitación ya caducó o fue utilizada.");
    klkConsumeInvitation(tx,invitationRef,invitation.data(),user.uid,user.displayName||user.email.split("@")[0]);
+   klkAddInvitationPair(tx,invitation.data(),user.uid,acceptInviter);
    tx.set(profileRef,{uid:user.uid,email:user.email,displayName:user.displayName||user.email.split("@")[0],inviteCode:code,invitedBy:invitation.data().createdBy,directoryVisible:true,updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
   });
   klkMarkNewAndroidRegistration(user.uid);
-  sessionStorage.removeItem("klkPendingInvite");localStorage.removeItem("klkPendingInvite");registrationStep(4,"Cuenta activada. Entrando a KLK…");window.location.reload();
+  sessionStorage.removeItem("klkPendingInvite");localStorage.removeItem(klkInviteContactKey(user.uid,code));localStorage.removeItem("klkPendingInvite");registrationStep(4,"Cuenta activada. Entrando a KLK…");window.location.reload();
  }catch(e){status.textContent=e.message||"No se pudo activar la invitación."}
  finally { klkInviteVerificationBusy = false; }
 });
@@ -8164,7 +8189,7 @@ auth?.onAuthStateChanged(()=>{
  ++klkInviteViewEpoch;latestInviteCode="";klkInviteListCursor=null;klkInviteHistoryCursor=null;
  for(const id of ["myInvitesList","inviteHistoryList","inviteQr","inviteCodeDisplay"])inviteElement(id).replaceChildren();
  inviteElement("inviteQr").style.display="none";inviteElement("inviteCodeDisplay").parentElement.hidden=true;
- for(const id of ["shareInvite","revokeInvite","inviteHistory","moreInvites","moreInviteHistory"])inviteElement(id).hidden=true;
+ for(const id of ["shareInvite","revokeInvite","klkToggleInviteContact","inviteHistory","moreInvites","moreInviteHistory"])inviteElement(id).hidden=true;
  klkInviteLimitControl();
 });
 function klkInviteDescription(data){
@@ -8180,6 +8205,7 @@ function klkShowInvite(code,data){
  if(active&&window.QRCode){const url="https://cedanoconan-coder.github.io/klk-android/?invite="+encodeURIComponent(code);new QRCode(qrBox,{text:url,width:180,height:180,colorDark:"#10201c",colorLight:"#ffffff",correctLevel:QRCode.CorrectLevel.M});}
  inviteElement("inviteQrHint").textContent=active?"Comparte el código o QR con las personas que deseas invitar.":"Esta invitación ya no admite registros.";
  inviteElement("shareInvite").hidden=!active;inviteElement("revokeInvite").hidden=!!data.revoked||!active;
+ const toggle=inviteElement("klkToggleInviteContact");toggle.hidden=!active||!Object.prototype.hasOwnProperty.call(data,"maxUses");toggle.dataset.enabled=String(data.autoContact===true);toggle.textContent=data.autoContact===true?"Desactivar contacto mutuo":"Activar contacto mutuo";
  inviteElement("inviteHistory").hidden=!Object.prototype.hasOwnProperty.call(data,"maxUses");
  inviteElement("inviteStatus").textContent=klkInviteDescription(data);
  if(inviteElement("inviteHistory").open&&!inviteElement("inviteHistory").hidden)void klkLoadInviteHistory(true);
@@ -8218,6 +8244,14 @@ inviteElement("moreInvites").addEventListener("click",()=>void klkLoadInvites(fa
 inviteElement("inviteHistory").addEventListener("toggle",()=>{if(inviteElement("inviteHistory").open)void klkLoadInviteHistory(true);});
 inviteElement("refreshInviteHistory").addEventListener("click",()=>void klkLoadInviteHistory(true));
 inviteElement("moreInviteHistory").addEventListener("click",()=>void klkLoadInviteHistory(false));
+inviteElement("klkToggleInviteContact").addEventListener("click",async()=>{
+ const code=latestInviteCode,uid=auth?.currentUser?.uid,button=inviteElement("klkToggleInviteContact");if(!code||!uid||button.disabled)return;
+ const enabled=button.dataset.enabled!=="true";
+ if(!confirm(enabled?"¿Agregar mutuamente a quienes se registren con este código y acepten?":"¿Desactivar el contacto mutuo para los próximos registros?"))return;
+ button.disabled=true;
+ try{const ref=db.collection("invitations").doc(code);await ref.update({autoContact:enabled});const snap=await ref.get({source:"server"});if(auth.currentUser?.uid===uid&&latestInviteCode===code)klkShowInvite(code,snap.data());}
+ catch(e){if(auth.currentUser?.uid===uid&&latestInviteCode===code)inviteElement("inviteStatus").textContent="No se pudo cambiar el contacto mutuo.";}finally{button.disabled=false;}
+});
 inviteElement("revokeInvite").addEventListener("click",async()=>{
  const code=latestInviteCode,uid=auth?.currentUser?.uid;if(!code||!uid||!confirm("¿Cancelar esta invitación? No admitirá más registros."))return;
  const button=inviteElement("revokeInvite");button.disabled=true;
@@ -8248,6 +8282,7 @@ window.$("createInvite").addEventListener("click",async()=>{
   const maxUses=Number(raw);
   if(!Number.isInteger(maxUses)||!((maxUses>=1&&maxUses<=1000)||(maxUses===0&&selected==="0"&&user.uid===klkInviteAdminUid)))throw Error("Selecciona una cantidad entre 1 y 1000.");
   const payload={createdBy:user.uid,createdAt:firebase.firestore.FieldValue.serverTimestamp(),maxUses,uses:0,revoked:false};
+  if(inviteElement("klkInviteAutoContact").checked)payload.autoContact=true;
   const inviteRef=db.collection("invitations").doc(newInviteCode);
   const batch=db.batch();
   batch.set(inviteRef,payload);
