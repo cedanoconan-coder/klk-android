@@ -49,9 +49,9 @@ test("chat resolves authorized profiles outside the QR list and clears denied on
  assert.ok(start>=0&&end>start);
  const entry={},cached={uid:"peer",name:"Contacto",photoUrl:null};
  const peopleCache=new Map(),conversationSubscriptions=new Map([["chat",entry]]),conversationCache=new Map([["chat",cached]]);
- let receive,deny,renders=0,finishPhoto;const grants=new Map();
+ let receive,deny,renders=0,finishPhoto,callRefreshes=0;const grants=new Map();
  const db={collection(name){assert.equal(name,"publicProfiles");return{doc(uid){assert.equal(uid,"peer");return{onSnapshot(options,success,error){assert.equal(options.includeMetadataChanges,true);receive=success;deny=error;return()=>{};}};}};}};
- const context={localStorage:{getItem:k=>grants.get(k)||null,setItem:(k,v)=>grants.set(k,v),removeItem:k=>grants.delete(k)},klkReadCachedAvatarForDisplay:async()=>"",klkForgetOfflineAvatar(){},peopleCache,conversationSubscriptions,conversationCache,db,auth:{currentUser:{uid:"owner"}},activeConversationId:null,activeConversationPeerUid:null,console,scheduleConversationRender(){renders++;},resolveContactPhoto(){return new Promise(resolve=>{finishPhoto=resolve;});}};
+ const context={window:{klkRefreshCallContacts(){callRefreshes++;}},localStorage:{getItem:k=>grants.get(k)||null,setItem:(k,v)=>grants.set(k,v),removeItem:k=>grants.delete(k)},klkReadCachedAvatarForDisplay:async()=>"",klkForgetOfflineAvatar(){},peopleCache,conversationSubscriptions,conversationCache,db,auth:{currentUser:{uid:"owner"}},activeConversationId:null,activeConversationPeerUid:null,console,scheduleConversationRender(){renders++;},resolveContactPhoto(){return new Promise(resolve=>{finishPhoto=resolve;});}};
  vm.createContext(context);vm.runInContext(html.slice(start,end),context);
  context.klkWatchChatProfile("chat","peer",entry,"owner");
  receive({metadata:{fromCache:true},exists:true,data:()=>({displayName:"Cached private"})});
@@ -59,12 +59,14 @@ test("chat resolves authorized profiles outside the QR list and clears denied on
  receive({metadata:{fromCache:false},exists:true,data:()=>({displayName:"Nombre autorizado",directoryVisible:true,photoPath:"avatars/peer/photo"})});
  assert.equal(cached.name,"Nombre autorizado");assert.equal(peopleCache.size,0);
  assert.equal(grants.size,1);
+ assert.equal(callRefreshes,1);
  entry.profile=undefined;
  receive({metadata:{fromCache:true},exists:true,data:()=>({displayName:"Nombre autorizado",directoryVisible:true,photoPath:"avatars/peer/photo"})});
  assert.equal(cached.name,"Nombre autorizado");
  peopleCache.set("peer",{displayName:"Nombre antiguo"});
  deny({code:"permission-denied"});
  assert.equal(grants.size,0);
+ assert.equal(callRefreshes,3);
  context.refreshConversationProfilesFromPeople();
  assert.equal(cached.name,"Contacto");assert.equal(cached.photoUrl,null);
  finishPhoto("blob:obsolete");await Promise.resolve();await Promise.resolve();
@@ -73,6 +75,7 @@ test("chat resolves authorized profiles outside the QR list and clears denied on
  context.auth.currentUser.uid="other";
  receive({metadata:{fromCache:false},exists:true,data:()=>({displayName:"No pertenece a otra cuenta"})});
  assert.equal(cached.name,"Contacto");
+ assert.equal(callRefreshes,3);
 });
 
 test("contact directory offers add contact independently of search, reuses QR and returns through Android back",()=>{

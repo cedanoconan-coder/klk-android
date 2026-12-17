@@ -3138,6 +3138,7 @@ async function unlockKlkBiometric(){
 $("enableBiometric").addEventListener("click",()=>{let saved=null;try{saved=JSON.parse(localStorage.getItem(KLK_BIOMETRIC_KEY)||"null");}catch(e){}if(saved){if(window.confirm("¿Quieres desactivar el bloqueo biométrico de este teléfono?")){localStorage.removeItem(KLK_BIOMETRIC_KEY);$("enableBiometric").textContent="Activar";$("biometricStatus").textContent="Bloqueo biométrico desactivado en este teléfono."}}else enableKlkBiometric();});
 $("unlockBiometric").addEventListener("click",unlockKlkBiometric);
 try{const savedBiometric=JSON.parse(localStorage.getItem(KLK_BIOMETRIC_KEY)||"null");if(savedBiometric)$("enableBiometric").textContent="Activada";}catch(e){}
+function klkProfileFieldsChanged(existing,desired){return Object.keys(desired).some(key=>existing?.[key]!==desired[key]);}
 let klkAuthViewGeneration=0;
 auth && auth.onAuthStateChanged(async user => {
  const generation=++klkAuthViewGeneration;
@@ -3211,10 +3212,22 @@ auth && auth.onAuthStateChanged(async user => {
     return;
    }
    if(auth.currentUser?.uid===user.uid){window.klkShareProfileReady=user.uid;klkScheduleDurableSends();}
-    await profileRef.set({uid:user.uid,email:user.email || "",displayName:profileSnapshot.data().displayName || user.displayName || (user.email || "Miembro").split("@")[0],updatedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true}); const privateProfile=(await profileRef.get()).data()||{};
- const publicProfile={uid:user.uid,displayName:((privateProfile.displayName||user.displayName||(user.email||"").split("@")[0]||"").trim().length>=2?(privateProfile.displayName||user.displayName||(user.email||"").split("@")[0]).trim():"Miembro"),about:privateProfile.about||"",mood:privateProfile.mood||"",directoryVisible:privateProfile.directoryVisible!==false,updatedAt:firebase.firestore.FieldValue.serverTimestamp()};
- if(privateProfile.photoPath)publicProfile.photoPath=privateProfile.photoPath;
- await db.collection("publicProfiles").doc(user.uid).set(publicProfile,{merge:true});
+    // An unchanged profile must not wake every contact's live profile listener.
+    // Re-read private and public data atomically so another device's edit cannot
+    // be overwritten by an older login snapshot. No offline writes are queued here.
+    if(!navigator.onLine)return;
+    const publicRef=db.collection("publicProfiles").doc(user.uid);
+    await db.runTransaction(async tx=>{
+     const [privateSnap,publicSnap]=await Promise.all([tx.get(profileRef),tx.get(publicRef)]);
+     if(!stillCurrent()||!privateSnap.exists)return;
+     const privateProfile=privateSnap.data()||{};
+     const privateFields={uid:user.uid,email:user.email||"",displayName:privateProfile.displayName||user.displayName||(user.email||"Miembro").split("@")[0]};
+     const name=String(privateFields.displayName||"").trim();
+     const publicFields={uid:user.uid,displayName:name.length>=2?name:"Miembro",about:privateProfile.about||"",mood:privateProfile.mood||"",directoryVisible:privateProfile.directoryVisible!==false};
+     if(privateProfile.photoPath)publicFields.photoPath=privateProfile.photoPath;
+     if(klkProfileFieldsChanged(privateProfile,privateFields))tx.set(profileRef,{...privateFields,updatedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true});
+     if(!publicSnap.exists||klkProfileFieldsChanged(publicSnap.data(),publicFields))tx.set(publicRef,{...publicFields,updatedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true});
+    });
   } catch(error) {
    if(stillCurrent())showError("chatStatus",error);
   }
@@ -4056,6 +4069,7 @@ function klkWatchChatProfile(id,uid,entry,owner){
   const oldPath=entry.profile?.photoPath;
   if(oldPath&&oldPath!==profile?.photoPath)klkForgetOfflineAvatar(owner,oldPath);
   entry.profile=profile;
+  window.klkRefreshCallContacts?.();
   const cached=conversationCache.get(id);
   if(cached){klkApplyConversationProfile(id,cached,profile);scheduleConversationRender();}
   if(activeConversationId===id&&activeConversationPeerUid===uid){
@@ -4085,6 +4099,13 @@ function klkWatchChatProfile(id,uid,entry,owner){
  });
 }
 let conversationListenersOwnerUid = null;
+// Reuse the existing per-conversation profile instead of a second directory listener.
+window.klkGetCallKnownProfile=(owner,uid)=>{
+ if(!owner||auth?.currentUser?.uid!==owner||conversationListenersOwnerUid!==owner)return undefined;
+ const entry=conversationSubscriptions.get([owner,uid].sort().join("__"));
+ if(!entry||entry.profile===undefined)return undefined;
+ return entry.profile;
+};
 let klkConversationListRetry=null,klkConversationListAttempt=0,klkConversationListEpoch=0;
 function klkChatRetryable(error){
  return ["unavailable","deadline-exceeded","aborted","internal","unknown","resource-exhausted"].includes(String(error?.code||"").split("/").pop());
@@ -8934,7 +8955,7 @@ async function klkForwardEncrypted(items,status,onSuccess,options={}){
     if(all&&item.data.uid===auth.currentUser.uid)await item.ref.delete();
     else await item.ref.update({deletedFor:firebase.firestore.FieldValue.arrayUnion(auth.currentUser.uid)});
    }
-   document.getElementById("chatStatus").textContent="Mensajes eliminados.";
+   document.getElementById("chatStatus").textContent="";
    cancel();
   }catch(error){document.getElementById("chatStatus").textContent="No se pudieron eliminar todos los mensajes: "+(error.message||"error");}
  }

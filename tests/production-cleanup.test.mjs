@@ -18,3 +18,22 @@ test("login animation is bounded and core feature entry points remain",()=>{
  assert.ok(html.includes("klkPublishDurableDraft"));
  assert.ok(html.includes("klkRunRoomTextAndMedia"));
 });
+
+test("successful message deletion is silent but failures are visible",async()=>{
+ const start=html.indexOf(" async function deleteSelected(){\n  const items=ordered();");
+ const end=html.indexOf(" async function forwardSelected(){",start);
+ assert.ok(start>=0&&end>start);
+ const source=html.slice(start,end);
+ const status={textContent:""},writes=[];
+ const owner={uid:"owner"};
+ const items=[{data:{uid:"owner"},ref:{delete:async()=>writes.push("delete")}},
+ {data:{uid:"peer"},ref:{update:async value=>writes.push(value.deletedFor)}}];
+ let cancelled=0;
+ const run=new Function("ordered","auth","klkChooseDeleteMode","firebase","document","cancel",source+";return deleteSelected;")(
+ ()=>items,{currentUser:owner},async()=>"all",{firestore:{FieldValue:{arrayUnion:uid=>uid}}},{getElementById:()=>status},()=>cancelled++);
+ await run();
+ assert.deepEqual(writes,["delete","owner"]);assert.equal(status.textContent,"");assert.equal(cancelled,1);
+ items[0].ref.delete=async()=>{throw Error("sin conexión")};
+ await run();
+ assert.match(status.textContent,/No se pudieron eliminar todos los mensajes/);assert.equal(cancelled,1);
+});

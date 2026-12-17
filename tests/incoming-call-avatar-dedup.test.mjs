@@ -45,3 +45,29 @@ test("background chat messages have a separate high priority channel and account
 test("authorized disk avatar also populates native call thumbnail",()=>{
  assert.match(html,/if\(disk\)\{void klkCacheNativeCallAvatar\(uid,path,disk.blob\)/);
 });
+
+const calls=readFileSync(new URL("../calls.js",import.meta.url),"utf8");
+test("call directory does not subscribe to all public profiles; only fetches a participant",()=>{
+ assert.doesNotMatch(calls,/collection\("publicProfiles"\)\.where\(/);
+ assert.match(calls,/collection\("publicProfiles"\)\.doc\(uid\)\.get\(\{source:"server"\}\)/);
+ assert.match(calls,/if\(prior\?\.pending\)return prior\.pending/);
+ assert.match(calls,/if\(!fresh&&prior&&prior\.until>Date\.now\(\)\)return prior\.profile/);
+ assert.match(calls,/if\(!callConversationPeople\.has\(uid\)\)\{/);
+ assert.match(calls,/await readCallProfile\(uid,\{fresh:true\}\)/);
+ assert.match(calls,/callProfileEpoch===epoch/);
+ assert.match(calls,/listenIncoming\(user\.uid\)/);
+ assert.match(html,/window\.klkGetCallKnownProfile=\(owner,uid\)=>/);
+});
+
+test("login only writes changed profile fields, not a new timestamp on every launch",()=>{
+ const source=html.match(/function klkProfileFieldsChanged\(existing,desired\)\{[^\n]+\}/)?.[0];
+ assert.ok(source);
+ const changed=new Function(source+";return klkProfileFieldsChanged;")();
+ const base={uid:"u",displayName:"Nombre",directoryVisible:true,updatedAt:100};
+ assert.equal(changed(base,{uid:"u",displayName:"Nombre",directoryVisible:true}),false);
+ assert.equal(changed(base,{directoryVisible:false}),true);
+ assert.equal(changed(base,{displayName:"Nuevo"}),true);
+ assert.equal(changed({}, {uid:"u"}),true);
+ assert.match(html,/if\(!publicSnap\.exists\|\|klkProfileFieldsChanged\(publicSnap\.data\(\),publicFields\)\)tx\.set/);
+ assert.match(html,/Promise\.all\(\[tx\.get\(profileRef\),tx\.get\(publicRef\)\]\)/);
+});
