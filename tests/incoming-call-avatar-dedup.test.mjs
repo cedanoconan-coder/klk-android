@@ -45,3 +45,16 @@ test("background chat messages have a separate high priority channel and account
 test("authorized disk avatar also populates native call thumbnail",()=>{
  assert.match(html,/if\(disk\)\{void klkCacheNativeCallAvatar\(uid,path,disk.blob\)/);
 });
+
+const calls=readFileSync(new URL("../calls.js",import.meta.url),"utf8");
+test("call directory does not subscribe to all public profiles; only fetches a participant",()=>{
+ assert.doesNotMatch(calls,/collection\("publicProfiles"\)\.where\(/);
+ assert.match(calls,/collection\("publicProfiles"\)\.doc\(uid\)\.get\(\{source:"server"\}\)/);
+ assert.match(calls,/if\(prior\?\.pending\)return prior\.pending/);
+ assert.match(calls,/if\(!fresh&&prior&&prior\.until>Date\.now\(\)\)return prior\.profile/);
+ assert.match(calls,/if\(!callConversationPeople\.has\(uid\)\)\{/);
+ assert.match(calls,/await readCallProfile\(uid,\{fresh:true\}\)/);
+ assert.match(calls,/callProfileEpoch===epoch/);
+ assert.match(calls,/listenIncoming\(user\.uid\)/);
+ assert.match(html,/window\.klkGetCallKnownProfile=\(owner,uid\)=>/);
+});
