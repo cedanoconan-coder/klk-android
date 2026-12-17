@@ -85,6 +85,11 @@
       !["usersOverlay","settingsPanel","invitePanel","explorerPanel","contactProfilePanel","assistantPanel","callOverlay","statusViewer"].some(id => visible(document.getElementById(id)));
     const style = document.createElement("style");
     style.textContent = "#chat:not(.room-open):not(.profile-open) #homeView[data-klk-fluid-home]{scroll-behavior:auto!important;-webkit-overflow-scrolling:touch;overscroll-behavior-y:contain}#chat:not(.room-open):not(.profile-open) #homeView[data-klk-fluid-home] :is(#chatsPanel,#callsPanel,#updatesPanel,#toolsPanel){scroll-behavior:auto!important}";
+    style.textContent += `
+      #homeView [data-klk-swipe-active]{transform:translate3d(var(--klk-swipe-x,0px),0,0)!important;will-change:transform}
+      #homeView [data-klk-swipe-preview]{position:fixed!important;inset:auto!important;left:var(--klk-preview-left)!important;top:var(--klk-preview-top)!important;width:var(--klk-preview-width)!important;height:var(--klk-preview-height)!important;min-height:0!important;max-height:none!important;max-width:none!important;box-sizing:border-box!important;overflow:hidden!important;z-index:40!important;margin:0!important;background:var(--klk-surface,#fff)!important;pointer-events:none!important;transform:translate3d(var(--klk-preview-x,0px),0,0)!important;will-change:transform;contain:paint}
+      #homeView[data-klk-swipe-settle] :is([data-klk-swipe-active],[data-klk-swipe-preview]){transition:transform 160ms cubic-bezier(.2,.75,.25,1)!important}
+    `;
     document.head.append(style);
     const positions = new Map();
     const surface = tab => {
@@ -93,11 +98,93 @@
     };
     let generation = 0, swipe = null, gestureNavigation = 0, suppressClickUntil = 0;
     let pendingTab = null, tabAnimation = null;
+    let visual = null, paintFrame = 0, settleTimer = 0, pendingX = 0;
+    const reduced = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    function clearVisual() {
+      if (paintFrame) cancelAnimationFrame(paintFrame);
+      if (settleTimer) clearTimeout(settleTimer);
+      paintFrame=settleTimer=0;
+      const v=visual;visual=null;
+      if(v){
+        v.active.removeAttribute("data-klk-swipe-active");
+        if(v.preview){
+          const p=v.preview;
+          if(v.display) p.style.setProperty("display",v.display,v.priority);
+          else p.style.removeProperty("display");
+          p.scrollTop=v.oldScroll;
+          p.inert=v.inert;
+          p.removeAttribute("data-klk-swipe-preview");
+        }
+      }
+      home.removeAttribute("data-klk-swipe-settle");
+      for(const key of ["swipe-x","preview-x","preview-left","preview-top","preview-width","preview-height"]) home.style.removeProperty("--klk-"+key);
+    }
+    function prepareVisual(start, direction) {
+      const active=panel(start.tab), list=buttons(), index=list.findIndex(b=>b.dataset.tab===start.tab);
+      const next=index<0?null:list[index+direction];
+      if(visual?.direction===direction)return;
+      clearVisual();
+      if(!active)return;
+      const rect=active.getBoundingClientRect(), homeRect=home.getBoundingClientRect(), navRect=nav.getBoundingClientRect();
+      const top=Math.max(rect.top,homeRect.top,0), bottom=Math.min(navRect.top,homeRect.bottom,window.innerHeight);
+      if(rect.width<1||bottom-top<1)return;
+      const preview=next?panel(next.dataset.tab):null;
+      visual={active,preview,direction,width:rect.width,next};
+      active.setAttribute("data-klk-swipe-active","");
+      if(preview){
+        Object.assign(visual,{display:preview.style.getPropertyValue("display"),priority:preview.style.getPropertyPriority("display"),oldScroll:preview.scrollTop,inert:preview.inert});
+        home.style.setProperty("--klk-preview-left",rect.left+"px");
+        home.style.setProperty("--klk-preview-top",top+"px");
+        home.style.setProperty("--klk-preview-width",rect.width+"px");
+        home.style.setProperty("--klk-preview-height",(bottom-top)+"px");
+        home.style.setProperty("--klk-preview-x",(direction*rect.width)+"px");
+        // Keep the preview hidden semantically. Do not change the selected tab
+        // or dispatch a click until the user commits the gesture.
+        preview.setAttribute("data-klk-swipe-preview","");
+        preview.inert=true;
+        preview.style.setProperty("display","block","important");
+        preview.scrollTop=positions.get(next.dataset.tab)??0;
+      }
+    }
+    function drawVisual(dx) {
+      if(!visual)return;
+      const v=visual;
+      const x=v.preview?Math.max(-v.width,Math.min(v.width,dx)):Math.max(-36,Math.min(36,dx*.18));
+      home.style.setProperty("--klk-swipe-x",x+"px");
+      home.style.setProperty("--klk-preview-x",(x+v.direction*v.width)+"px");
+    }
+    function trackVisual(start, dx) {
+      const direction=dx<0?1:-1;
+      prepareVisual(start,direction);
+      pendingX=dx;
+      if(!paintFrame)paintFrame=requestAnimationFrame(()=>{paintFrame=0;drawVisual(pendingX);});
+    }
+    function finishVisual(commit, next) {
+      if(paintFrame){cancelAnimationFrame(paintFrame);paintFrame=0;drawVisual(pendingX);}
+      const v=visual;
+      const finish=()=>{
+        clearVisual();
+        if(commit&&next&&mainOpen()){
+          suppressClickUntil=Date.now()+350;
+          next.click();
+        }
+      };
+      if(!v||reduced()){finish();return;}
+      home.setAttribute("data-klk-swipe-settle","");
+      // Establish the current transform before transitioning to the endpoint.
+      void v.active.offsetWidth;
+      drawVisual(commit&&v.preview?-v.direction*v.width:0);
+      settleTimer=setTimeout(finish,175);
+    }
+    window.addEventListener("resize",()=>{swipe=null;clearVisual();},{passive:true});
+    document.addEventListener("visibilitychange",()=>{if(document.hidden){swipe=null;clearVisual();}});
+    new MutationObserver(()=>{if((swipe||visual)&&!mainOpen()){swipe=null;clearVisual();}}).observe(chat,{attributes:true,attributeFilter:["class"]});
     const animationTargets = {chats:"chatsList",calls:"callContacts",updates:"statusesFeed",tools:"toolsPanel"};
     home.addEventListener("click", event => {
       if (event.isTrusted && event.detail > 0 && Date.now() < suppressClickUntil) { event.preventDefault(); event.stopImmediatePropagation(); return; }
       const button = event.target.closest(".homeBottom button[data-tab]");
       if (!button || !nav.contains(button)) return;
+      if(visual){swipe=null;clearVisual();}
       const from = current(), to = button.dataset.tab;
       if (!ids[from] || !ids[to] || from === to) return;
       // A tab that has not restored yet still shows the previous tab's offset.
@@ -131,6 +218,7 @@
     }
     home.addEventListener("touchstart", event => {
       swipe=null;
+      clearVisual();
       suppressClickUntil=0;
       const tab=current(), activePanel=panel(tab);
       if (event.touches.length!==1 || !ids[tab] || !mainOpen() || blocked(event.target,activePanel)) return;
@@ -141,9 +229,9 @@
     },{passive:true});
     home.addEventListener("touchmove", event => {
       if (!swipe) return;
-      if (event.touches.length!==1 || current()!==swipe.tab || !mainOpen()) {swipe=null;return;}
+      if (event.touches.length!==1 || current()!==swipe.tab || !mainOpen()) {swipe=null;clearVisual();return;}
       const t=event.touches[0];
-      if (t.identifier!==swipe.id) {swipe=null;return;}
+      if (t.identifier!==swipe.id) {swipe=null;clearVisual();return;}
       const dx=t.clientX-swipe.x,dy=t.clientY-swipe.y;
       if (!swipe.axis && Math.max(Math.abs(dx),Math.abs(dy))>=12) {
         if (Math.abs(dx)>Math.abs(dy)*1.5) swipe.axis="x";
@@ -153,24 +241,23 @@
         // Android WebView may deliver non-cancelable moves even with pan-y.
         // Keep tracking horizontal movement; never cancel a vertical scroll.
         if (event.cancelable) event.preventDefault();
+        trackVisual(swipe,dx);
       }
     },{passive:false});
     home.addEventListener("touchend", event => {
       const start=swipe;swipe=null;
-      if (!start || event.touches.length || current()!==start.tab || !mainOpen()) return;
+      if (!start || event.touches.length || current()!==start.tab || !mainOpen()) {clearVisual();return;}
       const t=Array.from(event.changedTouches).find(t=>t.identifier===start.id);
-      if (!t) return;
+      if (!t || start.axis!=="x") {clearVisual();return;}
       const dx=t.clientX-start.x,dy=t.clientY-start.y;
-      if (Math.abs(dx)<Math.max(52,Math.min(100,start.width*.16)) || Math.abs(dx)<Math.abs(dy)*1.5) return;
       const list=buttons(), index=list.findIndex(b=>b.dataset.tab===start.tab);
       const direction=dx<0?1:-1, next=list[index+direction];
-      if (index<0 || !next) return;
+      const commit=index>=0&&!!next&&Math.abs(dx)>=Math.max(52,Math.min(100,start.width*.16))&&Math.abs(dx)>=Math.abs(dy)*1.5;
       if (event.cancelable) event.preventDefault();
       suppressClickUntil=Date.now()+350;
-      gestureNavigation=direction;
-      try {next.click();} finally {gestureNavigation=0;}
+      finishVisual(commit,next);
     },{passive:false});
-    home.addEventListener("touchcancel",()=>{swipe=null;},{passive:true});
+    home.addEventListener("touchcancel",()=>{swipe=null;clearVisual();},{passive:true});
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded",installFluidHome,{once:true});
   else installFluidHome();
