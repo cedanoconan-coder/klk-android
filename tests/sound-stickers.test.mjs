@@ -63,10 +63,40 @@ test("sticker studio initializes and opens an existing GIF in real Chromium",asy
  try{
   const file=join(dir,"test.html");
   const sources=["klk-sound-stickers.js","sticker-studio.js"].map(name=>readFileSync(new URL("../"+name,import.meta.url),"utf8"));
-  const fixture='<!doctype html><meta charset="utf-8"><div id="stickersPanel"><div class="stickerContentArea"></div></div><output id="result">PENDING</output><script>window.klkStickerScope=()=>({uid:"owner",chat:"chat"});window.addEventListener("error",e=>document.getElementById("result").textContent="ERROR "+e.message);</script>'+sources.map(s=>"<script>"+s+"</"+"script>").join("")+'<script>(async()=>{try{const check=(ok,message)=>{if(!ok)throw Error(message)};check(typeof window.klkOpenStickerEditor==="function","editor entry point missing");check(document.querySelector("#klkStudio .klkSoundEditor [data-record]"),"audio controls missing");document.querySelector(".stickerContentArea button").click();check(document.querySelector("#klkStudio").classList.contains("open"),"create failed");document.getElementById("klkClose").click();const gif=new Blob([Uint8Array.from(atob("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"),c=>c.charCodeAt(0))],{type:"image/gif"});await window.klkOpenStickerEditor(gif,window.klkStickerScope());check(document.querySelector("#klkStudio").classList.contains("open"),"edit failed");check(document.getElementById("klkStickerNotice").textContent.includes("listo"),"GIF not ready");document.getElementById("result").textContent="KLK_STUDIO_PASS";}catch(e){document.getElementById("result").textContent="FAIL "+e.message}})();</script>';
+  const fixture='<!doctype html><meta charset="utf-8"><div id="stickersPanel"><div class="stickerContentArea"></div></div><output id="result">PENDING</output><script>window.klkStickerScope=()=>({uid:"owner",chat:"chat"});window.addEventListener("error",e=>document.getElementById("result").textContent="ERROR "+e.message);</script>'+sources.map(s=>"<script>"+s+"</"+"script>").join("")+'<script>(async()=>{try{const check=(ok,message)=>{if(!ok)throw Error(message)};check(typeof window.klkOpenStickerEditor==="function","editor entry point missing");check(document.querySelector("#klkStudio .klkSoundEditor [data-record]"),"audio controls missing");document.querySelector(".stickerContentArea button").click();check(document.querySelector("#klkStudio").classList.contains("open"),"create failed");document.getElementById("klkClose").click();const gif=new Blob([Uint8Array.from(atob("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"),c=>c.charCodeAt(0))],{type:"image/gif"});await window.klkOpenStickerEditor(gif,window.klkStickerScope());check(document.querySelector("#klkStudio").classList.contains("open"),"edit failed");check(document.getElementById("klkStickerNotice").textContent.includes("listo"),"GIF not ready");await document.getElementById("klkSave").onclick();const packs=JSON.parse(localStorage.getItem("klk-sticker-packs-v1"));check(packs["Mis stickers"].length===1,"save button failed");await document.getElementById("klkSave").onclick();check(JSON.parse(localStorage.getItem("klk-sticker-packs-v1"))["Mis stickers"].length===1,"duplicate save");let sent=0;window.klkSendCustomSticker=async(file,type)=>{check(file.size>0&&type==="image","wrong sticker payload");sent++;};await document.getElementById("klkSend").onclick();check(sent===1&&!document.querySelector("#klkStudio").classList.contains("open"),"send failed");document.getElementById("result").textContent="KLK_STUDIO_PASS";}catch(e){document.getElementById("result").textContent="FAIL "+e.message}})();</script>';
   await writeFile(file,fixture);
   const result=spawnSync(chrome,["--headless","--no-sandbox","--disable-dev-shm-usage","--no-first-run","--user-data-dir="+join(dir,"profile"),"--virtual-time-budget=10000","--dump-dom",pathToFileURL(file).href],{encoding:"utf8",timeout:45000,maxBuffer:4*1024*1024});
   assert.equal(result.status,0,result.error?.message||result.stderr);
   assert.match(result.stdout,/<output id="result">KLK_STUDIO_PASS<\/output>/,result.stdout.match(/<output id="result">[^<]*/)?.[0]||"No browser result");
  }finally{await rm(dir,{recursive:true,force:true,maxRetries:3,retryDelay:200});}
+});
+
+test("sticker buttons serialize actions, roll back storage failures and keep sound payloads",async()=>{
+ const studio=readFileSync(new URL("../sticker-studio.js",import.meta.url),"utf8");
+ const a=studio.slice(studio.indexOf("function resetStickerAction(){"),studio.indexOf("const scoped=()=>"));
+ const b=studio.slice(studio.indexOf('$("klkSave").onclick=()=>runStickerAction'),studio.lastIndexOf("\n})();"));
+ assert.ok(a.includes("runStickerAction")&&b.includes("klkSendCustomSticker"));
+ const state=new Function("Blob",`
+ let stickerAction=null,imageLoading=false,studioEpoch=1,studioScope={uid:"owner",chat:"chat"},source={},chosen=null,sourceFile={type:"image/gif"},erase=false,packs={Pack:[]};
+ let valid=true,persistOK=true,closed=0,sent=[],saved=[],notices=[],soundEditor={audio:null,busy:false},pendingResolve;
+ const els={klkSave:{},klkSend:{},klkPack:{value:"Pack"},klkStickerText:{value:""}};
+ const $=id=>els[id],scoped=()=>valid,sections={create:{scrollTop:1}},switchStudioTab=()=>{},notice=s=>notices.push(s);
+ const canvas={toDataURL:()=>"data:image/png;base64,abc"},refresh=()=>{},refreshSounds=()=>{},persist=()=>persistOK;
+ const close=()=>{closed++;valid=false;studioEpoch++;resetStickerAction()};
+ const soundFile=async()=>({type:"application/vnd.klk.sound-sticker"});
+ const window={klkSoundPackSave:async(...args)=>saved.push(args),klkSendCustomSticker:async(...args)=>{sent.push(args);await new Promise(resolve=>pendingResolve=resolve)}};
+ ${a}
+ ${b}
+ return {els,packs,sent,saved,notices,get closed(){return closed},get chosen(){return chosen},set chosen(v){chosen=v},set persistOK(v){persistOK=v},set source(v){source=v},set sound(v){soundEditor.audio=v},finish(){pendingResolve?.()}};
+ `)(Blob);
+ await state.els.klkSave.onclick();assert.equal(state.packs.Pack.length,1);
+ await state.els.klkSave.onclick();assert.equal(state.packs.Pack.length,1);
+ state.chosen=null;state.packs.Pack=[];state.persistOK=false;
+ await state.els.klkSave.onclick();assert.equal(state.packs.Pack.length,0);
+ state.sound={};state.source=null;await state.els.klkSave.onclick();
+ assert.equal(state.saved.length,0);assert.match(state.notices.at(-1),/Selecciona una imagen/);
+ state.source={};await state.els.klkSave.onclick();assert.equal(state.saved.length,1);
+ const first=state.els.klkSend.onclick();await Promise.resolve();await Promise.resolve();
+ await state.els.klkSend.onclick();assert.equal(state.sent.length,1);assert.equal(state.els.klkSend.disabled,true);
+ state.finish();await first;assert.equal(state.closed,1);assert.equal(state.sent[0][1],"file");
 });
