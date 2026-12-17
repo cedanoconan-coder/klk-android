@@ -9,7 +9,9 @@ function fixture(size=1){
 }
 test("exact UID filters, metadata only, no mutation and no completeness claim",async()=>{
  const f=fixture();const result=await inventoryKnownReferences({uid,db:f.db});
- assert.deepEqual(f.calls,REFERENCE_QUERIES);assert.equal(result.results.length,12);assert.equal(result.complete,false);assert.equal(result.identityDeleted,false);assert.ok(result.results.every(x=>x.count===1&&!x.truncated));
+ assert.deepEqual(f.calls,REFERENCE_QUERIES);assert.equal(result.results.length,15);
+ assert.ok(f.calls.some(x=>x.join("|")==="conversations|members|array-contains"));
+ assert.ok(f.calls.some(x=>x.join("|")==="klkGroups|admin|=="));assert.equal(result.complete,false);assert.equal(result.identityDeleted,false);assert.ok(result.results.every(x=>x.count===1&&!x.truncated));
 });
 test("caps oversized results and refuses invalid identity or response",async()=>{
  const f=fixture(501);const result=await inventoryKnownReferences({uid,db:f.db});
