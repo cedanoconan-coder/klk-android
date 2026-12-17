@@ -30,6 +30,10 @@ test("estado legal cerrado por defecto; no fingir aprobación",()=>{
  assert.equal(approval.legalReviewApproved,false);
  assert.equal(approval.accountDeletionVerified,false);
  assert.equal(approval.controller.emailVerified,false);
- assert.equal(approval.controller.legalName,null);
+ assert.equal(typeof approval.controller.legalName,"string");
+ assert.ok(approval.controller.legalName.trim().length>0);
+ assert.equal(approval.controller.legalType,"natural_person");
+ assert.equal(approval.controller.identityConfirmedByOwner,true);
+ assert.equal(approval.controller.identityDocumentVerified,false);
  assert.equal(approval.audience.minimumAge,null);
 });
