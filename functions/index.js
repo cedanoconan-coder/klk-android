@@ -54,6 +54,12 @@ function requireRecentIdentity(request) {
 }
 
 async function removeOwnedAccountData(db, uid) {
+  // Remove only the Firebase Storage profile prefix explicitly defined by
+  // storage.rules. Shared chat attachments are deliberately not touched.
+  const bucket = getStorage().bucket();
+  const [profileFiles] = await bucket.getFiles({prefix: `users/${uid}/profile/`});
+  for (const file of profileFiles) await file.delete({ignoreNotFound: true});
+
   // Only UID-owned profile roots and author-owned story roots are removed.
   // Shared conversations, messages, groups, invitations and reports stay intact.
   for (const collection of ACCOUNT_ROOTS) {
