@@ -19,6 +19,9 @@ test("borradores legales aislados: navegación válida y sin acciones de usuario
  assert.doesNotMatch(app,/href=["'][^"']*legal-preview\//);
  const preview=app.match(/<input id="klkLegalPreviewCheckbox"[^>]*>/)?.[0];
  assert.ok(preview);
+ const age=app.match(/<input id="klkAgePreviewCheckbox"[^>]*>/)?.[0];
+ assert.ok(age);
+ assert.doesNotMatch(age,/\b(?:required|checked|name|onchange)\b/i);
  assert.doesNotMatch(preview,/\b(?:required|checked|name|onchange)\b/i);
 });
 test("estado legal cerrado por defecto; no fingir aprobación",()=>{
@@ -35,5 +38,8 @@ test("estado legal cerrado por defecto; no fingir aprobación",()=>{
  assert.equal(approval.controller.legalType,"natural_person");
  assert.equal(approval.controller.identityConfirmedByOwner,true);
  assert.equal(approval.controller.identityDocumentVerified,false);
- assert.equal(approval.audience.minimumAge,null);
+ assert.equal(approval.audience.minimumAge,18);
+ assert.equal(approval.audience.minimumAgeApprovedByOwner,true);
+ assert.equal(approval.audience.ageGateVerified,false);
+ assert.equal(approval.audience.ageGateActive,false);
 });
