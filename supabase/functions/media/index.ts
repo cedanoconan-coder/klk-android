@@ -160,9 +160,12 @@ Deno.serve(async (request) => {
     return reply(400, { error: "Solicitud inválida." });
   }
 
-  if (body.action === "delete-own-account-media") {
-    // UID-scoped profile/status objects only. Shared dm/ and once/ objects are preserved.
-    const prefixes = ["avatars/" + uid + "/", "covers/" + uid + "/", "statuses/" + uid + "/", uid + "/"];
+  if (body.action === "delete-own-account-media" || body.action === "delete-account-media-admin") {
+    // Admin deletion is limited to the fixed primary admin identity. Never touch shared dm/ or once/ objects.
+    const targetUid = body.action === "delete-own-account-media" ? uid : (typeof body.targetUid === "string" ? body.targetUid : "");
+    const primaryAdminUid = "BMJ63X7P9oSvv9NuxtNogZ20FIH2";
+    if (body.action === "delete-account-media-admin" && (uid !== primaryAdminUid || !/^[A-Za-z0-9_-]{1,128}$/.test(targetUid) || targetUid === primaryAdminUid)) return reply(403, { error: "Operación administrativa no autorizada." });
+    const prefixes = ["avatars/" + targetUid + "/", "covers/" + targetUid + "/", "statuses/" + targetUid + "/", targetUid + "/"];
     let removed = 0;
     for (const prefix of prefixes) {
       const paths = await listOwnedObjects(admin, prefix);
