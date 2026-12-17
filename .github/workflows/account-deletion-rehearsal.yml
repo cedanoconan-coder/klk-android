@@ -19,6 +19,8 @@ on:
       - 'supabase/functions/e2ee-key-transport/index.ts'
       - 'tests/account-deletion-member-access.test.mjs'
       - 'firebase.deletion-emulator.json'
+      - 'tests/fixtures/storage-deletion-candidate.rules'
+      - 'tests/account-deletion-storage-fence.test.mjs'
       - 'firestore.rules'
       - '.github/workflows/account-deletion-rehearsal.yml'
   workflow_dispatch:
@@ -42,4 +44,4 @@ jobs:
       - name: Validate media ownership inventory (no storage mutations)
         run: node --test tests/account-deletion-media-plan.test.mjs tests/account-deletion-member-access.test.mjs tests/account-deletion-reviewed-media.test.mjs tests/account-deletion-relay.test.mjs tests/account-deletion-closure-gate.test.mjs tests/account-deletion-firebase-profile.test.mjs
       - name: Rehearse deletion of synthetic account only
-        run: npx firebase emulators:exec --config firebase.deletion-emulator.json --only auth,firestore --project demo-klk "node --test tests/market-account-deletion-rehearsal.test.mjs"
+        run: npx firebase emulators:exec --config firebase.deletion-emulator.json --only auth,firestore,storage --project demo-klk "node --test --test-concurrency=1 tests/market-account-deletion-rehearsal.test.mjs tests/account-deletion-storage-fence.test.mjs"
