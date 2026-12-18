@@ -155,3 +155,92 @@ export const FULL_BACKUP_CHAT_ITEM_LIMITS = Object.freeze({
   maxMessages: MAX_MESSAGES,
   maxAttachmentChunkChars: MAX_ATTACHMENT_CHARS
 });
+
+
+const MAX_DIRECT_CHATS = 250;
+
+/**
+ * Packages multiple independently decrypted direct-chat archives into one
+ * envelope item list. Each chat keeps its own bounded report and source IDs.
+ */
+export function chatsToFullBackupItems({ chats }) {
+  if (!Array.isArray(chats) || chats.length < 1 || chats.length > MAX_DIRECT_CHATS) {
+    throw new Error("El respaldo debe contener entre 1 y 250 chats directos.");
+  }
+  const seen = new Set();
+  const items = [];
+  const index = [];
+  for (const entry of chats) {
+    const conversationId = validId(entry?.conversationId, "Conversación");
+    if (seen.has(conversationId)) throw new Error("Conversación duplicada en el respaldo.");
+    seen.add(conversationId);
+    const chatItems = chatArchiveToFullBackupItems({
+      conversationId,
+      chat: entry.chat,
+      omitted: entry.omitted ?? 0,
+      failed: entry.failed ?? 0
+    });
+    const conversation = chatItems.find(item => item.kind === "conversation");
+    const report = chatItems.find(item => item.kind === "backup-report");
+    index.push({
+      conversationId,
+      chatName: conversation.data.chatName,
+      messageCount: report.data.messageCount,
+      attachmentCount: report.data.attachmentCount,
+      omittedCount: report.data.omittedCount,
+      failedCount: report.data.failedCount
+    });
+    items.push(...chatItems);
+  }
+  return [{
+    id: "backup-index:direct-chats",
+    kind: "backup-index",
+    data: { scope: "multiple-direct-chats", conversationCount: index.length, conversations: index }
+  }, ...items];
+}
+
+/** Reconstructs every indexed direct chat independently for the read-only viewer. */
+export function fullBackupItemsToChatArchives(items, uid) {
+  if (!Array.isArray(items) || typeof uid !== "string" || !uid) {
+    throw new Error("Contenido de respaldo inválido.");
+  }
+  const indexes = items.filter(item => item?.kind === "backup-index");
+  if (indexes.length !== 1) throw new Error("Índice de conversaciones ausente o duplicado.");
+  const index = indexes[0].data;
+  if (!index || index.scope !== "multiple-direct-chats" ||
+      !Number.isInteger(index.conversationCount) || index.conversationCount < 1 ||
+      index.conversationCount > MAX_DIRECT_CHATS || !Array.isArray(index.conversations) ||
+      index.conversations.length !== index.conversationCount) {
+    throw new Error("Índice de conversaciones inválido.");
+  }
+  const seen = new Set();
+  const archives = [];
+  for (const entry of index.conversations) {
+    const cid = validId(entry?.conversationId, "Conversación del índice");
+    if (seen.has(cid)) throw new Error("El índice contiene conversaciones duplicadas.");
+    seen.add(cid);
+    const prefix = "message:" + cid + ":";
+    const chunkPrefix = "attachment:" + cid + ":";
+    const scoped = items.filter(item =>
+      item?.kind === "conversation" && item.data?.conversationId === cid ||
+      item?.kind === "direct-message" && typeof item.id === "string" && item.id.startsWith(prefix) ||
+      item?.kind === "attachment-chunk" && typeof item.id === "string" && item.id.startsWith(chunkPrefix) ||
+      item?.kind === "backup-report" && item.data?.scope === "single-direct-chat" && item.id === "backup-report:" + cid
+    );
+    const archive = fullBackupItemsToChatArchive(scoped, uid);
+    if (archive.chatName !== entry.chatName ||
+        archive.messages.length !== entry.messageCount) {
+      throw new Error("El índice no coincide con el contenido de una conversación.");
+    }
+    archives.push({ conversationId: cid, ...archive });
+  }
+  const expectedKinds = new Set(["backup-index", "conversation", "direct-message", "attachment-chunk", "backup-report"]);
+  if (items.some(item => !expectedKinds.has(item?.kind))) {
+    throw new Error("El respaldo contiene elementos no compatibles.");
+  }
+  return archives;
+}
+
+export const FULL_BACKUP_MULTI_CHAT_LIMITS = Object.freeze({
+  maxDirectChats: MAX_DIRECT_CHATS
+});
