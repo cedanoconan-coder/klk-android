@@ -91,95 +91,6 @@ async function writeAccountAudit(db, actorUid, targetUid, action, outcome) {
 }
 
 
-// Account deletion email OTP. Configure KLK_RESEND_API_KEY as a Firebase secret
-// and KLK_MAIL_FROM as a verified sender address before deploying.
-const {defineSecret, defineString} = require("firebase-functions/params");
-const KLK_RESEND_API_KEY = defineSecret("KLK_RESEND_API_KEY");
-const KLK_MAIL_FROM = defineSecret("KLK_MAIL_FROM");
-const KLK_OTP_HMAC_SECRET = defineSecret("KLK_OTP_HMAC_SECRET");
-const {randomInt, createHmac} = require("node:crypto");
-
-function hashDeletionCode(uid, code) {
-  return createHmac("sha256", KLK_OTP_HMAC_SECRET.value()).update(uid + ":" + code).digest("hex");
-}
-
-exports.requestAccountDeletionCode = onCall({
-  region: "us-central1",
-  secrets: [KLK_RESEND_API_KEY, KLK_MAIL_FROM, KLK_OTP_HMAC_SECRET],
-  maxInstances: 5
-}, async request => {
-  const uid = requireRecentIdentity(request);
-  if (uid === ADMIN_UID) throw new HttpsError("failed-precondition", "La cuenta administradora principal está protegida.");
-  const user = await getAuth().getUser(uid);
-  if (!user.email) throw new HttpsError("failed-precondition", "La cuenta no tiene un correo registrado.");
-  const db = getFirestore();
-  const ref = db.collection("accountDeletionChallenges").doc(uid);
-  const now = Date.now();
-  const existing = await ref.get();
-  const previous = existing.exists ? existing.data() : {};
-  const lastSent = Number(previous.lastSentAtMs || 0);
-  const windowStart = Number(previous.windowStartMs || 0);
-  const sendsInWindow = windowStart && now - windowStart < 60 * 60 * 1000 ? Number(previous.sendsInWindow || 0) : 0;
-  if (lastSent && now - lastSent < 60 * 1000) throw new HttpsError("resource-exhausted", "Espera un minuto antes de solicitar otro código.");
-  if (sendsInWindow >= 3) throw new HttpsError("resource-exhausted", "Has alcanzado el límite de códigos. Inténtalo dentro de una hora.");
-  const code = String(randomInt(0, 1000000)).padStart(6, "0");
-  const response = await fetch("https://api.resend.com/emails", {
-    method: "POST",
-    headers: {Authorization: "Bearer " + KLK_RESEND_API_KEY.value(), "Content-Type": "application/json"},
-    body: JSON.stringify({
-      from: KLK_MAIL_FROM.value(),
-      to: [user.email],
-      subject: "Código de seguridad para eliminar tu cuenta de KLK Familia",
-      text: "Tu código de verificación es " + code + ". Caduca en 10 minutos. Si no solicitaste esta acción, ignora este correo. No compartas este código.",
-      html: "<p>Tu código de verificación para eliminar tu cuenta de KLK Familia es:</p><p style='font-size:28px;font-weight:bold;letter-spacing:6px'>" + code + "</p><p>Caduca en 10 minutos. Si no solicitaste esta acción, ignora este correo. No compartas este código.</p>"
-    })
-  });
-  if (!response.ok) {
-    const detail = await response.text().catch(() => "");
-    console.error("Account deletion email delivery failed", {uid, status: response.status, detail: detail.slice(0, 300)});
-    throw new HttpsError("unavailable", "No se pudo enviar el código. Inténtalo más tarde.");
-  }
-  const newWindowStart = sendsInWindow ? windowStart : now;
-  await ref.set({
-    codeHash: hashDeletionCode(uid, code),
-    expiresAtMs: now + 10 * 60 * 1000,
-    attempts: 0,
-    lastSentAtMs: now,
-    windowStartMs: newWindowStart,
-    sendsInWindow: sendsInWindow + 1
-  });
-  return {success: true, emailHint: user.email.replace(/^(.).+(@.+)$/, "$1***$2"), expiresInSeconds: 600};
-});
-
-async function consumeAccountDeletionCode(db, uid, code) {
-  const ref = db.collection("accountDeletionChallenges").doc(uid);
-  const outcome = await db.runTransaction(async tx => {
-    const snap = await tx.get(ref);
-    if (!snap.exists) return "missing";
-    const data = snap.data();
-    if (Date.now() > Number(data.expiresAtMs || 0)) {
-      tx.delete(ref);
-      return "expired";
-    }
-    if (Number(data.attempts || 0) >= 5) {
-      tx.delete(ref);
-      return "locked";
-    }
-    if (data.codeHash !== hashDeletionCode(uid, code)) {
-      const attempts = Number(data.attempts || 0) + 1;
-      if (attempts >= 5) tx.delete(ref);
-      else tx.update(ref, {attempts});
-      return "invalid";
-    }
-    tx.delete(ref);
-    return "ok";
-  });
-  if (outcome === "missing") throw new HttpsError("failed-precondition", "Solicita primero un código de seguridad.");
-  if (outcome === "expired") throw new HttpsError("deadline-exceeded", "El código ha caducado. Solicita uno nuevo.");
-  if (outcome === "locked") throw new HttpsError("resource-exhausted", "Se agotaron los intentos. Solicita un código nuevo.");
-  if (outcome === "invalid") throw new HttpsError("permission-denied", "El código no es correcto.");
-}
-
 exports.deleteOwnKlkAccount = onCall({region: "us-central1", timeoutSeconds: 120}, async request => {
   const uid = requireRecentIdentity(request);
   if (request.data?.confirmation !== "ELIMINAR") {
@@ -188,10 +99,7 @@ exports.deleteOwnKlkAccount = onCall({region: "us-central1", timeoutSeconds: 120
   if (uid === ADMIN_UID) {
     throw new HttpsError("failed-precondition", "La cuenta administradora principal no puede eliminarse desde esta opción.");
   }
-  const emailCode = String(request.data?.emailCode || "").trim();
-  if (!/^\d{6}$/.test(emailCode)) throw new HttpsError("invalid-argument", "Introduce el código de seis dígitos enviado a tu correo.");
   const db = getFirestore();
-  await consumeAccountDeletionCode(db, uid, emailCode);
   await writeAccountAudit(db, uid, uid, "self_delete_started", "started");
   try {
     const supabaseMediaRemoved = await removeSupabaseOwnedMedia(request, uid);
