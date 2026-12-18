@@ -116,13 +116,14 @@ export function fullBackupItemsToChatArchive(items, uid) {
         !Number.isInteger(d.partIndex) || !Number.isInteger(d.partCount) ||
         d.partCount < 1 || d.partCount > 100 ||
         d.partIndex < 0 || d.partIndex >= d.partCount ||
-        typeof d.base64 !== "string" || d.base64.length > MAX_ATTACHMENT_CHARS) {
+        typeof d.base64 !== "string" || !d.base64 || d.base64.length > MAX_ATTACHMENT_CHARS) {
       throw new Error("Fragmento de adjunto inválido.");
     }
-    const list = chunks.get(d.sourceMessageId) || [];
-    if (list[d.partIndex] !== undefined) throw new Error("Fragmento de adjunto duplicado.");
-    list[d.partIndex] = d.base64;
-    chunks.set(d.sourceMessageId, list);
+    const entry = chunks.get(d.sourceMessageId) || { parts: [], partCount: d.partCount };
+    if (entry.partCount !== d.partCount) throw new Error("Conteo de fragmentos inconsistente.");
+    if (entry.parts[d.partIndex] !== undefined) throw new Error("Fragmento de adjunto duplicado.");
+    entry.parts[d.partIndex] = d.base64;
+    chunks.set(d.sourceMessageId, entry);
   }
 
   const messages = messageItems.map(item => {
@@ -130,8 +131,9 @@ export function fullBackupItemsToChatArchive(items, uid) {
     if (!d || typeof d.sourceId !== "string" || !Number.isFinite(d.at) ||
         typeof d.mine !== "boolean") throw new Error("Mensaje de respaldo inválido.");
     if (d.type === "attachment") {
-      const parts = chunks.get(d.sourceId);
-      if (!Array.isArray(parts) || parts.length !== d.attachmentParts ||
+      const chunkEntry = chunks.get(d.sourceId), parts = chunkEntry?.parts;
+      if (!Array.isArray(parts) || chunkEntry.partCount !== d.attachmentParts ||
+          parts.length !== d.attachmentParts ||
           Array.from({ length: parts.length }, (_, index) => typeof parts[index] === "string").some(valid => !valid)) {
         throw new Error("Faltan fragmentos de un adjunto.");
       }
