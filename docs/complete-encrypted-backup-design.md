@@ -77,6 +77,10 @@ La primera versión conectada podrá declarar cobertura solo para conversaciones
 No se debe usar la palabra «completo» para una copia que no incluye todos los mensajes elegibles, adjuntos elegibles y referencias de claves necesarias, o que no haya superado una restauración de prueba.
 
 
+## Límite de exploración del inventario
+
+El inventario directo ahora tiene un máximo independiente de 5.000 documentos de conversación explorados por ejecución, además del límite de 250 chats incluidos. Esto evita que una cuenta con muchos grupos u otros documentos no compatibles fuerce un recorrido ilimitado. Si el límite de exploración se alcanza y Firestore indica que hay más páginas, el resultado se marca como cobertura parcial. El conteo de documentos explorados forma parte del resultado para auditoría. Este límite no convierte el inventario en una exportación multi-chat: el generador programado aún procesa el chat seleccionado.
+
 ## Estado de integración en la rama feat/complete-encrypted-backups
 
 La rama ahora conecta el respaldo programado de Android para el chat directo seleccionado con el formato autenticado `klk-full-backup-v1`:
