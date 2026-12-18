@@ -7,6 +7,7 @@ const MAX_ITEM_BYTES = 2 * 1024 * 1024;
 const MAX_ITEMS = 10000;
 const MAX_TOTAL_PLAIN_BYTES = 16 * 1024 * 1024;
 const MAX_BLOCKS = 256;
+const MAX_ENVELOPE_BASE64_CHARS = 24 * 1024 * 1024;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder("utf-8", { fatal: true });
 
@@ -148,6 +149,21 @@ export async function openFullBackup({ envelope, uid, password }) {
   if (typeof uid !== "string" || !uid || uid.length > 256) throw new Error("Cuenta de restauración inválida.");
   const salt = fromBase64(envelope.salt);
   if (salt.length !== 16) throw new Error("Sal de cifrado inválida.");
+  let encodedChars = envelope.salt.length;
+  for (let index = 0; index < envelope.blocks.length; index++) {
+    const block = envelope.blocks[index];
+    if (!block || block.index !== index || typeof block.iv !== "string" ||
+        typeof block.ciphertext !== "string" ||
+        !/^[A-Za-z0-9+/]{16}$/.test(block.iv) ||
+        !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(block.ciphertext) ||
+        block.ciphertext.length > Math.ceil((MAX_BLOCK_BYTES + 16) / 3) * 4) {
+      throw new Error("Bloque cifrado fuera de límites o mal formado.");
+    }
+    encodedChars += block.iv.length + block.ciphertext.length;
+    if (encodedChars > MAX_ENVELOPE_BASE64_CHARS) {
+      throw new Error("El archivo cifrado supera el máximo de 24 MiB.");
+    }
+  }
   const key = await deriveKey(password, salt);
   const seen = new Set(), items = [], verifiedBlocks = [];
   let manifest = null;
@@ -203,5 +219,6 @@ export async function openFullBackup({ envelope, uid, password }) {
 export const FULL_BACKUP_FORMAT = Object.freeze({
   format: FORMAT, version: VERSION, iterations: ITERATIONS,
   defaultBlockBytes: DEFAULT_BLOCK_BYTES, maxBlockBytes: MAX_BLOCK_BYTES, maxItemBytes: MAX_ITEM_BYTES,
-  maxItems: MAX_ITEMS, maxTotalPlainBytes: MAX_TOTAL_PLAIN_BYTES, maxBlocks: MAX_BLOCKS
+  maxItems: MAX_ITEMS, maxTotalPlainBytes: MAX_TOTAL_PLAIN_BYTES, maxBlocks: MAX_BLOCKS,
+  maxEnvelopeBase64Chars: MAX_ENVELOPE_BASE64_CHARS
 });
