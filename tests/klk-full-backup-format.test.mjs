@@ -214,3 +214,50 @@ test("el inventario de mensajes consulta Firestore autenticado y verifica membre
   assert.match(source, /inventoryConversationMessages/);
   assert.match(source, /Cobertura parcial: límite de 500 mensajes/);
 });
+
+import { chatArchiveToFullBackupItems, fullBackupItemsToChatArchive } from "../klk-full-backup-chat-items.mjs";
+
+test("un chat descifrado se empaqueta y reconstruye sin perder IDs de origen", () => {
+  const chat = {
+    chatName: "Familia",
+    messages: [
+      { sourceId: "m1", mine: true, at: 1700000000000, type: "text", text: "Hola" },
+      { sourceId: "m2", mine: false, at: 1700000001000, type: "location", latitude: 18.5, longitude: -68.4 }
+    ]
+  };
+  const items = chatArchiveToFullBackupItems({ conversationId: "dm-1", chat, omitted: 2, failed: 0 });
+  const restored = fullBackupItemsToChatArchive(items, uid);
+  assert.equal(restored.chatName, "Familia");
+  assert.deepEqual(restored.messages, chat.messages);
+  const report = items.find(item => item.kind === "backup-report");
+  assert.equal(report.data.omittedCount, 2);
+  assert.equal(report.data.failedCount, 0);
+  assert.equal(report.data.coverage, "selected-conversation-only");
+});
+
+test("adjuntos grandes se dividen en elementos menores y se reconstruyen", () => {
+  const bytes = new Uint8Array(1_000_000);
+  for (let i = 0; i < bytes.length; i++) bytes[i] = i % 251;
+  const base64 = Buffer.from(bytes).toString("base64");
+  const chat = {
+    chatName: "Archivos",
+    messages: [
+      { sourceId: "photo-1", mine: false, at: 1700000000000, type: "attachment", name: "foto.jpg", data: base64 }
+    ]
+  };
+  const items = chatArchiveToFullBackupItems({ conversationId: "dm-files", chat });
+  assert.ok(items.filter(item => item.kind === "attachment-chunk").length > 1);
+  for (const item of items) assert.ok(Buffer.byteLength(JSON.stringify(item)) < 2 * 1024 * 1024);
+  const restored = fullBackupItemsToChatArchive(items, uid);
+  assert.equal(restored.messages[0].data, base64);
+});
+
+test("el scheduler genera el sobre por bloques y el visor lo abre", () => {
+  const scheduler = readFileSync(new URL("../klk-backup-schedule.js", import.meta.url), "utf8");
+  const archive = readFileSync(new URL("../klk-chat-archive.js", import.meta.url), "utf8");
+  assert.match(scheduler, /sealFullBackup/);
+  assert.match(scheduler, /klk-full-backup-/);
+  assert.match(archive, /openFullBackup/);
+  assert.match(archive, /fullBackupItemsToChatArchive/);
+  assert.match(archive, /sourceId:doc\.id/);
+});
