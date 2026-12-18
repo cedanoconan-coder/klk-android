@@ -45,7 +45,7 @@ test("private archive closes even if backgrounded during asynchronous opening",a
  release("encrypted");
  await opening;
  assert.equal(view.hidden,true);assert.equal(view.children.length,0);assert.equal(secret.value,"");
- file.files=[{size:10,text:async()=>"encrypted"}];secret.value=phrase;
+ file.files=[{size:10,text:async()=>JSON.stringify({format:"klk-chat-content-v1"})}];secret.value=phrase;
  await get("klkArchiveOpen").onclick();
  assert.equal(view.hidden,false);
  document.hidden=true;listeners.get("visibilitychange")();

@@ -45,7 +45,7 @@
    let entry;
    try{
     const decoded=await engine.decryptRoomContent(params);guard(uid,e);if(String(decoded.senderDevice)!==d.deviceId)throw Error("Identidad no válida.");
-    const p=decoded.payload,meta={mine:d.uid===uid,at:params.originServerTs};
+    const p=decoded.payload,meta={sourceId:doc.id,mine:d.uid===uid,at:params.originServerTs};
     if(decoded.eventType==="com.klk.message"&&["text","sticker"].includes(p.type)&&typeof p.text==="string"&&p.text.length<=2000)entry={...meta,type:p.type,text:p.text};
     else if(decoded.eventType==="com.klk.message"&&p.type==="location"&&Number.isFinite(p.latitude)&&Math.abs(p.latitude)<=90&&Number.isFinite(p.longitude)&&Math.abs(p.longitude)<=180)entry={...meta,type:"location",latitude:p.latitude,longitude:p.longitude};
     else if(decoded.eventType==="com.klk.attachment"&&withMedia&&d.attachmentStoragePath){
@@ -66,7 +66,7 @@
   if(strict&&failed)throw Error("La copia del chat no está completa: "+failed+" elementos no recuperables.");
   if(!strict&&!confirm("Incluidos: "+messages.length+". Omitidos: "+omitted+". No recuperables: "+failed+". Las copias no se borran al eliminar un mensaje después. ¿Guardar?"))return null;
   const raw=await m.seal({format:"klk-chat-content-v1",uid,chatName:name,messages},password);guard(uid,e);check();
-  return {raw,count:messages.length,omitted,failed};
+  return {raw,count:messages.length,omitted,failed,messages,chatName:name};
  }
  $("klkArchiveSave").onclick=run(async(uid,e)=>{
   const cid=select.value,name=contacts.get(cid);if(!name)throw Error("Selecciona un chat.");
@@ -75,12 +75,111 @@
   const saved=await saveEnvelope(result.raw);guard(uid,e);status(saved?"Copia cifrada: "+result.count+" elementos. Omitidos: "+result.omitted+". No recuperables: "+result.failed+".":"Guardado cancelado.");
  });
  window.klkScheduledArchive={
+  inventory:async(uid)=>{
+   if(busy)throw Error("Otro respaldo de chat está en curso.");
+   if(uid!==owner())throw Error("La cuenta de inventario cambió.");
+   busy=true;buttons.forEach(b=>b.disabled=true);const e=epoch;
+   try{
+    const {inventoryDirectConversations}=await import("./klk-full-backup-inventory.mjs");guard(uid,e);
+    let cursorDoc=null;
+    const result=await inventoryDirectConversations({
+     uid,pageSize:50,maxConversations:250,
+     fetchPage:async({uid:account,afterId,limit})=>{
+      guard(uid,e);if(account!==uid)throw Error("Cuenta de inventario incorrecta.");
+      let query=db.collection("conversations")
+       .where("members","array-contains",uid)
+       .orderBy(firebase.firestore.FieldPath.documentId());
+      if(cursorDoc){
+       if(cursorDoc.id!==afterId)throw Error("Cursor de Firestore no coincide.");
+       query=query.startAfter(cursorDoc);
+      }else if(afterId!==null)throw Error("Cursor inicial inválido.");
+      const snap=await query.limit(limit).get({source:"server"});guard(uid,e);
+      if(snap.docs.length)cursorDoc=snap.docs[snap.docs.length-1];
+      return {docs:snap.docs.map(doc=>({id:doc.id,data:doc.data()})),
+       nextCursor:cursorDoc?.id??null,hasMore:snap.size===limit};
+     }
+    });
+    guard(uid,e);
+    status("Inventario: "+result.conversations.length+" chats directos. "+(result.truncated?"Cobertura parcial: límite alcanzado.":"Listado terminado.")+" No incluye grupos.");
+    return result;
+   }finally{busy=false;buttons.forEach(b=>b.disabled=false);}
+  },
+  inventoryMessages:async(uid,conversationId)=>{
+   if(busy)throw Error("Otro respaldo de chat está en curso.");
+   if(uid!==owner())throw Error("La cuenta de mensajes cambió.");
+   if(typeof conversationId!=="string"||!conversationId)throw Error("Selecciona una conversación.");
+   busy=true;buttons.forEach(b=>b.disabled=true);const e=epoch;
+   try{
+    const {inventoryConversationMessages}=await import("./klk-full-backup-message-inventory.mjs");guard(uid,e);
+    const conversation=await db.collection("conversations").doc(conversationId).get({source:"server"});guard(uid,e);
+    const members=conversation.exists?conversation.data()?.members:null;
+    if(!Array.isArray(members)||members.length!==2||!members.includes(uid))throw Error("La conversación no pertenece a esta cuenta o no es un chat directo.");
+    let cursorDoc=null;
+    const result=await inventoryConversationMessages({
+     uid,conversationId,pageSize:100,maxMessages:500,
+     fetchPage:async({uid:account,conversationId:cid,afterId,limit})=>{
+      guard(uid,e);if(account!==uid||cid!==conversationId)throw Error("Cuenta o conversación incorrecta.");
+      let query=db.collection("conversations").doc(conversationId).collection("messages")
+       .orderBy(firebase.firestore.FieldPath.documentId());
+      if(cursorDoc){
+       if(cursorDoc.id!==afterId)throw Error("Cursor de Firestore no coincide.");
+       query=query.startAfter(cursorDoc);
+      }else if(afterId!==null)throw Error("Cursor inicial inválido.");
+      const snap=await query.limit(limit).get({source:"server"});guard(uid,e);
+      if(snap.docs.length)cursorDoc=snap.docs[snap.docs.length-1];
+      return {docs:snap.docs.map(doc=>({id:doc.id,data:doc.data()})),
+       nextCursor:cursorDoc?.id??null,hasMore:snap.size===limit};
+     }
+    });
+    guard(uid,e);
+    status("Mensajes enumerados: "+result.messageIds.length+". Omitidos: "+result.skipped+". "+(result.truncated?"Cobertura parcial: límite de 500 mensajes.":"Paginación terminada.")+" Aún no se ha creado una copia.");
+    return result;
+   }finally{busy=false;buttons.forEach(b=>b.disabled=false);}
+  },
   selection:()=>({cid:select.value,name:contacts.get(select.value)||"",withMedia:$("klkArchiveMedia").checked,date:$("klkArchiveDate").value}),
   build:async(uid,password,selection,check)=>{
    if(busy)throw Error("Otro respaldo de chat está en curso.");
    busy=true;buttons.forEach(b=>b.disabled=true);const e=epoch;
    try{return await buildArchive(uid,e,{...selection,password,strict:true,check});}
    finally{busy=false;buttons.forEach(b=>b.disabled=false);}
+  },
+  buildAll:async(uid,password,selection,check)=>{
+   if(busy)throw Error("Otro respaldo de chat está en curso.");
+   if(uid!==owner())throw Error("La cuenta del respaldo cambió.");
+   busy=true;buttons.forEach(b=>b.disabled=true);const e=epoch;
+   try{
+    const {inventoryDirectConversations}=await import("./klk-full-backup-inventory.mjs");guard(uid,e);check();
+    let cursorDoc=null;
+    const inventory=await inventoryDirectConversations({uid,pageSize:50,maxConversations:250,maxScannedDocuments:5000,
+     fetchPage:async({uid:account,afterId,limit})=>{
+      guard(uid,e);check();if(account!==uid)throw Error("Cuenta de inventario incorrecta.");
+      let query=db.collection("conversations").where("members","array-contains",uid).orderBy(firebase.firestore.FieldPath.documentId());
+      if(cursorDoc){if(cursorDoc.id!==afterId)throw Error("Cursor de Firestore no coincide.");query=query.startAfter(cursorDoc);}
+      else if(afterId!==null)throw Error("Cursor inicial inválido.");
+      const snap=await query.limit(limit).get({source:"server"});guard(uid,e);check();
+      if(snap.docs.length)cursorDoc=snap.docs[snap.docs.length-1];
+      return {docs:snap.docs.map(doc=>({id:doc.id,data:doc.data()})),nextCursor:cursorDoc?.id??null,hasMore:snap.size===limit};
+     }
+    });
+    guard(uid,e);check();
+    if(inventory.truncated||!inventory.conversations.length)throw Error(inventory.truncated?"El inventario de chats quedó incompleto; no se creó una copia parcial.":"No hay chats directos para respaldar.");
+    const chats=[];let totalBytes=0,totalItems=1;
+    for(let i=0;i<inventory.conversations.length;i++){
+     guard(uid,e);check();const conversation=inventory.conversations[i];
+     const person=peopleCache.get(conversation.peerUid);
+     const name=person?.displayName||person?.name||"Contacto KLK";
+     status("Respaldando chat "+(i+1)+" de "+inventory.conversations.length+"…");
+     const result=await buildArchive(uid,e,{cid:conversation.id,name,password,withMedia:selection.withMedia!==false,date:selection.date||"",strict:true,check});
+     guard(uid,e);check();
+     if(!result)throw Error("Un chat no pudo completarse; se canceló la copia total.");
+     const messageBytes=new TextEncoder().encode(JSON.stringify(result.messages)).length;
+     const attachmentParts=result.messages.filter(message=>message.type==="attachment").reduce((sum,message)=>sum+Math.ceil(message.data.length/1_300_000),0);
+     totalBytes+=messageBytes;totalItems+=result.messages.length+attachmentParts+2;
+     if(totalBytes>15*1024*1024||totalItems>10000)throw Error("El conjunto supera los límites seguros del respaldo completo (15 MB de contenido o 10,000 elementos). No se guardó una copia parcial.");
+     chats.push({conversationId:conversation.id,chat:{chatName:result.chatName,messages:result.messages},omitted:result.omitted,failed:result.failed});
+    }
+    return {chats,conversationCount:chats.length};
+   }finally{busy=false;buttons.forEach(b=>b.disabled=false);}
   }
  };
  async function saveAttachment(item,uid,e){
@@ -93,13 +192,30 @@
   opening=true;
   try{
   const chosen=file.files?.[0],password=pass(false),m=await mod();if(!chosen||chosen.size>m.MAX_FILE)throw Error("Selecciona una copia cifrada de hasta 24 MB.");
-  clear();const data=await m.unseal(await chosen.text(),password,uid);guard(uid,e);if(document.hidden)throw Error("Archivo privado cerrado por seguridad.");opened=data;
-  const title=document.createElement("h3");title.textContent=data.chatName;view.append(title);
-  for(const item of data.messages){const row=document.createElement("div"),label=document.createElement("small"),p=document.createElement("p");
-   row.style.cssText="padding:10px;border:1px solid #ddd;border-radius:10px;margin:5px 0;overflow-wrap:anywhere";p.style.whiteSpace="pre-wrap";
-   label.textContent=(item.mine?"Tú":"Contacto")+" · "+new Date(item.at).toLocaleString();
-   p.textContent=item.type==="attachment"?item.name:item.type==="location"?"Ubicación: "+item.latitude+", "+item.longitude:item.text;row.append(label,p);
-   if(item.type==="attachment"){const b=document.createElement("button");b.type="button";b.textContent="Guardar archivo";b.onclick=()=>{if(opened===data&&confirm("El archivo fuera de KLK estará descifrado. ¿Guardar?"))void saveAttachment(item,uid,e);};row.append(b);}view.append(row);}
+  clear();const raw=await chosen.text();let data;
+  const envelope=JSON.parse(raw);
+  if(envelope?.format==="klk-full-backup-v1"){
+   const [{openFullBackup},{fullBackupItemsToChatArchive,fullBackupItemsToChatArchives}]=await Promise.all([
+    import("./klk-full-backup-format.mjs"),
+    import("./klk-full-backup-chat-items.mjs")
+   ]);
+   guard(uid,e);
+   const restored=await openFullBackup({envelope,uid,password});guard(uid,e);
+   const multi=restored.items.some(item=>item?.kind==="backup-index");
+   data=multi
+    ?{format:"klk-chat-content-v1",chats:fullBackupItemsToChatArchives(restored.items,uid)}
+    :fullBackupItemsToChatArchive(restored.items,uid);
+  }else data=await m.unseal(raw,password,uid);
+  guard(uid,e);if(document.hidden)throw Error("Archivo privado cerrado por seguridad.");opened=data;
+  const archives=Array.isArray(data.chats)?data.chats:[data];
+  for(const archive of archives){
+   const title=document.createElement("h3");title.textContent=archive.chatName;view.append(title);
+   for(const item of archive.messages){const row=document.createElement("div"),label=document.createElement("small"),p=document.createElement("p");
+    row.style.cssText="padding:10px;border:1px solid #ddd;border-radius:10px;margin:5px 0;overflow-wrap:anywhere";p.style.whiteSpace="pre-wrap";
+    label.textContent=(item.mine?"Tú":"Contacto")+" · "+new Date(item.at).toLocaleString();
+    p.textContent=item.type==="attachment"?item.name:item.type==="location"?"Ubicación: "+item.latitude+", "+item.longitude:item.text;row.append(label,p);
+    if(item.type==="attachment"){const b=document.createElement("button");b.type="button";b.textContent="Guardar archivo";b.onclick=()=>{if(opened===data&&confirm("El archivo fuera de KLK estará descifrado. ¿Guardar?"))void saveAttachment(item,uid,e);};row.append(b);}view.append(row);}
+  }
   view.hidden=false;close.hidden=false;file.value="";status("Archivo privado de solo lectura. Ciérralo al terminar.");
   }finally{opening=false;}
  });
