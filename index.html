@@ -2871,59 +2871,25 @@ $("profileDeleteAccount")?.addEventListener("click",async()=>{
  const user=auth?.currentUser,status=$("profileDeleteStatus"),button=$("profileDeleteAccount");
  if(!user){if(status)status.textContent="Inicia sesión para continuar.";return;}
  if(!navigator.onLine){if(status)status.textContent="Necesitas conexión a Internet para eliminar tu cuenta.";return;}
- if(!user.email||!user.providerData?.some(p=>p.providerId==="password")){
-  if(status)status.textContent="Esta cuenta no permite confirmar con contraseña. Contacta al soporte de KLK para verificar tu identidad.";
-  return;
- }
- const password=prompt("Por seguridad, vuelve a escribir tu contraseña actual de KLK. Nunca compartiremos esta contraseña.");
- if(password===null)return;
+ if(!user.email||!user.providerData?.some(p=>p.providerId==="password")){if(status)status.textContent="Esta cuenta no permite confirmar con contraseña. Contacta al soporte de KLK.";return;}
+ const password=prompt("Por seguridad, escribe tu contraseña actual de KLK.");if(password===null)return;
  if(!password){if(status)status.textContent="Debes introducir tu contraseña para continuar.";return;}
+ if(!confirm("La eliminación es permanente. Se borrarán tu acceso y tus perfiles personales. Los mensajes y archivos compartidos podrían conservarse para los demás participantes. ¿Deseas continuar?"))return;
+ if(prompt("Para confirmar, escribe ELIMINAR en mayúsculas:")!=="ELIMINAR"){if(status)status.textContent="No se confirmó la eliminación.";return;}
  button.disabled=true;
  try{
   if(status)status.textContent="Comprobando tu contraseña…";
-  const credential=firebase.auth.EmailAuthProvider.credential(user.email,password);
-  await user.reauthenticateWithCredential(credential);
+  await user.reauthenticateWithCredential(firebase.auth.EmailAuthProvider.credential(user.email,password));
   const token=await user.getIdToken(true);
-  if(status)status.textContent="Enviando código de seguridad a tu correo…";
-  const sendResponse=await fetch("https://us-central1-klk-familia.cloudfunctions.net/requestAccountDeletionCode",{
-   method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+token},body:JSON.stringify({data:{}})
-  });
-  const sendPayload=await sendResponse.json();
-  if(!sendResponse.ok||sendPayload.error)throw new Error(sendPayload.error?.message||"No se pudo enviar el código de seguridad.");
-  const emailHint=sendPayload.result?.emailHint||user.email;
-  const emailCode=prompt("Enviamos un código de seis dígitos a "+emailHint+". Introdúcelo aquí. Caduca en 10 minutos.");
-  if(emailCode===null)return;
-  if(!/^\d{6}$/.test(emailCode.trim()))throw new Error("El código debe contener exactamente seis dígitos.");
-  const typed=prompt('Última confirmación: escribe ELIMINAR en mayúsculas:');
-  if(typed!=="ELIMINAR"){if(status)status.textContent="No se confirmó la eliminación.";return;}
-  if(status)status.textContent="Verificando el código y eliminando la cuenta…";
-  const deleteResponse=await fetch("https://us-central1-klk-familia.cloudfunctions.net/deleteOwnKlkAccount",{
-   method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+token},
-   body:JSON.stringify({data:{confirmation:"ELIMINAR",emailCode:emailCode.trim()}})
-  });
-  const deletePayload=await deleteResponse.json();
-  if(!deleteResponse.ok||deletePayload.error)throw new Error(deletePayload.error?.message||"No se pudo completar la eliminación.");
-  if(status)status.textContent="Cuenta eliminada. Cerrando sesión…";
-  await auth.signOut();
+  if(status)status.textContent="Eliminando tu cuenta de KLK…";
+  const response=await fetch("https://us-central1-klk-familia.cloudfunctions.net/deleteOwnKlkAccount",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+token},body:JSON.stringify({data:{confirmation:"ELIMINAR"}})});
+  const payload=await response.json();if(!response.ok||payload.error)throw new Error(payload.error?.message||"No se pudo completar la eliminación.");
+  if(status)status.textContent="Cuenta eliminada. Cerrando sesión…";await auth.signOut();
  }catch(error){
   console.error("No se pudo completar la eliminación segura de KLK:",error);
-  const code=error?.code||"";
-  const messages={
-   "auth/wrong-password":"La contraseña no es correcta. La cuenta sigue intacta.",
-   "auth/invalid-credential":"No se pudo verificar la contraseña. Comprueba tus datos e inténtalo de nuevo.",
-   "auth/too-many-requests":"Demasiados intentos. Espera un momento antes de volver a intentarlo.",
-   "auth/network-request-failed":"No hay conexión estable. La cuenta sigue intacta.",
-   "functions/unauthenticated":"Tu sesión no está activa. Vuelve a iniciar sesión.",
-   "functions/failed-precondition":"Por seguridad, vuelve a iniciar sesión y repite el proceso.",
-   "functions/permission-denied":"El código no es correcto. La cuenta sigue intacta.",
-   "functions/resource-exhausted":"Se alcanzó el límite de intentos o solicitudes. Espera antes de intentarlo otra vez.",
-   "functions/deadline-exceeded":"El código caducó. Solicita uno nuevo.",
-   "functions/unavailable":"No se pudo enviar el código. Comprueba la configuración de correo o inténtalo más tarde."
-  };
+  const code=error?.code||"",messages={"auth/wrong-password":"La contraseña no es correcta. La cuenta sigue intacta.","auth/invalid-credential":"No se pudo verificar la contraseña. Comprueba tus datos.","auth/too-many-requests":"Demasiados intentos. Espera un momento.","auth/network-request-failed":"No hay conexión estable. La cuenta sigue intacta.","functions/unauthenticated":"Tu sesión no está activa. Vuelve a iniciar sesión.","functions/failed-precondition":"Por seguridad, vuelve a iniciar sesión. La cuenta sigue intacta."};
   if(status)status.textContent=messages[code]||error?.message||"No se pudo verificar tu identidad. La cuenta sigue intacta.";
- }finally{
-  if(button)button.disabled=false;
- }
+ }finally{if(button)button.disabled=false;}
 });
 window.addEventListener("online",()=>{if(auth?.currentUser)void window.klkEnsureE2EEEngine().catch(error=>console.warn("Sincronización de claves pendiente:",error));});
 $("authForm").addEventListener("submit", async event => {
