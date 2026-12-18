@@ -163,7 +163,7 @@
     });
     guard(uid,e);check();
     if(inventory.truncated||!inventory.conversations.length)throw Error(inventory.truncated?"El inventario de chats quedó incompleto; no se creó una copia parcial.":"No hay chats directos para respaldar.");
-    const chats=[];
+    const chats=[];let totalBytes=0,totalItems=1;
     for(let i=0;i<inventory.conversations.length;i++){
      guard(uid,e);check();const conversation=inventory.conversations[i];
      const person=peopleCache.get(conversation.peerUid);
@@ -172,6 +172,10 @@
      const result=await buildArchive(uid,e,{cid:conversation.id,name,password,withMedia:selection.withMedia!==false,date:selection.date||"",strict:true,check});
      guard(uid,e);check();
      if(!result)throw Error("Un chat no pudo completarse; se canceló la copia total.");
+     const messageBytes=new TextEncoder().encode(JSON.stringify(result.messages)).length;
+     const attachmentParts=result.messages.filter(message=>message.type==="attachment").reduce((sum,message)=>sum+Math.ceil(message.data.length/1_300_000),0);
+     totalBytes+=messageBytes;totalItems+=result.messages.length+attachmentParts+2;
+     if(totalBytes>15*1024*1024||totalItems>10000)throw Error("El conjunto supera los límites seguros del respaldo completo (15 MB de contenido o 10,000 elementos). No se guardó una copia parcial.");
      chats.push({conversationId:conversation.id,chat:{chatName:result.chatName,messages:result.messages},omitted:result.omitted,failed:result.failed});
     }
     return {chats,conversationCount:chats.length};
