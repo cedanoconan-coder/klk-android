@@ -15,6 +15,9 @@ function validId(value, label) {
  */
 export function chatArchiveToFullBackupItems({ conversationId, chat, omitted = 0, failed = 0 }) {
   validId(conversationId, "Conversación");
+  if (!Number.isSafeInteger(omitted) || omitted < 0 || !Number.isSafeInteger(failed) || failed < 0) {
+    throw new Error("Conteos del informe inválidos.");
+  }
   if (!chat || typeof chat.chatName !== "string" ||
       !Array.isArray(chat.messages) || chat.messages.length < 1 ||
       chat.messages.length > MAX_MESSAGES) {
@@ -82,6 +85,8 @@ export function chatArchiveToFullBackupItems({ conversationId, chat, omitted = 0
       scope: "single-direct-chat",
       messageCount: chat.messages.length,
       attachmentCount,
+      omittedCount: omitted,
+      failedCount: failed,
       coverage: "selected-conversation-only"
     }
   });
@@ -131,11 +136,13 @@ export function fullBackupItemsToChatArchive(items, uid) {
         throw new Error("Faltan fragmentos de un adjunto.");
       }
       chunks.delete(d.sourceId);
+      if (typeof d.name !== "string" || d.name.length > 180) throw new Error("Nombre de adjunto inválido.");
       return { sourceId: d.sourceId, mine: d.mine, at: d.at, type: "attachment",
         name: d.name, data: parts.join("") };
     }
-    if (d.type === "location") return { ...d };
-    if (["text", "sticker"].includes(d.type) && typeof d.text === "string") return { ...d };
+    if (d.type === "location" && Number.isFinite(d.latitude) && Math.abs(d.latitude) <= 90 &&
+        Number.isFinite(d.longitude) && Math.abs(d.longitude) <= 180) return { ...d };
+    if (["text", "sticker"].includes(d.type) && typeof d.text === "string" && d.text.length <= 2000) return { ...d };
     throw new Error("Contenido de mensaje no compatible.");
   });
   if (chunks.size) throw new Error("El respaldo contiene fragmentos de adjuntos huérfanos.");
