@@ -1,9 +1,49 @@
-<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>KLK · Administración de registros</title><style>body{font:16px system-ui,sans-serif;background:#f3f5f4;color:#172923;margin:0}main{max-width:760px;margin:auto;padding:20px}h1{font-size:24px}button,a{cursor:pointer}button{border:0;border-radius:12px;padding:12px;background:#075e54;color:white}.card{background:white;border-radius:16px;padding:16px;margin:12px 0;box-shadow:0 2px 10px #0001}small{color:#566}.metric{font-size:34px;font-weight:750;color:#075e54;margin:4px 0}.metric-label{margin:0;color:#566}article{border-top:1px solid #ddd;padding:12px 0;overflow-wrap:anywhere}.error{color:#a22}</style></head><body><main><a href="./">← Volver a KLK</a><h1>Administración · Usuarios registrados</h1><p>Panel privado de perfiles activados. Las cuentas pendientes de verificación solo aparecen en Firebase Authentication.</p><section class="card"><p class="metric-label">Total de perfiles registrados en KLK</p><p id="user-count" class="metric" aria-live="polite">—</p><small>Solo perfiles creados en Firestore; no incluye cuentas pendientes en Authentication.</small></section><section class="card"><p id="status">Comprobando sesión…</p><button id="refresh" hidden>Actualizar lista</button><div id="results"></div></section></main><script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-app-compat.js"></script><script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-auth-compat.js"></script><script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore-compat.js"></script><script>
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#4b0082"><title>KLK · Administración de usuarios</title>
+<style>
+*{box-sizing:border-box}body{font:15px system-ui,sans-serif;background:#f5f3f7;color:#21172a;margin:0}main{max-width:850px;margin:auto;padding:20px}h1{font-size:24px}a{color:#65338c}.card{background:#fff;border:1px solid #e8e0ed;border-radius:16px;padding:16px;margin:12px 0;box-shadow:0 2px 10px #2513330b}.metric{font-size:32px;font-weight:750;color:#65338c;margin:4px 0}.muted,small{color:#6d6473}.error{color:#a22}.account{padding:14px 0;border-top:1px solid #eee7f1;overflow-wrap:anywhere}.account strong,.account small{display:block}.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.actions button,button{border:0;border-radius:11px;padding:11px 13px;background:#65338c;color:white;font-weight:650;cursor:pointer}.actions .secondary{background:#eee6f5;color:#512876}.actions .danger{background:#b42318;color:#fff}.actions button:disabled,button:disabled{opacity:.5}.notice{padding:12px;border-radius:12px;background:#fff5e5;color:#694c17;font-size:13px;line-height:1.5}
+</style></head><body><main><a href="./">← Volver a KLK</a><h1>Administración · Usuarios</h1>
+<p class="muted">Gestión protegida de cuentas de KLK Familia.</p>
+<section class="card"><p class="muted">Cuentas de Firebase Authentication</p><p id="user-count" class="metric" aria-live="polite">—</p><p id="status" role="status" aria-live="polite">Comprobando sesión…</p><button id="refresh" hidden>Actualizar lista</button></section>
+<section class="card"><div class="notice">Suspender bloquea el acceso sin borrar la cuenta. Reactivar restablece el acceso. Eliminar borra la identidad de acceso y los perfiles personales; las conversaciones y archivos compartidos se conservan para proteger a los demás participantes. La cuenta administradora principal está protegida.</div><div id="results"></div></section></main>
+<script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-app-compat.js"></script><script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-auth-compat.js"></script><script>
+"use strict";
 const ADMIN_UID="BMJ63X7P9oSvv9NuxtNogZ20FIH2";
 firebase.initializeApp({apiKey:"AIzaSyAgMkDOS77y-jHnzCEteQW1UgC90gShjuU",authDomain:"klk-familia.firebaseapp.com",projectId:"klk-familia",appId:"1:184754934059:web:1d385677b2c7c00699b56e"});
-const auth=firebase.auth(),db=firebase.firestore(),status=document.getElementById("status"),results=document.getElementById("results"),userCount=document.getElementById("user-count"),refresh=document.getElementById("refresh");
-const format=t=>t?.toDate?new Intl.DateTimeFormat("es-DO",{dateStyle:"medium",timeStyle:"short"}).format(t.toDate()):"No disponible";
-function field(parent,label,value){const p=document.createElement("p");const b=document.createElement("strong");b.textContent=label+": ";p.append(b,document.createTextNode(value||"No disponible"));parent.append(p)}
-async function load(){status.textContent="Consultando perfiles activados…";userCount.textContent="…";results.replaceChildren();refresh.disabled=true;try{const snapshot=await db.collection("users").limit(500).get({source:"server"});try{const total=await db.collection("users").count().get();userCount.textContent=total.data().count.toLocaleString("es-DO")}catch(countError){userCount.textContent=snapshot.size+(snapshot.size===500?"+":"");userCount.title="Conteo de los perfiles cargados; no se pudo obtener el total"}status.textContent=snapshot.size+" perfiles activados"+(snapshot.size===500?" (primeros 500)":"");snapshot.forEach(doc=>{const d=doc.data(),item=document.createElement("article");field(item,"Nombre",d.displayName);field(item,"Correo",d.email);field(item,"UID",doc.id);field(item,"Invitado por",d.invitedBy);field(item,"Última actualización del perfil",format(d.updatedAt));results.append(item)});}catch(e){userCount.textContent="—";status.textContent="No se pudo consultar: "+e.message;status.className="error"}finally{refresh.disabled=false}}
-auth.onAuthStateChanged(user=>{if(!user){status.textContent="Inicia sesión primero en KLK y vuelve a abrir este panel.";return}if(user.uid!==ADMIN_UID){status.textContent="Acceso restringido al administrador.";return}refresh.hidden=false;load()});refresh.addEventListener("click",load);
+const auth=firebase.auth(),status=document.getElementById("status"),results=document.getElementById("results"),count=document.getElementById("user-count"),refresh=document.getElementById("refresh");
+async function callKlkCallable(name,data={}){const user=auth.currentUser;if(!user)throw new Error("Inicia sesión para continuar.");const token=await user.getIdToken();const response=await fetch("https://us-central1-klk-familia.cloudfunctions.net/"+name,{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+token},body:JSON.stringify({data})});const payload=await response.json();if(!response.ok||payload.error)throw new Error(payload.error?.message||"Error al comunicarse con KLK.");return payload.result;}
+function node(tag,cls,txt){const el=document.createElement(tag);if(cls)el.className=cls;if(txt!==undefined)el.textContent=txt;return el}
+async function load(){
+ status.textContent="Consultando cuentas…";count.textContent="…";results.replaceChildren();refresh.disabled=true;
+ try{
+  const response=await callKlkCallable("listKlkAccounts"),accounts=response.accounts||[];
+  count.textContent=accounts.length.toLocaleString("es-DO");
+  if(!accounts.length)results.append(node("p","muted","No hay cuentas registradas."));
+  for(const account of accounts){
+   const card=node("article","account"),name=node("strong","",account.displayName),email=node("small","",account.email||"Sin correo"),uid=node("small","muted","UID: "+account.uid),state=node("small","",account.disabled?"Estado: Suspendida":"Estado: Activa");
+   card.append(name,email,uid,state);
+   if(account.uid!==ADMIN_UID){
+    const actions=node("div","actions");
+    const actionButton=(label,action,cls)=>{const b=node("button",cls,label);b.addEventListener("click",()=>manage(account,action,b));actions.append(b)};
+    if(account.disabled)actionButton("Reactivar","reactivate","secondary");else actionButton("Suspender","suspend","secondary");
+    actionButton("Eliminar cuenta","delete","danger");card.append(actions);
+   }else card.append(node("small","muted","Administrador principal · protegido"));
+   results.append(card);
+  }
+  status.textContent="Listado actualizado correctamente.";
+ }catch(error){status.textContent="No se pudo consultar: "+(error.message||"Error");status.className="error"}
+ finally{refresh.disabled=false}
+}
+async function manage(account,action,button){
+ const verb=action==="delete"?"eliminar permanentemente":action==="suspend"?"suspender":"reactivar";
+ if(!confirm("¿Confirmas "+verb+" la cuenta de "+account.displayName+"?"))return;
+ if(action==="delete"&&prompt('Escribe ELIMINAR para confirmar la eliminación:')!=="ELIMINAR")return;
+ button.disabled=true;status.textContent="Procesando…";
+ try{
+  await callKlkCallable("manageKlkAccount",{targetUid:account.uid,action});
+  status.textContent="Acción completada correctamente.";await load();
+ }catch(error){status.textContent="No se pudo completar: "+(error.message||"Error");status.className="error";button.disabled=false}
+}
+refresh.addEventListener("click",load);
+auth.onAuthStateChanged(user=>{if(!user){status.textContent="Inicia sesión en KLK y vuelve a abrir este panel.";return}if(user.uid!==ADMIN_UID){status.textContent="Acceso restringido al administrador.";status.className="error";return}refresh.hidden=false;load()});
 </script></body></html>
