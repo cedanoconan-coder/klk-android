@@ -397,3 +397,23 @@ test("el paquete multi-chat rechaza conversaciones duplicadas y un índice alter
   items[0].data.conversations[0].messageCount = 99;
   assert.throws(() => fullBackupItemsToChatArchives(items, uid), /índice no coincide/);
 });
+
+
+test("el sobre cifrado conserva dos chats al abrirse y rechaza registros huérfanos", async () => {
+  const chats = [
+    { conversationId: "dm-one", chat: { chatName: "Uno", messages: [
+      { sourceId: "m1", mine: true, at: 1700000000000, type: "text", text: "Primero" }
+    ] } },
+    { conversationId: "dm-two", chat: { chatName: "Dos", messages: [
+      { sourceId: "m2", mine: false, at: 1700000001000, type: "text", text: "Segundo" }
+    ] } }
+  ];
+  const items = chatsToFullBackupItems({ chats });
+  const envelope = await sealFullBackup({ uid, password, items, blockBytes: 1024 });
+  const opened = await openFullBackup({ envelope, uid, password });
+  const archives = fullBackupItemsToChatArchives(opened.items, uid);
+  assert.deepEqual(archives.map(chat => chat.chatName), ["Uno", "Dos"]);
+  const orphaned = [...items, { id: "message:unknown:x", kind: "direct-message",
+    data: { sourceId: "x", mine: true, at: 1700000002000, type: "text", text: "huérfano" } }];
+  assert.throws(() => fullBackupItemsToChatArchives(orphaned, uid), /huérfanos/);
+});
