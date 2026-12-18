@@ -4,6 +4,9 @@ const ITERATIONS = 600000;
 const DEFAULT_BLOCK_BYTES = 512 * 1024;
 const MAX_BLOCK_BYTES = 2 * 1024 * 1024;
 const MAX_ITEM_BYTES = 2 * 1024 * 1024;
+const MAX_ITEMS = 10000;
+const MAX_TOTAL_PLAIN_BYTES = 16 * 1024 * 1024;
+const MAX_BLOCKS = 256;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder("utf-8", { fatal: true });
 
@@ -84,7 +87,9 @@ export async function sealFullBackup({ uid, password, items, blockBytes = DEFAUL
 
   const ids = new Set();
   const groups = [];
+  let totalPlainBytes = 0;
   let current = [], currentSize = 2;
+  if (items.length > MAX_ITEMS) throw new Error("El respaldo supera el máximo de 10.000 elementos.");
   for (const item of items) {
     assertItem(item, ids);
     let serialized;
@@ -92,6 +97,8 @@ export async function sealFullBackup({ uid, password, items, blockBytes = DEFAUL
     if (serialized === undefined) throw new Error("Elemento no serializable.");
     const bytes = encoder.encode(serialized);
     if (bytes.length > MAX_ITEM_BYTES) throw new Error("Un elemento supera el máximo de 2 MiB.");
+    totalPlainBytes += bytes.length + (current.length || groups.length ? 1 : 0);
+    if (totalPlainBytes > MAX_TOTAL_PLAIN_BYTES) throw new Error("El respaldo supera el máximo total de 16 MiB.");
     const addition = bytes.length + (current.length ? 1 : 0);
     if (current.length && currentSize + addition > blockBytes) {
       groups.push(current); current = []; currentSize = 2;
@@ -100,6 +107,7 @@ export async function sealFullBackup({ uid, password, items, blockBytes = DEFAUL
     currentSize += bytes.length + (current.length > 1 ? 1 : 0);
   }
   if (current.length) groups.push(current);
+  if (groups.length > MAX_BLOCKS) throw new Error("El respaldo supera el máximo de 256 bloques.");
 
   const api = cryptoApi();
   const backupId = api.randomUUID();
@@ -133,7 +141,7 @@ export async function openFullBackup({ envelope, uid, password }) {
   if (!envelope || envelope.format !== FORMAT || envelope.version !== VERSION ||
       envelope.kdf !== "PBKDF2-SHA-256" || envelope.iterations !== ITERATIONS ||
       envelope.cipher !== "AES-256-GCM" || typeof envelope.backupId !== "string" ||
-      !Array.isArray(envelope.blocks) || envelope.blocks.length < 1 ||
+      !Array.isArray(envelope.blocks) || envelope.blocks.length < 1 || envelope.blocks.length > MAX_BLOCKS + 1 ||
       !Number.isInteger(envelope.manifestIndex) || envelope.manifestIndex !== envelope.blocks.length - 1) {
     throw new Error("Formato de respaldo KLK no compatible.");
   }
@@ -167,11 +175,12 @@ export async function openFullBackup({ envelope, uid, password }) {
   }
   if (!manifest || manifest.format !== FORMAT || manifest.version !== VERSION ||
       manifest.backupId !== envelope.backupId || manifest.uid !== uid ||
+      !Number.isSafeInteger(manifest.itemCount) || manifest.itemCount > MAX_ITEMS ||
       manifest.itemCount !== items.length || manifest.blockCount !== envelope.manifestIndex ||
       !Array.isArray(manifest.blocks) || manifest.blocks.length !== envelope.manifestIndex) {
     throw new Error("El manifiesto no coincide con los bloques o la cuenta.");
   }
-  let total = 0;
+  let total = 0, totalPlainBytes = 0;
   for (let i = 0; i < manifest.blocks.length; i++) {
     const descriptor = manifest.blocks[i];
     if (!descriptor || descriptor.index !== i || !Number.isSafeInteger(descriptor.itemCount) ||
@@ -184,6 +193,8 @@ export async function openFullBackup({ envelope, uid, password }) {
       throw new Error("La verificación de integridad del bloque falló.");
     }
     total += descriptor.itemCount;
+    totalPlainBytes += descriptor.plainBytes;
+    if (totalPlainBytes > MAX_TOTAL_PLAIN_BYTES) throw new Error("El respaldo supera el máximo total de 16 MiB.");
   }
   if (total !== items.length) throw new Error("Conteo de elementos inconsistente.");
   return { backupId: envelope.backupId, createdAt: manifest.createdAt, itemCount: items.length, items };
@@ -191,5 +202,6 @@ export async function openFullBackup({ envelope, uid, password }) {
 
 export const FULL_BACKUP_FORMAT = Object.freeze({
   format: FORMAT, version: VERSION, iterations: ITERATIONS,
-  defaultBlockBytes: DEFAULT_BLOCK_BYTES, maxBlockBytes: MAX_BLOCK_BYTES, maxItemBytes: MAX_ITEM_BYTES
+  defaultBlockBytes: DEFAULT_BLOCK_BYTES, maxBlockBytes: MAX_BLOCK_BYTES, maxItemBytes: MAX_ITEM_BYTES,
+  maxItems: MAX_ITEMS, maxTotalPlainBytes: MAX_TOTAL_PLAIN_BYTES, maxBlocks: MAX_BLOCKS
 });
