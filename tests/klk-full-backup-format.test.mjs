@@ -203,3 +203,14 @@ test("inventario de mensajes rechaza cursores inválidos y documentos repetidos"
       : ({ docs: [encryptedMessage("m1")], nextCursor: "m1", hasMore: true })
   }), /duplicados/);
 });
+
+
+test("el inventario de mensajes consulta Firestore autenticado y verifica membresía DM", () => {
+  const source = readFileSync(new URL("../klk-chat-archive.js", import.meta.url), "utf8");
+  assert.match(source, /inventoryMessages:async\(uid,conversationId\)/);
+  assert.match(source, /doc\(conversationId\)\.get\(\{source:"server"\}\)/);
+  assert.match(source, /members\.length!==2\|\|!members\.includes\(uid\)/);
+  assert.match(source, /collection\("messages"\)[\s\S]{0,180}orderBy\(firebase\.firestore\.FieldPath\.documentId\(\)\)/);
+  assert.match(source, /inventoryConversationMessages/);
+  assert.match(source, /Cobertura parcial: límite de 500 mensajes/);
+});
