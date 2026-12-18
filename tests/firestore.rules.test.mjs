@@ -907,3 +907,29 @@ test("group E2EE pilot: disabled by default, admin allowlist, immutable protocol
   await assertSucceeds(getDoc(doc(b,p+"ok")));
   await assertSucceeds(setDoc(doc(a,legacy+"/messages/still-works"),plain("member-1")));
 });
+
+test("invitation anti-spam: concurrent requests per account and independent owners",async()=>{
+ const owners=["race-owner-a","race-owner-b"];
+ for(const uid of owners)await seedInviteOwner(uid);
+ const a=verifiedInviteUser(owners[0]),b=verifiedInviteUser(owners[1]);
+ await assertFails(setDoc(doc(a,"securityConfig/antiAbuse"),{enforced:true}));
+ await testEnv.withSecurityRulesDisabled(async ctx=>setDoc(doc(ctx.firestore(),"securityConfig/antiAbuse"),{enforced:true}));
+ const create=(db,uid,code)=>{
+  const batch=writeBatch(db);
+  batch.set(doc(db,"invitations/"+code),permanentInvite(uid,2));
+  batch.set(doc(db,"abuseGuards/"+uid+"/actions/invite"),{target:code,at:serverTimestamp()});
+  return batch.commit();
+ };
+ const results=await Promise.allSettled([create(a,owners[0],"RACECODE01"),create(a,owners[0],"RACECODE02")]);
+ assert.equal(results.filter(x=>x.status==="fulfilled").length,1);
+ assert.equal(results.filter(x=>x.status==="rejected"&&x.reason?.code==="permission-denied").length,1);
+ await assertSucceeds(create(b,owners[1],"RACECODE03"));
+ await assertFails(setDoc(doc(b,"abuseGuards/"+owners[0]+"/actions/invite"),{target:"RACECODE03",at:serverTimestamp()}));
+ await assertFails(setDoc(doc(a,"securityConfig/antiAbuse"),{enforced:false}));
+ await testEnv.withSecurityRulesDisabled(async ctx=>{
+  const db=ctx.firestore();
+  const invites=await Promise.all(["RACECODE01","RACECODE02","RACECODE03"].map(code=>getDoc(doc(db,"invitations/"+code))));
+  assert.equal(invites.slice(0,2).filter(x=>x.exists()).length,1);
+  assert.equal(invites[2].exists(),true);
+ });
+});
