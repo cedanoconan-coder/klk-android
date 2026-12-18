@@ -45,7 +45,7 @@
    let entry;
    try{
     const decoded=await engine.decryptRoomContent(params);guard(uid,e);if(String(decoded.senderDevice)!==d.deviceId)throw Error("Identidad no válida.");
-    const p=decoded.payload,meta={mine:d.uid===uid,at:params.originServerTs};
+    const p=decoded.payload,meta={sourceId:doc.id,mine:d.uid===uid,at:params.originServerTs};
     if(decoded.eventType==="com.klk.message"&&["text","sticker"].includes(p.type)&&typeof p.text==="string"&&p.text.length<=2000)entry={...meta,type:p.type,text:p.text};
     else if(decoded.eventType==="com.klk.message"&&p.type==="location"&&Number.isFinite(p.latitude)&&Math.abs(p.latitude)<=90&&Number.isFinite(p.longitude)&&Math.abs(p.longitude)<=180)entry={...meta,type:"location",latitude:p.latitude,longitude:p.longitude};
     else if(decoded.eventType==="com.klk.attachment"&&withMedia&&d.attachmentStoragePath){
@@ -66,7 +66,7 @@
   if(strict&&failed)throw Error("La copia del chat no está completa: "+failed+" elementos no recuperables.");
   if(!strict&&!confirm("Incluidos: "+messages.length+". Omitidos: "+omitted+". No recuperables: "+failed+". Las copias no se borran al eliminar un mensaje después. ¿Guardar?"))return null;
   const raw=await m.seal({format:"klk-chat-content-v1",uid,chatName:name,messages},password);guard(uid,e);check();
-  return {raw,count:messages.length,omitted,failed};
+  return {raw,count:messages.length,omitted,failed,messages,chatName:name};
  }
  $("klkArchiveSave").onclick=run(async(uid,e)=>{
   const cid=select.value,name=contacts.get(cid);if(!name)throw Error("Selecciona un chat.");
