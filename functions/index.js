@@ -188,7 +188,7 @@ exports.deleteOwnKlkAccount = onCall({region: "us-central1", timeoutSeconds: 120
     throw new HttpsError("failed-precondition", "La cuenta administradora principal no puede eliminarse desde esta opción.");
   }
   const emailCode = String(request.data?.emailCode || "").trim();
-  if (!/^\\d{6}$/.test(emailCode)) throw new HttpsError("invalid-argument", "Introduce el código de seis dígitos enviado a tu correo.");
+  if (!/^\d{6}$/.test(emailCode)) throw new HttpsError("invalid-argument", "Introduce el código de seis dígitos enviado a tu correo.");
   const db = getFirestore();
   await consumeAccountDeletionCode(db, uid, emailCode);
   await writeAccountAudit(db, uid, uid, "self_delete_started", "started");
