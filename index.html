@@ -2893,7 +2893,7 @@ $("profileDeleteAccount")?.addEventListener("click",async()=>{
   const emailHint=sendPayload.result?.emailHint||user.email;
   const emailCode=prompt("Enviamos un código de seis dígitos a "+emailHint+". Introdúcelo aquí. Caduca en 10 minutos.");
   if(emailCode===null)return;
-  if(!/^\\d{6}$/.test(emailCode.trim()))throw new Error("El código debe contener exactamente seis dígitos.");
+  if(!/^\d{6}$/.test(emailCode.trim()))throw new Error("El código debe contener exactamente seis dígitos.");
   const typed=prompt('Última confirmación: escribe ELIMINAR en mayúsculas:');
   if(typed!=="ELIMINAR"){if(status)status.textContent="No se confirmó la eliminación.";return;}
   if(status)status.textContent="Verificando el código y eliminando la cuenta…";
