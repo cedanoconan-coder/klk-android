@@ -75,11 +75,24 @@
   if(!isNative&&!window.klkScheduledRecovery.hasToken(uid))throw Error("Autoriza Google Drive para continuar las copias.");
   const password=await reveal(uid,record.vault);guard(uid,e);
   const raw=await window.klkScheduledRecovery.export(uid,password);guard(uid,e);
-  let chat=null;
-  if(record.chat){chat=await window.klkScheduledArchive.build(uid,password,record.chat,()=>guard(uid,e));guard(uid,e);}
+  let chat=null,fullBackup=null;
+  if(record.chat){
+   chat=await window.klkScheduledArchive.build(uid,password,record.chat,()=>guard(uid,e));guard(uid,e);
+   const [{chatArchiveToFullBackupItems},{sealFullBackup}]=await Promise.all([
+    import("./klk-full-backup-chat-items.mjs"),
+    import("./klk-full-backup-format.mjs")
+   ]);
+   guard(uid,e);
+   const items=chatArchiveToFullBackupItems({conversationId:record.chat.cid,chat,omitted:chat.omitted,failed:chat.failed});
+   const envelope=await sealFullBackup({uid,password,items});guard(uid,e);
+   fullBackup=JSON.stringify(envelope);
+  }
   const stamp=new Date().toISOString().replace(/[:.]/g,"-")+"-"+crypto.randomUUID();
   if(isNative){
-   if(chat){await native().writeScheduledBackup({folder:record.folder,name:"klk-chat-"+stamp+".json",content:chat.raw});guard(uid,e);}
+   if(chat){
+    await native().writeScheduledBackup({folder:record.folder,name:"klk-chat-"+stamp+".json",content:chat.raw});guard(uid,e);
+    await native().writeScheduledBackup({folder:record.folder,name:"klk-full-backup-"+stamp+".json",content:fullBackup});guard(uid,e);
+   }
    await native().writeScheduledBackup({folder:record.folder,name:"klk-claves-"+stamp+".json",content:raw});
   }else await window.klkScheduledRecovery.upload(uid,raw);
   guard(uid,e);
