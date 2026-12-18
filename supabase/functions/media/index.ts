@@ -160,6 +160,10 @@ Deno.serve(async (request) => {
     return reply(400, { error: "Solicitud inválida." });
   }
 
+  const admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+
   if (body.action === "delete-own-account-media" || body.action === "delete-account-media-admin") {
     // Admin deletion is limited to the fixed primary admin identity. Never touch shared dm/ or once/ objects.
     const targetUid = body.action === "delete-own-account-media" ? uid : (typeof body.targetUid === "string" ? body.targetUid : "");
@@ -181,10 +185,6 @@ Deno.serve(async (request) => {
   if (body.action === "status-privacy-capability") return reply(200, { restrictedStatuses: true, version: 1 });
 
   if (body.action === "view-once-capability") return reply(200, { viewOnce: true, version: 1 });
-
-  const admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
 
   try {
   if (body.action === "create-upload") {
