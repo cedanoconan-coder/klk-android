@@ -96,15 +96,16 @@ async function writeAccountAudit(db, actorUid, targetUid, action, outcome) {
 const {defineSecret, defineString} = require("firebase-functions/params");
 const KLK_RESEND_API_KEY = defineSecret("KLK_RESEND_API_KEY");
 const KLK_MAIL_FROM = defineSecret("KLK_MAIL_FROM");
-const {randomInt, createHash} = require("node:crypto");
+const KLK_OTP_HMAC_SECRET = defineSecret("KLK_OTP_HMAC_SECRET");
+const {randomInt, createHmac} = require("node:crypto");
 
 function hashDeletionCode(uid, code) {
-  return createHash("sha256").update(uid + ":" + code).digest("hex");
+  return createHmac("sha256", KLK_OTP_HMAC_SECRET.value()).update(uid + ":" + code).digest("hex");
 }
 
 exports.requestAccountDeletionCode = onCall({
   region: "us-central1",
-  secrets: [KLK_RESEND_API_KEY, KLK_MAIL_FROM],
+  secrets: [KLK_RESEND_API_KEY, KLK_MAIL_FROM, KLK_OTP_HMAC_SECRET],
   maxInstances: 5
 }, async request => {
   const uid = requireRecentIdentity(request);
