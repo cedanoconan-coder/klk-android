@@ -112,3 +112,11 @@ test("inventario rechaza cursores estancados e IDs repetidos", async () => {
       : ({ docs: [{ id: "a", data: { members: [uid, "p"] } }], nextCursor: "a", hasMore: true })
   }), /duplicados/);
 });
+
+test("el inventario Firestore usa membresía del servidor y cursor estable", () => {
+  const source = readFileSync(new URL("../klk-chat-archive.js", import.meta.url), "utf8");
+  assert.match(source, /where\("members","array-contains",uid\)/);
+  assert.match(source, /FieldPath\.documentId\(\)/);
+  assert.match(source, /get\(\{source:"server"\}\)/);
+  assert.match(source, /inventoryDirectConversations/);
+});
