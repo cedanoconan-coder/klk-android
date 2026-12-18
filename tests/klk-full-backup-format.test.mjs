@@ -417,3 +417,16 @@ test("el sobre cifrado conserva dos chats al abrirse y rechaza registros huérfa
     data: { sourceId: "x", mine: true, at: 1700000002000, type: "text", text: "huérfano" } }];
   assert.throws(() => fullBackupItemsToChatArchives(orphaned, uid), /huérfanos/);
 });
+
+test("la programación automática permite respaldar todos los chats directos de forma explícita", () => {
+  const scheduler = readFileSync(new URL("../klk-backup-schedule.js", import.meta.url), "utf8");
+  const archive = readFileSync(new URL("../klk-chat-archive.js", import.meta.url), "utf8");
+  const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+  assert.match(html, /klkBackupAllChats/);
+  assert.match(scheduler, /allChats\.checked\?\{mode:"all"/);
+  assert.match(scheduler, /buildAll\(uid,password,record\.chat/);
+  assert.match(archive, /buildAll:async\(uid,password,selection,check\)/);
+  assert.match(archive, /inventory\.truncated/);
+  assert.match(archive, /maxConversations:250,maxScannedDocuments:5000/);
+  assert.match(archive, /totalBytes>15\*1024\*1024/);
+});
