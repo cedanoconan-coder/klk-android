@@ -141,7 +141,7 @@ export async function openFullBackup({ envelope, uid, password }) {
   const salt = fromBase64(envelope.salt);
   if (salt.length !== 16) throw new Error("Sal de cifrado inválida.");
   const key = await deriveKey(password, salt);
-  const seen = new Set(), items = [];
+  const seen = new Set(), items = [], verifiedBlocks = [];
   let manifest = null;
 
   for (let position = 0; position < envelope.blocks.length; position++) {
@@ -155,13 +155,13 @@ export async function openFullBackup({ envelope, uid, password }) {
     else {
       if (!Array.isArray(parsed)) { plain.fill(0); throw new Error("Bloque de mensajes inválido."); }
       const descriptorBytes = plain;
-      const descriptor = await sha256(descriptorBytes);
+      const digest = await sha256(descriptorBytes);
       const ids = new Set(items.map(item => item.id));
       for (const item of parsed) {
         assertItem(item, ids);
         items.push(item);
       }
-      Object.defineProperty(parsed, "__verified", { value: { sha256: descriptor, plainBytes: descriptorBytes.length } });
+      verifiedBlocks.push({ index: position, itemCount: parsed.length, plainBytes: descriptorBytes.length, sha256: digest });
       plain.fill(0);
     }
   }
@@ -178,8 +178,11 @@ export async function openFullBackup({ envelope, uid, password }) {
         !Number.isSafeInteger(descriptor.plainBytes) || typeof descriptor.sha256 !== "string") {
       throw new Error("Manifiesto de integridad inválido.");
     }
-    const blockItems = items.slice(total, total + descriptor.itemCount);
-    if (blockItems.length !== descriptor.itemCount) throw new Error("Faltan elementos de un bloque.");
+    const actual = verifiedBlocks[i];
+    if (!actual || actual.itemCount !== descriptor.itemCount ||
+        actual.plainBytes !== descriptor.plainBytes || actual.sha256 !== descriptor.sha256) {
+      throw new Error("La verificación de integridad del bloque falló.");
+    }
     total += descriptor.itemCount;
   }
   if (total !== items.length) throw new Error("Conteo de elementos inconsistente.");
