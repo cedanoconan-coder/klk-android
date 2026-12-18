@@ -13,6 +13,32 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 public class ScreenProtectionPlugin extends Plugin {
     private boolean ownsSecureFlag = false;
 
+    // Accept only authenticated encrypted backup envelopes; full backups store ciphertext in blocks.
+    private static boolean isEncryptedBackupEnvelope(org.json.JSONObject envelope) {
+        String format = envelope.optString("format");
+        if ("klk-e2ee-recovery-v1".equals(format) || "klk-chat-archive-v1".equals(format)) {
+            return "AES-256-GCM".equals(envelope.optString("cipher")) &&
+                !envelope.optString("ciphertext").isEmpty();
+        }
+        if ("klk-full-backup-v1".equals(format)) {
+            org.json.JSONArray blocks = envelope.optJSONArray("blocks");
+            if (!"AES-256-GCM".equals(envelope.optString("cipher")) ||
+                !"PBKDF2-SHA-256".equals(envelope.optString("kdf")) ||
+                envelope.optInt("iterations", -1) != 600000 ||
+                envelope.optString("backupId").isEmpty() ||
+                envelope.optString("salt").isEmpty() ||
+                blocks == null || blocks.length() < 1 ||
+                envelope.optInt("manifestIndex", -1) != blocks.length() - 1) return false;
+            for (int i = 0; i < blocks.length(); i++) {
+                org.json.JSONObject block = blocks.optJSONObject(i);
+                if (block == null || block.optInt("index", -1) != i ||
+                    block.optString("iv").isEmpty() || block.optString("ciphertext").isEmpty()) return false;
+            }
+            return true;
+        }
+        return false;
+    }
+
     @PluginMethod
     public void setProtected(PluginCall call) {
         Boolean enabled = call.getBoolean("enabled");
@@ -186,9 +212,7 @@ public class ScreenProtectionPlugin extends Plugin {
             String content = call.getString("content");
             if (content == null || content.length() > 30 * 1024 * 1024) throw new IllegalArgumentException();
             org.json.JSONObject envelope = new org.json.JSONObject(content);
-            if (!("klk-e2ee-recovery-v1".equals(envelope.optString("format")) || "klk-chat-archive-v1".equals(envelope.optString("format"))) ||
-                !"AES-256-GCM".equals(envelope.optString("cipher")) ||
-                envelope.optString("ciphertext").isEmpty()) throw new IllegalArgumentException();
+            if (!isEncryptedBackupEnvelope(envelope)) throw new IllegalArgumentException();
             android.content.Intent intent = new android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT);
             intent.addCategory(android.content.Intent.CATEGORY_OPENABLE);
             intent.setType("application/json");
@@ -287,8 +311,7 @@ public class ScreenProtectionPlugin extends Plugin {
             if (raw == null || raw.length() > 30 * 1024 * 1024 || name == null ||
                 !name.matches("klk-(claves|chat)-[A-Za-z0-9-]+\\.json") || folder == null) throw new IllegalArgumentException();
             org.json.JSONObject e = new org.json.JSONObject(raw);
-            if (!("klk-e2ee-recovery-v1".equals(e.optString("format")) || "klk-chat-archive-v1".equals(e.optString("format"))) ||
-                !"AES-256-GCM".equals(e.optString("cipher")) || e.optString("ciphertext").isEmpty()) throw new IllegalArgumentException();
+            if (!isEncryptedBackupEnvelope(e)) throw new IllegalArgumentException();
             android.net.Uri tree = android.net.Uri.parse(folder);
             boolean allowed = false;
             for (android.content.UriPermission permission : resolver.getPersistedUriPermissions()) {
