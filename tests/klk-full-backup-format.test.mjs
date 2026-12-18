@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { webcrypto } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { openFullBackup, sealFullBackup } from "../klk-full-backup-format.mjs";
+import { inventoryDirectConversations } from "../klk-full-backup-inventory.mjs";
 
 if (!globalThis.crypto) globalThis.crypto = webcrypto;
 
@@ -53,4 +54,61 @@ test("el almacenamiento Android acepta el sobre integral cifrado por bloques", (
   assert.match(source, /"klk-full-backup-v1"/);
   assert.match(source, /blocks\.optJSONObject\(i\)/);
   assert.equal((source.match(/isEncryptedBackupEnvelope\(/g) || []).length, 3);
+});
+
+test("inventario paginado solo incluye chats directos con membresía exacta", async () => {
+  const pages = [
+    { docs: [
+      { id: "a", data: { members: [uid, "peer-a"] } },
+      { id: "b", data: { members: [uid, "peer-b", "peer-c"] } }
+    ], nextCursor: "b", hasMore: true },
+    { docs: [
+      { id: "c", data: { members: [uid, "peer-c"] } }
+    ], nextCursor: "c", hasMore: false }
+  ];
+  const calls = [];
+  const result = await inventoryDirectConversations({
+    uid,
+    pageSize: 2,
+    fetchPage: async args => { calls.push(args); return pages.shift(); }
+  });
+  assert.deepEqual(result.conversations, [
+    { id: "a", peerUid: "peer-a" },
+    { id: "c", peerUid: "peer-c" }
+  ]);
+  assert.equal(result.skippedNonDirect, 1);
+  assert.equal(result.truncated, false);
+  assert.deepEqual(calls.map(x => x.afterId), [null, "b"]);
+});
+
+test("inventario declara cobertura parcial al alcanzar el límite", async () => {
+  const result = await inventoryDirectConversations({
+    uid,
+    pageSize: 2,
+    maxConversations: 1,
+    fetchPage: async () => ({
+      docs: [
+        { id: "a", data: { members: [uid, "peer-a"] } },
+        { id: "b", data: { members: [uid, "peer-b"] } }
+      ],
+      nextCursor: "b",
+      hasMore: true
+    })
+  });
+  assert.equal(result.conversations.length, 1);
+  assert.equal(result.truncated, true);
+  assert.equal(result.coverage, "partial");
+});
+
+test("inventario rechaza cursores estancados e IDs repetidos", async () => {
+  await assert.rejects(inventoryDirectConversations({
+    uid,
+    fetchPage: async () => ({ docs: [{ id: "a", data: { members: [uid, "p"] } }], nextCursor: "wrong", hasMore: true })
+  }), /Cursor/);
+  await assert.rejects(inventoryDirectConversations({
+    uid,
+    fetchPage: async ({ afterId }) => afterId
+      ? ({ docs: [{ id: "a", data: { members: [uid, "p"] } }], hasMore: false })
+      : ({ docs: [{ id: "a", data: { members: [uid, "p"] } }], nextCursor: "a", hasMore: true })
+  }), /duplicados/);
 });
