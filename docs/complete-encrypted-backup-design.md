@@ -99,3 +99,8 @@ No se debe anunciar esta fase como respaldo integral completo ni fusionarla/publ
 ## Límites agregados del sobre cifrado
 
 El formato `klk-full-backup-v1` ahora rechaza el paquete antes de cifrar si excede 10.000 elementos, 16 MiB de contenido plano agregado, 2 MiB por elemento o 256 bloques de datos y 24 MiB de contenido Base64 cifrado. El lector valida tamaño y forma de cada bloque antes de derivar la clave o descifrar, y vuelve a comprobar el total declarado en el manifiesto autenticado. Estos topes reducen el riesgo de consumo excesivo de memoria y paquetes desproporcionados; no amplían por sí mismos la cobertura funcional ni convierten el exportador de chat seleccionado en multi-chat.
+
+
+## Primer soporte puro para varios chats directos
+
+Se añadieron funciones de empaquetado y reconstrucción para una colección de hasta 250 conversaciones directas dentro de un mismo sobre. Cada chat conserva sus IDs de origen, mensajes, fragmentos de adjuntos e informe individual; un índice autenticado relaciona las conversaciones y sus conteos. El visor de archivo ahora puede mostrar una colección multi-chat en modo de solo lectura. Esta fase añade el formato y la lectura, pero todavía no conecta el programador con la exportación de todos los chats ni demuestra restauración a Firestore. El límite agregado del sobre (16 MiB) puede hacer que una colección grande se rechace; no se debe presentar como copia completa si el inventario o cualquier chat queda parcial.
