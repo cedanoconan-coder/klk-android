@@ -214,6 +214,7 @@ export function fullBackupItemsToChatArchives(items, uid) {
     throw new Error("Índice de conversaciones inválido.");
   }
   const seen = new Set();
+  const claimed = new Set([indexes[0].id]);
   const archives = [];
   for (const entry of index.conversations) {
     const cid = validId(entry?.conversationId, "Conversación del índice");
@@ -227,9 +228,18 @@ export function fullBackupItemsToChatArchives(items, uid) {
       item?.kind === "attachment-chunk" && typeof item.id === "string" && item.id.startsWith(chunkPrefix) ||
       item?.kind === "backup-report" && item.data?.scope === "single-direct-chat" && item.id === "backup-report:" + cid
     );
+    for (const item of scoped) {
+      if (claimed.has(item.id)) throw new Error("Elemento repetido entre conversaciones del respaldo.");
+      claimed.add(item.id);
+    }
     const archive = fullBackupItemsToChatArchive(scoped, uid);
+    const report = scoped.find(item => item?.kind === "backup-report");
+    const attachmentCount = archive.messages.filter(message => message.type === "attachment").length;
     if (archive.chatName !== entry.chatName ||
-        archive.messages.length !== entry.messageCount) {
+        archive.messages.length !== entry.messageCount ||
+        attachmentCount !== entry.attachmentCount ||
+        !report || report.data.omittedCount !== entry.omittedCount ||
+        report.data.failedCount !== entry.failedCount) {
       throw new Error("El índice no coincide con el contenido de una conversación.");
     }
     archives.push({ conversationId: cid, ...archive });
@@ -237,6 +247,9 @@ export function fullBackupItemsToChatArchives(items, uid) {
   const expectedKinds = new Set(["backup-index", "conversation", "direct-message", "attachment-chunk", "backup-report"]);
   if (items.some(item => !expectedKinds.has(item?.kind))) {
     throw new Error("El respaldo contiene elementos no compatibles.");
+  }
+  if (claimed.size !== items.length || items.some(item => !claimed.has(item?.id))) {
+    throw new Error("El respaldo contiene elementos huérfanos o fuera del índice.");
   }
   return archives;
 }
