@@ -120,3 +120,86 @@ test("el inventario Firestore usa membresía del servidor y cursor estable", () 
   assert.match(source, /get\(\{source:"server"\}\)/);
   assert.match(source, /inventoryDirectConversations/);
 });
+
+
+import { inventoryConversationMessages } from "../klk-full-backup-message-inventory.mjs";
+
+function encryptedMessage(id, sender = uid) {
+  return {
+    id,
+    data: {
+      type: "encrypted",
+      encryptionVersion: 1,
+      encryptedContent: { content: "ciphertext" },
+      uid: sender,
+      deviceId: "device-1",
+      createdAt: { toMillis: () => 1700000000000 }
+    }
+  };
+}
+
+test("inventario de mensajes pagina y solo enumera mensajes E2EE permanentes", async () => {
+  const pages = [
+    {
+      docs: [
+        encryptedMessage("m1"),
+        { id: "expired", data: { ...encryptedMessage("expired").data, expiresAt: 123 } }
+      ],
+      nextCursor: "expired",
+      hasMore: true
+    },
+    {
+      docs: [encryptedMessage("m2", "peer-a")],
+      nextCursor: "m2",
+      hasMore: false
+    }
+  ];
+  const calls = [];
+  const result = await inventoryConversationMessages({
+    uid,
+    conversationId: "dm-1",
+    pageSize: 2,
+    fetchPage: async args => { calls.push(args); return pages.shift(); }
+  });
+  assert.deepEqual(result.messageIds, ["m1", "m2"]);
+  assert.equal(result.skipped, 1);
+  assert.equal(result.coverage, "enumerated");
+  assert.deepEqual(calls.map(call => call.afterId), [null, "expired"]);
+  assert.equal(JSON.stringify(result).includes("ciphertext"), false);
+});
+
+test("inventario de mensajes informa cobertura parcial al alcanzar el límite", async () => {
+  const result = await inventoryConversationMessages({
+    uid,
+    conversationId: "dm-1",
+    pageSize: 2,
+    maxMessages: 1,
+    fetchPage: async () => ({
+      docs: [encryptedMessage("m1"), encryptedMessage("m2")],
+      nextCursor: "m2",
+      hasMore: true
+    })
+  });
+  assert.deepEqual(result.messageIds, ["m1"]);
+  assert.equal(result.truncated, true);
+  assert.equal(result.coverage, "partial");
+});
+
+test("inventario de mensajes rechaza cursores inválidos y documentos repetidos", async () => {
+  await assert.rejects(inventoryConversationMessages({
+    uid,
+    conversationId: "dm-1",
+    fetchPage: async () => ({
+      docs: [encryptedMessage("m1")],
+      nextCursor: "not-m1",
+      hasMore: true
+    })
+  }), /Cursor/);
+  await assert.rejects(inventoryConversationMessages({
+    uid,
+    conversationId: "dm-1",
+    fetchPage: async ({ afterId }) => afterId
+      ? ({ docs: [encryptedMessage("m1")], hasMore: false })
+      : ({ docs: [encryptedMessage("m1")], nextCursor: "m1", hasMore: true })
+  }), /duplicados/);
+});
