@@ -1665,7 +1665,7 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
  <div id="klkAdminRegistrationLink" style="display:none;margin:14px 16px"><a href="https://cedanoconan-coder.github.io/klk-android/admin-registros.html" target="_blank" rel="noopener noreferrer" style="display:block;padding:14px 16px;border-radius:14px;background:#e4f3eb;color:#075e54;font-weight:700;text-decoration:none">🛡️ Administración · Usuarios registrados</a></div>
  <details id="klkDataPanel" class="profileSettingsAccordion" hidden aria-label="Panel privado de consumo y límites"><summary><span class="profileSettingsIcon">📊</span><span><strong>Consumo y límites de KLK</strong><small>Administración privada · Firebase y Supabase</small></span><b class="profileSettingsChevron">⌄</b></summary><div class="profileSettingsBody" style="padding:12px;overflow-wrap:anywhere"><section style="margin:12px 0;padding:12px;border:1px solid #b9ccc5;border-radius:14px" aria-label="Cuotas y presupuesto">
 <h4>Cuotas oficiales y presupuesto</h4><p class="hint">Introduce el consumo y el límite del mismo período tal como aparecen en las consolas oficiales. Vacío significa sin datos; cero es un valor válido de consumo. No se consulta ni modifica la facturación.</p>
-<div id="klkOfficialMetrics"></div><p class="hint" id="klkOfficialMetricsDate" role="status">Sin revisión registrada.</p>
+<p id="klkOfficialMetricsSummary" role="status" class="hint"></p><div id="klkOfficialMetrics"></div><p class="hint" id="klkOfficialMetricsDate" role="status">Sin revisión registrada.</p>
 <button type="button" class="secondary" id="klkOfficialMetricsSave">Guardar revisión local</button>
 <button type="button" class="secondary" id="klkOfficialMetricsClear">Borrar revisión local</button>
 <p class="hint">Avisos visuales al 60 %, 80 %, 90 % y 95 % del límite; al 100 % se alcanza o supera. No son notificaciones en tiempo real ni bloquean funciones.</p>
@@ -4979,6 +4979,18 @@ function klkOfficialMetricState(used,limit){
  const percent=100*used/limit;
  return {percent,label:percent>=100?"Límite alcanzado o superado":percent>=95?"Crítico":percent>=90?"Muy alto":percent>=80?"Alto":percent>=60?"Atención":"Dentro del límite",color:percent>=95?"#c93838":percent>=60?"#a66b00":"#16803d"};
 }
+function klkQuotaReviewSummary(saved,now=Date.now()){
+ const valid=[],alerts=[];
+ for(const [key,label] of klkOfficialMetricDefs){
+  const metric=saved?.values?.[key];
+  const state=klkOfficialMetricState(klkOfficialMetricNumber(metric?.used),klkOfficialMetricNumber(metric?.limit));
+  if(state.percent===null)continue;
+  const item={key,label,percent:state.percent};valid.push(item);if(state.percent>=60)alerts.push(item);
+ }
+ alerts.sort((a,b)=>b.percent-a.percent);
+ const stamp=Date.parse(saved?.at||"");const age=now-stamp;
+ return {count:valid.length,total:klkOfficialMetricDefs.length,alerts,stale:!Number.isFinite(age)||age<0||age>=86400000};
+}
 function klkOfficialMetricsRead(){
  try{return JSON.parse(localStorage.getItem(klkOfficialMetricsKey())||"null")||{};}catch{return {};}
 }
@@ -4986,8 +4998,10 @@ function klkRenderOfficialMetrics(){
  const root=document.getElementById("klkOfficialMetrics"),status=document.getElementById("klkOfficialMetricsDate");
  if(!root||!status)return;
  root.replaceChildren();status.textContent="Sin revisión registrada.";
+ const summary=document.getElementById("klkOfficialMetricsSummary");if(summary)summary.textContent="";
  if(auth?.currentUser?.uid!==KLK_DATA_OWNER)return;
  const saved=klkOfficialMetricsRead();
+ if(summary){const report=klkQuotaReviewSummary(saved);const parts=[`Cuotas con datos: ${report.count}/${report.total}.`];if(!report.count)parts.push("Registra los consumos oficiales para evaluar el riesgo.");else if(report.alerts.length){parts.push("Prioridad: "+report.alerts.map(m=>m.label+" ("+m.percent.toFixed(1)+" %)").join("; ")+".");parts.push("Revisa las consolas y reduce primero las operaciones no esenciales. No se bloquean mensajes ni llamadas.");}else parts.push("Los valores registrados están por debajo del 60 %.");if(report.stale)parts.push("Revisión ausente o de más de 24 horas: no representa el consumo actual.");parts.push("Resumen de datos manuales, no alertas del proveedor en tiempo real.");summary.textContent=parts.join(" ");}
  if(saved.at)status.textContent="Revisión manual guardada: "+new Date(saved.at).toLocaleString("es-DO")+" · no se actualiza automáticamente.";
  for(const [key,label,unit,period] of klkOfficialMetricDefs){
   const row=document.createElement("div");row.style.cssText="padding:10px 0;border-bottom:1px solid #b9ccc5";
