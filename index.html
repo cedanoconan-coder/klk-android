@@ -2620,7 +2620,8 @@ function klkRenderPeerPresence(){
 function klkStartPresence(){
  if(klkPresenceInterval)clearInterval(klkPresenceInterval);
  const pulse=()=>{if(activeConversationId&&document.visibilityState==="visible"&&auth?.currentUser&&!voiceHoldActive&&mediaRecorder?.state!=="recording"&&!document.getElementById("message")?.value.trim())void klkPublishActivity("online")};
- pulse();klkPresenceInterval=setInterval(pulse,25000);
+ // Reduce idle heartbeat writes; retain 25 s of margin before the 65 s peer expiry.
+ pulse();klkPresenceInterval=setInterval(pulse,40000);
 }
 document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="hidden"){void klkPublishActivity("offline");klkStopRoomPresence();}else if(activeConversationId&&$("chat")?.classList.contains("room-open")){klkWatchActivity();klkStartPresence();}});
 window.addEventListener("pagehide",()=>{void klkPublishActivity("offline")});
