@@ -286,3 +286,42 @@ test("el lector rechaza adjuntos con fragmentos faltantes", () => {
   const broken = items.filter(item => item.kind !== "attachment-chunk" || item.data.partIndex !== 0);
   assert.throws(() => fullBackupItemsToChatArchive(broken, uid), /Faltan fragmentos/);
 });
+
+
+test("inventario limita los documentos explorados y declara cobertura parcial", async () => {
+  const pages = [
+    {
+      docs: [
+        { id: "group-a", data: { members: [uid, "peer-a", "peer-b"] } },
+        { id: "group-b", data: { members: [uid, "peer-c", "peer-d"] } }
+      ],
+      nextCursor: "group-b",
+      hasMore: true
+    },
+    {
+      docs: [
+        { id: "group-c", data: { members: [uid, "peer-e", "peer-f"] } }
+      ],
+      nextCursor: "group-c",
+      hasMore: true
+    }
+  ];
+  const result = await inventoryDirectConversations({
+    uid,
+    pageSize: 2,
+    maxScannedDocuments: 3,
+    fetchPage: async () => pages.shift()
+  });
+  assert.equal(result.scannedDocuments, 3);
+  assert.equal(result.conversations.length, 0);
+  assert.equal(result.truncated, true);
+  assert.equal(result.coverage, "partial");
+});
+
+test("inventario rechaza un límite de exploración inválido", async () => {
+  await assert.rejects(inventoryDirectConversations({
+    uid,
+    maxScannedDocuments: 0,
+    fetchPage: async () => ({ docs: [], hasMore: false })
+  }), /Límite de documentos explorados/);
+});
