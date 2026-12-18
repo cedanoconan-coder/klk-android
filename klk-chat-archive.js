@@ -104,6 +104,38 @@
     return result;
    }finally{busy=false;buttons.forEach(b=>b.disabled=false);}
   },
+  inventoryMessages:async(uid,conversationId)=>{
+   if(busy)throw Error("Otro respaldo de chat está en curso.");
+   if(uid!==owner())throw Error("La cuenta de mensajes cambió.");
+   if(typeof conversationId!=="string"||!conversationId)throw Error("Selecciona una conversación.");
+   busy=true;buttons.forEach(b=>b.disabled=true);const e=epoch;
+   try{
+    const {inventoryConversationMessages}=await import("./klk-full-backup-message-inventory.mjs");guard(uid,e);
+    const conversation=await db.collection("conversations").doc(conversationId).get({source:"server"});guard(uid,e);
+    const members=conversation.exists?conversation.data()?.members:null;
+    if(!Array.isArray(members)||members.length!==2||!members.includes(uid))throw Error("La conversación no pertenece a esta cuenta o no es un chat directo.");
+    let cursorDoc=null;
+    const result=await inventoryConversationMessages({
+     uid,conversationId,pageSize:100,maxMessages:500,
+     fetchPage:async({uid:account,conversationId:cid,afterId,limit})=>{
+      guard(uid,e);if(account!==uid||cid!==conversationId)throw Error("Cuenta o conversación incorrecta.");
+      let query=db.collection("conversations").doc(conversationId).collection("messages")
+       .orderBy(firebase.firestore.FieldPath.documentId());
+      if(cursorDoc){
+       if(cursorDoc.id!==afterId)throw Error("Cursor de Firestore no coincide.");
+       query=query.startAfter(cursorDoc);
+      }else if(afterId!==null)throw Error("Cursor inicial inválido.");
+      const snap=await query.limit(limit).get({source:"server"});guard(uid,e);
+      if(snap.docs.length)cursorDoc=snap.docs[snap.docs.length-1];
+      return {docs:snap.docs.map(doc=>({id:doc.id,data:doc.data()})),
+       nextCursor:cursorDoc?.id??null,hasMore:snap.size===limit};
+     }
+    });
+    guard(uid,e);
+    status("Mensajes enumerados: "+result.messageIds.length+". Omitidos: "+result.skipped+". "+(result.truncated?"Cobertura parcial: límite de 500 mensajes.":"Paginación terminada.")+" Aún no se ha creado una copia.");
+    return result;
+   }finally{busy=false;buttons.forEach(b=>b.disabled=false);}
+  },
   selection:()=>({cid:select.value,name:contacts.get(select.value)||"",withMedia:$("klkArchiveMedia").checked,date:$("klkArchiveDate").value}),
   build:async(uid,password,selection,check)=>{
    if(busy)throw Error("Otro respaldo de chat está en curso.");
