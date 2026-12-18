@@ -261,3 +261,16 @@ test("el scheduler genera el sobre por bloques y el visor lo abre", () => {
   assert.match(archive, /fullBackupItemsToChatArchive/);
   assert.match(archive, /sourceId:doc\.id/);
 });
+
+test("el respaldo de chat se cifra por bloques y se reconstruye desde el sobre", async () => {
+  const chat = {
+    chatName: "Prueba",
+    messages: [{ sourceId: "msg-42", mine: true, at: 1700000000000, type: "text", text: "Mensaje protegido" }]
+  };
+  const items = chatArchiveToFullBackupItems({ conversationId: "dm-roundtrip", chat });
+  const envelope = await sealFullBackup({ uid, password, items, blockBytes: 1024 });
+  const opened = await openFullBackup({ envelope, uid, password });
+  const restored = fullBackupItemsToChatArchive(opened.items, uid);
+  assert.deepEqual(restored.messages, chat.messages);
+  assert.equal(opened.itemCount, items.length);
+});
