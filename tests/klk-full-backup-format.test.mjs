@@ -215,7 +215,7 @@ test("el inventario de mensajes consulta Firestore autenticado y verifica membre
   assert.match(source, /Cobertura parcial: límite de 500 mensajes/);
 });
 
-import { chatArchiveToFullBackupItems, fullBackupItemsToChatArchive } from "../klk-full-backup-chat-items.mjs";
+import { chatArchiveToFullBackupItems, fullBackupItemsToChatArchive, chatsToFullBackupItems, fullBackupItemsToChatArchives } from "../klk-full-backup-chat-items.mjs";
 
 test("un chat descifrado se empaqueta y reconstruye sin perder IDs de origen", () => {
   const chat = {
@@ -356,4 +356,44 @@ test("el lector rechaza sobres cifrados sobredimensionados antes de descifrarlos
     openFullBackup({ envelope: oversized, uid, password }),
     /fuera de límites/
   );
+});
+
+
+test("un solo paquete agrupa y reconstruye varias conversaciones directas", () => {
+  const chats = [
+    {
+      conversationId: "dm-family",
+      chat: { chatName: "Familia", messages: [
+        { sourceId: "f1", mine: true, at: 1700000000000, type: "text", text: "Hola familia" }
+      ] }
+    },
+    {
+      conversationId: "dm-friends",
+      chat: { chatName: "Amigos", messages: [
+        { sourceId: "a1", mine: false, at: 1700000001000, type: "text", text: "¿Todo bien?" },
+        { sourceId: "a2", mine: true, at: 1700000002000, type: "location", latitude: 18.5, longitude: -68.4 }
+      ] },
+      omitted: 1
+    }
+  ];
+  const items = chatsToFullBackupItems({ chats });
+  const restored = fullBackupItemsToChatArchives(items, uid);
+  assert.equal(restored.length, 2);
+  assert.equal(restored[0].conversationId, "dm-family");
+  assert.equal(restored[0].messages[0].text, "Hola familia");
+  assert.equal(restored[1].conversationId, "dm-friends");
+  assert.equal(restored[1].messages.length, 2);
+  assert.equal(items.find(item => item.kind === "backup-index").data.conversationCount, 2);
+});
+
+test("el paquete multi-chat rechaza conversaciones duplicadas y un índice alterado", () => {
+  const chat = { chatName: "Prueba", messages: [
+    { sourceId: "m1", mine: true, at: 1700000000000, type: "text", text: "Hola" }
+  ] };
+  assert.throws(() => chatsToFullBackupItems({ chats: [
+    { conversationId: "same", chat }, { conversationId: "same", chat }
+  ] }), /duplicada/);
+  const items = chatsToFullBackupItems({ chats: [{ conversationId: "one", chat }] });
+  items[0].data.conversations[0].messageCount = 99;
+  assert.throws(() => fullBackupItemsToChatArchives(items, uid), /índice no coincide/);
 });
