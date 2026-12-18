@@ -20,8 +20,9 @@ Antes del despliegue, configura en el proyecto Firebase `klk-familia` los secret
 ```sh
 firebase functions:secrets:set KLK_RESEND_API_KEY --project klk-familia
 firebase functions:secrets:set KLK_MAIL_FROM --project klk-familia
+firebase functions:secrets:set KLK_OTP_HMAC_SECRET --project klk-familia
 ```
 
-`KLK_RESEND_API_KEY` debe ser una clave válida de Resend y `KLK_MAIL_FROM` una dirección remitente verificada en Resend (por ejemplo, una dirección del dominio oficial de KLK que ya esté verificado). No guardes estas credenciales en el repositorio ni en el cliente.
+`KLK_RESEND_API_KEY` debe ser una clave válida de Resend, `KLK_MAIL_FROM` una dirección remitente de un dominio verificado y `KLK_OTP_HMAC_SECRET` un secreto aleatorio largo (32 bytes o más), generado localmente y nunca compartido ni guardado en GitHub (por ejemplo, una dirección del dominio oficial de KLK que ya esté verificado). No guardes estas credenciales en el repositorio ni en el cliente.
 
 Después configura el proveedor de identidad de GitHub Actions para que pueda desplegar las funciones y ejecuta el flujo manual `.github/workflows/deploy-klk-account-functions.yml`. Sin ambos secretos y un remitente verificado, el envío no funcionará y la eliminación permanecerá bloqueada de forma segura.
