@@ -154,7 +154,18 @@
   opening=true;
   try{
   const chosen=file.files?.[0],password=pass(false),m=await mod();if(!chosen||chosen.size>m.MAX_FILE)throw Error("Selecciona una copia cifrada de hasta 24 MB.");
-  clear();const data=await m.unseal(await chosen.text(),password,uid);guard(uid,e);if(document.hidden)throw Error("Archivo privado cerrado por seguridad.");opened=data;
+  clear();const raw=await chosen.text();let data;
+  const envelope=JSON.parse(raw);
+  if(envelope?.format==="klk-full-backup-v1"){
+   const [{openFullBackup},{fullBackupItemsToChatArchive}]=await Promise.all([
+    import("./klk-full-backup-format.mjs"),
+    import("./klk-full-backup-chat-items.mjs")
+   ]);
+   guard(uid,e);
+   const restored=await openFullBackup({envelope,uid,password});guard(uid,e);
+   data=fullBackupItemsToChatArchive(restored.items,uid);
+  }else data=await m.unseal(raw,password,uid);
+  guard(uid,e);if(document.hidden)throw Error("Archivo privado cerrado por seguridad.");opened=data;
   const title=document.createElement("h3");title.textContent=data.chatName;view.append(title);
   for(const item of data.messages){const row=document.createElement("div"),label=document.createElement("small"),p=document.createElement("p");
    row.style.cssText="padding:10px;border:1px solid #ddd;border-radius:10px;margin:5px 0;overflow-wrap:anywhere";p.style.whiteSpace="pre-wrap";
