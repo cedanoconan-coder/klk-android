@@ -325,3 +325,22 @@ test("inventario rechaza un límite de exploración inválido", async () => {
     fetchPage: async () => ({ docs: [], hasMore: false })
   }), /Límite de documentos explorados/);
 });
+
+
+test("el formato limita cantidad total de elementos y bytes antes de cifrar", async () => {
+  const tooMany = Array.from({ length: 10001 }, (_, index) => ({
+    id: "item-" + index, kind: "message", data: "x"
+  }));
+  await assert.rejects(
+    sealFullBackup({ uid, password, items: tooMany }),
+    /10.000 elementos/
+  );
+
+  const tooLarge = Array.from({ length: 9 }, (_, index) => ({
+    id: "large-" + index, kind: "attachment", data: "x".repeat(1_900_000)
+  }));
+  await assert.rejects(
+    sealFullBackup({ uid, password, items: tooLarge }),
+    /16 MiB/
+  );
+});
