@@ -95,7 +95,7 @@ async function writeAccountAudit(db, actorUid, targetUid, action, outcome) {
 // and KLK_MAIL_FROM as a verified sender address before deploying.
 const {defineSecret, defineString} = require("firebase-functions/params");
 const KLK_RESEND_API_KEY = defineSecret("KLK_RESEND_API_KEY");
-const KLK_MAIL_FROM = defineString("KLK_MAIL_FROM");
+const KLK_MAIL_FROM = defineSecret("KLK_MAIL_FROM");
 const {randomInt, createHash} = require("node:crypto");
 
 function hashDeletionCode(uid, code) {
@@ -104,7 +104,7 @@ function hashDeletionCode(uid, code) {
 
 exports.requestAccountDeletionCode = onCall({
   region: "us-central1",
-  secrets: [KLK_RESEND_API_KEY],
+  secrets: [KLK_RESEND_API_KEY, KLK_MAIL_FROM],
   maxInstances: 5
 }, async request => {
   const uid = requireRecentIdentity(request);
