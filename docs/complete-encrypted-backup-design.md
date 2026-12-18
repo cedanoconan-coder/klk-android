@@ -75,3 +75,18 @@ Los IDs de mensaje y adjunto se conservan como identificadores de origen para de
 La primera versión conectada podrá declarar cobertura solo para conversaciones directas que el usuario pueda leer y descifrar completamente, dentro de límites explícitos de paginación y tamaño. Los grupos se mostrarán como no compatibles hasta que el protocolo de grupo, sus reglas y la rotación de claves estén implementados y probados. El informe distinguirá claramente: completo, parcial, omitido y no recuperable.
 
 No se debe usar la palabra «completo» para una copia que no incluye todos los mensajes elegibles, adjuntos elegibles y referencias de claves necesarias, o que no haya superado una restauración de prueba.
+
+
+## Estado de integración en la rama feat/complete-encrypted-backups
+
+La rama ahora conecta el respaldo programado de Android para el chat directo seleccionado con el formato autenticado `klk-full-backup-v1`:
+
+- El exportador conserva el ID de origen de cada mensaje y usa el descifrador E2EE existente; no exporta claves de sala en claro.
+- Los registros normalizados y los fragmentos de adjuntos se sellan en bloques AES-256-GCM con manifiesto autenticado.
+- El archivo nuevo se guarda junto al archivo de chat cifrado anterior y al respaldo de claves; los formatos anteriores no se sobrescriben.
+- El visor de solo lectura reconoce el sobre nuevo, verifica todos los bloques y reconstruye el chat para previsualización.
+- Se añadieron pruebas para fragmentación de adjuntos, reconstrucción y ciclo cifrar/abrir.
+
+Límites que siguen vigentes: esta integración cubre únicamente el chat directo que el usuario seleccionó, con el máximo actual de 500 mensajes y 15 MiB del exportador existente. No es todavía un respaldo de todos los chats, no incluye grupos y no convierte una ruta de adjunto ausente en un archivo recuperable. La programación continúa dependiendo de que KLK esté abierta, desbloqueada, visible y conectada. La restauración permanece en modo de lectura; no escribe mensajes de vuelta en Firestore.
+
+No se debe anunciar esta fase como respaldo integral completo ni fusionarla/publicarla hasta que CI termine y se complete la expansión multi-chat, la verificación de cobertura/adjuntos y las pruebas de restauración en instalación limpia.
