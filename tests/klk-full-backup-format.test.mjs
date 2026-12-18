@@ -274,3 +274,15 @@ test("el respaldo de chat se cifra por bloques y se reconstruye desde el sobre",
   assert.deepEqual(restored.messages, chat.messages);
   assert.equal(opened.itemCount, items.length);
 });
+
+test("el lector rechaza adjuntos con fragmentos faltantes", () => {
+  const bytes = new Uint8Array(1_000_000);
+  const chat = {
+    chatName: "Adjunto",
+    messages: [{ sourceId: "file-1", mine: true, at: 1700000000000, type: "attachment",
+      name: "documento.pdf", data: Buffer.from(bytes).toString("base64") }]
+  };
+  const items = chatArchiveToFullBackupItems({ conversationId: "dm-missing", chat });
+  const broken = items.filter(item => item.kind !== "attachment-chunk" || item.data.partIndex !== 0);
+  assert.throws(() => fullBackupItemsToChatArchive(broken, uid), /Faltan fragmentos/);
+});
