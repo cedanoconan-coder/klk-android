@@ -13,7 +13,7 @@ function validId(value, label) {
  * records for klk-full-backup-v1. Attachment bytes are split so no item exceeds
  * the full-backup format's 2 MiB item ceiling.
  */
-export function chatArchiveToFullBackupItems({ conversationId, chat }) {
+export function chatArchiveToFullBackupItems({ conversationId, chat, omitted = 0, failed = 0 }) {
   validId(conversationId, "Conversación");
   if (!chat || typeof chat.chatName !== "string" ||
       !Array.isArray(chat.messages) || chat.messages.length < 1 ||
@@ -127,7 +127,7 @@ export function fullBackupItemsToChatArchive(items, uid) {
     if (d.type === "attachment") {
       const parts = chunks.get(d.sourceId);
       if (!Array.isArray(parts) || parts.length !== d.attachmentParts ||
-          parts.some(part => typeof part !== "string")) {
+          Array.from({ length: parts.length }, (_, index) => typeof parts[index] === "string").some(valid => !valid)) {
         throw new Error("Faltan fragmentos de un adjunto.");
       }
       chunks.delete(d.sourceId);
