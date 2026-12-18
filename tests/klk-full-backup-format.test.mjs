@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { webcrypto } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { openFullBackup, sealFullBackup } from "../klk-full-backup-format.mjs";
 
 if (!globalThis.crypto) globalThis.crypto = webcrypto;
@@ -45,4 +46,11 @@ test("respaldo vacío produce manifiesto válido", async () => {
   const restored = await openFullBackup({ envelope, uid, password });
   assert.equal(restored.itemCount, 0);
   assert.deepEqual(restored.items, []);
+});
+
+test("el almacenamiento Android acepta el sobre integral cifrado por bloques", () => {
+  const source = readFileSync(new URL("../android-plugin/com/klk/familia/ScreenProtectionPlugin.java", import.meta.url), "utf8");
+  assert.match(source, /"klk-full-backup-v1"/);
+  assert.match(source, /blocks\.optJSONObject\(i\)/);
+  assert.equal((source.match(/isEncryptedBackupEnvelope\(/g) || []).length, 3);
 });
