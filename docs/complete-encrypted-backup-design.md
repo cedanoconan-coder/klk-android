@@ -94,3 +94,8 @@ La rama ahora conecta el respaldo programado de Android para el chat directo sel
 Límites que siguen vigentes: esta integración cubre únicamente el chat directo que el usuario seleccionó, con el máximo actual de 500 mensajes y 15 MiB del exportador existente. No es todavía un respaldo de todos los chats, no incluye grupos y no convierte una ruta de adjunto ausente en un archivo recuperable. La programación continúa dependiendo de que KLK esté abierta, desbloqueada, visible y conectada. La restauración permanece en modo de lectura; no escribe mensajes de vuelta en Firestore.
 
 No se debe anunciar esta fase como respaldo integral completo ni fusionarla/publicarla hasta que CI termine y se complete la expansión multi-chat, la verificación de cobertura/adjuntos y las pruebas de restauración en instalación limpia.
+
+
+## Límites agregados del sobre cifrado
+
+El formato `klk-full-backup-v1` ahora rechaza el paquete antes de cifrar si excede 10.000 elementos, 16 MiB de contenido plano agregado, 2 MiB por elemento o 256 bloques de datos. El lector aplica límites de bloques y vuelve a comprobar el total declarado en el manifiesto autenticado. Estos topes reducen el riesgo de consumo excesivo de memoria y paquetes desproporcionados; no amplían por sí mismos la cobertura funcional ni convierten el exportador de chat seleccionado en multi-chat.
