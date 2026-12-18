@@ -75,6 +75,35 @@
   const saved=await saveEnvelope(result.raw);guard(uid,e);status(saved?"Copia cifrada: "+result.count+" elementos. Omitidos: "+result.omitted+". No recuperables: "+result.failed+".":"Guardado cancelado.");
  });
  window.klkScheduledArchive={
+  inventory:async(uid)=>{
+   if(busy)throw Error("Otro respaldo de chat está en curso.");
+   if(uid!==owner())throw Error("La cuenta de inventario cambió.");
+   busy=true;buttons.forEach(b=>b.disabled=true);const e=epoch;
+   try{
+    const {inventoryDirectConversations}=await import("./klk-full-backup-inventory.mjs");guard(uid,e);
+    let cursorDoc=null;
+    const result=await inventoryDirectConversations({
+     uid,pageSize:50,maxConversations:250,
+     fetchPage:async({uid:account,afterId,limit})=>{
+      guard(uid,e);if(account!==uid)throw Error("Cuenta de inventario incorrecta.");
+      let query=db.collection("conversations")
+       .where("members","array-contains",uid)
+       .orderBy(firebase.firestore.FieldPath.documentId());
+      if(cursorDoc){
+       if(cursorDoc.id!==afterId)throw Error("Cursor de Firestore no coincide.");
+       query=query.startAfter(cursorDoc);
+      }else if(afterId!==null)throw Error("Cursor inicial inválido.");
+      const snap=await query.limit(limit).get({source:"server"});guard(uid,e);
+      if(snap.docs.length)cursorDoc=snap.docs[snap.docs.length-1];
+      return {docs:snap.docs.map(doc=>({id:doc.id,data:doc.data()})),
+       nextCursor:cursorDoc?.id??null,hasMore:snap.size===limit};
+     }
+    });
+    guard(uid,e);
+    status("Inventario: "+result.conversations.length+" chats directos. "+(result.truncated?"Cobertura parcial: límite alcanzado.":"Listado terminado.")+" No incluye grupos.");
+    return result;
+   }finally{busy=false;buttons.forEach(b=>b.disabled=false);}
+  },
   selection:()=>({cid:select.value,name:contacts.get(select.value)||"",withMedia:$("klkArchiveMedia").checked,date:$("klkArchiveDate").value}),
   build:async(uid,password,selection,check)=>{
    if(busy)throw Error("Otro respaldo de chat está en curso.");
