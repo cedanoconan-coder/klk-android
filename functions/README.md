@@ -11,18 +11,10 @@ The trigger sends a high-priority data push to registered FCM tokens when a new 
 
 Call captions are processed locally by the Android app with Sherpa-ONNX and ML Kit. This feature does not require an OpenAI key or a translation callable in Firebase. Voice synthesis is not part of this phase.
 
-## Verificación por correo al eliminar una cuenta
+## Eliminación y administración de cuentas
 
-La eliminación propia exige contraseña reciente, un código de seis dígitos de un solo uso enviado al correo y la confirmación escrita. El código caduca en 10 minutos, se permiten hasta cinco intentos y se limita el envío a tres códigos por hora, con al menos un minuto entre solicitudes.
+La eliminación propia requiere que la persona vuelva a autenticarse con su contraseña de KLK y escriba `ELIMINAR` para confirmar. El backend exige una autenticación reciente (máximo cinco minutos) y protege la cuenta administradora principal. No se utiliza Resend, OTP por correo ni secretos de correo.
 
-Antes del despliegue, configura en el proyecto Firebase `klk-familia` los secretos:
+Las operaciones administrativas permiten suspender, reactivar o eliminar cuentas mediante funciones protegidas de Firebase. La eliminación borra los datos personales propiedad de la cuenta y sus medios propios, pero conserva conversaciones y archivos compartidos para los demás participantes. La limpieza de medios en Supabase valida el token de Firebase y vuelve a comprobar la identidad administradora para eliminaciones hechas desde el panel.
 
-```sh
-firebase functions:secrets:set KLK_RESEND_API_KEY --project klk-familia
-firebase functions:secrets:set KLK_MAIL_FROM --project klk-familia
-firebase functions:secrets:set KLK_OTP_HMAC_SECRET --project klk-familia
-```
-
-`KLK_RESEND_API_KEY` debe ser una clave válida de Resend, `KLK_MAIL_FROM` una dirección remitente de un dominio verificado y `KLK_OTP_HMAC_SECRET` un secreto aleatorio largo (32 bytes o más), generado localmente y nunca compartido ni guardado en GitHub (por ejemplo, una dirección del dominio oficial de KLK que ya esté verificado). No guardes estas credenciales en el repositorio ni en el cliente.
-
-Después configura el proveedor de identidad de GitHub Actions para que pueda desplegar las funciones y ejecuta el flujo manual `.github/workflows/deploy-klk-account-functions.yml`. Sin ambos secretos y un remitente verificado, el envío no funcionará y la eliminación permanecerá bloqueada de forma segura.
+El despliegue de `deleteOwnKlkAccount`, `manageKlkAccount` y `listKlkAccounts` se realiza con el flujo manual `.github/workflows/deploy-klk-account-functions.yml`, después de verificar la configuración de Workload Identity Federation y permisos de Firebase en el entorno `firestore-production`.
