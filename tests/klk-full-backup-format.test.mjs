@@ -344,3 +344,16 @@ test("el formato limita cantidad total de elementos y bytes antes de cifrar", as
     /16 MiB/
   );
 });
+
+
+test("el lector rechaza sobres cifrados sobredimensionados antes de descifrarlos", async () => {
+  const envelope = await sealFullBackup({
+    uid, password, items: [{ id: "bounded", kind: "message", data: "ok" }]
+  });
+  const oversized = structuredClone(envelope);
+  oversized.blocks[0].ciphertext = "A".repeat(2_800_000);
+  await assert.rejects(
+    openFullBackup({ envelope: oversized, uid, password }),
+    /fuera de límites/
+  );
+});
