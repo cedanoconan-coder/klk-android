@@ -142,6 +142,40 @@
    busy=true;buttons.forEach(b=>b.disabled=true);const e=epoch;
    try{return await buildArchive(uid,e,{...selection,password,strict:true,check});}
    finally{busy=false;buttons.forEach(b=>b.disabled=false);}
+  },
+  buildAll:async(uid,password,selection,check)=>{
+   if(busy)throw Error("Otro respaldo de chat está en curso.");
+   if(uid!==owner())throw Error("La cuenta del respaldo cambió.");
+   busy=true;buttons.forEach(b=>b.disabled=true);const e=epoch;
+   try{
+    const {inventoryDirectConversations}=await import("./klk-full-backup-inventory.mjs");guard(uid,e);check();
+    let cursorDoc=null;
+    const inventory=await inventoryDirectConversations({uid,pageSize:50,maxConversations:250,maxScannedDocuments:5000,
+     fetchPage:async({uid:account,afterId,limit})=>{
+      guard(uid,e);check();if(account!==uid)throw Error("Cuenta de inventario incorrecta.");
+      let query=db.collection("conversations").where("members","array-contains",uid).orderBy(firebase.firestore.FieldPath.documentId());
+      if(cursorDoc){if(cursorDoc.id!==afterId)throw Error("Cursor de Firestore no coincide.");query=query.startAfter(cursorDoc);}
+      else if(afterId!==null)throw Error("Cursor inicial inválido.");
+      const snap=await query.limit(limit).get({source:"server"});guard(uid,e);check();
+      if(snap.docs.length)cursorDoc=snap.docs[snap.docs.length-1];
+      return {docs:snap.docs.map(doc=>({id:doc.id,data:doc.data()})),nextCursor:cursorDoc?.id??null,hasMore:snap.size===limit};
+     }
+    });
+    guard(uid,e);check();
+    if(inventory.truncated||!inventory.conversations.length)throw Error(inventory.truncated?"El inventario de chats quedó incompleto; no se creó una copia parcial.":"No hay chats directos para respaldar.");
+    const chats=[];
+    for(let i=0;i<inventory.conversations.length;i++){
+     guard(uid,e);check();const conversation=inventory.conversations[i];
+     const person=peopleCache.get(conversation.peerUid);
+     const name=person?.displayName||person?.name||"Contacto KLK";
+     status("Respaldando chat "+(i+1)+" de "+inventory.conversations.length+"…");
+     const result=await buildArchive(uid,e,{cid:conversation.id,name,password,withMedia:selection.withMedia!==false,date:selection.date||"",strict:true,check});
+     guard(uid,e);check();
+     if(!result)throw Error("Un chat no pudo completarse; se canceló la copia total.");
+     chats.push({conversationId:conversation.id,chat:{chatName:result.chatName,messages:result.messages},omitted:result.omitted,failed:result.failed});
+    }
+    return {chats,conversationCount:chats.length};
+   }finally{busy=false;buttons.forEach(b=>b.disabled=false);}
   }
  };
  async function saveAttachment(item,uid,e){
