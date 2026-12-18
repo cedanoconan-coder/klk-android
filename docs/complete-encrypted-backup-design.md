@@ -51,3 +51,27 @@ Estado: diseño inicial; no habilita ni modifica respaldos de producción.
 ## Criterio de aceptación
 
 Una copia se etiqueta como completa solo cuando su manifiesto y todos los bloques incluidos superan la verificación criptográfica y se puede abrir/restaurar en una instalación limpia de prueba. Una copia parcial nunca sustituye a una copia válida anterior.
+
+
+## Mapa real de datos y límites confirmados en el código
+
+- Mensajes directos: `conversations/{conversationId}/messages`. El índice de chats se consulta por `members array-contains uid`; el archivo actual limita el inventario a 250 chats y 500 mensajes por chat.
+- Mensajes de grupo: `klkGroups/{groupId}/messages`. El mapa E2EE del repositorio advierte que las reglas actuales de grupos solo aceptan `uid`, `text` y `createdAt`; no existe aún un protocolo de grupo cifrado completo y validado. Por tanto, no se debe anunciar ni exportar contenido de grupo como respaldo E2EE completo en esta fase.
+- Adjuntos: se almacenan en Supabase Storage y los documentos de mensaje conservan rutas. El exportador actual solo puede incluir adjuntos que sigan disponibles, cuya autorización de miembro siga vigente y cuyas claves estén en el almacén E2EE local.
+- Claves de sala: el archivo actual de recuperación tiene su propio formato y flujo de Drive. El nuevo paquete no sustituye ni modifica ese formato; la integración deberá incluir un paso de recuperación de claves compatible y una comprobación de que cada sobre puede abrirse.
+- Google Drive: el código actual utiliza el espacio privado `appDataFolder` y OAuth con scope `drive.appdata`. La nueva subida debe usar el mismo espacio privado, pero con nombre y `appProperties` distintos para identificar `klk-full-backup-v1`, cuenta, fecha y estado de verificación.
+- Android: el plugin actual guarda archivos mediante SAF. Antes de anunciar programación con la app cerrada, se requiere un worker nativo persistente (WorkManager) y pruebas de permisos/continuidad; un temporizador JavaScript no es suficiente.
+
+## Contrato de inventario para la integración
+
+El recolector futuro debe producir registros normalizados con IDs estables y tipo explícito, por ejemplo `conversation`, `direct-message`, `attachment`, `room-key-reference` y `backup-report`. No debe guardar tokens, credenciales, frases de recuperación ni claves E2EE en claro.
+
+Cada registro debe indicar procedencia, ID de conversación, ID de mensaje/adjunto, fecha del servidor y estado de recuperación. Los datos de mensaje solo se incorporan después de descifrado E2EE satisfactorio y verificación de remitente/dispositivo. Los adjuntos se incorporan solo después de comprobar autorización, descargar ciphertext, autenticar/descifrar y validar tamaño/hash. Si un elemento falla, se registra como omitido/no recuperable; el respaldo no se etiqueta como completo.
+
+Los IDs de mensaje y adjunto se conservan como identificadores de origen para deduplicación y auditoría, no como permiso para reinsertar. La restauración inicial será una vista de lectura/recuperación local; escribir de vuelta en Firestore requiere una fase separada con reglas, transacciones y una estrategia de idempotencia probada.
+
+## Alcance de la primera versión funcional
+
+La primera versión conectada podrá declarar cobertura solo para conversaciones directas que el usuario pueda leer y descifrar completamente, dentro de límites explícitos de paginación y tamaño. Los grupos se mostrarán como no compatibles hasta que el protocolo de grupo, sus reglas y la rotación de claves estén implementados y probados. El informe distinguirá claramente: completo, parcial, omitido y no recuperable.
+
+No se debe usar la palabra «completo» para una copia que no incluye todos los mensajes elegibles, adjuntos elegibles y referencias de claves necesarias, o que no haya superado una restauración de prueba.
