@@ -10,6 +10,10 @@ on:
       - 'klk-recovery-backup.js'
       - 'tests/klk-backup-simple.test.mjs'
       - 'tests/backup-simple-browser.html'
+      - 'tests/backup-buttons-browser.html'
+      - 'tests/klk-button-audit.test.mjs'
+      - 'tests/klk-full-backup-format.test.mjs'
+      - 'tests/klk-backup-integrity.test.mjs'
       - 'tests/klk-origin-recovery.test.mjs'
       - 'klk-full-backup*.mjs'
       - 'tests/room-recovery-browser.html'
@@ -24,14 +28,14 @@ permissions:
 jobs:
   recovery:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
       - run: node --check klk-room-recovery.mjs && node --check klk-room-recovery-ui.mjs
-      - run: node --test tests/klk-room-recovery.test.mjs tests/klk-origin-recovery.test.mjs tests/klk-backup-simple.test.mjs tests/klk-backup-schedule.test.mjs
+      - run: node --test tests/klk-room-recovery.test.mjs tests/klk-origin-recovery.test.mjs tests/klk-backup-simple.test.mjs tests/klk-backup-schedule.test.mjs tests/klk-backup-integrity.test.mjs tests/klk-full-backup-format.test.mjs tests/klk-button-audit.test.mjs
       - name: Verify local recovery across real browser restarts
         run: |
           if command -v google-chrome >/dev/null; then
@@ -44,3 +48,4 @@ jobs:
           fi
           node tests/run-encrypted-media-browser.mjs room-recovery-browser
           node tests/run-encrypted-media-browser.mjs backup-simple-browser
+          node tests/run-encrypted-media-browser.mjs backup-buttons-browser

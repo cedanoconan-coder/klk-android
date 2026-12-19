@@ -6942,6 +6942,7 @@ stickerModeTabs.forEach(tab=>tab.addEventListener("click",()=>{activeStickerMode
 stickerCategoryButtons.forEach(button=>button.addEventListener("click",()=>{activeStickerPack="all";activeStickerCategory=button.dataset.stickerCategory;updateStickerPicker();if(activeStickerCategory==="favorites")void loadFavoriteItems();}));
 stickerPackButtons.forEach(button=>button.addEventListener("click",()=>{activeStickerPack=button.dataset.klkPack;activeStickerCategory="recent";updateStickerPicker();}));
 stickerSearch?.addEventListener("input",updateStickerPicker);
+ stickersPanel.querySelector(".stickerSearchIcon")?.addEventListener("click",()=>{if(!stickerSearch||stickerSearch.disabled)return;stickerSearch.focus();updateStickerPicker();});
 updateStickerPicker();
 auth?.onAuthStateChanged(()=>{void loadFavoriteItems();});
 new MutationObserver(()=>{if(activeStickerCategory==="favorites")updateStickerPicker();}).observe(stickerItemsGrid,{childList:true});

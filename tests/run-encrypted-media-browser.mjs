@@ -6,7 +6,7 @@ import {join,resolve,extname,sep} from "node:path";
 import {once} from "node:events";
 import {setTimeout as delay} from "node:timers/promises";
 const suite=process.argv[2]||"encrypted-media-browser";
-if(!["encrypted-media-browser","room-recovery-browser","backup-simple-browser"].includes(suite))throw Error("Suite desconocida");
+if(!["encrypted-media-browser","room-recovery-browser","backup-simple-browser","backup-buttons-browser"].includes(suite))throw Error("Suite desconocida");
 const profile=await mkdtemp(join(tmpdir(),"klk-outbox-browser-"));
 const root=resolve(".");
 const browser=process.env.KLK_CHROME||"google-chrome";

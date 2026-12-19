@@ -422,8 +422,10 @@ test("la programación automática permite respaldar todos los chats directos de
   const scheduler = readFileSync(new URL("../klk-backup-schedule.js", import.meta.url), "utf8");
   const archive = readFileSync(new URL("../klk-chat-archive.js", import.meta.url), "utf8");
   const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
-  assert.match(html, /klkBackupAllChats/);
-  assert.match(scheduler, /allChats\.checked\?\{mode:"all"/);
+  assert.match(html, /id="klkBackupScope"/);
+  assert.match(html, /<option value="all">Claves y chats directos/);
+  assert.match(scheduler, /scope\.value==="all"\?\{mode:"all"/);
+  assert.match(scheduler, /scope\.value=isNative\?/);
   assert.match(scheduler, /buildAll\(uid,password,record\.chat/);
   assert.match(archive, /buildAll:async\(uid,password,selection,check\)/);
   assert.match(archive, /inventory\.truncated/);

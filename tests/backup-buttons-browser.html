@@ -1,0 +1,102 @@
+<!doctype html><meta charset="utf-8"><title>KLK backup controls real browser</title>
+<script type="module">
+const phase=new URLSearchParams(location.search).get("phase"),native=phase==="write",uid="fixture-buttons-"+phase,peer="fixture-peer",cid="fixture-direct",phrase="fixture-long-recovery-phrase",at=1700000000000;
+const check=(c,m)=>{if(!c)throw Error(m);};const pause=ms=>new Promise(r=>setTimeout(r,ms));
+async function wait(fn,message){for(let i=0;i<220;i++){if(fn())return;await pause(40);}throw Error(message);}
+const load=src=>new Promise((resolve,reject)=>{const tag=document.createElement("script");tag.src=src;tag.onload=resolve;tag.onerror=()=>reject(Error("Cannot load "+src));document.head.append(tag);});
+const $=id=>document.getElementById(id);
+const writes=[],exports=[],imports=[],savedFiles=[],driveWrites=[],checked=new Set();
+let cancelFolder=true,uploads=0,tokenRequests=0;
+const user={uid};window.auth={currentUser:user,onAuthStateChanged(fn){queueMicrotask(()=>fn(user));}};window.klkShareProfileReady=uid;
+const keyRaw=JSON.stringify({format:"klk-e2ee-recovery-v1",cipher:"AES-256-GCM",kdf:"PBKDF2-SHA-256",iterations:600000,ciphertext:"synthetic"});
+const msg=(id,data)=>{const doc={id,exists:true,metadata:{fromCache:false,hasPendingWrites:false},data:()=>data};doc.ref={get:async options=>{check(options.source==="server","source authorization");return doc;}};return doc;};
+const base={type:"encrypted",encryptionVersion:1,uid:peer,deviceId:"device",createdAt:{toMillis:()=>at},encryptedContent:{content:{ciphertext:"synthetic"}}};
+const docs=[msg("m1",base),msg("m2",{...base,attachmentStoragePath:"dm/"+cid+"/fixture/file"})];
+const conv={id:cid,exists:true,data:()=>({members:[uid,peer]})};
+const snap=docs=>({docs,size:docs.length});
+const query=rows=>({where(){return this;},orderBy(){return this;},limit(){return this;},startAfter(){return query([]);},get:async options=>{check(options.source==="server","read should be server-confirmed");return snap(rows);}});
+window.db={collection(name){check(name==="conversations","unexpected collection");return {...query([conv]),doc(id){check(id===cid,"unexpected conversation");return {collection(name){check(name==="messages","unexpected collection");return query(docs);},get:async()=>conv};}};}};
+window.firebase={firestore:{FieldPath:{documentId:()=>"_name"},Timestamp:{fromDate:d=>d}}};
+window.peopleCache=new Map([[peer,{displayName:"Contacto fixture"}]]);
+window.klkPrepareDmE2EE=async id=>{check(id===cid,"wrong chat");return {engine:{
+ async decryptRoomContent(p){return p.eventId==="m2"?{senderDevice:"device",eventType:"com.klk.attachment",payload:{size:3}}:{senderDevice:"device",eventType:"com.klk.message",payload:{type:"text",text:"Mensaje fixture"}};},
+ async decryptAttachment(){return {senderDevice:"device",metadata:{name:"fixture.txt"},blob:new Blob(["abc"])};}
+}};};
+window.getMediaUrl=async()=>"data:application/octet-stream;base64,YWJj";
+window.confirm=()=>true;
+window.Capacitor={isNativePlatform:()=>native,registerPlugin:()=>({
+ chooseBackupFolder:async()=>{if(cancelFolder){cancelFolder=false;return {selected:false};}return {selected:true,uri:"content://fixture/backup"};},
+ writeScheduledBackup:async o=>{check(o.folder==="content://fixture/backup","wrong destination");writes.push(o);return {saved:true,verified:true};},
+ saveRecoveryBackup:async o=>{exports.push(o);return {saved:true};},
+ saveArchivedAttachment:async o=>{savedFiles.push(o);return {saved:true};}
+})};
+window.klkEnsureE2EEEngine=async()=>({exportEncryptedRoomKeyBackup:async p=>{check(p===phrase,"wrong phrase export");return keyRaw;},importEncryptedRoomKeyBackup:async(p,raw)=>{check(p===phrase&&raw===keyRaw,"wrong keys restore");imports.push(raw);}});
+const originalFetch=window.fetch.bind(window);
+const accountHash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode("klk-recovery-v1:"+uid))),b=>b.toString(16).padStart(2,"0")).join("");
+window.google={accounts:{oauth2:{initTokenClient({callback}){return {requestAccessToken(){tokenRequests++;queueMicrotask(()=>callback({access_token:"fixture-only-token",expires_in:3600}));}};}}}};
+window.fetch=async (url,options={})=>{
+ if(typeof url==="string"&&url.startsWith("https://www.googleapis.com/")){
+  check(!native,"unexpected Google call on Android");check(options.headers.Authorization==="Bearer fixture-only-token","missing fixture token");
+  if(url.includes("/upload/")){uploads++;driveWrites.push(await options.body.text());return Response.json({id:"backup-"+uploads});}
+  if(url.includes("spaces="))return Response.json({files:[{id:"backup-1",name:"fixture.json",createdTime:"2026-12-19T12:00:00Z",size:keyRaw.length}]});
+  if(url.includes("alt=media"))return new Response(keyRaw);
+  return Response.json({size:keyRaw.length,trashed:false,appProperties:{klkKind:"room-keys-v1",klkAccount:accountHash}});
+ }
+ return originalFetch(url,options);
+};
+function click(id){const b=$(id);check(b&&!b.disabled&&!b.hidden,"button unavailable: "+id);check(typeof b.onclick==="function","handler missing: "+id);b.click();checked.add(id);}
+function setFile(id,raw,name){const files=new DataTransfer();files.items.add(new File([raw],name,{type:"application/json"}));$(id).files=files.files;}
+function password(confirm=false){$("klkRecoverySecret").value=phrase;$("klkRecoveryConfirm").value=confirm?phrase:"";}
+function schedulePhrase(){ $("klkBackupPhrase").value=phrase;$("klkBackupPhraseConfirm").value=phrase;}
+try{
+ const markup=await (await fetch("../index.html")).text(),parsed=new DOMParser().parseFromString(markup,"text/html");
+ document.body.append(document.importNode(parsed.getElementById("klkRecoverySettings"),true));
+ const lock=document.createElement("div");lock.id="biometricLock";lock.style.display="none";document.body.append(lock);
+ const driveId=document.createElement("input");driveId.id="klkDriveClientId";driveId.value="fixture-client-id";document.body.append(driveId);
+ $("klkRecoverySettings").open=true;
+ await load("../klk-recovery-backup.js");await load("../klk-chat-archive.js");await load("../klk-backup-schedule.js");
+ await wait(()=>!$("klkBackupScheduleSave").disabled,"settings not loaded");
+ click("klkBackupScheduleNow");check($("klkBackupSetup").open,"first click should open setup");
+ if(native){
+  click("klkBackupChooseFolder");await wait(()=>$("klkBackupScheduleStatus").textContent.includes("cancelada"),"cancel feedback missing");
+  click("klkBackupChooseFolder");await wait(()=>$("klkBackupFolderStatus").textContent.includes("Carpeta seleccionada"),"no folder");
+  check($("klkBackupScope").value==="all","Android should propose all direct chats");
+ }else{
+  check($("klkBackupScope").value==="keys"&&$("klkBackupScope").disabled,"web keys only");
+  click("klkBackupAuthorizeDrive");await wait(()=>$("klkBackupScheduleStatus").textContent.includes("Drive autorizado"),"Drive auth failed");
+  check(tokenRequests===1,"unexpected OAuth call count");
+ }
+ click("klkBackupScheduleSave");await wait(()=>$("klkBackupScheduleStatus").textContent.includes("Confirma"),"missing consent feedback");
+ check(!writes.length&&!uploads,"backup started without consent");
+ $("klkBackupConsent").checked=true;$("klkBackupPhrase").value=phrase;$("klkBackupPhraseConfirm").value="mismatch";
+ click("klkBackupScheduleSave");await wait(()=>$("klkBackupScheduleStatus").textContent.includes("confirma la frase"),"password mismatch not reported");
+ check(!writes.length&&!uploads,"backup started with wrong confirmation");
+ schedulePhrase();click("klkBackupScheduleSave");await wait(()=>$("klkBackupScheduleStatus").textContent.includes("conservaron")&&(native?writes.length===2:uploads===1),"initial save failed");
+ click("klkBackupScheduleNow");await wait(()=>$("klkBackupScheduleStatus").textContent.includes("conservaron")&&(native?writes.length===4:uploads===2),"one-click save failed");
+ $("klkBackupAdvanced").open=true;$("klkArchiveSection").open=true;await pause(50);
+ if(native){
+  password(true);click("klkRecoverySave");await wait(()=>exports.length===1&&!$("klkRecoverySave").disabled,"key export failed");
+  click("klkArchiveLoad");await wait(()=>$("klkArchiveChat").options.length===2&&!$("klkArchiveLoad").disabled,"chat list failed");
+  $("klkArchiveChat").value=cid;password(true);click("klkArchiveSave");await wait(()=>exports.length===2&&!$("klkArchiveSave").disabled,"chat export failed");
+  const legacy=exports.find(o=>o.name.startsWith("klk-chat-")).content;
+  password();setFile("klkArchiveFile",legacy,"archive.json");click("klkArchiveOpen");
+  await wait(()=>!$("klkArchiveView").hidden&&$("klkArchiveView").textContent.includes("Mensaje fixture"),"archive open failed");
+  const download=[...$("klkArchiveView").querySelectorAll("button")].find(x=>x.textContent==="Guardar archivo");check(download,"attachment button missing");download.click();await wait(()=>savedFiles.length===1,"attachment save failed");check(savedFiles[0].name==="fixture.txt"&&savedFiles[0].base64==="YWJj","incorrect recovered bytes");checked.add("archive:save-attachment");
+  click("klkArchiveClose");check($("klkArchiveView").hidden&&!$("klkArchiveView").textContent,"private archive not closed");
+  password();setFile("klkRecoveryImportFile",keyRaw,"keys.json");click("klkRecoveryRestore");await wait(()=>imports.length===1&&!$("klkRecoveryRestore").disabled,"key restore failed");
+  password();setFile("klkRecoveryImportFile",writes.find(o=>o.name.startsWith("klk-full-backup-")).content,"full.json");click("klkRecoveryRestore");await wait(()=>!$("klkArchiveView").hidden&&!$("klkRecoveryRestore").disabled,"full history restore failed");
+  check($("klkArchiveView").textContent.includes("Mensaje fixture"),"full history not visible");
+  click("klkArchiveClose");
+ }else{
+  password(true);click("klkRecoveryDriveSave");await wait(()=>uploads===3&&!$("klkRecoveryDriveSave").disabled,"Drive save failed");
+  click("klkRecoveryDriveList");await wait(()=>$("klkRecoveryDriveVersion").options.length===2&&!$("klkRecoveryDriveList").disabled,"Drive list failed");
+  $("klkRecoveryDriveVersion").value="backup-1";$("klkRecoveryDriveVersion").dispatchEvent(new Event("change"));password();click("klkRecoveryDriveRestore");await wait(()=>imports.length===1&&!$("klkRecoveryDriveRestore").disabled,"Drive restore failed");
+  check(driveWrites.every(raw=>raw.includes("appDataFolder")&&raw.includes(keyRaw)&&!raw.includes(phrase)),"Drive package should contain encrypted keys only");
+ }
+ $("klkBackupSetup").open=true;$("klkBackupFrequency").value="off";$("klkBackupFrequency").dispatchEvent(new Event("change"));click("klkBackupScheduleSave");
+ await wait(()=>$("klkBackupScheduleStatus").textContent.includes("desactivada")&&!$("klkBackupScheduleSave").disabled,"disable schedule failed");
+ check($("klkBackupScheduleNow").textContent.includes("Configurar"),"disable should remove one-click record");
+ check(!$("klkBackupPhrase").value&&!$("klkRecoverySecret").value,"phrase inputs remain");
+ await fetch("/__result",{method:"POST",body:JSON.stringify({phase,ok:true,message:"Buttons executed: "+[...checked].join(", ")})});
+}catch(error){await fetch("/__result",{method:"POST",body:JSON.stringify({phase,ok:false,message:String(error.stack||error)})});}
+</script>

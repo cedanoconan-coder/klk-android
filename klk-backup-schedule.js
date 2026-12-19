@@ -57,10 +57,10 @@
   try{const result=await get(user.uid);if(authGeneration!==generation||owner()!==user.uid)return;active=result;loadedUid=user.uid;ui();void tick();}catch{status("No se pudo cargar la programación.");}
  });
  new MutationObserver(()=>{if(!unlocked()){epoch++;secret.value=repeat.value="";}}).observe($("biometricLock"),{attributes:true,attributeFilter:["style","class"]});
- choose.onclick=async()=>{if(busy)return;const uid=owner(),e=epoch;if(!uid||!unlocked()||loadedUid!==uid)return;busy=true;sync();try{const r=await native().chooseBackupFolder();if(owner()===uid&&epoch===e&&unlocked()&&r.selected){folderDraft=r.uri;$("klkBackupFolderStatus").textContent="Carpeta seleccionada. Guarda la configuración para crear la copia.";}}catch(e){status(e.message);}finally{busy=false;sync();}};
+ choose.onclick=async()=>{if(busy)return;const uid=owner(),e=epoch;if(!uid||!unlocked()||loadedUid!==uid)return;busy=true;sync();try{const r=await native().chooseBackupFolder();if(owner()===uid&&epoch===e&&unlocked()){if(r.selected){folderDraft=r.uri;$("klkBackupFolderStatus").textContent="Carpeta seleccionada. Guarda la configuración para crear la copia.";}else status("Selección de carpeta cancelada. Tu configuración no cambió.");}}catch(e){status(e.message);}finally{busy=false;sync();}};
  authorize.onclick=async()=>{const uid=owner();if(busy||!uid||!unlocked())return;busy=true;sync();try{await window.klkScheduledRecovery.authorize(uid);if(owner()===uid){retryAfter=0;status("Drive autorizado para esta sesión.");}}catch(e){status(e.message);}finally{busy=false;sync();void tick();}};
  save.onclick=async()=>{
-  if(busy)return;const uid=owner(),e=epoch;if(!uid||loadedUid!==uid||!unlocked())return;
+  if(busy)return;const uid=owner(),e=epoch;if(!uid||loadedUid!==uid||!unlocked()){status("Inicia sesión, desbloquea KLK y espera que se cargue la configuración.");return;}
   busy=true;sync();let create=false;try{
    const f=frequency.value;
    if(f==="off"){await put(uid,null);if(owner()===uid){active=null;ui();status("Programación desactivada. Frase local eliminada; tus copias anteriores se conservan.");}return;}
