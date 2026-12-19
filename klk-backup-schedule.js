@@ -18,11 +18,11 @@
  }
  async function get(uid){const db=await database();return new Promise((res,rej)=>{const r=db.transaction("schedule","readonly").objectStore("schedule").get(uid);r.onsuccess=()=>res(r.result||null);r.onerror=()=>rej(r.error);});}
  async function put(uid,value){const db=await database();return new Promise((res,rej)=>{const tx=db.transaction("schedule","readwrite"),store=tx.objectStore("schedule");if(value)store.put(value,uid);else store.delete(uid);tx.oncomplete=res;tx.onabort=tx.onerror=()=>rej(Error("No se pudo guardar la programación."));});}
- async function markSuccess(uid,record,last){
+ async function markSuccess(uid,record,last,outcome){
   const db=await database();
   return new Promise((resolve,reject)=>{
    const tx=db.transaction("schedule","readwrite"),store=tx.objectStore("schedule"),r=store.get(uid);let updated=null;
-   r.onsuccess=()=>{const latest=r.result;if(!latest||latest.id!==record.id)return;updated={...latest,last:Math.max(latest.last||0,last)};store.put(updated,uid);};
+   r.onsuccess=()=>{const latest=r.result;if(!latest||latest.id!==record.id)return;if((latest.last||0)>last){updated=latest;return;}updated={...latest,last,lastOutcome:outcome};if(outcome.scope!=="keys-only"&&!outcome.partial)updated.lastNoOmissions=last;store.put(updated,uid);};
    tx.oncomplete=()=>resolve(updated);tx.onerror=tx.onabort=()=>reject(Error("No se pudo actualizar la fecha de respaldo."));
   });
  }
@@ -45,7 +45,7 @@
   const el=$("klkBackupScheduleLast");
   if(!active){el.textContent="Sin programación activa.";return;}
   const snapshot=active;
-  void mod().then(m=>{if(active!==snapshot)return;const next=m.nextDue(snapshot.last||0,snapshot.frequency);el.textContent="Última copia completa: "+(snapshot.last?new Date(snapshot.last).toLocaleString():"ninguna")+" · Próxima: "+(next>0?new Date(next).toLocaleString():"pendiente");});
+  void mod().then(m=>{if(active!==snapshot)return;const next=m.nextDue(snapshot.last||0,snapshot.frequency);el.textContent="Última copia guardada: "+(snapshot.last?new Date(snapshot.last).toLocaleString():"ninguna")+(snapshot.last?" · "+m.describeBackupOutcome(snapshot.lastOutcome):"")+(snapshot.lastNoOmissions?" · Último respaldo de chats sin omisiones registradas: "+new Date(snapshot.lastNoOmissions).toLocaleString():"")+" · Próxima: "+(next>0?new Date(next).toLocaleString():"pendiente");});
  }
  window.auth?.onAuthStateChanged(async user=>{
   epoch++;const generation=++authGeneration;active=null;loadedUid="";folderDraft="";retryAfter=0;ui();
@@ -75,10 +75,9 @@
   guard(uid,e);
   if(!isNative&&!window.klkScheduledRecovery.hasToken(uid))throw Error("Autoriza Google Drive para continuar las copias.");
   const password=await reveal(uid,record.vault);guard(uid,e);
-  const raw=await window.klkScheduledRecovery.export(uid,password);guard(uid,e);
-  let chat=null,fullBackup=null;
+  let chat=null,fullBackup=null,outcome={scope:"keys-only",partial:false};
   if(record.chat){
-   const [{chatArchiveToFullBackupItems,chatsToFullBackupItems},{sealFullBackup}]=await Promise.all([
+   const [{chatArchiveToFullBackupItems,chatsToFullBackupItems,summarizeChatBackup},{sealFullBackup,openFullBackup}]=await Promise.all([
     import("./klk-full-backup-chat-items.mjs"),
     import("./klk-full-backup-format.mjs")
    ]);
@@ -93,19 +92,29 @@
    }
    const envelope=await sealFullBackup({uid,password,items});guard(uid,e);
    fullBackup=JSON.stringify(envelope);
+   const opened=await openFullBackup({envelope,uid,password});guard(uid,e);
+   outcome=summarizeChatBackup(opened.items,uid);guard(uid,e);
   }
+  // Capture keys after decrypting the archive, in case preparation imported additional keys.
+  const raw=await window.klkScheduledRecovery.export(uid,password);guard(uid,e);
   const stamp=new Date().toISOString().replace(/[:.]/g,"-")+"-"+crypto.randomUUID();
   if(isNative){
+   const writeVerified=async(name,content)=>{
+    guard(uid,e);
+    const result=await native().writeScheduledBackup({folder:record.folder,name,content});
+    guard(uid,e);
+    if(result?.saved!==true||result.verified!==true)throw Error("No se pudo comprobar la lectura de la copia. Actualiza KLK y vuelve a seleccionar una carpeta.");
+   };
+   await writeVerified("klk-claves-"+stamp+".json",raw);
    if(fullBackup){
-    if(chat)await native().writeScheduledBackup({folder:record.folder,name:"klk-chat-"+stamp+".json",content:chat.raw});
-    await native().writeScheduledBackup({folder:record.folder,name:"klk-full-backup-"+stamp+".json",content:fullBackup});guard(uid,e);
+    if(chat&&!outcome.partial)await writeVerified("klk-chat-"+stamp+".json",chat.raw);
+    await writeVerified("klk-full-backup-"+(outcome.partial?"partial-":"")+stamp+".json",fullBackup);
    }
-   await native().writeScheduledBackup({folder:record.folder,name:"klk-claves-"+stamp+".json",content:raw});
   }else await window.klkScheduledRecovery.upload(uid,raw);
   guard(uid,e);
-  const updated=await markSuccess(uid,record,Date.now());guard(uid,e);
+  const updated=await markSuccess(uid,record,Date.now(),outcome);guard(uid,e);
   if(!updated){active=await get(uid);guard(uid,e);ui();status("La programación cambió; la copia creada se conserva.");return;}
-  active=updated;showLast();status("Copia automática completada. Se conservaron las copias anteriores.");
+  active=updated;showLast();const m=await mod();guard(uid,e);status(m.describeBackupOutcome(outcome)+". Se conservaron las copias anteriores.");
  }
  async function tick(force=false){
   const uid=owner(),e=epoch,record=active;if(busy||!record||loadedUid!==uid||!ready(uid)||(!force&&Date.now()<retryAfter))return;

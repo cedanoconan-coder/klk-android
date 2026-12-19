@@ -295,11 +295,21 @@ public class ScreenProtectionPlugin extends Plugin {
         try {
             android.net.Uri uri = result.getData().getData();
             int flags = result.getData().getFlags() & (android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION | android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
-            if ((flags & android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION) == 0) throw new IllegalArgumentException();
+            if ((flags & android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION) == 0 ||
+                (flags & android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) == 0) throw new IllegalArgumentException();
             getContext().getContentResolver().takePersistableUriPermission(uri, flags);
             response.put("selected", true); response.put("uri", uri.toString());
             call.resolve(response);
-        } catch (Exception error) { call.reject("La carpeta no admite acceso persistente de escritura."); }
+        } catch (Exception error) { call.reject("La carpeta no admite acceso persistente de lectura y escritura."); }
+    }
+
+    // Keep the extension and encrypted envelope format aligned.
+    private static boolean isScheduledBackupFilename(String name, String format) {
+        if (name == null) return false;
+        if ("klk-e2ee-recovery-v1".equals(format)) return name.matches("klk-claves-[A-Za-z0-9-]+\\.json");
+        if ("klk-chat-archive-v1".equals(format)) return name.matches("klk-chat-[A-Za-z0-9-]+\\.json");
+        if ("klk-full-backup-v1".equals(format)) return name.matches("klk-full-backup-[A-Za-z0-9-]+\\.json");
+        return false;
     }
 
     @PluginMethod
@@ -308,25 +318,44 @@ public class ScreenProtectionPlugin extends Plugin {
         android.content.ContentResolver resolver = getContext().getContentResolver();
         try {
             String raw = call.getString("content"), name = call.getString("name"), folder = call.getString("folder");
-            if (raw == null || raw.length() > 30 * 1024 * 1024 || name == null ||
-                !name.matches("klk-(claves|chat)-[A-Za-z0-9-]+\\.json") || folder == null) throw new IllegalArgumentException();
+            if (raw == null || raw.length() > 30 * 1024 * 1024 || name == null || folder == null) throw new IllegalArgumentException();
             org.json.JSONObject e = new org.json.JSONObject(raw);
-            if (!isEncryptedBackupEnvelope(e)) throw new IllegalArgumentException();
+            if (!isEncryptedBackupEnvelope(e) || !isScheduledBackupFilename(name, e.optString("format"))) throw new IllegalArgumentException();
             android.net.Uri tree = android.net.Uri.parse(folder);
             boolean allowed = false;
             for (android.content.UriPermission permission : resolver.getPersistedUriPermissions()) {
-                if (permission.getUri().equals(tree) && permission.isWritePermission()) { allowed = true; break; }
+                if (permission.getUri().equals(tree) && permission.isReadPermission() && permission.isWritePermission()) { allowed = true; break; }
             }
             if (!allowed || !android.provider.DocumentsContract.isTreeUri(tree)) throw new IllegalArgumentException("Carpeta no autorizada.");
             android.net.Uri parent = android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, android.provider.DocumentsContract.getTreeDocumentId(tree));
             created = android.provider.DocumentsContract.createDocument(resolver, parent, "application/json", name);
             if (created == null) throw new java.io.IOException();
+            byte[] expected = raw.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            if (expected.length > 30 * 1024 * 1024) throw new IllegalArgumentException();
+            byte[] expectedHash = java.security.MessageDigest.getInstance("SHA-256").digest(expected);
             try (java.io.OutputStream out = resolver.openOutputStream(created, "w")) {
                 if (out == null) throw new java.io.IOException();
-                out.write(raw.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                out.write(expected);
                 out.flush();
             }
-            JSObject response = new JSObject(); response.put("saved", true); call.resolve(response);
+            // Re-open the newly-created document after closing the output stream.
+            java.security.MessageDigest stored = java.security.MessageDigest.getInstance("SHA-256");
+            long total = 0;
+            byte[] buffer = new byte[8192];
+            try (java.io.InputStream in = resolver.openInputStream(created)) {
+                if (in == null) throw new java.io.IOException();
+                int count;
+                while ((count = in.read(buffer)) != -1) {
+                    if (count == 0) throw new java.io.IOException("Empty read");
+                    total += count;
+                    if (total > expected.length) throw new java.io.IOException("Unexpected backup size");
+                    stored.update(buffer, 0, count);
+                }
+            }
+            if (total != expected.length || !java.security.MessageDigest.isEqual(expectedHash, stored.digest())) {
+                throw new java.io.IOException("Backup readback mismatch");
+            }
+            JSObject response = new JSObject(); response.put("saved", true); response.put("verified", true); call.resolve(response);
         } catch (Exception error) {
             if (created != null) try { android.provider.DocumentsContract.deleteDocument(resolver, created); } catch (Exception ignored) {}
             call.reject("No se pudo guardar la copia automática. Revisa el permiso y el espacio de la carpeta.");

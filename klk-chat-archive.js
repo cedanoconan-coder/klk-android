@@ -35,11 +35,18 @@
   let query=db.collection("conversations").doc(cid).collection("messages");if(date)query=query.where("createdAt",">=",firebase.firestore.Timestamp.fromDate(new Date(date+"T00:00:00")));
   const snap=await query.orderBy("createdAt","desc").limit(501).get({source:"server"});guard(uid,e);
   if(snap.size>500)throw Error("Más de 500 mensajes. Elige una fecha de inicio más reciente.");
-  const {engine}=await klkPrepareDmE2EE(cid,{allowInboxFailure:true});guard(uid,e);
+  let engine=null;
+  // Empty chats (or only excluded messages) need no decryption engine.
+  const candidate=d=>m.eligible(d,uid,cid)&&!!d.createdAt?.toMillis&&(withMedia||!d.attachmentStoragePath);
+  if(snap.docs.some(doc=>candidate(doc.data()))){
+   try{({engine}=await klkPrepareDmE2EE(cid,{allowInboxFailure:true}));guard(uid,e);check();}
+   catch(err){guard(uid,e);check();if(!strict)throw err;}
+  }
   const messages=[];let omitted=0,failed=0,used=0;
   for(const doc of [...snap.docs].reverse()){
    guard(uid,e);check();const d=doc.data();
-   if(!m.eligible(d,uid,cid)||!d.createdAt?.toMillis||(!withMedia&&d.attachmentStoragePath)){omitted++;continue;}
+   if(!candidate(d)){omitted++;continue;}
+   if(!engine){failed++;continue;}
    status("Preparando "+(messages.length+omitted+failed+1)+" / "+snap.size);
    const params={scope:{scopeType:"dm",scopeId:cid},senderUid:d.uid,encryptedContent:d.encryptedContent.content,eventId:doc.id,originServerTs:d.createdAt.toMillis()};
    let entry;
@@ -61,9 +68,9 @@
    }catch(err){guard(uid,e);if(err.limit)throw err;failed++;continue;}
    used+=new TextEncoder().encode(JSON.stringify(entry)).length+1;if(used>m.MAX-4096)throw Error("Límite de 15 MB. Reduce el intervalo.");messages.push(entry);
   }
-  if(!messages.length)throw Error("No hay mensajes permanentes recuperables.");
+  if(!messages.length&&!strict)throw Error("No hay mensajes permanentes recuperables.");
   guard(uid,e);check();
-  if(strict&&failed)throw Error("La copia del chat no está completa: "+failed+" elementos no recuperables.");
+  // Scheduled copies retain recoverable data and the authenticated coverage report.
   if(!strict&&!confirm("Incluidos: "+messages.length+". Omitidos: "+omitted+". No recuperables: "+failed+". Las copias no se borran al eliminar un mensaje después. ¿Guardar?"))return null;
   const raw=await m.seal({format:"klk-chat-content-v1",uid,chatName:name,messages},password);guard(uid,e);check();
   return {raw,count:messages.length,omitted,failed,messages,chatName:name};
@@ -192,16 +199,17 @@
   opening=true;
   try{
   const chosen=file.files?.[0],password=pass(false),m=await mod();if(!chosen||chosen.size>m.MAX_FILE)throw Error("Selecciona una copia cifrada de hasta 24 MB.");
-  clear();const raw=await chosen.text();let data;
+  clear();const raw=await chosen.text();let data,summary=null;
   const envelope=JSON.parse(raw);
   if(envelope?.format==="klk-full-backup-v1"){
-   const [{openFullBackup},{fullBackupItemsToChatArchive,fullBackupItemsToChatArchives}]=await Promise.all([
+   const [{openFullBackup},{fullBackupItemsToChatArchive,fullBackupItemsToChatArchives,summarizeChatBackup}]=await Promise.all([
     import("./klk-full-backup-format.mjs"),
     import("./klk-full-backup-chat-items.mjs")
    ]);
    guard(uid,e);
    const restored=await openFullBackup({envelope,uid,password});guard(uid,e);
-   const multi=restored.items.some(item=>item?.kind==="backup-index");
+   summary=summarizeChatBackup(restored.items,uid);
+    const multi=restored.items.some(item=>item?.kind==="backup-index");
    data=multi
     ?{format:"klk-chat-content-v1",chats:fullBackupItemsToChatArchives(restored.items,uid)}
     :fullBackupItemsToChatArchive(restored.items,uid);
@@ -216,7 +224,7 @@
     p.textContent=item.type==="attachment"?item.name:item.type==="location"?"Ubicación: "+item.latitude+", "+item.longitude:item.text;row.append(label,p);
     if(item.type==="attachment"){const b=document.createElement("button");b.type="button";b.textContent="Guardar archivo";b.onclick=()=>{if(opened===data&&confirm("El archivo fuera de KLK estará descifrado. ¿Guardar?"))void saveAttachment(item,uid,e);};row.append(b);}view.append(row);}
   }
-  view.hidden=false;close.hidden=false;file.value="";status("Archivo privado de solo lectura. Ciérralo al terminar.");
+  view.hidden=false;close.hidden=false;file.value="";status(summary?(summary.partial?"Copia parcial. ":"Copia verificada del alcance indicado. ")+summary.chats+" chat(s), "+summary.messages+" mensajes, "+summary.attachments+" adjuntos, "+summary.omitted+" omitidos y "+summary.failed+" no recuperables. Solo lectura; no incluye grupos.":"Archivo privado de solo lectura. Cobertura no registrada en este formato. Ciérralo al terminar.");
   }finally{opening=false;}
  });
 })();

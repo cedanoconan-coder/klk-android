@@ -19,8 +19,7 @@ export function chatArchiveToFullBackupItems({ conversationId, chat, omitted = 0
     throw new Error("Conteos del informe inválidos.");
   }
   if (!chat || typeof chat.chatName !== "string" ||
-      !Array.isArray(chat.messages) || chat.messages.length < 1 ||
-      chat.messages.length > MAX_MESSAGES) {
+      !Array.isArray(chat.messages) || chat.messages.length > MAX_MESSAGES) {
     throw new Error("Archivo de conversación no válido.");
   }
 
@@ -106,7 +105,7 @@ export function fullBackupItemsToChatArchive(items, uid) {
   }
   const cid = conversation.data.conversationId;
   const messageItems = items.filter(item => item?.kind === "direct-message");
-  if (!messageItems.length || messageItems.length > MAX_MESSAGES) {
+  if (messageItems.length > MAX_MESSAGES) {
     throw new Error("Cantidad de mensajes no válida.");
   }
   const chunks = new Map();
@@ -139,8 +138,10 @@ export function fullBackupItemsToChatArchive(items, uid) {
       }
       chunks.delete(d.sourceId);
       if (typeof d.name !== "string" || d.name.length > 180) throw new Error("Nombre de adjunto inválido.");
+      const data = parts.join("");
+      if (data.length % 4 !== 0 || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(data)) throw new Error("Adjunto codificado inválido.");
       return { sourceId: d.sourceId, mine: d.mine, at: d.at, type: "attachment",
-        name: d.name, data: parts.join("") };
+        name: d.name, data };
     }
     if (d.type === "location" && Number.isFinite(d.latitude) && Math.abs(d.latitude) <= 90 &&
         Number.isFinite(d.longitude) && Math.abs(d.longitude) <= 180) return { ...d };
@@ -148,6 +149,15 @@ export function fullBackupItemsToChatArchive(items, uid) {
     throw new Error("Contenido de mensaje no compatible.");
   });
   if (chunks.size) throw new Error("El respaldo contiene fragmentos de adjuntos huérfanos.");
+  const reports = items.filter(item => item?.kind === "backup-report");
+  if (reports.length !== 1 || reports[0].id !== "backup-report:" + cid) throw new Error("Informe de cobertura ausente o duplicado.");
+  const report = reports[0].data;
+  if (!report || report.scope !== "single-direct-chat" || report.coverage !== "selected-conversation-only" ||
+      !Number.isSafeInteger(report.omittedCount) || report.omittedCount < 0 ||
+      !Number.isSafeInteger(report.failedCount) || report.failedCount < 0 ||
+      report.messageCount !== messages.length ||
+      report.attachmentCount !== messages.filter(message => message.type === "attachment").length)
+    throw new Error("El informe de cobertura no coincide con los mensajes.");
   return { format: "klk-chat-content-v1", uid, chatName: conversation.data.chatName, messages };
 }
 
@@ -257,3 +267,17 @@ export function fullBackupItemsToChatArchives(items, uid) {
 export const FULL_BACKUP_MULTI_CHAT_LIMITS = Object.freeze({
   maxDirectChats: MAX_DIRECT_CHATS
 });
+
+/** Summarizes authenticated records after the envelope reader verifies each block. */
+export function summarizeChatBackup(items, uid) {
+  const multi = items.some(item => item?.kind === "backup-index");
+  const archives = multi ? fullBackupItemsToChatArchives(items, uid) : [fullBackupItemsToChatArchive(items, uid)];
+  const reports = items.filter(item => item?.kind === "backup-report");
+  const summary = { scope: multi ? "direct-chats" : "selected-chat", chats: archives.length, messages: 0, attachments: 0, omitted: 0, failed: 0 };
+  for (const {data} of reports) {
+    summary.messages += data.messageCount; summary.attachments += data.attachmentCount;
+    summary.omitted += data.omittedCount; summary.failed += data.failedCount;
+  }
+  if (![summary.messages, summary.attachments, summary.omitted, summary.failed].every(Number.isSafeInteger)) throw new Error("Totales de cobertura inválidos.");
+  return { ...summary, partial: summary.omitted > 0 || summary.failed > 0 };
+}
