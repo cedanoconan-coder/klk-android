@@ -13,6 +13,7 @@
  window.auth?.onAuthStateChanged(reset);
  new MutationObserver(()=>{if(!unlocked()){epoch++;clear();secret.value=repeat.value="";}}).observe($("biometricLock"),{attributes:true,attributeFilter:["style","class"]});
  section.addEventListener("toggle",()=>{if(!section.open){epoch++;clear();}});
+ for(const id of ["klkBackupAdvanced","klkRecoverySettings"])$(id)?.addEventListener("toggle",()=>{if(!$(id).open){epoch++;clear();}});
  document.addEventListener("visibilitychange",()=>{if(document.hidden&&(opened||opening)){epoch++;clear();file.value="";secret.value=repeat.value="";status("Archivo privado cerrado por seguridad.");}});
  close.onclick=()=>{epoch++;clear();status("Archivo cerrado.");};
  const mod=()=>import("./klk-chat-archive.mjs");
@@ -197,12 +198,12 @@
    else{const bytes=m.un64(item.data,m.MAX);browserSave(new Blob([bytes],{type:"application/octet-stream"}),safeName(item.name));bytes.fill(0);}}
   catch(err){if(owner()===uid&&epoch===e)status(err.message||"No se pudo guardar.");}
  }
- $("klkArchiveOpen").onclick=run(async(uid,e)=>{
+ async function openRawArchive(uid,e,raw,password){
   if(document.hidden)throw Error("Abre KLK para consultar tu archivo privado.");
   opening=true;
   try{
-  const chosen=file.files?.[0],password=pass(false),m=await mod();if(!chosen||chosen.size>m.MAX_FILE)throw Error("Selecciona una copia cifrada de hasta 24 MB.");
-  clear();const raw=await chosen.text();let data,summary=null;
+  const m=await mod();guard(uid,e);if(typeof raw!=="string"||new TextEncoder().encode(raw).length>m.MAX_FILE)throw Error("Selecciona una copia cifrada de hasta 24 MB.");
+  clear();let data,summary=null;
   const envelope=JSON.parse(raw);
   if(envelope?.format==="klk-full-backup-v1"){
    const [{openFullBackup},{fullBackupItemsToChatArchive,fullBackupItemsToChatArchives,summarizeChatBackup}]=await Promise.all([
@@ -229,5 +230,18 @@
   }
   view.hidden=false;close.hidden=false;file.value="";status(summary?(summary.partial?"Copia parcial. ":"Copia verificada del alcance indicado. ")+summary.chats+" chat(s), "+summary.messages+" mensajes, "+summary.attachments+" adjuntos, "+summary.omitted+" omitidos y "+summary.failed+" no recuperables. Solo lectura; no incluye grupos.":"Archivo privado de solo lectura. Cobertura no registrada en este formato. Ciérralo al terminar.");
   }finally{opening=false;}
+ }
+ $("klkArchiveOpen").onclick=run(async(uid,e)=>{
+  const chosen=file.files?.[0],password=pass(false),m=await mod();guard(uid,e);if(!chosen||chosen.size>m.MAX_FILE)throw Error("Selecciona una copia cifrada de hasta 24 MB.");
+  const raw=await chosen.text();guard(uid,e);await openRawArchive(uid,e,raw,password);
  });
+ // Entry point for the single recovery file picker; never writes messages to the server.
+ window.klkOpenPrivateBackupArchive=async(uid,raw,password)=>{
+  if(busy)throw Error("Ya hay otra operación de respaldo en curso.");
+  if(uid!==owner()||!unlocked()||document.hidden)throw Error("Sesión cambiada o KLK bloqueado.");
+  $("klkRecoverySettings").open=true;$("klkBackupAdvanced").open=true;section.open=true;
+  busy=true;buttons.forEach(b=>b.disabled=true);const e=epoch;
+  try{await openRawArchive(uid,e,raw,password);guard(uid,e);if(!section.open||!$("klkBackupAdvanced").open||!$("klkRecoverySettings").open){clear();throw Error("Abre KLK para consultar tu archivo privado.");}view.scrollIntoView?.({block:"start"});}
+  finally{busy=false;buttons.forEach(b=>b.disabled=false);}
+ };
 })();
