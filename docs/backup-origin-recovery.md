@@ -1,0 +1,8 @@
+# Recuperación vinculada al mensaje original (candidato)
+Depende de #735 y #736; relacionado con #730, #731 y #733.
+
+Las nuevas copias registran en el contenido autenticado una huella SHA-256 de la cuenta, conversación, ID, timestamp confirmado, remitente, dispositivo, sobre cifrado y ruta privada del mensaje. Se comparan el documento inicial y el reconsultado antes de sellar la copia. No se guardan rutas ni datos nuevos en Firestore; la huella va dentro del respaldo cifrado. Las copias antiguas sin huella siguen disponibles en el visor independiente; no son elegibles para vincular un mensaje pendiente a la conversación activa.
+
+En caso de fallo real de descifrado o archivo, se ofrece «Recuperar de copia». Tras un clic se consulta únicamente ese documento al servidor y se confirma que el snapshot actual, cuenta y conversación coinciden. Se rechazan bajas, mensajes eliminados para el usuario, temporales o de una sola vista, cambios de contenido/remitente/dispositivo/ruta/timestamp y falta de conexión. El visor se cierra si la prueba de alcance ya no coincide, se bloquea KLK o se pierde red. No se crean mensajes, recibos de lectura, subidas de archivo ni escrituras en Firebase/Supabase.
+
+El resultado explícitamente muestra una copia de un solo mensaje desde su botón de origen; no reinserta mensajes en el historial vivo ni muestra mensajes eliminados como actuales. Para completar restauración automática al historial: diseñar importación idempotente de claves/medios con alcance de autorización y actualización por dispositivo, e incluir pruebas físicas Android. Los límites de respaldo se mantienen. No fusionar/desplegar hasta validar toda la cadena.
