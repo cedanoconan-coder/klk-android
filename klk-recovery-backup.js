@@ -116,7 +116,16 @@
   };
  }
  save.onclick=run(async uid=>{const password=pass(true);status("Protegiendo las claves de tus conversaciones…");const raw=await exportKeys(uid,password);const saved=await saveLocal(raw);guard(uid);status(saved?"Copia cifrada preparada. Conserva el archivo y la frase en lugares separados.":"Guardado cancelado.");});
- restore.onclick=run(async uid=>{const password=pass(false),selected=file.files?.[0];if(!selected||selected.size>MAX)throw Error("Selecciona una copia válida de hasta 30 MB.");status("Recuperando claves…");await importKeys(uid,password,await selected.text());file.value="";});
+ restore.onclick=run(async uid=>{
+  const password=pass(false),selected=file.files?.[0];if(!selected||selected.size>MAX)throw Error("Selecciona una copia válida de hasta 30 MB.");
+  status("Comprobando la copia…");
+  const {backupKind}=await import("./klk-backup-simple.mjs");guard(uid);
+  const raw=await selected.text();guard(uid);
+  const kind=backupKind(raw,selected.size);
+  if(kind==="keys"){status("Recuperando claves…");await importKeys(uid,password,raw);}
+  else {if(typeof window.klkOpenPrivateBackupArchive!=="function")throw Error("Actualiza KLK para abrir el historial recuperado.");await window.klkOpenPrivateBackupArchive(uid,raw,password);guard(uid);status("Copia de conversaciones abierta en el visor privado. Los mensajes activos no cambiaron.");}
+  file.value="";
+ });
  driveSave.onclick=run(async uid=>{const password=pass(true),token=await accessToken(uid);status("Cifrando y guardando en Drive…");await driveUpload(uid,token,await exportKeys(uid,password));});
  driveList.onclick=run(async uid=>{const token=await accessToken(uid);await driveFind(uid,token);},{clear:false});
  driveRestore.onclick=run(async uid=>{const id=versions.value,password=pass(false);if(!id)throw Error("Selecciona una copia.");const token=await accessToken(uid);await importKeys(uid,password,await driveDownload(uid,token,id));});

@@ -6,7 +6,7 @@ import {join,resolve,extname,sep} from "node:path";
 import {once} from "node:events";
 import {setTimeout as delay} from "node:timers/promises";
 const suite=process.argv[2]||"encrypted-media-browser";
-if(!["encrypted-media-browser","room-recovery-browser"].includes(suite))throw Error("Suite desconocida");
+if(!["encrypted-media-browser","room-recovery-browser","backup-simple-browser"].includes(suite))throw Error("Suite desconocida");
 const profile=await mkdtemp(join(tmpdir(),"klk-outbox-browser-"));
 const root=resolve(".");
 const browser=process.env.KLK_CHROME||"google-chrome";
@@ -19,7 +19,7 @@ const server=createServer(async(req,res)=>{
    const data=JSON.parse(body);res.end("ok");receiver?.(data);return;
   }
   const file=resolve(root,"."+decodeURIComponent(url.pathname));
-  if(!file.startsWith(root+sep)||![".html",".mjs"].includes(extname(file))){res.writeHead(404).end();return;}
+  if(!file.startsWith(root+sep)||![".html",".mjs",".js"].includes(extname(file))){res.writeHead(404).end();return;}
   res.setHeader("Content-Type",extname(file)===".html"?"text/html; charset=utf-8":"text/javascript; charset=utf-8");res.end(await readFile(file));
  }catch{res.writeHead(404).end();}
 });
