@@ -48,7 +48,7 @@ test("duplicate source message identifiers are rejected even in authenticated re
 test("recovery view never uses live message write APIs and is guarded from room menu",()=>{
  const ui=readFileSync(new URL("../klk-room-recovery-ui.mjs",import.meta.url),"utf8");
  assert.doesNotMatch(ui,/innerHTML|\.collection\(|\.sendMessage\(/);
- assert.match(ui,/openRoomRecovery\(\{raw,uid:owner,cid,password:phrase,guard:valid\}\)/);
+ assert.match(ui,/openRoomRecovery\(\{raw,uid:owner,cid,password:phrase,guard:valid/);
  assert.match(ui,/removeEventListener\("visibilitychange"/);
  assert.match(ui,/vault \|\|= createRoomRecoveryVault/);
  const index=readFileSync(new URL("../index.html",import.meta.url),"utf8");

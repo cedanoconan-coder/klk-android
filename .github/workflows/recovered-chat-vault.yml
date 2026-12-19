@@ -3,6 +3,9 @@ on:
   pull_request:
     paths:
       - 'klk-room-recovery*.mjs'
+      - 'klk-backup-source-proof.mjs'
+      - 'klk-chat-archive.js'
+      - 'tests/klk-origin-recovery.test.mjs'
       - 'klk-full-backup*.mjs'
       - 'tests/room-recovery-browser.html'
       - 'tests/klk-room-recovery.test.mjs'
@@ -23,7 +26,7 @@ jobs:
         with:
           node-version: '22'
       - run: node --check klk-room-recovery.mjs && node --check klk-room-recovery-ui.mjs
-      - run: node --test tests/klk-room-recovery.test.mjs
+      - run: node --test tests/klk-room-recovery.test.mjs tests/klk-origin-recovery.test.mjs
       - name: Verify local recovery across real browser restarts
         run: |
           if command -v google-chrome >/dev/null; then

@@ -1,5 +1,6 @@
 const MAX_MESSAGES = 500;
 const MAX_ATTACHMENT_CHARS = 1_300_000;
+function optionalSourceProof(value){if(value===undefined)return {};if(typeof value!=="string"||!/^[a-f0-9]{64}$/.test(value))throw new Error("Huella de origen inválida.");return {sourceProof:value};}
 
 function validId(value, label) {
   if (typeof value !== "string" || !value || value.length > 512) {
@@ -52,7 +53,7 @@ export function chatArchiveToFullBackupItems({ conversationId, chat, omitted = 0
         kind: "direct-message",
         data: {
           sourceId, mine: message.mine, at: message.at, type: "attachment",
-          name: message.name, attachmentParts: chunks.length
+          name: message.name, attachmentParts: chunks.length, ...optionalSourceProof(message.sourceProof)
         }
       });
       chunks.forEach((base64, partIndex) => items.push({
@@ -72,8 +73,8 @@ export function chatArchiveToFullBackupItems({ conversationId, chat, omitted = 0
       kind: "direct-message",
       data: message.type === "location"
         ? { sourceId, mine: message.mine, at: message.at, type: "location",
-            latitude: message.latitude, longitude: message.longitude }
-        : { sourceId, mine: message.mine, at: message.at, type: message.type, text: message.text }
+            latitude: message.latitude, longitude: message.longitude, ...optionalSourceProof(message.sourceProof) }
+        : { sourceId, mine: message.mine, at: message.at, type: message.type, text: message.text, ...optionalSourceProof(message.sourceProof) }
     });
   }
 
@@ -129,6 +130,7 @@ export function fullBackupItemsToChatArchive(items, uid) {
     const d = item.data;
     if (!d || typeof d.sourceId !== "string" || !Number.isFinite(d.at) ||
         typeof d.mine !== "boolean") throw new Error("Mensaje de respaldo inválido.");
+    optionalSourceProof(d.sourceProof);
     if (d.type === "attachment") {
       const chunkEntry = chunks.get(d.sourceId), parts = chunkEntry?.parts;
       if (!Array.isArray(parts) || chunkEntry.partCount !== d.attachmentParts ||
@@ -141,7 +143,7 @@ export function fullBackupItemsToChatArchive(items, uid) {
       const data = parts.join("");
       if (data.length % 4 !== 0 || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(data)) throw new Error("Adjunto codificado inválido.");
       return { sourceId: d.sourceId, mine: d.mine, at: d.at, type: "attachment",
-        name: d.name, data };
+        name: d.name, data, ...optionalSourceProof(d.sourceProof) };
     }
     if (d.type === "location" && Number.isFinite(d.latitude) && Math.abs(d.latitude) <= 90 &&
         Number.isFinite(d.longitude) && Math.abs(d.longitude) <= 180) return { ...d };

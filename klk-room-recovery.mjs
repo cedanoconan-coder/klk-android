@@ -1,5 +1,6 @@
 import {openFullBackup} from "./klk-full-backup-format.mjs";
 import {fullBackupItemsToChatArchive,fullBackupItemsToChatArchives} from "./klk-full-backup-chat-items.mjs";
+import {recoveredRecordMatches} from "./klk-backup-source-proof.mjs";
 
 export const RECOVERY_LIMITS=Object.freeze({maxFileBytes:24*1024*1024,maxLocalCopies:3,maxLocalBytes:60*1024*1024});
 const FORMAT="klk-full-backup-v1", enc=new TextEncoder(), HEX=/^[a-f0-9]{64}$/;
@@ -19,7 +20,7 @@ function canonicalEnvelope(raw){
   manifestIndex:e.manifestIndex,blocks:e.blocks.map(b=>({index:b?.index,iv:b?.iv,ciphertext:b?.ciphertext}))};
 }
 
-export async function openRoomRecovery({raw,uid,cid,password,guard=()=>true}){
+export async function openRoomRecovery({raw,uid,cid,password,guard=()=>true,liveMessage=null}){
  if(!ownerOk(uid)||typeof cid!=="string"||!cid)throw Error("No hay una conversación seleccionada.");
  checkScope(guard);
  const envelope=canonicalEnvelope(raw);
@@ -41,6 +42,11 @@ export async function openRoomRecovery({raw,uid,cid,password,guard=()=>true}){
  for(const message of selected.messages){
   if(typeof message.sourceId!=="string"||!message.sourceId||ids.has(message.sourceId))throw Error("La copia contiene mensajes duplicados o sin identificador.");
   ids.add(message.sourceId);
+ }
+ if(liveMessage){
+  const match=selected.messages.find(message=>message.sourceId===liveMessage.id);
+  if(!match||!await recoveredRecordMatches({record:match,owner:uid,cid,id:liveMessage.id,data:liveMessage.data,at:liveMessage.at}))throw Error("No se pudo vincular este mensaje con su origen actual. Abre las copias antiguas desde Historial recuperado.");
+  checkScope(guard);selected={...selected,messages:[match]};
  }
  const serialized=JSON.stringify(envelope), bytes=enc.encode(serialized);
  if(bytes.length>RECOVERY_LIMITS.maxFileBytes)throw Error("Copia superior a 24 MiB.");

@@ -31,7 +31,7 @@
   status(contacts.size?"Selecciona una conversación.":"No hay chats individuales.");
  },true);
  async function buildArchive(uid,e,{cid,name,password,withMedia,date,strict=false,check=()=>{}}){
-  const m=await mod();guard(uid,e);check();
+  const [m,{sourceBinding,proofForBinding}]=await Promise.all([mod(),import("./klk-backup-source-proof.mjs")]);guard(uid,e);check();
   let query=db.collection("conversations").doc(cid).collection("messages");if(date)query=query.where("createdAt",">=",firebase.firestore.Timestamp.fromDate(new Date(date+"T00:00:00")));
   const snap=await query.orderBy("createdAt","desc").limit(501).get({source:"server"});guard(uid,e);
   if(snap.size>500)throw Error("Más de 500 mensajes. Elige una fecha de inicio más reciente.");
@@ -45,10 +45,12 @@
   const messages=[];let omitted=0,failed=0,used=0;
   for(const doc of [...snap.docs].reverse()){
    guard(uid,e);check();const d=doc.data();
-   if(!candidate(d)){omitted++;continue;}
+   if(!candidate(d)||doc.metadata.fromCache||doc.metadata.hasPendingWrites){omitted++;continue;}
    if(!engine){failed++;continue;}
    status("Preparando "+(messages.length+omitted+failed+1)+" / "+snap.size);
    const params={scope:{scopeType:"dm",scopeId:cid},senderUid:d.uid,encryptedContent:d.encryptedContent.content,eventId:doc.id,originServerTs:d.createdAt.toMillis()};
+   const binding=sourceBinding({owner:uid,cid,id:doc.id,data:d,at:params.originServerTs});
+   if(!binding){omitted++;continue;}
    let entry;
    try{
     const decoded=await engine.decryptRoomContent(params);guard(uid,e);if(String(decoded.senderDevice)!==d.deviceId)throw Error("Identidad no válida.");
@@ -64,7 +66,8 @@
      const bytes=new Uint8Array(await a.blob.arrayBuffer());try{entry={...meta,type:"attachment",name:safeName(a.metadata.name),data:m.b64(bytes)};}finally{bytes.fill(0);}
     }else{omitted++;continue;}
     const latest=await doc.ref.get({source:"server"});guard(uid,e);
-    if(!latest.exists||!m.eligible(latest.data(),uid,cid)||JSON.stringify(latest.data().encryptedContent)!==JSON.stringify(d.encryptedContent)){omitted++;continue;}
+    if(!latest.exists||latest.metadata.fromCache||latest.metadata.hasPendingWrites||!m.eligible(latest.data(),uid,cid)||sourceBinding({owner:uid,cid,id:doc.id,data:latest.data(),at:latest.data().createdAt?.toMillis?.()})!==binding){omitted++;continue;}
+    const sourceProof=await proofForBinding(binding);guard(uid,e);check();entry.sourceProof=sourceProof;
    }catch(err){guard(uid,e);if(err.limit)throw err;failed++;continue;}
    used+=new TextEncoder().encode(JSON.stringify(entry)).length+1;if(used>m.MAX-4096)throw Error("Límite de 15 MB. Reduce el intervalo.");messages.push(entry);
   }

@@ -1,13 +1,13 @@
 import {openRoomRecovery,createRoomRecoveryVault,RECOVERY_LIMITS} from "./klk-room-recovery.mjs";
-let currentClose=null,vault=null;
+let currentClose=null,currentValidate=null,vault=null;
 const el=(tag,text)=>{const n=document.createElement(tag);if(text)n.textContent=text;return n;};
 function button(text){const b=el("button",text);b.type="button";return b;}
 
-export function openRecoveredHistory({owner,cid,scopeValid}){
+export function openRecoveredHistory({owner,cid,scopeValid,liveMessage=null}){
  currentClose?.();
  if(!scopeValid())return;
- const dialog=el("dialog"),title=el("h2","Historial recuperado"),note=el("p","Copia privada de este chat, separada de los mensajes activos. No envía mensajes ni modifica el historial del servidor.");
- dialog.className="klkRoomFinder";dialog.setAttribute("aria-label","Historial recuperado");
+ const dialog=el("dialog"),title=el("h2",liveMessage?"Recuperar mensaje":"Historial recuperado"),note=el("p",liveMessage?"Solo se muestra el mensaje que coincide con el original autorizado. La copia no modifica el historial ni envía confirmaciones.":"Copia privada de este chat, separada de los mensajes activos. No envía mensajes ni modifica el historial del servidor.");
+ dialog.className="klkRoomFinder";dialog.setAttribute("aria-label",liveMessage?"Recuperar mensaje":"Historial recuperado");
  const input=el("input");input.type="file";input.accept=".json,application/json";input.setAttribute("aria-label","Archivo de respaldo cifrado");
  const saved=el("select");saved.setAttribute("aria-label","Copias locales");const initial=el("option","Selecciona una copia local");initial.value="";saved.append(initial);
  const password=el("input");password.type="password";password.autocomplete="off";password.minLength=16;password.maxLength=256;password.placeholder="Frase de recuperación";password.setAttribute("aria-label","Frase de recuperación");
@@ -25,12 +25,13 @@ export function openRecoveredHistory({owner,cid,scopeValid}){
  const observer=new MutationObserver(()=>{if(!scopeValid())close();});
  const close=()=>{
   if(closed)return;closed=true;clear();input.value="";saved.replaceChildren();observer.disconnect();
-  document.removeEventListener("visibilitychange",visibility);
+  document.removeEventListener("visibilitychange",visibility);window.removeEventListener("offline",offline);
   dialog.close();dialog.remove();
-  if(currentClose===close)currentClose=null;
+  if(currentClose===close){currentClose=null;currentValidate=null;}
  };
  const visibility=()=>{if(document.hidden){if(busy||shown||password.value)close();else password.value="";}};
- currentClose=close;
+ const offline=()=>{if(liveMessage)close();};window.addEventListener("offline",offline);
+ currentClose=close;currentValidate=()=>{if(!scopeValid())close();};
  dialog.addEventListener("cancel",event=>{event.preventDefault();close();});
  document.addEventListener("visibilitychange",visibility);
  for(const id of ["chat","biometricLock"]){const node=document.getElementById(id);if(node)observer.observe(node,{attributes:true,attributeFilter:["style","class"]});}
@@ -76,6 +77,7 @@ export function openRecoveredHistory({owner,cid,scopeValid}){
   }
   if(!archive.messages.length)results.append(el("p","Esta copia no contiene mensajes recuperables para este chat."));
   shown=true;
+  if(liveMessage)return "Mensaje vinculado a su origen actual y recuperado de la copia.";
   const r=archive.report;return archive.messages.length+" mensajes · "+r.attachments+" adjuntos · "+r.omitted+" omitidos · "+r.failed+" no recuperables"+(r.omitted||r.failed?" · Copia parcial.":".");
  }
  open.onclick=async()=>{
@@ -87,7 +89,7 @@ export function openRecoveredHistory({owner,cid,scopeValid}){
    if(!file&&!id)throw Error("Elige un archivo o una copia local.");
    if(file&&file.size>RECOVERY_LIMITS.maxFileBytes)throw Error("Copia superior a 24 MiB.");
    let raw=file?await file.text():await (vault ||= createRoomRecoveryVault()).read(owner,id);assertValid();
-   const verified=await openRoomRecovery({raw,uid:owner,cid,password:phrase,guard:valid});raw=null;assertValid();
+   const verified=await openRoomRecovery({raw,uid:owner,cid,password:phrase,guard:valid,...(liveMessage?{liveMessage}:{})});raw=null;assertValid();
    let message=paint(verified.archive);
    if(saveLocal){
     try{
@@ -111,3 +113,5 @@ export function openRecoveredHistory({owner,cid,scopeValid}){
  return close;
 }
 export function closeRecoveredHistory(){currentClose?.();}
+
+export function validateRecoveredHistory(){currentValidate?.();}

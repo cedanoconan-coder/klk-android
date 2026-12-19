@@ -4653,7 +4653,7 @@ klkRoomMorePanel.addEventListener("click",async event=>{
    case "recovered":{
     if(!klkDurableUnlocked())break;
     const recovery=await import("./klk-room-recovery-ui.mjs");
-    if(valid()&&klkDurableUnlocked()){window.klkCloseRecoveredHistory=recovery.closeRecoveredHistory;recovery.openRecoveredHistory({owner,cid,scopeValid:()=>valid()&&klkDurableUnlocked()});}
+    if(valid()&&klkDurableUnlocked()){window.klkCloseRecoveredHistory=recovery.closeRecoveredHistory;window.klkValidateRecoveredHistory=recovery.validateRecoveredHistory;recovery.openRecoveredHistory({owner,cid,scopeValid:()=>valid()&&klkDurableUnlocked()});}
     break;
    }
    case "clear":await klkConfirmClearChats([peer]);break;
@@ -5616,6 +5616,39 @@ function loadMessages(retryAttempt=0) {
  let lastRenderedFingerprint=null,inFlightFingerprint=null,lastRoomSnapshot=null,localRetryCount=0,roomRetryTimer=null,attachmentRetryRequested=false,roomHasPending=false;
  const pane=$("messages");
  const roomOwner=auth.currentUser, readOwner=roomOwner?.uid, readPending=new Set(), pendingRoomAlerts=new Set();
+ function makeBackupRecoveryButton(doc,raw){
+  // Never offer recovery from a copy for temporary/deleted/one-time messages.
+  if(raw.type!=="encrypted"||Object.prototype.hasOwnProperty.call(raw,"expiresAt")||raw.viewOnce||raw.viewOnceOpenedAt||raw.deletedFor?.includes(readOwner)||
+     (raw.attachmentStoragePath&&!String(raw.attachmentStoragePath).startsWith("dm/"+conversationId+"/")))return null;
+  const btn=document.createElement("button");btn.type="button";btn.className="klkFileOpen";btn.textContent="Recuperar de copia";
+  btn.onclick=async event=>{
+   event.stopPropagation();
+   const basicScope=()=>auth.currentUser===roomOwner&&activeConversationId===conversationId&&loadEpoch===klkMessagesLoadEpoch&&klkRoomVisible(conversationId)&&klkDurableUnlocked()&&(!klkIsPrivateChat(activeConversationPeerUid)||klkPrivateUnlocked());
+   if(!btn.isConnected||!basicScope())return;
+   if(!navigator.onLine){$("chatStatus").textContent="Conéctate para verificar el origen del mensaje, o abre Historial recuperado.";return;}
+   btn.disabled=true;
+   try{
+    const [{sourceBinding},recovery]=await Promise.all([import("./klk-backup-source-proof.mjs"),import("./klk-room-recovery-ui.mjs")]);
+    if(!basicScope())return;
+    // One fresh, membership-checked read after the user's request.
+    const fresh=await klkHistoryWithTimeout(doc.ref.get({source:"server"}),12000);
+    if(!basicScope()||!fresh.exists||fresh.metadata.fromCache||fresh.metadata.hasPendingWrites)throw Error("No se pudo confirmar el mensaje en el servidor.");
+    const data=fresh.data(),at=data.createdAt?.toMillis?.();
+    const binding=sourceBinding({owner:readOwner,cid:conversationId,id:doc.id,data,at});
+    if(!binding)throw Error("Este mensaje no está disponible para recuperación.");
+    const scopeValid=()=>{
+     if(!basicScope()||!navigator.onLine||!lastRoomSnapshot||lastRoomSnapshot.metadata.fromCache)return false;
+     const live=lastRoomSnapshot.docs.find(d=>d.id===doc.id);
+     return !!live&&!live.metadata.hasPendingWrites&&sourceBinding({owner:readOwner,cid:conversationId,id:doc.id,data:live.data(),at:live.data().createdAt?.toMillis?.()})===binding;
+    };
+    if(!scopeValid())throw Error("El mensaje cambió o no se pudo confirmar. Abre de nuevo la conversación.");
+    window.klkCloseRecoveredHistory=recovery.closeRecoveredHistory;window.klkValidateRecoveredHistory=recovery.validateRecoveredHistory;
+    recovery.openRecoveredHistory({owner:readOwner,cid:conversationId,scopeValid,liveMessage:{id:doc.id,data,at}});
+   }catch(error){if(basicScope())$("chatStatus").textContent=error.message||"No se pudo verificar el mensaje.";}
+   finally{if(btn.isConnected)btn.disabled=false;}
+  };
+  return btn;
+ }
  function retryRoomAttachments(){
   if(loadEpoch!==klkMessagesLoadEpoch||auth.currentUser?.uid!==readOwner||!klkRoomVisible(conversationId)||!lastRoomSnapshot||!navigator.onLine||klkIsPrivateChat(activeConversationPeerUid)&&!klkPrivateUnlocked())return;
   localRetryCount=0;
@@ -5692,7 +5725,7 @@ function loadMessages(retryAttempt=0) {
    clearTimeout(messagesLoadingTimeout);messagesLoadingTimeout=null;
   const changes = localRetry?[]:snapshot.docChanges();
   for(const change of changes){const d=change.doc.data(),path=d.attachmentStoragePath;if(path&&(change.type==="removed"||d.deletedFor?.includes(auth.currentUser?.uid)||d.expiresAt))klkForgetCipherBlob(path,conversationId);}
-  if(!localRetry){lastRoomSnapshot=snapshot;if(changes.some(c=>c.type==="added"||c.type==="removed"))localRetryCount=0;}
+  if(!localRetry){lastRoomSnapshot=snapshot;window.klkValidateRecoveredHistory?.();if(changes.some(c=>c.type==="added"||c.type==="removed"))localRetryCount=0;}
   if(!localRetry&&!snapshot.metadata.fromCache)klkCountQuotaActivity("messageChanges",changes.length);
   if(window.klkNotificationsReady&&klkRoomVisible(conversationId)&&!klkIsPrivateChat(activeConversationPeerUid))for(const change of changes){
    const raw=change.doc.data();
@@ -5885,16 +5918,24 @@ function loadMessages(retryAttempt=0) {
        klkExplicitMediaRequests.delete(requestKey);const failed=document.createElement("div");failed.className="msg"+(rawMessageData.uid===auth.currentUser?.uid?" mine":"");failed.dataset.messageId=doc.id;failed.dataset.klkMediaFailed="true";
        const retry=document.createElement("button");retry.type="button";retry.className="klkFileOpen";retry.textContent=navigator.onLine?"Reintentar archivo":"Archivo no guardado · reintentar";
        retry.onclick=()=>{if(!retry.isConnected||loadEpoch!==klkMessagesLoadEpoch||auth.currentUser?.uid!==readOwner||!klkRoomVisible(conversationId)||!lastRoomSnapshot||klkIsPrivateChat(activeConversationPeerUid)&&!klkPrivateUnlocked())return;klkExplicitMediaRequests.add(requestKey);retryRoomAttachments();};
-       const meta=document.createElement("div"),time=document.createElement("time");meta.className="messageMeta";klkUpdateRoomMessageTime(time,klkRoomOrderTime(rawMessageData));meta.append(time);failed.append(retry,meta);renderedMessages.append(failed);pendingEncryptedCount++;return;
+       const meta=document.createElement("div"),time=document.createElement("time");meta.className="messageMeta";klkUpdateRoomMessageTime(time,klkRoomOrderTime(rawMessageData));meta.append(time);failed.append(retry);const recoveryButton=makeBackupRecoveryButton(doc,rawMessageData);if(recoveryButton)failed.append(recoveryButton);failed.append(meta);renderedMessages.append(failed);pendingEncryptedCount++;return;
       }
       // A failed attachment must not vanish from the timeline or claim a read receipt.
       if(rawMessageData.attachmentStoragePath&&!klkPendingMedia.has(doc.id)){
        const failed=document.createElement("div");failed.className="msg"+(rawMessageData.uid===readOwner?" mine":"");failed.dataset.messageId=doc.id;failed.dataset.klkMediaFailed="true";
        const retry=document.createElement("button");retry.type="button";retry.className="klkFileOpen";retry.textContent="Archivo pendiente · reintentar";
        retry.onclick=()=>{if(retry.isConnected)retryRoomAttachments();};
-       const meta=document.createElement("div"),time=document.createElement("time");meta.className="messageMeta";klkUpdateRoomMessageTime(time,klkRoomOrderTime(rawMessageData));meta.append(time);failed.append(retry,meta);renderedMessages.append(failed);
+       const meta=document.createElement("div"),time=document.createElement("time");meta.className="messageMeta";klkUpdateRoomMessageTime(time,klkRoomOrderTime(rawMessageData));meta.append(time);failed.append(retry);const recoveryButton=makeBackupRecoveryButton(doc,rawMessageData);if(recoveryButton)failed.append(recoveryButton);failed.append(meta);renderedMessages.append(failed);
       }
-      const detail=(error&&error.message?String(error.message):"Error interno del motor criptográfico").slice(0,180);
+      if(!rawMessageData.attachmentStoragePath){
+        const recover=makeBackupRecoveryButton(doc,rawMessageData);
+        if(recover){
+         const failed=document.createElement("div"),meta=document.createElement("div"),time=document.createElement("time");
+         failed.className="msg"+(rawMessageData.uid===readOwner?" mine":"");failed.dataset.messageId=doc.id;failed.dataset.klkMediaFailed="true";
+         meta.className="messageMeta";klkUpdateRoomMessageTime(time,klkRoomOrderTime(rawMessageData));meta.append(time);failed.append(recover,meta);renderedMessages.append(failed);
+        }
+       }
+       const detail=(error&&error.message?String(error.message):"Error interno del motor criptográfico").slice(0,180);
      const stage=error&&error.klkE2EEStage?String(error.klkE2EEStage):"sin etapa reportada";
      const failureKey=stage+"|"+detail;
      console.warn("Fallo E2EE al abrir mensaje cifrado:",{stage,message:detail,error});
