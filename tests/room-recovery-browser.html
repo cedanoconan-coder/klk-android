@@ -1,0 +1,66 @@
+<!doctype html><meta charset="utf-8"><title>KLK local recovery fixture</title>
+<div id="chat" class="room-open"><div id="chatTitle">Fixture</div></div><div id="biometricLock" style="display:none"></div>
+<script type="module">
+import {openRoomRecovery,createRoomRecoveryVault} from "../klk-room-recovery.mjs";
+import {openRecoveredHistory,closeRecoveredHistory} from "../klk-room-recovery-ui.mjs";
+import {sealFullBackup} from "../klk-full-backup-format.mjs";
+import {chatsToFullBackupItems} from "../klk-full-backup-chat-items.mjs";
+
+const phase=new URL(location.href).searchParams.get("phase");
+const uid="synthetic-owner",other="another-owner",cid="dm-1",password="synthetic-recovery-phrase-123";
+const check=(ok,msg)=>{if(!ok)throw Error(msg);};
+const rejects=async fn=>{let failed=false;try{await fn();}catch{failed=true;}check(failed,"Expected rejection");};
+const until=async fn=>{for(let i=0;i<200;i++){if(fn())return;await new Promise(r=>setTimeout(r,40));}throw Error("UI wait timed out");};
+const vault=createRoomRecoveryVault();
+const make=async text=>{
+ const items=chatsToFullBackupItems({chats:[
+ {conversationId:cid,chat:{chatName:"Fixture",messages:[{sourceId:"m1",at:1700000000000,mine:true,type:"text",text}]}},
+ {conversationId:"dm-2",chat:{chatName:"Other",messages:[{sourceId:"m2",at:1700000000001,mine:false,type:"text",text:"OTHER_CHAT_SECRET"}]}}
+ ]});
+ return JSON.stringify(await sealFullBackup({uid,password,items}));
+};
+try{
+ if(phase==="write"){
+  const raw=await make("LOCAL_RECOVERY_PRIVATE");
+  const obj=JSON.parse(raw);obj.extra="UNAUTHENTICATED_PLAINTEXT";
+  const prepared=await openRoomRecovery({raw:JSON.stringify(obj),uid,cid,password});
+  check(prepared.archive.messages.length===1&&prepared.archive.messages[0].text==="LOCAL_RECOVERY_PRIVATE","Wrong chat content");
+  check(!prepared.record.raw.includes("UNAUTHENTICATED_PLAINTEXT")&&!prepared.record.raw.includes("LOCAL_RECOVERY_PRIVATE"),"Plaintext stored in envelope");
+  await rejects(()=>openRoomRecovery({raw,uid:other,cid,password}));
+  await rejects(()=>openRoomRecovery({raw,uid,cid:"unknown",password}));
+  await rejects(()=>openRoomRecovery({raw,uid,cid,password:"wrong-recovery-phrase"}));
+  await rejects(()=>openRoomRecovery({raw,uid,cid,password,guard:()=>false}));
+  await rejects(()=>vault.save(other,prepared.record));
+  await rejects(()=>vault.save(uid,prepared.record,()=>false));
+  check((await vault.save(uid,prepared.record)).duplicate===false,"First save");
+  check((await vault.save(uid,prepared.record)).duplicate===true,"Duplicate not deduplicated");
+  const second=await openRoomRecovery({raw:await make("SECOND_COPY"),uid,cid,password});
+  await vault.save(uid,second.record);
+  check((await vault.list(uid)).length===2,"Expected two versions");
+  check((await vault.list(other)).length===0,"Cross-account metadata exposure");
+ }else if(phase==="read"){
+  const rows=await vault.list(uid);check(rows.length===2,"Copies did not survive browser restart");
+  for(const row of rows)check(!("raw" in row)&&!("messages" in row)&&!("chatName" in row),"Metadata leaks plaintext");
+  const first=rows[1],raw=await vault.read(uid,first.id);
+  check(!raw.includes("LOCAL_RECOVERY_PRIVATE"),"Stored backup is not encrypted");
+  await rejects(()=>vault.read(other,first.id));
+  const recovered=await openRoomRecovery({raw,uid,cid,password});
+  check(recovered.archive.messages[0].text==="LOCAL_RECOVERY_PRIVATE","Reload failed");
+  let valid=true;
+  openRecoveredHistory({owner:uid,cid,scopeValid:()=>valid});
+  const dialog=document.querySelector("dialog");check(!!dialog,"Dialog absent");
+  const select=dialog.querySelector("select");await until(()=>select.options.length===3);
+  select.value=first.id;select.dispatchEvent(new Event("change"));
+  dialog.querySelector('input[type="password"]').value=password;
+  [...dialog.querySelectorAll("button")].find(b=>b.textContent==="Abrir copia").click();
+  await until(()=>dialog.textContent.includes("LOCAL_RECOVERY_PRIVATE"));
+  check(!dialog.textContent.includes("OTHER_CHAT_SECRET"),"Other conversation shown");
+  valid=false;document.getElementById("chat").classList.remove("room-open");
+  await until(()=>!document.querySelector("dialog"));
+  check(!document.querySelector(".klkRoomFinder"),"Visible archive retained after scope changed");
+  await vault.remove(uid,first.id);
+  check((await vault.list(uid)).length===1,"Removing one copy damaged other copies");
+ }else throw Error("Unknown phase");
+ await fetch("/__result",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({phase,ok:true,message:"cifrado, aislamiento, recuperación y persistencia verificados"})});
+}catch(error){closeRecoveredHistory();await fetch("/__result",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({phase,ok:false,message:String(error.stack||error)})});}
+</script>
