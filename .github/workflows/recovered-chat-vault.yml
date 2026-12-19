@@ -9,6 +9,7 @@ on:
       - 'klk-backup-schedule*'
       - 'klk-recovery-backup.js'
       - 'tests/klk-backup-simple.test.mjs'
+      - 'tests/klk-paired-recovery.test.mjs'
       - 'tests/backup-simple-browser.html'
       - 'tests/backup-buttons-browser.html'
       - 'tests/klk-button-audit.test.mjs'
@@ -35,7 +36,7 @@ jobs:
         with:
           node-version: '22'
       - run: node --check klk-room-recovery.mjs && node --check klk-room-recovery-ui.mjs
-      - run: node --test tests/klk-room-recovery.test.mjs tests/klk-origin-recovery.test.mjs tests/klk-backup-simple.test.mjs tests/klk-backup-schedule.test.mjs tests/klk-backup-integrity.test.mjs tests/klk-full-backup-format.test.mjs tests/klk-button-audit.test.mjs
+      - run: node --test tests/klk-room-recovery.test.mjs tests/klk-origin-recovery.test.mjs tests/klk-backup-simple.test.mjs tests/klk-backup-schedule.test.mjs tests/klk-backup-integrity.test.mjs tests/klk-full-backup-format.test.mjs tests/klk-button-audit.test.mjs tests/klk-paired-recovery.test.mjs
       - name: Verify local recovery across real browser restarts
         run: |
           if command -v google-chrome >/dev/null; then
