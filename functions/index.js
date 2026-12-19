@@ -39,26 +39,39 @@ exports.notifyIncomingCall = onDocumentCreated("calls/{callId}", async event => 
 // Shared conversations/messages are intentionally preserved for their other participants.
 const {onCall, HttpsError} = require("firebase-functions/v2/https");
 const {getAuth} = require("firebase-admin/auth");
+const {defineSecret} = require("firebase-functions/params");
+const accountMediaSecret = defineSecret("KLK_ACCOUNT_MEDIA_SECRET");
 const ADMIN_UID = "BMJ63X7P9oSvv9NuxtNogZ20FIH2";
 const ACCOUNT_ROOTS = ["users", "publicProfiles", "userBlocks", "contactPrivacy", "qrContacts", "activity"];
 const ACCOUNT_SUBCOLLECTION_ROOTS = ["klkStories"];
 
-function requireRecentIdentity(request) {
-  if (!request.auth) throw new HttpsError("unauthenticated", "Inicia sesión para continuar.");
-  const authTime = Number(request.auth.token.auth_time || 0);
+async function requireRecentIdentity(request) {
+  const authorization = request.rawRequest?.headers?.authorization || "";
+  if (!request.auth || !authorization.startsWith("Bearer ")) throw new HttpsError("unauthenticated", "Inicia sesión para continuar.");
+  let verified;
+  try {
+    // Explicit revocation and disabled-account check for destructive/admin operations.
+    verified = await getAuth().verifyIdToken(authorization.slice(7), true);
+  } catch {
+    throw new HttpsError("unauthenticated", "La sesión no es válida. Vuelve a iniciar sesión.");
+  }
+  if (verified.uid !== request.auth.uid) throw new HttpsError("unauthenticated", "La sesión no coincide.");
+  const authTime = verified.auth_time;
   const now = Math.floor(Date.now() / 1000);
-  if (!authTime || now - authTime > 300 || authTime > now + 60) {
+  if (!Number.isSafeInteger(authTime) || authTime <= 0 || now-authTime>300 || authTime>now+60) {
     throw new HttpsError("failed-precondition", "Vuelve a iniciar sesión para confirmar tu identidad.");
   }
-  return request.auth.uid;
+  return verified.uid;
 }
 
 async function removeSupabaseOwnedMedia(request, uid, targetUid = uid) {
   const authorization = request.rawRequest?.headers?.authorization || "";
   if (!authorization.startsWith("Bearer ")) throw new HttpsError("unauthenticated", "No se pudo verificar la sesión para limpiar los archivos.");
+  const secret = accountMediaSecret.value();
+  if (typeof secret !== "string" || !/^[a-f0-9]{64}$/.test(secret)) throw new HttpsError("failed-precondition", "La eliminación segura todavía no está configurada.");
   const endpoint = "https://nrnqzzhhvjramxkahkqs.supabase.co/functions/v1/media";
   const body = targetUid === uid ? {action: "delete-own-account-media"} : {action: "delete-account-media-admin", targetUid};
-  const response = await fetch(endpoint, { method: "POST", headers: {Authorization: authorization, "Content-Type": "application/json"}, body: JSON.stringify(body) });
+  const response = await fetch(endpoint, { method: "POST", headers: {Authorization: authorization, "Content-Type": "application/json", "X-KLK-Account-Media-Secret": secret}, body: JSON.stringify(body), signal: AbortSignal.timeout(60000) });
   const result = await response.json().catch(() => ({}));
   if (!response.ok || result.success !== true) {
     console.error("Supabase account media cleanup failed", {uid, status: response.status, code: result.code || "unknown"});
@@ -91,8 +104,8 @@ async function writeAccountAudit(db, actorUid, targetUid, action, outcome) {
 }
 
 
-exports.deleteOwnKlkAccount = onCall({region: "us-central1", timeoutSeconds: 120}, async request => {
-  const uid = requireRecentIdentity(request);
+exports.deleteOwnKlkAccount = onCall({region: "us-central1", timeoutSeconds: 120, secrets: [accountMediaSecret]}, async request => {
+  const uid = await requireRecentIdentity(request);
   if (request.data?.confirmation !== "ELIMINAR") {
     throw new HttpsError("invalid-argument", "Falta la confirmación de eliminación.");
   }
@@ -110,20 +123,17 @@ exports.deleteOwnKlkAccount = onCall({region: "us-central1", timeoutSeconds: 120
   } catch (error) {
     await writeAccountAudit(db, uid, uid, "self_delete", "failed");
     console.error("Self-service account deletion failed", {uid, code: error.code || "unknown"});
+    if (error instanceof HttpsError) throw error;
     throw new HttpsError("internal", "No se pudo completar la eliminación. Contacta al soporte de KLK.");
   }
 });
 
-exports.manageKlkAccount = onCall({region: "us-central1", timeoutSeconds: 120}, async request => {
-  const actorUid = requireRecentIdentity(request);
+exports.manageKlkAccount = onCall({region: "us-central1", timeoutSeconds: 120, secrets: [accountMediaSecret]}, async request => {
+  const actorUid = await requireRecentIdentity(request);
   if (actorUid !== ADMIN_UID) throw new HttpsError("permission-denied", "Solo el administrador autorizado puede gestionar cuentas.");
-  const authTime = Number(request.auth.token.auth_time || 0);
-  if (Math.floor(Date.now() / 1000) - authTime > 300) {
-    throw new HttpsError("failed-precondition", "Por seguridad, vuelve a iniciar sesión antes de administrar cuentas.");
-  }
   const targetUid = String(request.data?.targetUid || "").trim();
   const action = String(request.data?.action || "");
-  if (!targetUid || targetUid.length > 128 || !["suspend", "reactivate", "delete"].includes(action)) {
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(targetUid) || !["suspend", "reactivate", "delete"].includes(action)) {
     throw new HttpsError("invalid-argument", "La acción o el usuario no son válidos.");
   }
   if (targetUid === ADMIN_UID) throw new HttpsError("failed-precondition", "La cuenta administradora principal está protegida.");
