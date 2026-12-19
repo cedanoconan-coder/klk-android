@@ -1,5 +1,6 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { createRemoteJWKSet, jwtVerify } from "npm:jose@5";
+import { authorizeAccountMedia } from "./account-media-policy.mjs";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -33,7 +34,7 @@ function reply(status: number, body: Record<string, unknown>) {
   return new Response(JSON.stringify(body), { status, headers: corsHeaders });
 }
 
-async function verifyFirebaseUser(request: Request): Promise<string | null> {
+async function verifyFirebaseUser(request: Request): Promise<{uid: string; authTime: number | null} | null> {
   const header = request.headers.get("Authorization") ?? "";
   const token = header.startsWith("Bearer ") ? header.slice(7) : "";
   if (!token || !PROJECT_ID) return null;
@@ -44,7 +45,7 @@ async function verifyFirebaseUser(request: Request): Promise<string | null> {
       audience: PROJECT_ID,
     });
     if (typeof payload.sub !== "string" || !payload.sub) return null;
-    return payload.sub;
+    return { uid: payload.sub, authTime: typeof payload.auth_time === "number" ? payload.auth_time : null };
   } catch {
     return null;
   }
@@ -148,14 +149,16 @@ Deno.serve(async (request) => {
     return reply(500, { error: "Faltan secretos de configuración del servicio." });
   }
 
-  const uid = await verifyFirebaseUser(request);
-  if (!uid) return reply(401, { error: "Sesión de Firebase no válida." });
+  const identity = await verifyFirebaseUser(request);
+  if (!identity) return reply(401, { error: "Sesión de Firebase no válida." });
+  const { uid } = identity;
   const authHeader = request.headers.get("Authorization") ?? "";
   const firebaseToken = authHeader.startsWith("Bearer ") ? authHeader.slice(7) : "";
 
-  let body: { action?: string; type?: string; size?: number; mimeType?: string; path?: string; conversationId?: string; statusId?: string; encrypted?: boolean; viewOnce?: boolean; messageId?: string };
+  let body: { action?: string; targetUid?: string; type?: string; size?: number; mimeType?: string; path?: string; conversationId?: string; statusId?: string; encrypted?: boolean; viewOnce?: boolean; messageId?: string };
   try {
     body = await request.json();
+    if (!body || typeof body !== "object" || Array.isArray(body)) return reply(400, { error: "Solicitud inválida." });
   } catch {
     return reply(400, { error: "Solicitud inválida." });
   }
@@ -165,21 +168,38 @@ Deno.serve(async (request) => {
   });
 
   if (body.action === "delete-own-account-media" || body.action === "delete-account-media-admin") {
-    // Admin deletion is limited to the fixed primary admin identity. Never touch shared dm/ or once/ objects.
-    const targetUid = body.action === "delete-own-account-media" ? uid : (typeof body.targetUid === "string" ? body.targetUid : "");
-    const primaryAdminUid = "BMJ63X7P9oSvv9NuxtNogZ20FIH2";
-    if (body.action === "delete-account-media-admin" && (uid !== primaryAdminUid || !/^[A-Za-z0-9_-]{1,128}$/.test(targetUid) || targetUid === primaryAdminUid)) return reply(403, { error: "Operación administrativa no autorizada." });
-    const prefixes = ["avatars/" + targetUid + "/", "covers/" + targetUid + "/", "statuses/" + targetUid + "/", targetUid + "/"];
-    let removed = 0;
-    for (const prefix of prefixes) {
-      const paths = await listOwnedObjects(admin, prefix);
-      for (let index = 0; index < paths.length; index += 1000) {
-        const { error } = await admin.storage.from(BUCKET).remove(paths.slice(index, index + 1000));
-        if (error) throw error;
-        removed += Math.min(1000, paths.length - index);
+    const authorization = authorizeAccountMedia({
+      action: body.action,
+      uid,
+      authTime: identity.authTime,
+      targetUid: body.targetUid,
+      adminUid: "BMJ63X7P9oSvv9NuxtNogZ20FIH2",
+      providedSecret: request.headers.get("X-KLK-Account-Media-Secret"),
+      configuredSecret: Deno.env.get("KLK_ACCOUNT_MEDIA_SECRET"),
+      nowSeconds: Math.floor(Date.now()/1000),
+    });
+    if (authorization.status !== 200) return reply(authorization.status, { error: "Limpieza de cuenta no autorizada.", code: authorization.code });
+    if (!Array.isArray(authorization.prefixes)) return reply(503, { error: "Política de limpieza no disponible." });
+    try {
+      // Inventory all allowed objects before removing any. Never delete shared dm/ or once/ roots.
+      const allPaths: string[] = [];
+      for (const prefix of authorization.prefixes) {
+        const paths = await listOwnedObjects(admin, prefix);
+        if (paths.some(path => !path.startsWith(prefix)) || allPaths.length + paths.length > 20000) throw new Error("ACCOUNT_MEDIA_DELETE_LIMIT_OR_PATH");
+        allPaths.push(...paths);
       }
+      let removed = 0;
+      for (let index = 0; index < allPaths.length; index += 1000) {
+        const batch = allPaths.slice(index, index+1000);
+        const { error } = await admin.storage.from(BUCKET).remove(batch);
+        if (error) throw error;
+        removed += batch.length;
+      }
+      return reply(200, { success: true, removed });
+    } catch (error) {
+      console.error("Account media cleanup failed:", error instanceof Error ? error.name : "UnknownError");
+      return reply(503, { error: "No se completó la limpieza de archivos personales.", code: "ACCOUNT_MEDIA_CLEANUP_FAILED" });
     }
-    return reply(200, { success: true, removed });
   }
   // Authenticated, read-only readiness check for private status attachments.
   if (body.action === "status-privacy-capability") return reply(200, { restrictedStatuses: true, version: 1 });
