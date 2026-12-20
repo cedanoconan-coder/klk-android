@@ -4302,8 +4302,22 @@ async function klkConfirmClearChats(peers,status){
  const tell=message=>{if(status)status.textContent=message;else window.alert(message);};
  try{for(const peer of peers){await klkClearChatForMe(owner,peer);}if(auth?.currentUser?.uid!==owner)return;klkSelectedChats.clear();document.getElementById("klkChatActionMenu")?.remove();renderConversations();if(status&&peers.includes(activeContactProfileUid)){$("contactSharedMedia").textContent="No hay contenido compartido.";}tell("Chat vaciado solo para ti.");}catch(error){if(auth?.currentUser?.uid===owner)tell("No se pudo vaciar completamente el chat. Los mensajes ya eliminados no se restaurarán. Puedes reintentar. "+(error.message||""));}
 }
+function klkChatBubbleBridge(){
+ const cap=window.Capacitor;
+ if(!cap?.isNativePlatform?.()||cap.getPlatform?.()!=="android")return null;
+ return cap.Plugins?.KlkChatBubbles||cap.registerPlugin?.("KlkChatBubbles");
+}
 async function klkChatAction(action){
  const ids=[...klkSelectedChats],owner=auth?.currentUser?.uid;if(!ids.length||!owner)return;
+ if(action==="bubble"){
+  const [peer]=ids,bridge=klkChatBubbleBridge();
+  if(ids.length!==1||!bridge||klkIsPrivateChat(peer)||blockedUsers.has(peer)||!klkDurableUnlocked())return;
+  const result=await bridge.open({owner,peer});
+  if(auth?.currentUser?.uid!==owner)return;
+  klkResetChatSelection();
+  if(result.needsSettings&&confirm("Activa las notificaciones y burbujas para KLK Familia en Ajustes. ¿Quieres abrir los ajustes de Android?"))await bridge.openSettings();
+  return;
+ }
  if(action==="private"){
   if(!await klkUnlockPrivate()||auth?.currentUser?.uid!==owner||!klkPrivateUnlocked())return;
   const prefs=klkChatPrefs(),makePrivate=klkChatFilter!=="Privados";
@@ -4362,6 +4376,8 @@ function klkShowChatActions(){
  const more=document.createElement("details"),summary=document.createElement("summary"),extra=document.createElement("div");
  summary.setAttribute("aria-label","Más acciones");summary.title="Más acciones";summary.innerHTML=icon("more");extra.className="klkChatExtra";
  for(const [name,action] of [[klkChatFilter==="Privados"?"Quitar protección":"Mover a privados","private"],["Bloquear","block"],["Quitar chat de mi lista","delete"]])extra.append(make(name,action,true));
+ const [bubblePeer]=klkSelectedChats;
+ if(klkSelectedChats.size===1&&klkChatBubbleBridge()&&!klkIsPrivateChat(bubblePeer)&&!blockedUsers.has(bubblePeer))extra.prepend(make("Abrir en burbuja","bubble",true));
  more.append(summary,extra);menu.append(more);header.append(menu);
 }
 document.addEventListener("click",event=>{
@@ -9357,6 +9373,26 @@ async function klkForwardEncrypted(items,status,onSuccess,options={}){
  }catch(error){status.textContent=(delivered?delivered+" de "+expected+" envíos completados. ":"")+"No se pudo completar el reenvío: "+(error.message||"error");}
  finally{klkForwardBusy=false;}
 }
+
+/* A bubble restores only the originally selected chat, after the normal account and lock checks. */
+(async function(){
+ const bridge=klkChatBubbleBridge();
+ if(!bridge)return;
+ let launch;
+ try{launch=await bridge.getChat();}catch(_){return;}
+ if(!launch?.owner||!launch.peer)return;
+ let timer=null;
+ async function openPendingChat(){
+  if(document.hidden||!klkDurableUnlocked())return;
+  const owner=auth?.currentUser?.uid,peer=launch.peer;
+  if(!owner||window.klkShareProfileReady!==owner||window.klkShareContactsReady!==owner||peopleListenerOwner!==owner)return;
+  clearInterval(timer);
+  if(owner!==launch.owner||klkIsPrivateChat(peer)||blockedUsers.has(peer)||!isInvitedContact(peer)&&!isAcceptedContact(peer))return;
+  await openPrivateConversation(peer,peopleCache.get(peer)?.displayName||"Contacto");
+ }
+ timer=setInterval(()=>void openPendingChat(),500);
+ void openPendingChat();
+})();
 
 /* Android share intake: only after account validation and explicit recipient selection. */
 (function(){
