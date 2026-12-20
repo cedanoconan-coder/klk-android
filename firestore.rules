@@ -528,6 +528,9 @@ service cloud.firestore {
         function parentGroup() {
           return get(/databases/$(database)/documents/klkGroups/$(groupId)).data;
         }
+        function parentGroupAfter() {
+          return getAfter(/databases/$(database)/documents/klkGroups/$(groupId)).data;
+        }
         allow get: if signedIn() && (request.auth.uid == invitee || request.auth.uid == parentGroup().admin);
         allow list: if false;
         allow create: if signedIn()
@@ -536,6 +539,11 @@ service cloud.firestore {
           && !(invitee in parentGroup().members)
           && !parentGroup().keys().hasAny(['encryptionVersion'])
           && parentGroup().get('closed', false) == false
+          // Reject invitations issued in the same batch as closure or a role transfer.
+          && parentGroupAfter().get('closed', false) == false
+          && parentGroupAfter().admin == request.auth.uid
+          && request.auth.uid in parentGroupAfter().members
+          && !(invitee in parentGroupAfter().members)
           && request.resource.data.keys().hasOnly(['inviter','createdAt'])
           && request.resource.data.inviter == request.auth.uid
           && request.resource.data.createdAt == request.time;
@@ -553,6 +561,9 @@ service cloud.firestore {
       match /messages/{messageId} {
         function groupData() {
           return get(/databases/$(database)/documents/klkGroups/$(groupId)).data;
+        }
+        function groupDataAfter() {
+          return getAfter(/databases/$(database)/documents/klkGroups/$(groupId)).data;
         }
         function member() {
           return signedIn()
@@ -591,6 +602,9 @@ service cloud.firestore {
         allow read: if member();
         allow create: if member()
           && groupData().get('closed', false) == false
+          // A batch that leaves or closes a group must not also create a message.
+          && groupDataAfter().get('closed', false) == false
+          && request.auth.uid in groupDataAfter().members
           && request.resource.data.uid == request.auth.uid
           && request.resource.data.createdAt == request.time
           && ((!groupData().keys().hasAny(['encryptionVersion']) && legacyMessage(request.resource.data))
