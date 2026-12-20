@@ -1327,6 +1327,14 @@ html[data-theme="dark"] #klkChatFilters .klkChatFilter.active{background:#49305f
 #homeView .chatRow.klkChatSelected{outline:none!important;background:#f1e7fa!important;border-radius:12px!important;position:relative}
 #homeView .chatRow.klkChatSelected:after{content:"✓";position:absolute;left:35px;top:50%;transform:translateY(8px);width:22px;height:22px;display:grid;place-items:center;border:2px solid white;border-radius:50%;background:#783aab;color:white;font-size:14px;font-weight:700;pointer-events:none}
 #homeView .homeTitle:has(>#klkChatActionMenu)>:not(#klkChatActionMenu){display:none!important}
+#homeView .chatRow[data-klk-bubble-drag]{touch-action:pan-y}
+.klkBubbleDragOverlay{position:fixed;inset:0;z-index:99998;pointer-events:none}
+.klkBubbleDragOverlay::before,.klkBubbleDragOverlay::after{content:"";position:absolute;top:0;bottom:0;width:28px;background:#a656de55}
+.klkBubbleDragOverlay::before{left:0;border-radius:0 24px 24px 0}
+.klkBubbleDragOverlay::after{right:0;border-radius:24px 0 0 24px}
+.klkBubbleDragOverlay[data-edge=left]::before,.klkBubbleDragOverlay[data-edge=right]::after{background:#8d2dc5ad}
+.klkBubbleDragHint{position:absolute;bottom:calc(80px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);width:max-content;max-width:85%;padding:9px 14px;border-radius:18px;background:#51216b;color:white;text-align:center}
+.klkBubbleDragMarker{position:absolute;width:52px;height:52px;transform:translate(-50%,-50%);border-radius:50%;border:2px solid white;object-fit:cover;box-shadow:0 3px 12px #32123d80}
 #homeView #klkChatActionMenu{display:flex!important;align-items:center;gap:2px;position:relative;flex:1;min-width:0;color:var(--klk-text,#202027);background:var(--klk-surface,#fff);z-index:50}
 #homeView #klkChatActionMenu>strong{flex:1;min-width:22px;font-size:20px;font-weight:650;text-align:left}
 #homeView #klkChatActionMenu button,#homeView #klkChatActionMenu summary{display:grid!important;place-items:center;width:38px;min-width:38px;min-height:44px;margin:0;padding:6px!important;color:inherit;background:transparent!important;border:0!important;box-shadow:none!important;border-radius:10px;cursor:pointer}
@@ -4302,8 +4310,25 @@ async function klkConfirmClearChats(peers,status){
  const tell=message=>{if(status)status.textContent=message;else window.alert(message);};
  try{for(const peer of peers){await klkClearChatForMe(owner,peer);}if(auth?.currentUser?.uid!==owner)return;klkSelectedChats.clear();document.getElementById("klkChatActionMenu")?.remove();renderConversations();if(status&&peers.includes(activeContactProfileUid)){$("contactSharedMedia").textContent="No hay contenido compartido.";}tell("Chat vaciado solo para ti.");}catch(error){if(auth?.currentUser?.uid===owner)tell("No se pudo vaciar completamente el chat. Los mensajes ya eliminados no se restaurarán. Puedes reintentar. "+(error.message||""));}
 }
+function klkChatBubbleBridge(){
+ const cap=window.Capacitor;
+ if(!cap?.isNativePlatform?.()||cap.getPlatform?.()!=="android")return null;
+ return cap.Plugins?.KlkChatBubbles||cap.registerPlugin?.("KlkChatBubbles");
+}
+async function klkOpenChatBubble(peer,owner,expand=true){
+ const bridge=klkChatBubbleBridge();
+ if(!bridge||!owner||auth?.currentUser?.uid!==owner||klkIsPrivateChat(peer)||blockedUsers.has(peer)||!klkDurableUnlocked())return;
+ const result=await bridge.open({owner,peer,expand});
+ if(auth?.currentUser?.uid!==owner)return;
+ klkResetChatSelection();
+ if(result.needsSettings&&confirm("Activa las notificaciones y burbujas para KLK Familia en Ajustes. ¿Quieres abrir los ajustes de Android?"))await bridge.openSettings();
+}
 async function klkChatAction(action){
  const ids=[...klkSelectedChats],owner=auth?.currentUser?.uid;if(!ids.length||!owner)return;
+ if(action==="bubble"){
+  if(ids.length===1)await klkOpenChatBubble(ids[0],owner);
+  return;
+ }
  if(action==="private"){
   if(!await klkUnlockPrivate()||auth?.currentUser?.uid!==owner||!klkPrivateUnlocked())return;
   const prefs=klkChatPrefs(),makePrivate=klkChatFilter!=="Privados";
@@ -4362,13 +4387,15 @@ function klkShowChatActions(){
  const more=document.createElement("details"),summary=document.createElement("summary"),extra=document.createElement("div");
  summary.setAttribute("aria-label","Más acciones");summary.title="Más acciones";summary.innerHTML=icon("more");extra.className="klkChatExtra";
  for(const [name,action] of [[klkChatFilter==="Privados"?"Quitar protección":"Mover a privados","private"],["Bloquear","block"],["Quitar chat de mi lista","delete"]])extra.append(make(name,action,true));
+ const [bubblePeer]=klkSelectedChats;
+ if(klkSelectedChats.size===1&&klkChatBubbleBridge()&&!klkIsPrivateChat(bubblePeer)&&!blockedUsers.has(bubblePeer))extra.prepend(make("Abrir en burbuja","bubble",true));
  more.append(summary,extra);menu.append(more);header.append(menu);
 }
 document.addEventListener("click",event=>{
  if(event.target.closest?.(".homeBottom button[data-tab],#klkChatFilters button"))klkResetChatSelection();
 },true);
 document.addEventListener("keydown",event=>{if(event.key==="Escape"&&klkSelectedChats.size&&!document.querySelector("dialog[open]")){event.preventDefault();klkResetChatSelection();}},true);
-document.addEventListener("visibilitychange",()=>{if(document.hidden)klkResetChatSelection();});
+document.addEventListener("visibilitychange",()=>{if(document.hidden){document.querySelector(".klkBubbleDragOverlay")?.remove();klkResetChatSelection();}});
 auth?.onAuthStateChanged(user=>{klkResetChatSelection();if(!klkNativeCallBridge())void klkSyncMutedRooms(user?.uid||null);});
 new MutationObserver(()=>{if($("homeView")?.dataset.klkTab&&$("homeView").dataset.klkTab!=="chats")klkResetChatSelection();}).observe($("homeView"),{attributes:true,attributeFilter:["data-klk-tab"]});
 // Local read state is scoped to the signed-in account and the exact conversation.
@@ -4414,16 +4441,79 @@ function renderConversations() {
   row.dataset.chatUid=item.uid;
   if(klkSelectedChats.has(item.uid))row.classList.add("klkChatSelected");
   if(klkSelectedChats.size)row.setAttribute("aria-pressed",String(klkSelectedChats.has(item.uid)));
-  let holdTimer=null,held=false,origin=null;
+  const bubbleDragEnabled=!!klkChatBubbleBridge()&&!prefs[item.uid]?.private&&!blockedUsers.has(item.uid);
+  if(bubbleDragEnabled)row.dataset.klkBubbleDrag="1";
+  let holdTimer=null,held=false,origin=null,drag=null;
+  function clearDrag(){
+   if(!drag)return;
+   drag.overlay.remove();
+   delete row.dataset.noTabSwipe;
+   drag=null;
+  }
+  function armBubbleDrag(pointer){
+   const overlay=document.createElement("div");
+   document.querySelector(".klkBubbleDragOverlay")?.remove();
+   overlay.className="klkBubbleDragOverlay";
+   row.dataset.noTabSwipe="1";
+   overlay.dataset.noTabSwipe="1";
+   const hint=document.createElement("div");
+   hint.className="klkBubbleDragHint";
+   hint.textContent="Arrastra a un borde para abrir en burbuja";
+   hint.setAttribute("role","status");
+   const marker=document.createElement("img");
+   marker.className="klkBubbleDragMarker";
+   marker.src=avatar.currentSrc||avatar.src;
+   marker.alt="";
+   marker.style.left=pointer.x+"px";marker.style.top=pointer.y+"px";
+   overlay.append(hint,marker);
+   document.body.append(overlay);
+   drag={overlay,hint,marker,startX:pointer.x,startY:pointer.y,id:pointer.id,owner:auth?.currentUser?.uid};
+   try{row.setPointerCapture(pointer.id);}catch(_){}
+  }
+  function edgeFor(e){
+   const dx=e.clientX-drag.startX,dy=e.clientY-drag.startY;
+   if(Math.abs(dx)<36||Math.abs(dx)<Math.abs(dy))return "";
+   if(dx<0&&e.clientX<=34)return "left";
+   if(dx>0&&e.clientX>=document.documentElement.clientWidth-34)return "right";
+   return "";
+  }
   const stopHold=()=>{clearTimeout(holdTimer);holdTimer=null;origin=null;};
   const select=()=>{if(klkChatActionBusy||!row.isConnected)return;klkSelectedChats.has(item.uid)?klkSelectedChats.delete(item.uid):klkSelectedChats.add(item.uid);klkShowChatActions();};
+  function finishHold(){
+   const pointer=origin;
+   stopHold();
+   if(held||!row.isConnected)return;
+   held=true;
+   select();
+   if(pointer&&bubbleDragEnabled&&klkSelectedChats.size===1&&klkSelectedChats.has(item.uid))armBubbleDrag(pointer);
+  }
   row.addEventListener("pointerdown",e=>{
-   stopHold();held=false;if(e.pointerType==="mouse"||!e.isPrimary||klkChatActionBusy)return;
-   origin={x:e.clientX,y:e.clientY,id:e.pointerId};holdTimer=setTimeout(()=>{stopHold();held=true;select();},550);
+   stopHold();clearDrag();held=false;if(e.pointerType==="mouse"||!e.isPrimary||klkChatActionBusy)return;
+   origin={x:e.clientX,y:e.clientY,id:e.pointerId};
+   holdTimer=setTimeout(finishHold,550);
   });
-  row.addEventListener("pointermove",e=>{if(origin&&e.pointerId===origin.id&&Math.hypot(e.clientX-origin.x,e.clientY-origin.y)>10)stopHold();});
-  ["pointerup","pointercancel","pointerleave"].forEach(ev=>row.addEventListener(ev,stopHold));
-  row.addEventListener("contextmenu",e=>{e.preventDefault();stopHold();if(!held){held=true;select();}});
+  row.addEventListener("pointermove",e=>{
+   if(drag&&e.pointerId===drag.id){
+    drag.marker.style.left=e.clientX+"px";drag.marker.style.top=e.clientY+"px";
+    const edge=edgeFor(e);
+    drag.overlay.dataset.edge=edge;
+    drag.hint.textContent=edge?"Suelta para abrir en burbuja":"Arrastra a un borde para abrir en burbuja";
+    return;
+   }
+   if(origin&&e.pointerId===origin.id&&Math.hypot(e.clientX-origin.x,e.clientY-origin.y)>10)stopHold();
+  });
+  row.addEventListener("pointerup",e=>{
+   stopHold();
+   if(!drag||e.pointerId!==drag.id)return;
+   const edge=edgeFor(e),{owner}=drag;
+   clearDrag();
+   if(!edge||!row.isConnected||klkChatActionBusy||klkSelectedChats.size!==1||!klkSelectedChats.has(item.uid))return;
+   klkChatActionBusy=true;
+   void klkOpenChatBubble(item.uid,owner,false).catch(error=>alert(error.message||"No se pudo abrir la burbuja.")).finally(()=>{klkChatActionBusy=false;});
+  });
+  row.addEventListener("pointerleave",()=>{if(!drag)stopHold();});
+  for(const event of ["pointercancel","lostpointercapture"])row.addEventListener(event,()=>{stopHold();clearDrag();});
+  row.addEventListener("contextmenu",e=>{e.preventDefault();finishHold();});
   row.onclick=()=>{if(klkChatActionBusy)return;if(held){held=false;return;}if(klkSelectedChats.size){select();return;}openPrivateConversation(item.uid,item.name);};
   fragment.append(row);
  }
@@ -9358,6 +9448,26 @@ async function klkForwardEncrypted(items,status,onSuccess,options={}){
  finally{klkForwardBusy=false;}
 }
 
+/* A bubble restores only the originally selected chat, after the normal account and lock checks. */
+(async function(){
+ const bridge=klkChatBubbleBridge();
+ if(!bridge)return;
+ let launch;
+ try{launch=await bridge.getChat();}catch(_){return;}
+ if(!launch?.owner||!launch.peer)return;
+ let timer=null;
+ async function openPendingChat(){
+  if(document.hidden||!klkDurableUnlocked())return;
+  const owner=auth?.currentUser?.uid,peer=launch.peer;
+  if(!owner||window.klkShareProfileReady!==owner||window.klkShareContactsReady!==owner||peopleListenerOwner!==owner)return;
+  clearInterval(timer);
+  if(owner!==launch.owner||klkIsPrivateChat(peer)||blockedUsers.has(peer)||!isInvitedContact(peer)&&!isAcceptedContact(peer))return;
+  await openPrivateConversation(peer,peopleCache.get(peer)?.displayName||"Contacto");
+ }
+ timer=setInterval(()=>void openPendingChat(),500);
+ void openPendingChat();
+})();
+
 /* Android share intake: only after account validation and explicit recipient selection. */
 (function(){
  const cap=window.Capacitor;
@@ -11312,7 +11422,7 @@ html[data-theme="dark"] #toolsPanel .klkRoadmapAvailable .klkRoadmapBadge{backgr
 #chat.room-open #messages .msg:has(.klkOriginalMessage) .messageMeta,
 #chat.room-open #messages .msg:has(.klkAnimatedSticker) .messageMeta{margin:0!important;padding:0 3px!important;background:transparent!important}
 </style>
-  <script src="./bible.js?v=20261213-2"></script>
+  <script src="./bible.js?v=20261220-1"></script>
 <style id="klk-interface-polish-v1">
 /* Scoped final layout rules; keep existing themes, media and encryption untouched. */
 #chat:not(.room-open):not(.profile-open) #homeView{overflow-y:auto!important;max-height:calc(100dvh - 72px)!important;padding-bottom:calc(100px + env(safe-area-inset-bottom))!important;overscroll-behavior-y:contain}
