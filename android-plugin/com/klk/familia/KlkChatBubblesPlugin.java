@@ -11,6 +11,7 @@ import android.graphics.drawable.Icon;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
+import android.util.Log;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -129,7 +130,7 @@ public class KlkChatBubblesPlugin extends Plugin {
                 } else {
                     needsBubbleSettings = !manager.areBubblesAllowed() && !savedChannel.canBubble();
                 }
-                Notification.BubbleMetadata bubble = new Notification.BubbleMetadata.Builder(content, icon)
+                Notification.BubbleMetadata bubble = new Notification.BubbleMetadata.Builder(id)
                         .setAutoExpandBubble(!Boolean.FALSE.equals(call.getBoolean("expand")))
                         .setDesiredHeight(560).build();
                 Notification notification = new Notification.Builder(activity, CHANNEL)
@@ -142,6 +143,7 @@ public class KlkChatBubblesPlugin extends Plugin {
                 result.put("needsSettings", channelBlocked || needsBubbleSettings);
                 call.resolve(result);
             } catch (Exception error) {
+                Log.w("KlkChatBubbles", "Unable to prepare conversation bubble", error);
                 call.reject("Android no pudo preparar la burbuja.");
             }
         });
