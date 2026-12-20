@@ -7,10 +7,13 @@ import android.app.NotificationManager;
 import android.content.Intent;
 import android.content.pm.ShortcutInfo;
 import android.content.pm.ShortcutManager;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.drawable.Icon;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
+import android.util.Base64;
 import android.util.Log;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -27,6 +30,24 @@ public class KlkChatBubblesPlugin extends Plugin {
 
     private static boolean validUid(String uid) {
         return uid != null && uid.matches("[A-Za-z0-9_-]{6,128}");
+    }
+
+    private static Icon conversationIcon(Activity activity, String image, int fallbackResource) {
+        if (image != null && !image.isEmpty() && image.length() <= 65536) {
+            try {
+                byte[] bytes = Base64.decode(image, Base64.DEFAULT);
+                BitmapFactory.Options options = new BitmapFactory.Options();
+                options.inJustDecodeBounds = true;
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.length, options);
+                if (options.outWidth == 96 && options.outHeight == 96) {
+                    Bitmap bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+                    if (bitmap != null) return Icon.createWithAdaptiveBitmap(bitmap);
+                }
+            } catch (IllegalArgumentException ignored) {
+                // Invalid image data must not prevent the conversation from opening.
+            }
+        }
+        return Icon.createWithResource(activity, fallbackResource);
     }
 
     @PluginMethod public void getChat(PluginCall call) {
@@ -108,7 +129,7 @@ public class KlkChatBubblesPlugin extends Plugin {
                         .putExtra("peer", peer)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_DOCUMENT | Intent.FLAG_ACTIVITY_MULTIPLE_TASK);
                 int iconResource = activity.getApplicationInfo().icon;
-                Icon icon = Icon.createWithResource(activity, iconResource);
+                Icon icon = conversationIcon(activity, call.getString("image"), iconResource);
                 android.app.Person person = new android.app.Person.Builder()
                         .setName("Contacto de KLK").setKey(id).setIcon(icon).build();
                 ShortcutInfo shortcut = new ShortcutInfo.Builder(activity, id)
