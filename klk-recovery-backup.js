@@ -63,7 +63,7 @@
   guard(uid);
   if(driveToken&&driveOwner===uid&&Date.now()<driveExpires)return Promise.resolve(driveToken);
   const clientId=$("klkDriveClientId")?.value.trim();
-  if(!clientId)throw Error("Configura primero el ID OAuth público de KLK en Copia de ajustes.");
+  if(!clientId)throw Error("Configura el ID OAuth público de KLK en Copia automática y destino.");
   // Load GIS first so the next real click opens OAuth with a user gesture.
   if(!window.google?.accounts?.oauth2)return loadGIS().then(()=>{throw Error("Google está listo. Pulsa el botón de nuevo para autorizar Drive.");});
   return new Promise((resolve,reject)=>{
