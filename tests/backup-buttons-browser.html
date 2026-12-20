@@ -52,7 +52,7 @@ try{
  const markup=await (await fetch("../index.html")).text(),parsed=new DOMParser().parseFromString(markup,"text/html");
  document.body.append(document.importNode(parsed.getElementById("klkRecoverySettings"),true));
  const lock=document.createElement("div");lock.id="biometricLock";lock.style.display="none";document.body.append(lock);
- const driveId=document.createElement("input");driveId.id="klkDriveClientId";driveId.value="fixture-client-id";document.body.append(driveId);
+ const driveId=$("klkDriveClientId");check(driveId&&document.querySelectorAll("#klkDriveClientId").length===1,"Drive configuration must be in the actual recovery section");driveId.value="fixture-client-id";
  $("klkRecoverySettings").open=true;
  await load("../klk-recovery-backup.js");await load("../klk-chat-archive.js");await load("../klk-backup-schedule.js");
  await wait(()=>!$("klkBackupScheduleSave").disabled,"settings not loaded");
