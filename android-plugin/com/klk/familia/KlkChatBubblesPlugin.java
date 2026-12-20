@@ -108,7 +108,7 @@ public class KlkChatBubblesPlugin extends Plugin {
                 activity.getSystemService(ShortcutManager.class).pushDynamicShortcut(shortcut);
 
                 Notification.BubbleMetadata bubble = new Notification.BubbleMetadata.Builder(id)
-                        .setAutoExpandBubble(true).setSuppressNotification(true).setDesiredHeight(560).build();
+                        .setAutoExpandBubble(!Boolean.FALSE.equals(call.getBoolean("expand"))).setSuppressNotification(true).setDesiredHeight(560).build();
                 android.app.Person self = new android.app.Person.Builder().setName("Tú").build();
                 android.app.PendingIntent content = android.app.PendingIntent.getActivity(activity, 0, chat,
                         android.app.PendingIntent.FLAG_UPDATE_CURRENT | android.app.PendingIntent.FLAG_IMMUTABLE);
