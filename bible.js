@@ -7,6 +7,31 @@
   };
   const books = [["GEN","Génesis",50],["EXO","Éxodo",40],["LEV","Levítico",27],["NUM","Números",36],["DEU","Deuteronomio",34],["JOS","Josué",24],["JDG","Jueces",21],["RUT","Rut",4],["1SA","1 Samuel",31],["2SA","2 Samuel",24],["1KI","1 Reyes",22],["2KI","2 Reyes",25],["1CH","1 Crónicas",29],["2CH","2 Crónicas",36],["EZR","Esdras",10],["NEH","Nehemías",13],["EST","Ester",10],["JOB","Job",42],["PSA","Salmos",150],["PRO","Proverbios",31],["ECC","Eclesiastés",12],["SNG","Cantares",8],["ISA","Isaías",66],["JER","Jeremías",52],["LAM","Lamentaciones",5],["EZK","Ezequiel",48],["DAN","Daniel",12],["HOS","Oseas",14],["JOL","Joel",3],["AMO","Amós",9],["OBA","Abdías",1],["JON","Jonás",4],["MIC","Miqueas",7],["NAM","Nahúm",3],["HAB","Habacuc",3],["ZEP","Sofonías",3],["HAG","Hageo",2],["ZEC","Zacarías",14],["MAL","Malaquías",4],["MAT","Mateo",28],["MRK","Marcos",16],["LUK","Lucas",24],["JHN","Juan",21],["ACT","Hechos",28],["ROM","Romanos",16],["1CO","1 Corintios",16],["2CO","2 Corintios",13],["GAL","Gálatas",6],["EPH","Efesios",6],["PHP","Filipenses",4],["COL","Colosenses",4],["1TH","1 Tesalonicenses",5],["2TH","2 Tesalonicenses",3],["1TI","1 Timoteo",6],["2TI","2 Timoteo",4],["TIT","Tito",3],["PHM","Filemón",1],["HEB","Hebreos",13],["JAS","Santiago",5],["1PE","1 Pedro",5],["2PE","2 Pedro",3],["1JN","1 Juan",5],["2JN","2 Juan",1],["3JN","3 Juan",1],["JUD","Judas",1],["REV","Apocalipsis",22]];
 
+  const storyGroups = [
+    ["Los comienzos", [
+      ["La creación", [["La creación del mundo","GEN",1],["El jardín del Edén","GEN",2]]],
+      ["Noé y el diluvio", [["El arca","GEN",6,9],["El diluvio","GEN",7],["La tierra vuelve a secarse","GEN",8],["El pacto con Noé","GEN",9,1,17]]],
+      ["Abraham y Sara", [["El llamado de Abram","GEN",12,1,9],["La promesa de un hijo","GEN",18,1,15],["Nace Isaac","GEN",21,1,8]]],
+      ["José en Egipto", [["José y sus hermanos","GEN",37],["José en prisión","GEN",39],["Los sueños del faraón","GEN",41,1,46],["José se da a conocer a sus hermanos","GEN",45]]]
+    ]],
+    ["Moisés y los reyes", [
+      ["Moisés y la salida de Egipto", [["El nacimiento de Moisés","EXO",2,1,10],["La zarza ardiente","EXO",3],["La Pascua y la salida","EXO",12],["El cruce del mar","EXO",14]]],
+      ["David y Goliat", [["El desafío de Goliat","1SA",17,1,30],["David vence a Goliat","1SA",17,31,58]]],
+      ["Daniel en el foso de los leones", [["El decreto y la oración de Daniel","DAN",6,1,15],["Daniel sale del foso","DAN",6,16,28]]]
+    ]],
+    ["La vida de Jesús", [
+      ["El nacimiento de Jesús", [["El anuncio a María","LUK",1,26,38],["El nacimiento y los pastores","LUK",2,1,20],["La visita de los magos","MAT",2,1,12]]],
+      ["Milagros de Jesús", [["Jesús calma la tormenta","MRK",4,35,41],["La multiplicación de los panes","JHN",6,1,15],["La resurrección de Lázaro","JHN",11,1,44]]],
+      ["Parábolas de Jesús", [["El sembrador","MAT",13,1,23],["El buen samaritano","LUK",10,25,37],["El hijo pródigo","LUK",15,11,32]]],
+      ["La crucifixión y la resurrección", [["La crucifixión","LUK",23,26,49],["La sepultura","LUK",23,50,56],["La resurrección","LUK",24,1,12],["El camino a Emaús","LUK",24,13,35]]]
+    ]],
+    ["Los primeros cristianos", [
+      ["Pentecostés", [["La venida del Espíritu Santo","ACT",2,1,13],["Pedro habla a la multitud","ACT",2,14,41],["La primera comunidad","ACT",2,42,47]]],
+      ["La conversión de Pablo", [["El camino a Damasco","ACT",9,1,9],["Ananías y Saulo","ACT",9,10,19],["Saulo empieza a predicar","ACT",9,20,31]]],
+      ["Los viajes de Pablo", [["El comienzo del primer viaje","ACT",13,1,12],["Pablo y Silas en Filipos","ACT",16,6,40],["Pablo llega a Roma","ACT",28,11,31]]]
+    ]]
+  ];
+
   const $ = id => document.getElementById(id);
   const nativeTts = (() => {
     const capacitor = window.Capacitor;
@@ -68,7 +93,13 @@
     #klkBibleReader .klkBibleVerse input{accent-color:var(--kb-purple)!important}
     #klkBibleReader .klkBibleNum{color:var(--kb-purple)!important}
     #klkBibleReader .klkBibleHint{color:var(--kb-muted)!important}
-    #klkBibleReader #klkBibleRetry[hidden]{display:none!important}
+    #klkBibleReader [hidden]{display:none!important}
+    .klkBibleModes,.klkBibleStories section{display:grid;gap:8px;margin:10px 0}
+    .klkBibleModes{grid-template-columns:1fr 1fr}
+    #klkBibleReader .klkBibleModes button[aria-pressed="true"]{background:var(--kb-purple)!important;color:var(--kb-card)!important}
+    .klkBibleStories h3,.klkBibleStoryPart h4{margin:12px 0 4px;color:var(--kb-purple)}
+    .klkBibleStoryPart p{font-family:Georgia,serif;line-height:1.6;margin:8px 0}
+    .klkBibleStoryPart{padding-bottom:16px;margin-bottom:12px;border-bottom:1px solid var(--kb-line)}
     @media(max-width:350px){#klkBibleReader .klkBibleBody{padding-inline:10px!important}#klkBibleReader .klkBibleTop h2{font-size:21px!important}}
   `;
   document.head.append(css);
@@ -86,10 +117,10 @@
     reader.id = "klkBibleReader"; reader.hidden = true; reader.setAttribute("aria-label", "Biblia");
     reader.innerHTML = `
       <div class="klkBibleShell"><header class="klkBibleTop"><button class="klkBibleBack" id="klkBibleClose" type="button" aria-label="Volver a Herramientas">←</button><div class="klkBibleBrand"><img src="./assets/file_0000000058e88212afea8bb7c50b88ef.png?v=148" alt=""><div><small>KLK Familia</small><h2>Biblia</h2></div></div></header>
-      <main class="klkBibleBody"><p id="klkBibleStatus" role="status" aria-live="polite">Elige un libro y capítulo.</p><button id="klkBibleRetry" class="klkBibleBtn secondary" type="button" hidden>Reintentar</button>
-      <div class="klkBibleField"><label for="klkBibleEdition">Idioma y versión</label><select id="klkBibleEdition"><option value="rv1909">Español · Reina-Valera 1909</option><option value="kjv">English · King James Version</option></select></div>
-      <div class="klkBibleFields"><div class="klkBibleField"><label for="klkBibleBook">Libro</label><select id="klkBibleBook"></select></div><div class="klkBibleField"><label for="klkBibleChapter">Capítulo</label><select id="klkBibleChapter"></select></div></div>
-      <div class="klkBibleControls"><button class="klkBibleBtn" id="klkBibleListen" type="button">▶ Escuchar</button><button class="klkBibleBtn secondary" id="klkBiblePause" type="button" disabled>⏸ Pausar</button><button class="klkBibleBtn secondary" id="klkBibleStop" type="button" disabled>■ Detener</button></div><div class="klkBibleQuick"><label class="klkBibleSpeedField" for="klkBibleSpeed">Velocidad <select id="klkBibleSpeed"><option value="0.75">0,75× · Lenta</option><option value="0.95" selected>Normal</option><option value="1.25">1,25×</option><option value="1.5">1,5×</option></select></label><button class="klkBibleBtn secondary" id="klkBiblePrev" type="button">‹ Anterior</button><button class="klkBibleBtn secondary" id="klkBibleNext" type="button">Siguiente ›</button></div><div class="klkBibleFont"><span>Tamaño de letra</span><button id="klkBibleSmaller" type="button" aria-label="Reducir letra">A−</button><button id="klkBibleLarger" type="button" aria-label="Aumentar letra">A＋</button></div>
+      <main class="klkBibleBody"><nav class="klkBibleModes" aria-label="Secciones de la Biblia"><button id="klkBibleChaptersMode" class="klkBibleBtn" type="button" aria-pressed="true">Capítulos</button><button id="klkBibleStoriesMode" class="klkBibleBtn" type="button" aria-pressed="false">Historias</button></nav><div id="klkBibleStories" class="klkBibleStories" hidden></div><p id="klkBibleStatus" role="status" aria-live="polite">Elige un libro y capítulo.</p><button id="klkBibleRetry" class="klkBibleBtn secondary" type="button" hidden>Reintentar</button>
+      <div id="klkBibleEditionField" class="klkBibleField"><label for="klkBibleEdition">Idioma y versión</label><select id="klkBibleEdition"><option value="rv1909">Español · Reina-Valera 1909</option><option value="kjv">English · King James Version</option></select></div>
+      <div id="klkBibleChapterFields" class="klkBibleFields"><div class="klkBibleField"><label for="klkBibleBook">Libro</label><select id="klkBibleBook"></select></div><div class="klkBibleField"><label for="klkBibleChapter">Capítulo</label><select id="klkBibleChapter"></select></div></div>
+      <div id="klkBiblePlayback" class="klkBibleControls"><button class="klkBibleBtn" id="klkBibleListen" type="button">▶ Escuchar</button><button class="klkBibleBtn secondary" id="klkBiblePause" type="button" disabled>⏸ Pausar</button><button class="klkBibleBtn secondary" id="klkBibleStop" type="button" disabled>■ Detener</button></div><div id="klkBibleQuickControls" class="klkBibleQuick"><label class="klkBibleSpeedField" for="klkBibleSpeed">Velocidad <select id="klkBibleSpeed"><option value="0.75">0,75× · Lenta</option><option value="0.95" selected>Normal</option><option value="1.25">1,25×</option><option value="1.5">1,5×</option></select></label><button class="klkBibleBtn secondary" id="klkBiblePrev" type="button">‹ Anterior</button><button class="klkBibleBtn secondary" id="klkBibleNext" type="button">Siguiente ›</button></div><div id="klkBibleFontControls" class="klkBibleFont"><span>Tamaño de letra</span><button id="klkBibleSmaller" type="button" aria-label="Reducir letra">A−</button><button id="klkBibleLarger" type="button" aria-label="Aumentar letra">A＋</button></div>
       <button class="klkBibleBtn secondary" id="klkBibleMakeCard" type="button" disabled>Compartir versículo en Novedades</button>
       <article class="klkBiblePage" id="klkBiblePage"><h3 class="klkBibleTitle" id="klkBiblePageTitle">Elige un capítulo</h3><div id="klkBibleVerses"></div></article>
       <p class="klkBibleHint">La consulta de textos requiere Internet. Los pasajes se solicitan a bible-api.com; tus mensajes personales no se envían con esa consulta.</p></main></div>`;
@@ -104,6 +135,115 @@
     const cache = new Map(), languageCache = new Map(); let current = [], fontScale = 1, speaking = false, paused = false, singleVerse = null, readIndex = 0, request = 0, speechRun = 0, activeSpeechLanguage = "", controller = null, loadedKey = "", nativeStop = Promise.resolve();
     books.forEach(([code, name]) => { const option = document.createElement("option"); option.value = code; option.textContent = name; bibleBook.append(option); });
     bibleBook.value = "PSA";
+    let mode = "chapter", selectedStory = null;
+    const storyList = $("klkBibleStories");
+    const speechLanguage = () => editions[mode === "chapter" ? edition.value : "rv1909"].speech;
+    async function fetchChapter(lang, code, chapter, signal) {
+      const key = `${lang}:${code}/${chapter}`;
+      let data = cache.get(key);
+      if (!data) {
+        const response = await fetch(`${API}/${lang}/${code}/${chapter}`, {signal, headers:{Accept:"application/json"}});
+        if (!response.ok) throw new Error("API request failed");
+        data = await response.json();
+        if (signal.aborted) throw new Error("Lectura cancelada");
+        if (!Array.isArray(data.verses) || !data.verses.length) throw new Error("No verses returned");
+        cache.set(key,data);
+        if (cache.size > 40) cache.delete(cache.keys().next().value);
+      }
+      return data.verses.map(row => ({number:Number(row.verse),text:String(row.text || "").trim()})).filter(row => Number.isInteger(row.number) && row.text);
+    }
+    function setMode(next) {
+      stopSpeech();
+      request++;
+      controller?.abort();
+      mode = next;
+      current = [];
+      loadedKey = "";
+      list.replaceChildren();
+      makeCard.disabled = true;
+      $("klkBibleListen").disabled = true;
+      $("klkBibleRetry").hidden = true;
+      $("klkBibleChaptersMode").setAttribute("aria-pressed", String(mode === "chapter"));
+      $("klkBibleStoriesMode").setAttribute("aria-pressed", String(mode !== "chapter"));
+      storyList.hidden = mode !== "stories";
+      for (const id of ["klkBibleEditionField","klkBibleChapterFields","klkBiblePrev","klkBibleNext","klkBibleFontControls","klkBibleMakeCard"]) $(id).hidden = mode !== "chapter";
+      $("klkBiblePlayback").hidden = $("klkBibleQuickControls").hidden = page.hidden = mode === "stories";
+      $("klkBibleListen").textContent = mode === "story" ? "▶ Escuchar historia" : "▶ Escuchar";
+      if (mode === "stories") status.textContent = "Reina-Valera 1909 · Elige una historia.";
+    }
+    function chapterFromStory(code, chapter) {
+      setMode("chapter");
+      edition.value = "rv1909";
+      bibleBook.value = code;
+      fillChapters(false);
+      bibleChapter.value = String(chapter);
+      reader.scrollTop = 0;
+      void loadChapter();
+    }
+    async function loadStory(story) {
+      setMode("story");
+      selectedStory = story;
+      reader.scrollTop = 0;
+      const [title, parts] = story;
+      $("klkBiblePageTitle").textContent = title;
+      status.textContent = "Cargando historia · Reina-Valera 1909…";
+      controller = new AbortController();
+      const {signal} = controller, currentRequest = request;
+      const verses = [], fragment = document.createDocumentFragment();
+      try {
+        for (const [heading, code, chapter, first, last] of parts) {
+          const rows = await fetchChapter("rv1909", code, chapter, signal);
+          if (currentRequest !== request) return;
+          const chosen = rows.filter(row => row.number >= (first ?? 1) && row.number <= (last ?? Infinity));
+          if (!chosen.length) throw new Error("Pasaje sin versículos");
+          const section = document.createElement("section");
+          section.className = "klkBibleStoryPart";
+          const name = document.createElement("h4");
+          name.textContent = heading;
+          const reference = document.createElement("p");
+          reference.className = "klkBibleHint";
+          reference.textContent = `${books.find(book => book[0] === code)[1]} ${chapter}${first ? `:${first}${last ? `–${last}` : " en adelante"}` : ""}`;
+          section.append(name, reference);
+          for (const verse of chosen) {
+            const line = document.createElement("p");
+            line.textContent = `${verse.number} ${verse.text}`;
+            section.append(line);
+          }
+          const openChapter = document.createElement("button");
+          openChapter.type = "button";
+          openChapter.className = "klkBibleBtn secondary";
+          openChapter.textContent = "Abrir capítulo completo";
+          openChapter.addEventListener("click", () => chapterFromStory(code, chapter));
+          section.append(openChapter);
+          fragment.append(section);
+          verses.push(...chosen);
+        }
+        current = verses;
+        list.append(fragment);
+        $("klkBibleListen").disabled = false;
+        status.textContent = `Reina-Valera 1909 · ${parts.length} partes`;
+      } catch (error) {
+        if (currentRequest !== request) return;
+        $("klkBibleRetry").hidden = false;
+        status.textContent = "No se pudo cargar la historia. Comprueba la conexión e inténtalo de nuevo.";
+      }
+    }
+    for (const [group, stories] of storyGroups) {
+      const section = document.createElement("section"), heading = document.createElement("h3");
+      heading.textContent = group;
+      section.append(heading);
+      for (const story of stories) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "klkBibleBtn secondary";
+        button.textContent = story[0];
+        button.addEventListener("click", () => void loadStory(story));
+        section.append(button);
+      }
+      storyList.append(section);
+    }
+    $("klkBibleStoriesMode").addEventListener("click", () => { setMode("stories"); reader.scrollTop = 0; });
+    $("klkBibleChaptersMode").addEventListener("click", () => { if (mode !== "chapter") {setMode("chapter");void loadChapter();} });
     function pageTurn() { page.classList.remove("turn"); }
     function setSpeechControls(active) {
       $("klkBiblePause").disabled = !active || (!!nativeTts && typeof nativeTts.stop!=="function");
@@ -141,7 +281,7 @@
       }
     }
     function say(text, onend, onerror, run = speechRun) {
-      const lang = activeSpeechLanguage || editions[edition.value].speech;
+      const lang = activeSpeechLanguage || speechLanguage();
       if (nativeTts && typeof nativeTts.speak === "function") {
         status.textContent = "Reproduciendo con la voz del teléfono…";
         nativeStop.then(() => { if(run !== speechRun || !speaking || paused)return; return nativeTts.speak({ text, lang, rate: Number($("klkBibleSpeed").value), pitch: 1.0, volume: 1.0 }); })
@@ -172,7 +312,7 @@
       speaking = true; singleVerse = verse;
       setSpeechControls(true);
       status.textContent = "Preparando la voz del teléfono…";
-      const language = await resolveNativeLanguage(editions[edition.value].speech);
+      const language = await resolveNativeLanguage(speechLanguage());
       if (run !== speechRun) return;
       if (!language) { speechFailure(new Error("No hay una voz para este idioma"), run); return; }
       activeSpeechLanguage = language;
@@ -184,8 +324,8 @@
       stopSpeech(); controller?.abort(); controller = new AbortController(); const signal=controller.signal; current=[]; loadedKey=""; $("klkBibleListen").disabled=true; $("klkBibleRetry").hidden=true; makeCard.disabled = true; const currentRequest = ++request; const item = books.find(row => row[0] === bibleBook.value); const chapterNumber = Number(bibleChapter.value || 1); const lang = edition.value;
       if (!item) return; status.textContent = `Cargando ${item[1]} ${chapterNumber} · ${editions[lang].label}…`; list.replaceChildren(); $("klkBiblePageTitle").textContent = `${item[1]} ${chapterNumber}`; pageTurn();
       const key = `${lang}:${item[0]}/${chapterNumber}`; updateNav();
-      try { let data = cache.get(key); if (!data) { const response = await fetch(`${API}/${lang}/${item[0]}/${chapterNumber}`, { signal, headers: { Accept: "application/json" } }); if (!response.ok) throw new Error("API request failed"); data = await response.json(); if(currentRequest!==request)return;cache.set(key, data);if(cache.size>40)cache.delete(cache.keys().next().value); } if (currentRequest !== request) return;
-        current = (data.verses || []).map(row => ({ number: Number(row.verse), text: String(row.text || "").trim() })); if (!current.length) throw new Error("No verses returned");
+      try { const verses = await fetchChapter(lang,item[0],chapterNumber,signal); if(currentRequest!==request)return;
+        current = verses; if (!current.length) throw new Error("No verses returned");
         const fragment=document.createDocumentFragment(); current.forEach(verse => { const row = document.createElement("label"); row.className = "klkBibleVerse"; const check = document.createElement("input"); check.type = "checkbox"; check.setAttribute("aria-label", `Seleccionar versículo ${verse.number}`); const text = document.createElement("span"); text.style.fontSize = `${16 * fontScale}px`; const number = document.createElement("strong"); number.className = "klkBibleNum"; number.textContent = `${verse.number} `; text.append(number, document.createTextNode(verse.text)); check.addEventListener("change", () => { if (check.checked) { list.querySelectorAll("input").forEach(other => { if (other !== check) other.checked = false; }); speakVerse(verse); } makeCard.disabled = !list.querySelector("input:checked"); }); row.append(check, text); fragment.append(row); }); list.append(fragment); loadedKey=key; $("klkBibleListen").disabled=false;
         status.textContent = `${item[1]} ${chapterNumber} · ${current.length} versículos · ${editions[lang].short}`;
       } catch (error) { if (currentRequest !== request) return; current = []; $("klkBibleRetry").hidden=false; status.textContent = "No se pudo cargar el capítulo. Comprueba la conexión e inténtalo de nuevo."; }
@@ -193,9 +333,9 @@
     function fillChapters(shouldLoad = true) { bibleChapter.replaceChildren(); const item = books.find(row => row[0] === bibleBook.value); for (let i = 1; i <= (item?.[2] || 1); i++) { const option = document.createElement("option"); option.value = String(i); option.textContent = String(i); bibleChapter.append(option); } if (shouldLoad) loadChapter(); }
     function updateNav(){ const idx=books.findIndex(row=>row[0]===bibleBook.value), n=Number(bibleChapter.value||1); $("klkBiblePrev").disabled=idx===0&&n===1; $("klkBibleNext").disabled=idx===books.length-1&&n===books[idx][2]; }
     function navigateChapter(delta){let idx=books.findIndex(row=>row[0]===bibleBook.value), n=Number(bibleChapter.value)+delta;if(n<1){if(idx<=0)return;idx--;n=books[idx][2];}else if(n>books[idx][2]){if(idx>=books.length-1)return;idx++;n=1;}if(bibleBook.value!==books[idx][0]){bibleBook.value=books[idx][0];fillChapters(false);}bibleChapter.value=String(n);loadChapter();}
-    function openReader() { if(!reader.hidden)return; if (window.klkNavigateTab) window.klkNavigateTab("tools"); reader.hidden = false; reader.setAttribute("aria-hidden", "false"); reader.scrollTop=0; const key=edition.value+":"+bibleBook.value+"/"+bibleChapter.value;if(loadedKey!==key)loadChapter();else {updateNav();const item=books.find(row=>row[0]===bibleBook.value);status.textContent=item[1]+" "+bibleChapter.value+" · "+current.length+" versículos · "+editions[edition.value].short;} }
+    function openReader() { if(!reader.hidden)return; if (window.klkNavigateTab) window.klkNavigateTab("tools"); reader.hidden = false; reader.setAttribute("aria-hidden", "false"); reader.scrollTop=0; if(mode==="stories")return;if(mode==="story"){void loadStory(selectedStory);return;} const key=edition.value+":"+bibleBook.value+"/"+bibleChapter.value;if(loadedKey!==key)loadChapter();else {updateNav();const item=books.find(row=>row[0]===bibleBook.value);status.textContent=item[1]+" "+bibleChapter.value+" · "+current.length+" versículos · "+editions[edition.value].short;} }
     function closeReader() { stopSpeech(); request++; controller?.abort(); reader.hidden = true; reader.setAttribute("aria-hidden", "true"); dialog.hidden=true; entry.focus({preventScroll:true}); }
-    entry.addEventListener("click", openReader); $("klkBibleClose").addEventListener("click", closeReader); $("klkBibleRetry").addEventListener("click",loadChapter); $("klkBiblePrev").addEventListener("click",()=>navigateChapter(-1)); $("klkBibleNext").addEventListener("click",()=>navigateChapter(1)); edition.addEventListener("change", loadChapter); bibleBook.addEventListener("change", fillChapters); bibleChapter.addEventListener("change", loadChapter);
+    entry.addEventListener("click", openReader); $("klkBibleClose").addEventListener("click", closeReader); $("klkBibleRetry").addEventListener("click",()=>mode==="story"?loadStory(selectedStory):loadChapter()); $("klkBiblePrev").addEventListener("click",()=>navigateChapter(-1)); $("klkBibleNext").addEventListener("click",()=>navigateChapter(1)); edition.addEventListener("change", loadChapter); bibleBook.addEventListener("change", fillChapters); bibleChapter.addEventListener("change", loadChapter);
     $("klkBibleListen").addEventListener("click", async () => {
       if (!current.length) { status.textContent = "Espera a que cargue el capítulo y vuelve a tocar Escuchar."; return; }
       if (!nativeTts && (!("speechSynthesis" in window) || !("SpeechSynthesisUtterance" in window))) {
@@ -208,7 +348,7 @@
       readIndex = 0;
       setSpeechControls(true);
       status.textContent = "Preparando la voz del teléfono…";
-      const language = await resolveNativeLanguage(editions[edition.value].speech);
+      const language = await resolveNativeLanguage(speechLanguage());
       if (run !== speechRun) return;
       if (!language) { speechFailure(new Error("No hay una voz para este idioma"), run); return; }
       activeSpeechLanguage = language;
@@ -219,7 +359,7 @@
       if (readIndex >= current.length) {
         speaking = false;
         setSpeechControls(false);
-        status.textContent = "Terminó la lectura del capítulo.";
+        status.textContent = mode === "story" ? "Terminó la lectura de la historia." : "Terminó la lectura del capítulo.";
         return;
       }
       status.textContent = `Leyendo versículo ${readIndex + 1} de ${current.length}…`;
@@ -231,7 +371,7 @@
         if(typeof nativeTts.stop!=="function")return;
         if(!paused){paused=true;speechRun++;nativeStop=nativeStop.catch(()=>{}).then(()=>nativeTts.stop()).catch(()=>{});$("klkBiblePause").textContent="▶ Continuar";status.textContent="Pausado. Al continuar se repite el versículo actual.";return;}
         paused=false;const run=++speechRun;$("klkBiblePause").textContent="⏸ Pausar";
-        const language=await resolveNativeLanguage(editions[edition.value].speech);if(run!==speechRun)return;if(!language){speechFailure(new Error("No hay voz"),run);return;}activeSpeechLanguage=language;
+        const language=await resolveNativeLanguage(speechLanguage());if(run!==speechRun)return;if(!language){speechFailure(new Error("No hay voz"),run);return;}activeSpeechLanguage=language;
         if(singleVerse)playSingle(run);else readNext(run);return;
       }
       if (speechSynthesis.paused) { speechSynthesis.resume(); $("klkBiblePause").textContent = "⏸ Pausar"; }
