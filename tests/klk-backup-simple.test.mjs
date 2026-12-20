@@ -35,3 +35,12 @@ test("unified picker delegates account-bound recovery or read-only archive, neve
  assert.match(route,/uid!==owner\(\)\|\|!unlocked\(\)\|\|document.hidden/);
  assert.doesNotMatch(route,/\.set\(|\.update\(|\.delete\(/);
 });
+
+test("no preference backups; unified encrypted recovery and Drive configuration remain",()=>{
+ const html=readFileSync(new URL("../index.html",import.meta.url),"utf8");
+ for(const id of ["exportSettings","importSettings","settingsBackupFile","klkDriveSave","klkDriveRestore"]) assert.doesNotMatch(html,new RegExp('id="'+id+'"'));
+ for(const id of ["klkBackupScheduleNow","klkBackupSetup","klkRecoveryImportFile","klkRecoveryRestore","klkDriveClientId","klkStorageSettings"]) assert.match(html,new RegExp('id="'+id+'"'));
+ assert.doesNotMatch(html,/>Guardar preferencias<\/button>/);
+ assert.match(html,/data-settings-id="klkChatAppearanceSettings">Configurar chats/);
+ const drive=readFileSync(new URL("../klk-drive-backup.js",import.meta.url),"utf8");assert.doesNotMatch(drive,/settings-backup|klk-settings/);
+});
