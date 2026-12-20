@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="es"><meta charset="utf-8"><title>KLK — controles de archivos</title><body>
+<div id="chat"><div id="messages"></div></div><div id="biometricLock"></div><button id="roomMediaToggle">Abrir archivos</button>
+<script type="module">
+const phase=new URLSearchParams(location.search).get("phase")||"write";
+const assert=(condition,message)=>{if(!condition)throw Error(message);};
+const $=id=>document.getElementById(id);
+const flush=()=>new Promise(resolve=>setTimeout(resolve,40));
+const report=async(ok,message)=>{document.body.append(Object.assign(document.createElement("p"),{textContent:message}));await fetch("/__result",{method:"POST",body:JSON.stringify({phase,ok,message})});};
+try{
+ const html=await (await fetch("../index.html")).text();
+ const parsed=new DOMParser().parseFromString(html,"text/html");
+ const gallery=parsed.getElementById("roomMediaGallery");
+ assert(gallery,"Galería no encontrada");
+ document.body.append(document.importNode(gallery,true));
+ const source=html.match(/\/\* Galería de archivos: reutiliza el historial descifrado de la conversación activa\. \*\/\s*([\s\S]*?)\n\s*<\/script>/)?.[1];
+ assert(source,"Código de galería no encontrado");
+ const auth={currentUser:{uid:"a"},onAuthStateChanged(fn){this.change=fn;}};
+ const records=new Map(),writes=[],forwarded=[],confirmations=[];
+ let accept=true;
+ const add=(id,data,conversationId="chat")=>{
+  const info={type:"file",fileName:id,mimeType:"application/pdf",uid:"a",storagePath:"files/"+id,createdAt:{toMillis:()=>100},...data};
+  records.set(id,{conversationId,data:info,rawFingerprint:"v"+id,ref:{async delete(){writes.push(["everyone",id]);records.delete(id);},async update(){writes.push(["mine",id]);info.deletedFor=["a"];}}});
+ };
+ add("pdf",{fileName:"Álbum.pdf",createdAt:{toMillis:()=>10}});
+ add("received",{uid:"b",fileName:"Recibo.pdf",createdAt:{toMillis:()=>20}});
+ add("photo",{type:"image",fileName:"Foto.jpg",mimeType:"image/jpeg",createdAt:{toMillis:()=>30}});
+ add("video",{fileName:"Video.mp4",mimeType:"video/mp4",encryptedContent:true,localMediaUrl:"blob:local",createdAt:{toMillis:()=>40}});
+ add("pending",{encryptedContent:true,localMediaUrl:"blob:locked",createdAt:{toMillis:()=>50}});
+ add("once",{viewOnce:true});add("foreign",{},"other");
+ window.klkMessageRecords=records;
+ const bindings={auth,activeConversationId:"chat",activeConversationPeerUid:"b",klkRoomVisible:()=>true,klkDurableUnlocked:()=>true,klkIsPrivateChat:()=>false,klkPrivateUnlocked:()=>true,klkIsStickerMedia:()=>false,klkEncryptedMediaObjectUrls:new Set(["blob:local"]),confirm:message=>{confirmations.push(message);return accept;},getMediaUrl:async p=>"https://example.invalid/"+p,klkForwardEncrypted:async(items,status,done,options)=>{assert(options.guard(),"Reenvío fuera de ámbito");forwarded.push(items.map(x=>x.id));done();},firebase:{firestore:{FieldValue:{arrayUnion:uid=>[uid]}}}};
+ new Function(...Object.keys(bindings),source)(...Object.values(bindings));
+ const ids=()=>[...document.querySelectorAll("#roomMediaGrid [data-room-media-id]")].map(c=>c.dataset.roomMediaId);
+ const same=(actual,expected,label)=>assert(JSON.stringify(actual)===JSON.stringify(expected),label+": "+JSON.stringify(actual));
+ const choose=(id,value,event="change")=>{$(id).value=value;$(id).dispatchEvent(new Event(event,{bubbles:true}));};
+ const check=id=>{const card=[...document.querySelectorAll("#roomMediaGrid [data-room-media-id]")].find(el=>el.dataset.roomMediaId===id);card.querySelector("input[type=checkbox]").click();};
+ $("roomMediaToggle").click();same(ids(),["pending","video","photo","received","pdf"],"Orden inicial");
+ choose("roomMediaKind","document");same(ids(),["pending","received","pdf"],"Filtro documentos");
+ choose("roomMediaAvailability","pending");same(ids(),["pending"],"Filtro pendientes");assert($("roomMediaSelectVisible").disabled,"Pendiente no seleccionable");
+ $("roomMediaReset").click();choose("roomMediaSearch","album","input");same(ids(),["pdf"],"Búsqueda sin acentos");
+ $("roomMediaSelectVisible").click();assert($("roomMediaCount").textContent.includes("1 seleccionados"),"Selección visible");
+ $("roomMediaReset").click();assert($("roomMediaDelete").disabled,"Cambiar filtro limpia selección");
+ check("pdf");check("received");$("roomMediaDelete").click();
+ assert(!$("roomMediaDeleteOptions").hidden&&$("roomMediaDeleteEveryone").hidden,"No se permite borrar mensajes ajenos para todos");
+ $("roomMediaDeleteCancel").click();same(writes,[],"Cancelar menú no elimina");
+ $("roomMediaDelete").click();accept=false;$("roomMediaDeleteMine").click();await flush();same(writes,[],"Cancelar confirmación no elimina");
+ accept=true;$("roomMediaDelete").click();$("roomMediaDeleteMine").click();await flush();same(writes,[["mine","pdf"],["mine","received"]],"Borrar solo para mí");
+ choose("roomMediaKind","video");$("roomMediaSelectVisible").click();$("roomMediaForward").click();await flush();same(forwarded,[["video"]],"Reenvío conectado");
+ choose("roomMediaKind","image");$("roomMediaSelectVisible").click();$("roomMediaDelete").click();assert(!$("roomMediaDeleteEveryone").hidden,"Borrado propio permitido");
+ auth.currentUser={uid:"b"};auth.change();assert($("roomMediaGallery").hidden,"Cambio de cuenta cierra galería");$("roomMediaDeleteEveryone").click();await flush();assert(writes.length===2,"Selección anterior no puede borrar archivos");
+ await report(true,"Controles reales de archivos: filtros, selección, reenvío, cancelación, eliminación privada y aislamiento de cuenta.");
+}catch(error){await report(false,error.stack||error.message);}
+</script></body></html>

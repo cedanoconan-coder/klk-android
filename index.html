@@ -714,7 +714,22 @@ main,#chat,.homeView{overscroll-behavior-y:contain}
 .roomMediaCard.selected{outline:3px solid #8b5cf6;outline-offset:-3px}
 .roomMediaVideoMark{position:absolute;left:7px;bottom:6px;padding:3px 6px;border-radius:9px;background:#0009;color:#fff;font-size:11px}
 .roomMediaActions{position:fixed;left:0;right:0;bottom:0;display:flex;gap:7px;padding:10px 12px calc(10px + env(safe-area-inset-bottom));background:var(--klk-surface);border-top:1px solid var(--klk-line)}
-.roomMediaActions button{flex:1;min-width:0;margin:0;padding:11px 5px;font-size:12px;border-radius:12px}
+.roomMediaActions{flex-direction:column}
+.roomMediaActionRow{display:flex;gap:7px;width:100%}
+.roomMediaActions button{flex:1;min-width:0;margin:0;padding:11px 5px;font-size:12px;border-radius:12px;min-height:44px}
+.roomMediaControls{display:grid;gap:8px;margin:12px 0 14px}
+.roomMediaControls label{font-size:12px;font-weight:600;display:grid;gap:4px}
+.roomMediaControls input,.roomMediaControls select{width:100%;box-sizing:border-box;margin:0;min-height:44px}
+.roomMediaControls details{padding:10px;border:1px solid var(--klk-line,#e6d9ef);border-radius:12px}
+.roomMediaControls summary{cursor:pointer;min-height:32px;font-weight:600}
+.roomMediaFilterGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;align-items:end}
+.roomMediaSelection{display:flex;gap:8px}
+.roomMediaSelection button,.roomMediaFilterGrid button{flex:1;min-width:0;margin:0;min-height:44px;font-size:12px;padding:8px}
+#roomMediaCount{font-size:13px;margin:0;color:var(--klk-muted,#665e70)}
+#roomMediaDeleteOptions{display:grid;gap:6px;padding:10px;border:1px solid var(--klk-line,#e6d9ef);border-radius:12px;background:var(--klk-surface,#fff)}
+#roomMediaDeleteOptions small{color:var(--klk-muted,#665e70)}
+#roomMediaDeleteOptions[hidden],#roomMediaDeleteEveryone[hidden]{display:none!important}
+#roomMediaDeleteOptions #roomMediaDeleteCancel{background:var(--klk-message-bg,#eee0fa)!important;color:var(--klk-text,#321849)!important}
 #roomMediaStatus{font-size:12px;color:var(--klk-muted);padding-bottom:60px}
 #chat.room-open .roomActions #roomMediaToggle{background:#f1f2f2;color:#42515a}
 @media(max-width:360px){.roomMediaGrid{grid-template-columns:repeat(2,minmax(0,1fr))}.roomMediaActions button{font-size:11px}}
@@ -1955,9 +1970,27 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
 </div><p id="roomWallpaperStatus" role="status" aria-live="polite"></p></section>
 <section id="roomMediaGallery" hidden aria-label="Archivos, fotos y videos de esta conversación">
  <div class="roomMediaHead"><strong>Archivos del chat</strong><button id="closeRoomMedia" type="button" aria-label="Cerrar">×</button></div>
- <p class="roomMediaHint">Fotos, videos y documentos del historial cargado. Abre los archivos pendientes antes de descargarlos o reenviarlos.</p>
+ <p class="roomMediaHint">Contenido del historial cargado. Abre los archivos pendientes antes de descargarlos o reenviarlos.</p>
+ <div class="roomMediaControls">
+  <label for="roomMediaSearch">Buscar por nombre</label><input type="search" id="roomMediaSearch" placeholder="Buscar archivo" autocomplete="off">
+  <details id="roomMediaFilters"><summary>Filtros y orden</summary><div class="roomMediaFilterGrid">
+   <label>Tipo de archivo<select id="roomMediaKind"><option value="all">Todos</option><option value="image">Fotos</option><option value="video">Videos</option><option value="document">Documentos</option></select></label>
+   <label>Disponibilidad<select id="roomMediaAvailability"><option value="all">Todos</option><option value="ready">Disponibles</option><option value="pending">Pendientes</option></select></label>
+   <label>Orden<select id="roomMediaOrder"><option value="newest">Más recientes</option><option value="oldest">Más antiguos</option><option value="name">Por nombre</option></select></label>
+   <button type="button" id="roomMediaReset" class="secondary">Restablecer filtros</button>
+  </div></details>
+  <div class="roomMediaSelection"><button type="button" id="roomMediaSelectVisible" class="secondary" disabled>Seleccionar disponibles</button><button type="button" id="roomMediaClearSelection" class="secondary" disabled>Quitar selección</button></div>
+  <p id="roomMediaCount" role="status" aria-live="polite">0 archivos</p>
+ </div>
  <div id="roomMediaGrid" class="roomMediaGrid"><p class="hint">Cargando contenido...</p></div>
- <div class="roomMediaActions"><button id="roomMediaForward" type="button" disabled>↗ Reenviar</button><button id="roomMediaDownload" type="button" disabled>⬇ Descargar</button><button id="roomMediaDelete" type="button" disabled>Eliminar</button></div>
+ <div class="roomMediaActions">
+  <div id="roomMediaDeleteOptions" hidden role="group" aria-label="Opciones de eliminación"><strong id="roomMediaDeleteTitle">Eliminar archivos</strong><small id="roomMediaDeleteHint"></small>
+   <button type="button" id="roomMediaDeleteMine">Eliminar solo para mí</button>
+   <button type="button" id="roomMediaDeleteEveryone" hidden>Eliminar para todos</button>
+   <button type="button" id="roomMediaDeleteCancel" class="secondary">Cancelar</button>
+  </div>
+  <div class="roomMediaActionRow"><button id="roomMediaForward" type="button" disabled>↗ Reenviar</button><button id="roomMediaDownload" type="button" disabled>⬇ Descargar</button><button id="roomMediaDelete" type="button" disabled aria-expanded="false" aria-controls="roomMediaDeleteOptions">Eliminar</button></div>
+ </div>
  <p id="roomMediaStatus" role="status" aria-live="polite"></p>
 </section>
 <div id="chatNav"><button id="showGroup" type="button" hidden>Chat grupal desactivado</button><button id="showPeople" type="button" class="secondary">💬 Conversaciones privadas</button></div>
@@ -9288,11 +9321,39 @@ async function klkForwardEncrypted(items,status,onSuccess,options={}){
 (function(){
  const $id=id=>document.getElementById(id),gallery=$id("roomMediaGallery"),grid=$id("roomMediaGrid"),pane=$id("messages");
  if(!gallery||!grid||!pane)return;
- const status=$id("roomMediaStatus");
- let scope=null,entries=[],selected=new Set(),busy=false,frame=0,signature="";
+ const status=$id("roomMediaStatus"),count=$id("roomMediaCount"),search=$id("roomMediaSearch"),kind=$id("roomMediaKind"),availability=$id("roomMediaAvailability"),order=$id("roomMediaOrder"),deleteOptions=$id("roomMediaDeleteOptions");
+ let scope=null,entries=[],visible=[],selected=new Map(),busy=false,frame=0,signature="";
+ const mediaKind=d=>String(d.mimeType||"").startsWith("video/")?"video":d.type==="image"||String(d.mimeType||"").startsWith("image/")?"image":"document";
+ const mediaName=d=>d.fileName||(mediaKind(d)==="video"?"Video":mediaKind(d)==="image"?"Foto":"Documento");
+ const normalizeName=s=>String(s||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
+ function resetFilters(){search.value="";kind.value="all";availability.value="all";order.value="newest";}
+ function hideDeleteOptions(){deleteOptions.hidden=true;$id("roomMediaDelete").setAttribute("aria-expanded","false");}
+ function canDeleteEveryone(ctx){const items=chosen(ctx);return items.length>0&&items.every(x=>x.data.uid===ctx.user.uid);}
+ function showDeleteOptions(){if(busy||!valid()||!chosen(scope).length)return;deleteOptions.hidden=false;$id("roomMediaDelete").setAttribute("aria-expanded","true");syncActions();}
+ function filtered(items){
+  const q=normalizeName(search.value.trim());
+  const list=items.filter(x=>(kind.value==="all"||mediaKind(x.data)===kind.value)&&(availability.value==="all"||(availability.value==="ready")===ready(x.data))&&(!q||normalizeName(mediaName(x.data)).includes(q)));
+  const stamp=x=>x.data.createdAt?.toMillis?.()||0;
+  return list.sort((a,b)=>order.value==="name"?mediaName(a.data).localeCompare(mediaName(b.data),"es",{numeric:true,sensitivity:"base"})||stamp(b)-stamp(a):order.value==="oldest"?stamp(a)-stamp(b):stamp(b)-stamp(a));
+ }
  const valid=(ctx=scope)=>!!ctx&&scope===ctx&&!gallery.hidden&&auth?.currentUser===ctx.user&&activeConversationId===ctx.cid&&activeConversationPeerUid===ctx.peer&&klkRoomVisible(ctx.cid)&&klkDurableUnlocked()&&(!klkIsPrivateChat(ctx.peer)||klkPrivateUnlocked());
- function syncActions(){for(const id of ["roomMediaForward","roomMediaDownload","roomMediaDelete"])$id(id).disabled=busy||!selected.size||!valid();}
- function close(){gallery.hidden=true;scope=null;entries=[];selected.clear();signature="";grid.replaceChildren();status.textContent="";observer.disconnect();if(frame){cancelAnimationFrame(frame);frame=0;}syncActions();}
+ function syncActions(){
+  const active=valid(),enabled=active&&!busy,items=active?chosen(scope):[],total=items.length;
+  for(const id of ["roomMediaForward","roomMediaDownload","roomMediaDelete","roomMediaDeleteMine","roomMediaDeleteEveryone"])$id(id).disabled=!enabled||!total;
+  for(const control of [search,kind,availability,order,$id("roomMediaReset")])control.disabled=!enabled;
+  $id("roomMediaSelectVisible").disabled=!enabled||!visible.some(x=>ready(x.data)&&!selected.has(x.id));
+  $id("roomMediaClearSelection").disabled=!enabled||!total;
+  if(!enabled||!total)hideDeleteOptions();
+  const everyone=!!total&&canDeleteEveryone(scope);$id("roomMediaDeleteEveryone").hidden=!everyone;
+  $id("roomMediaDeleteTitle").textContent="Eliminar "+total+" archivo(s)";
+  $id("roomMediaDeleteHint").textContent=everyone?"Elige si los quitas solo de tu chat o también del de la otra persona.":"Solo puedes borrar para todos archivos que tú enviaste. Para esa opción selecciona únicamente tus archivos.";
+  count.textContent=visible.length+" de "+entries.length+" archivos del historial cargado · "+total+" seleccionados";
+  for(const card of grid.querySelectorAll("[data-room-media-id]")){const checked=selected.has(card.dataset.roomMediaId),check=card.querySelector("input[type=checkbox]");if(check){check.checked=checked;check.disabled=!enabled;card.classList.toggle("selected",checked);}}
+ }
+ function close(){gallery.hidden=true;scope=null;entries=[];visible=[];selected.clear();signature="";grid.replaceChildren();status.textContent="";resetFilters();$id("roomMediaFilters").open=false;hideDeleteOptions();observer.disconnect();if(frame){cancelAnimationFrame(frame);frame=0;}syncActions();}
+ function applyFilters(){if(!valid()||busy)return;selected.clear();hideDeleteOptions();status.textContent="";signature="";refresh();}
+ function selectVisible(){if(!valid()||busy)return;hideDeleteOptions();for(const x of visible){const r=live(x.id,scope);if(r&&ready(r.data)&&r.rawFingerprint===x.rawFingerprint)selected.set(x.id,r.rawFingerprint);}syncActions();}
+ function clearSelection(){if(!valid()||busy)return;selected.clear();hideDeleteOptions();syncActions();}
  function eligible(record,ctx){
   const d=record?.data,path=String(d?.attachmentStoragePath||d?.storagePath||"");
   return !!d&&record.conversationId===ctx.cid&&!!record.ref&&["image","file"].includes(d.type)&&!d.viewOnce&&!d.viewOnceOpenedAt&&!path.startsWith("once/")&&!d.expiresAt&&!d.deletedFor?.includes(ctx.user.uid)&&!d.isSticker&&!klkIsStickerMedia(d)&&!String(d.mimeType||"").startsWith("audio/")&&!!(path||d.mediaUrl||d.localMediaUrl);
@@ -9303,25 +9364,27 @@ async function klkForwardEncrypted(items,status,onSuccess,options={}){
  function refresh(){
   if(!valid()){close();return;}
   const ctx=scope,records=window.klkMessageRecords||new Map();
-  entries=Array.from(records.entries()).filter(([,r])=>eligible(r,ctx)).map(([id,r])=>({id,...r})).sort((a,b)=>(b.data.createdAt?.toMillis?.()||0)-(a.data.createdAt?.toMillis?.()||0));
-  const next=JSON.stringify(entries.map(x=>[x.id,x.rawFingerprint,x.data.localMediaUrl||"",x.data.klkDeferredAttachment,ready(x.data)]));
-  for(const id of selected){const r=live(id,ctx);if(!r||!ready(r.data))selected.delete(id);}
+  entries=Array.from(records.entries()).filter(([,r])=>eligible(r,ctx)).map(([id,r])=>({id,...r}));
+  visible=filtered(entries);
+  const next=JSON.stringify(visible.map(x=>[x.id,x.rawFingerprint,x.data.localMediaUrl||"",x.data.klkDeferredAttachment,ready(x.data)]));
+  const shown=new Set(visible.map(x=>x.id));
+  for(const [id,fingerprint] of selected){const r=live(id,ctx);if(!shown.has(id)||!r||!ready(r.data)||r.rawFingerprint!==fingerprint){selected.delete(id);hideDeleteOptions();}}
   if(next===signature){syncActions();return;}
   signature=next;grid.replaceChildren();
-  if(!entries.length){const p=document.createElement("p");p.className="roomMediaEmpty";p.textContent="No hay archivos disponibles en el historial cargado. Los archivos pendientes o temporales no aparecen aquí.";grid.append(p);syncActions();return;}
-  for(const x of entries){
-   const d=x.data,card=document.createElement("div");card.className="roomMediaCard";
-   const video=String(d.mimeType||"").startsWith("video/"),image=d.type==="image"&&!video;
+  if(!visible.length){const p=document.createElement("p");p.className="roomMediaEmpty";p.textContent=entries.length?"No hay archivos que coincidan con estos filtros.":"No hay archivos en el historial cargado. No se incluyen archivos temporales, de una sola vista ni notas de voz.";grid.append(p);syncActions();return;}
+  for(const x of visible){
+   const d=x.data,card=document.createElement("div");card.className="roomMediaCard";card.dataset.roomMediaId=x.id;
+   const video=mediaKind(d)==="video",image=mediaKind(d)==="image";
    const local=d.localMediaUrl&&klkEncryptedMediaObjectUrls.has(d.localMediaUrl)?d.localMediaUrl:"";
    const preview=local&&image?local:video&&d.klkThumbnail?d.klkThumbnail:!d.encryptedContent&&image?nodeFor(x.id)?.querySelector("img:not(.messageAvatar)")?.getAttribute("src"):"";
    if(preview){const img=document.createElement("img");img.src=preview;img.alt=d.fileName||"Archivo del chat";img.loading="lazy";card.append(img);}
    else{const label=document.createElement("span");label.className="roomMediaFile";label.textContent=(video?"▶ ":image?"▧ ":"▤ ")+(d.fileName||(video?"Video":image?"Foto":"Documento"));card.append(label);}
    if(!ready(d)){
     const b=document.createElement("button");b.type="button";b.textContent="Abrir archivo";
-    b.onclick=()=>{if(!live(x.id,ctx))return;const original=nodeFor(x.id)?.querySelector(".klkFileOpen");if(original&&!original.disabled){original.click();status.textContent="Abriendo archivo cifrado…";}else status.textContent="Abre el archivo desde el chat y vuelve a la galería.";};card.append(b);
+    b.onclick=()=>{if(busy||!live(x.id,ctx))return;const original=nodeFor(x.id)?.querySelector(".klkFileOpen");if(original&&!original.disabled){original.click();status.textContent="Abriendo archivo cifrado…";}else status.textContent="Abre el archivo desde el chat y vuelve a la galería.";};card.append(b);
    }else{
     const check=document.createElement("input");check.type="checkbox";check.checked=selected.has(x.id);card.classList.toggle("selected",check.checked);check.setAttribute("aria-label","Seleccionar "+(d.fileName||"archivo"));
-    check.onchange=()=>{if(!live(x.id,ctx)){refresh();return;}if(check.checked)selected.add(x.id);else selected.delete(x.id);card.classList.toggle("selected",check.checked);syncActions();};card.append(check);
+    check.onchange=()=>{const r=live(x.id,ctx);if(busy||!r||!ready(r.data)||r.rawFingerprint!==x.rawFingerprint){refresh();return;}hideDeleteOptions();if(check.checked)selected.set(x.id,r.rawFingerprint);else selected.delete(x.id);syncActions();};card.append(check);
    }
    grid.append(card);
   }
@@ -9335,7 +9398,7 @@ async function klkForwardEncrypted(items,status,onSuccess,options={}){
   if(!valid()){close();return;}
   observer.observe(pane,{childList:true,subtree:true,attributes:true,attributeFilter:["src","data-klk-media-failed"]});observer.observe($id("chat"),{attributes:true,attributeFilter:["class"]});observer.observe($id("biometricLock"),{attributes:true,attributeFilter:["style"]});refresh();
  }
- function chosen(ctx){return Array.from(selected).map(id=>{const r=live(id,ctx);return r&&ready(r.data)?{id,...r}:null;}).filter(Boolean);}
+ function chosen(ctx){return Array.from(selected,([id,fingerprint])=>{const r=live(id,ctx);return r&&ready(r.data)&&r.rawFingerprint===fingerprint?{id,...r}:null;}).filter(Boolean);}
  async function source(x,ctx){
   const r=live(x.id,ctx);if(!r||!ready(r.data))throw Error("El archivo ya no está disponible.");
   const d=r.data,url=d.encryptedContent?d.localMediaUrl:d.storagePath?await getMediaUrl(d.storagePath,ctx.cid):d.mediaUrl;
@@ -9350,18 +9413,40 @@ async function klkForwardEncrypted(items,status,onSuccess,options={}){
   for(const x of items){const url=await source(x,ctx);if(!valid(ctx))return;const a=document.createElement("a");a.href=url;a.download=x.data.fileName||"archivo";a.target="_blank";a.rel="noopener";document.body.append(a);a.click();a.remove();await new Promise(resolve=>setTimeout(resolve,180));}
   if(valid(ctx))status.textContent=items.length+" archivo(s) enviado(s) a descarga.";
  });}
- function deleteSelected(){void action(async(items,ctx)=>{
-  if(!confirm("¿Eliminar los archivos seleccionados de este chat?"))return;
-  const own=items.filter(x=>x.data.uid===ctx.user.uid),all=own.length>0&&confirm("¿Eliminar también para todos los archivos que tú enviaste? Cancelar los elimina solo para ti.");
-  for(const x of items){const r=live(x.id,ctx);if(!r||r.rawFingerprint!==x.rawFingerprint)throw Error("El archivo ya no está disponible.");if(all&&r.data.uid===ctx.user.uid)await r.ref.delete();else await r.ref.update({deletedFor:firebase.firestore.FieldValue.arrayUnion(ctx.user.uid)});selected.delete(x.id);}
-  if(valid(ctx))status.textContent="Archivos eliminados.";
- });}
+ function deleteSelected(mode){
+  if(busy||!valid()||deleteOptions.hidden||!["mine","everyone"].includes(mode))return;
+  if(mode==="everyone"&&!canDeleteEveryone(scope))return;
+  hideDeleteOptions();
+  void action(async(items,ctx)=>{
+   const all=mode==="everyone";
+   if(all&&!items.every(x=>x.data.uid===ctx.user.uid))throw Error("Solo puedes eliminar para todos tus propios archivos.");
+   if(!confirm("¿Eliminar "+items.length+" archivo(s) "+(all?"para todos":"solo para ti")+"?"))return;
+   let removed=0;
+   try{
+    for(const x of items){
+     const r=live(x.id,ctx);
+     if(!r||r.rawFingerprint!==x.rawFingerprint||!ready(r.data)||all&&r.data.uid!==ctx.user.uid)throw Error("El archivo ya no está disponible o cambió la selección.");
+     if(all)await r.ref.delete();else await r.ref.update({deletedFor:firebase.firestore.FieldValue.arrayUnion(ctx.user.uid)});
+     removed++;selected.delete(x.id);
+    }
+   }catch(error){if(valid(ctx))status.textContent=removed+" de "+items.length+" eliminados. "+(error.message||"No se pudo completar la eliminación.");return;}
+   if(valid(ctx))status.textContent=removed+" archivo(s) eliminado(s) "+(all?"para todos.":"solo para ti.");
+  });
+ }
  function forwardSelected(){void action(async(items,ctx)=>{
   const prepared=[];for(const x of items){const url=await source(x,ctx);const r=live(x.id,ctx);if(!r)throw Error("El archivo ya no está disponible.");prepared.push({...x,data:r.data,url,conversationId:ctx.cid});}
   await klkForwardEncrypted(prepared,status,()=>{if(valid(ctx)){selected.clear();signature="";refresh();}},{guard:()=>valid(ctx)&&prepared.every(x=>{const r=live(x.id,ctx);return !!r&&r.rawFingerprint===x.rawFingerprint&&ready(r.data);})});
  });}
  $id("roomMediaToggle")?.addEventListener("click",open);$id("closeRoomMedia").addEventListener("click",close);
- $id("roomMediaDownload").addEventListener("click",downloadSelected);$id("roomMediaDelete").addEventListener("click",deleteSelected);$id("roomMediaForward").addEventListener("click",forwardSelected);
+ $id("roomMediaDownload").addEventListener("click",downloadSelected);$id("roomMediaDelete").addEventListener("click",showDeleteOptions);$id("roomMediaForward").addEventListener("click",forwardSelected);
+ $id("roomMediaDeleteMine").addEventListener("click",()=>deleteSelected("mine"));
+ $id("roomMediaDeleteEveryone").addEventListener("click",()=>deleteSelected("everyone"));
+ $id("roomMediaDeleteCancel").addEventListener("click",hideDeleteOptions);
+ $id("roomMediaSelectVisible").addEventListener("click",selectVisible);
+ $id("roomMediaClearSelection").addEventListener("click",clearSelection);
+ $id("roomMediaReset").addEventListener("click",()=>{if(!busy&&valid()){resetFilters();applyFilters();}});
+ search.addEventListener("input",applyFilters);
+ for(const control of [kind,availability,order])control.addEventListener("change",applyFilters);
  document.addEventListener("visibilitychange",()=>{if(document.hidden&&!gallery.hidden)close();});
  auth?.onAuthStateChanged(()=>{if(scope&&!valid())close();});
 })();
