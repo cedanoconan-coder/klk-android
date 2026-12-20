@@ -64,7 +64,7 @@ test("scheduler verifies envelope before write and never marks success without n
  assert.match(scheduler,/klk-respaldo-"\+\(outcome.partial\?"partial-":""\)/);
  assert.match(scheduler,/await openRecoveryBundle\(\{raw:bundle,uid,password\}\)/);
  assert.ok(scheduler.indexOf("await openRecoveryBundle") < scheduler.indexOf("await writeVerified(\"klk-respaldo-"));
- assert.ok(scheduler.indexOf("await writeVerified(\"klk-respaldo-") < scheduler.indexOf("await markSuccess(uid,record,Date.now(),outcome)"));
+ assert.ok(scheduler.indexOf("await writeVerified(\"klk-respaldo-") < scheduler.indexOf("await markSuccess(uid,record,Date.now(),outcome,nextCheckpoints)"));
  assert.match(scheduler,/\}else await writeVerified\("klk-claves-/);
  const archive=readFileSync(new URL("../klk-chat-archive.js",import.meta.url),"utf8");
  assert.match(archive,/if\(!messages.length&&!strict\)/);

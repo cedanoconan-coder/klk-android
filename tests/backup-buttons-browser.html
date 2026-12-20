@@ -6,7 +6,7 @@ async function wait(fn,message){for(let i=0;i<220;i++){if(fn())return;await paus
 const load=src=>new Promise((resolve,reject)=>{const tag=document.createElement("script");tag.src=src;tag.onload=resolve;tag.onerror=()=>reject(Error("Cannot load "+src));document.head.append(tag);});
 const $=id=>document.getElementById(id);
 const writes=[],exports=[],imports=[],savedFiles=[],driveWrites=[],checked=new Set();
-let cancelFolder=true,uploads=0,tokenRequests=0;
+let cancelFolder=true,uploads=0,tokenRequests=0,verifyWrite=true,incrementalBounds=[];
 const user={uid};window.auth={currentUser:user,onAuthStateChanged(fn){queueMicrotask(()=>fn(user));}};window.klkShareProfileReady=uid;
 const keyRaw=JSON.stringify({format:"klk-e2ee-recovery-v1",cipher:"AES-256-GCM",kdf:"PBKDF2-SHA-256",iterations:600000,salt:"c3ludGhldGlj",iv:"c3ludGhldGlj",ciphertext:"synthetic"});
 const msg=(id,data)=>{const doc={id,exists:true,metadata:{fromCache:false,hasPendingWrites:false},data:()=>data};doc.ref={get:async options=>{check(options.source==="server","source authorization");return doc;}};return doc;};
@@ -14,9 +14,9 @@ const base={type:"encrypted",encryptionVersion:1,uid:peer,deviceId:"device",crea
 const docs=[msg("m1",base),msg("m2",{...base,attachmentStoragePath:"dm/"+cid+"/fixture/file"})];
 const conv={id:cid,exists:true,data:()=>({members:[uid,peer]})};
 const snap=docs=>({docs,size:docs.length});
-const query=rows=>({where(){return this;},orderBy(){return this;},limit(){return this;},startAfter(){return query([]);},get:async options=>{check(options.source==="server","read should be server-confirmed");return snap(rows);}});
+const query=rows=>({where(field,operator,value){if(field==="createdAt"){check(operator===">=","increment must include boundary");incrementalBounds.push(value);return query(rows.filter(row=>row.data().createdAt.toMillis()>=value));}return this;},orderBy(){return this;},limit(){return this;},startAfter(){return query([]);},get:async options=>{check(options.source==="server","read should be server-confirmed");return snap(rows);}});
 window.db={collection(name){check(name==="conversations","unexpected collection");return {...query([conv]),doc(id){check(id===cid,"unexpected conversation");return {collection(name){check(name==="messages","unexpected collection");return query(docs);},get:async()=>conv};}};}};
-window.firebase={firestore:{FieldPath:{documentId:()=>"_name"},Timestamp:{fromDate:d=>d}}};
+window.firebase={firestore:{FieldPath:{documentId:()=>"_name"},Timestamp:{fromDate:d=>d,fromMillis:ms=>ms}}};
 window.peopleCache=new Map([[peer,{displayName:"Contacto fixture"}]]);
 window.klkPrepareDmE2EE=async id=>{check(id===cid,"wrong chat");return {engine:{
  async decryptRoomContent(p){return p.eventId==="m2"?{senderDevice:"device",eventType:"com.klk.attachment",payload:{size:3}}:{senderDevice:"device",eventType:"com.klk.message",payload:{type:"text",text:"Mensaje fixture"}};},
@@ -26,7 +26,7 @@ window.getMediaUrl=async()=>"data:application/octet-stream;base64,YWJj";
 window.confirm=()=>true;
 window.Capacitor={isNativePlatform:()=>native,registerPlugin:()=>({
  chooseBackupFolder:async()=>{if(cancelFolder){cancelFolder=false;return {selected:false};}return {selected:true,uri:"content://fixture/backup"};},
- writeScheduledBackup:async o=>{check(o.folder==="content://fixture/backup","wrong destination");writes.push(o);return {saved:true,verified:true};},
+ writeScheduledBackup:async o=>{check(o.folder==="content://fixture/backup","wrong destination");writes.push(o);return {saved:true,verified:verifyWrite};},
  saveRecoveryBackup:async o=>{exports.push(o);return {saved:true};},
  saveArchivedAttachment:async o=>{savedFiles.push(o);return {saved:true};}
 })};
@@ -60,7 +60,7 @@ try{
  if(native){
   click("klkBackupChooseFolder");await wait(()=>$("klkBackupScheduleStatus").textContent.includes("cancelada"),"cancel feedback missing");
   click("klkBackupChooseFolder");await wait(()=>$("klkBackupFolderStatus").textContent.includes("Carpeta seleccionada"),"no folder");
-  check($("klkBackupScope").value==="all","Android should propose all direct chats");
+  check($("klkBackupScope").value==="all","Android should propose all direct chats");$("klkBackupIncremental").checked=true;
  }else{
   check($("klkBackupScope").value==="keys"&&$("klkBackupScope").disabled,"web keys only");
   click("klkBackupAuthorizeDrive");await wait(()=>$("klkBackupScheduleStatus").textContent.includes("Drive autorizado"),"Drive auth failed");
@@ -72,7 +72,26 @@ try{
  click("klkBackupScheduleSave");await wait(()=>$("klkBackupScheduleStatus").textContent.includes("confirma la frase"),"password mismatch not reported");
  check(!writes.length&&!uploads,"backup started with wrong confirmation");
  schedulePhrase();click("klkBackupScheduleSave");await wait(()=>$("klkBackupScheduleStatus").textContent.includes("conservaron")&&(native?writes.length===1:uploads===1),"initial save failed");
- click("klkBackupScheduleNow");await wait(()=>$("klkBackupScheduleStatus").textContent.includes("conservaron")&&(native?writes.length===2:uploads===2),"one-click save failed");
+ if(native){
+  docs.push(msg("m3",{...base,createdAt:{toMillis:()=>at+0.5}}));
+  docs.push(msg("m4",{...base,createdAt:{toMillis:()=>at+1.75}}));
+  verifyWrite=false;
+  click("klkBackupScheduleNow");await wait(()=>writes.length===2&&$("klkBackupScheduleStatus").textContent.includes("última copia válida")&&!$("klkBackupScheduleNow").disabled,"readback failure not handled");
+  verifyWrite=true;
+ }
+ click("klkBackupScheduleNow");await wait(()=>$("klkBackupScheduleStatus").textContent.includes("conservaron")&&(native?writes.length===3:uploads===2),"one-click save failed");
+ if(native){
+  const {openRecoveryBundle}=await import("../klk-recovery-bundle.mjs");
+  const {openFullBackup}=await import("../klk-full-backup-format.mjs");
+  const {fullBackupItemsToChatArchives,summarizeChatBackup}=await import("../klk-full-backup-chat-items.mjs");
+  const inspect=async write=>{const {history}=await openRecoveryBundle({raw:write.content,uid,password:phrase});return (await openFullBackup({envelope:JSON.parse(history),uid,password:phrase})).items;};
+  const items=await inspect(writes[2]),summary=summarizeChatBackup(items,uid);
+  check(summary.backupMode==="incremental"&&summary.messages===2&&summary.attachments===0,"incremental must only include newer and equal-ms new events");
+  check(fullBackupItemsToChatArchives(items,uid)[0].messages.map(m=>m.sourceId).sort().join(",")==="m3,m4","readback failure advanced boundary or repeated old messages");
+  check(incrementalBounds.every(ms=>ms===at)&&incrementalBounds.length===2,"unexpected incremental server query");
+  click("klkBackupFullNow");await wait(()=>writes.length===4&&$("klkBackupScheduleStatus").textContent.includes("conservaron"),"forced complete backup failed");
+  const full=summarizeChatBackup(await inspect(writes[3]),uid);check(!full.backupMode&&full.messages===4&&full.attachments===1,"complete button did not rebuild base");
+ }
  $("klkBackupAdvanced").open=true;$("klkArchiveSection").open=true;await pause(50);
  if(native){
   password(true);click("klkRecoverySave");await wait(()=>exports.length===1&&!$("klkRecoverySave").disabled,"key export failed");

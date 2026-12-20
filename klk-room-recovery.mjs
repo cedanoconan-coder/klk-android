@@ -57,7 +57,7 @@ export async function openRoomRecovery({raw,uid,cid,password,guard=()=>true,live
  const id=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),b=>b.toString(16).padStart(2,"0")).join("");
  checkScope(guard);
  const record=Object.freeze({owner:uid,id,raw:serialized,bytes:bytes.length});verifiedRecords.add(record);
- return {archive:{conversationId:cid,messages:selected.messages,report:{omitted:report.omittedCount,failed:report.failedCount,attachments:report.attachmentCount}},record};
+ return {archive:{conversationId:cid,messages:selected.messages,report:{omitted:report.omittedCount,failed:report.failedCount,attachments:report.attachmentCount,...(multi&&restored.items.find(item=>item.kind==="backup-index").data.backupMode==="incremental"?{backupMode:"incremental"}:{})}},record};
 }
 
 export function createRoomRecoveryVault(idb=indexedDB){

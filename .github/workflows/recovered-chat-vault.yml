@@ -11,6 +11,8 @@ on:
       - 'tests/chat-history-stability.test.mjs'
       - 'android-plugin/com/klk/familia/ScreenProtectionPlugin.java'
       - 'klk-backup-schedule*'
+      - 'klk-backup-incremental.mjs'
+      - 'tests/klk-incremental-backup.test.mjs'
       - 'klk-recovery-backup.js'
       - 'tests/klk-backup-simple.test.mjs'
       - 'tests/klk-paired-recovery.test.mjs'
@@ -40,7 +42,7 @@ jobs:
         with:
           node-version: '22'
       - run: node --check klk-room-recovery.mjs && node --check klk-room-recovery-ui.mjs
-      - run: node --test tests/klk-room-recovery.test.mjs tests/klk-origin-recovery.test.mjs tests/klk-backup-simple.test.mjs tests/klk-backup-schedule.test.mjs tests/klk-backup-integrity.test.mjs tests/klk-full-backup-format.test.mjs tests/klk-button-audit.test.mjs tests/klk-paired-recovery.test.mjs tests/klk-recovery-bundle.test.mjs tests/chat-history-stability.test.mjs
+      - run: node --test tests/klk-room-recovery.test.mjs tests/klk-origin-recovery.test.mjs tests/klk-backup-simple.test.mjs tests/klk-backup-schedule.test.mjs tests/klk-backup-integrity.test.mjs tests/klk-full-backup-format.test.mjs tests/klk-button-audit.test.mjs tests/klk-paired-recovery.test.mjs tests/klk-recovery-bundle.test.mjs tests/chat-history-stability.test.mjs tests/klk-incremental-backup.test.mjs
       - name: Verify local recovery across real browser restarts
         run: |
           if command -v google-chrome >/dev/null; then

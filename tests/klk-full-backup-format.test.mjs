@@ -428,7 +428,7 @@ test("la programación automática permite respaldar todos los chats directos de
   assert.match(html, /<option value="all">Claves y chats directos/);
   assert.match(scheduler, /scope\.value==="all"\?\{mode:"all"/);
   assert.match(scheduler, /scope\.value=isNative\?/);
-  assert.match(scheduler, /buildAll\(uid,password,record\.chat/);
+  assert.match(scheduler, /buildAll\(uid,password,\{\.\.\.record\.chat,checkpoints:/);
   assert.match(archive, /buildAll:async\(uid,password,selection,check\)/);
   assert.match(archive, /inventory\.truncated/);
   assert.match(archive, /maxConversations:250,maxScannedDocuments:5000/);

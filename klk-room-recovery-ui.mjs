@@ -78,7 +78,7 @@ export function openRecoveredHistory({owner,cid,scopeValid,liveMessage=null}){
   if(!archive.messages.length)results.append(el("p","Esta copia no contiene mensajes recuperables para este chat."));
   shown=true;
   if(liveMessage)return "Mensaje vinculado a su origen actual y recuperado de la copia.";
-  const r=archive.report;return archive.messages.length+" mensajes · "+r.attachments+" adjuntos · "+r.omitted+" omitidos · "+r.failed+" no recuperables"+(r.omitted||r.failed?" · Copia parcial.":".");
+  const r=archive.report;return (r.backupMode==="incremental"?"Copia incremental · solo este tramo. ":"")+archive.messages.length+" mensajes · "+r.attachments+" adjuntos · "+r.omitted+" omitidos · "+r.failed+" no recuperables"+(r.omitted||r.failed?" · Copia parcial.":".");
  }
  open.onclick=async()=>{
   if(busy||!valid())return;
