@@ -45,8 +45,8 @@ test("old schedule records and keys-only uploads do not claim complete chat reco
 test("scheduled Android full-backup filenames match only their correct encrypted format",()=>{
  const plugin=readFileSync(new URL("../android-plugin/com/klk/familia/ScreenProtectionPlugin.java",import.meta.url),"utf8");
  const rules=new Map([...plugin.matchAll(/if \("([^"]+)"\.equals\(format\)\) return name\.matches\(("(?:[^"\\]|\\.)*")\);/g)].map(m=>[m[1],new RegExp("^"+JSON.parse(m[2])+"$")]));
- assert.equal(rules.size,3);
- for(const [fmt,name] of [["klk-e2ee-recovery-v1","klk-claves-a-b.json"],["klk-chat-archive-v1","klk-chat-a-b.json"],["klk-full-backup-v1","klk-full-backup-a-b.json"],["klk-full-backup-v1","klk-full-backup-partial-a-b.json"]]){
+ assert.equal(rules.size,4);
+ for(const [fmt,name] of [["klk-e2ee-recovery-v1","klk-claves-a-b.json"],["klk-chat-archive-v1","klk-chat-a-b.json"],["klk-full-backup-v1","klk-full-backup-a-b.json"],["klk-full-backup-v1","klk-full-backup-partial-a-b.json"],["klk-recovery-bundle-v1","klk-respaldo-a-b.json"],["klk-recovery-bundle-v1","klk-respaldo-partial-a-b.json"]]){
    assert.ok(rules.get(fmt).test(name),fmt+" "+name);
    for(const [other,regex] of rules)if(other!==fmt)assert.ok(!regex.test(name));
    assert.ok(!rules.get(fmt).test("../"+name));
@@ -61,9 +61,11 @@ test("scheduler verifies envelope before write and never marks success without n
  const scheduler=readFileSync(new URL("../klk-backup-schedule.js",import.meta.url),"utf8");
  assert.match(scheduler,/await openFullBackup\(\{envelope,uid,password\}\)/);
  assert.match(scheduler,/result\?\.saved!==true\|\|result\.verified!==true/);
- assert.match(scheduler,/klk-full-backup-"\+\(outcome.partial\?"partial-":""\)/);
- assert.ok(scheduler.indexOf("await writeVerified(\"klk-claves-") < scheduler.indexOf("await writeVerified(\"klk-full-backup-"));
- assert.ok(scheduler.indexOf("await writeVerified(\"klk-full-backup-") < scheduler.indexOf("await markSuccess(uid,record,Date.now(),outcome)"));
+ assert.match(scheduler,/klk-respaldo-"\+\(outcome.partial\?"partial-":""\)/);
+ assert.match(scheduler,/await openRecoveryBundle\(\{raw:bundle,uid,password\}\)/);
+ assert.ok(scheduler.indexOf("await openRecoveryBundle") < scheduler.indexOf("await writeVerified(\"klk-respaldo-"));
+ assert.ok(scheduler.indexOf("await writeVerified(\"klk-respaldo-") < scheduler.indexOf("await markSuccess(uid,record,Date.now(),outcome)"));
+ assert.match(scheduler,/\}else await writeVerified\("klk-claves-/);
  const archive=readFileSync(new URL("../klk-chat-archive.js",import.meta.url),"utf8");
  assert.match(archive,/if\(!messages.length&&!strict\)/);
  assert.match(archive,/summary=summarizeChatBackup\(restored.items,uid\)/);

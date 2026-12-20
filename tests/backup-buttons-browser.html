@@ -8,7 +8,7 @@ const $=id=>document.getElementById(id);
 const writes=[],exports=[],imports=[],savedFiles=[],driveWrites=[],checked=new Set();
 let cancelFolder=true,uploads=0,tokenRequests=0;
 const user={uid};window.auth={currentUser:user,onAuthStateChanged(fn){queueMicrotask(()=>fn(user));}};window.klkShareProfileReady=uid;
-const keyRaw=JSON.stringify({format:"klk-e2ee-recovery-v1",cipher:"AES-256-GCM",kdf:"PBKDF2-SHA-256",iterations:600000,ciphertext:"synthetic"});
+const keyRaw=JSON.stringify({format:"klk-e2ee-recovery-v1",cipher:"AES-256-GCM",kdf:"PBKDF2-SHA-256",iterations:600000,salt:"c3ludGhldGlj",iv:"c3ludGhldGlj",ciphertext:"synthetic"});
 const msg=(id,data)=>{const doc={id,exists:true,metadata:{fromCache:false,hasPendingWrites:false},data:()=>data};doc.ref={get:async options=>{check(options.source==="server","source authorization");return doc;}};return doc;};
 const base={type:"encrypted",encryptionVersion:1,uid:peer,deviceId:"device",createdAt:{toMillis:()=>at},encryptedContent:{content:{ciphertext:"synthetic"}}};
 const docs=[msg("m1",base),msg("m2",{...base,attachmentStoragePath:"dm/"+cid+"/fixture/file"})];
@@ -71,8 +71,8 @@ try{
  $("klkBackupConsent").checked=true;$("klkBackupPhrase").value=phrase;$("klkBackupPhraseConfirm").value="mismatch";
  click("klkBackupScheduleSave");await wait(()=>$("klkBackupScheduleStatus").textContent.includes("confirma la frase"),"password mismatch not reported");
  check(!writes.length&&!uploads,"backup started with wrong confirmation");
- schedulePhrase();click("klkBackupScheduleSave");await wait(()=>$("klkBackupScheduleStatus").textContent.includes("conservaron")&&(native?writes.length===2:uploads===1),"initial save failed");
- click("klkBackupScheduleNow");await wait(()=>$("klkBackupScheduleStatus").textContent.includes("conservaron")&&(native?writes.length===4:uploads===2),"one-click save failed");
+ schedulePhrase();click("klkBackupScheduleSave");await wait(()=>$("klkBackupScheduleStatus").textContent.includes("conservaron")&&(native?writes.length===1:uploads===1),"initial save failed");
+ click("klkBackupScheduleNow");await wait(()=>$("klkBackupScheduleStatus").textContent.includes("conservaron")&&(native?writes.length===2:uploads===2),"one-click save failed");
  $("klkBackupAdvanced").open=true;$("klkArchiveSection").open=true;await pause(50);
  if(native){
   password(true);click("klkRecoverySave");await wait(()=>exports.length===1&&!$("klkRecoverySave").disabled,"key export failed");
@@ -84,7 +84,7 @@ try{
   const download=[...$("klkArchiveView").querySelectorAll("button")].find(x=>x.textContent==="Guardar archivo");check(download,"attachment button missing");download.click();await wait(()=>savedFiles.length===1,"attachment save failed");check(savedFiles[0].name==="fixture.txt"&&savedFiles[0].base64==="YWJj","incorrect recovered bytes");checked.add("archive:save-attachment");
   click("klkArchiveClose");check($("klkArchiveView").hidden&&!$("klkArchiveView").textContent,"private archive not closed");
   password();setFile("klkRecoveryImportFile",keyRaw,"keys.json");click("klkRecoveryRestore");await wait(()=>imports.length===1&&!$("klkRecoveryRestore").disabled,"key restore failed");
-  password();setFile("klkRecoveryImportFile",writes.find(o=>o.name.startsWith("klk-full-backup-")).content,"full.json");click("klkRecoveryRestore");await wait(()=>!$("klkArchiveView").hidden&&!$("klkRecoveryRestore").disabled,"full history restore failed");
+  password();setFile("klkRecoveryImportFile",writes.find(o=>o.name.startsWith("klk-respaldo-")).content,"full.json");click("klkRecoveryRestore");await wait(()=>!$("klkArchiveView").hidden&&imports.length===2&&!$("klkRecoveryRestore").disabled,"full history restore failed");
   check($("klkArchiveView").textContent.includes("Mensaje fixture"),"full history not visible");
   click("klkArchiveClose");
  }else{

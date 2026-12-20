@@ -12,7 +12,7 @@ export function openRecoveredHistory({owner,cid,scopeValid,liveMessage=null}){
  const saved=el("select");saved.setAttribute("aria-label","Copias locales");const initial=el("option","Selecciona una copia local");initial.value="";saved.append(initial);
  const password=el("input");password.type="password";password.autocomplete="off";password.minLength=16;password.maxLength=256;password.placeholder="Frase de recuperación";password.setAttribute("aria-label","Frase de recuperación");
  const label=el("label");const keep=el("input");keep.type="checkbox";keep.style.width="auto";label.append(keep,document.createTextNode(" Conservar una copia cifrada en este dispositivo"));
- const hint=el("p","Se conserva el paquete cifrado completo, incluso si incluye otros chats de tu cuenta. No sustituye la copia externa: desinstalar KLK puede borrar el almacenamiento local.");
+ const hint=el("p","Se conserva el historial cifrado, incluso si incluye otros chats de tu cuenta. Las claves del respaldo único no se guardan aquí. Conserva el archivo externo: desinstalar KLK puede borrar el almacenamiento local.");
  hint.className="hint";
  const open=button("Abrir copia"),remove=button("Quitar copia local"),exit=button("Cerrar"),status=el("p"),results=el("div");status.className="hint";status.setAttribute("role","status");results.className="klkRoomFinderResults";
  dialog.append(title,note,input,saved,password,label,hint,open,remove,status,results,exit);
@@ -87,7 +87,7 @@ export function openRecoveredHistory({owner,cid,scopeValid,liveMessage=null}){
   try{
    if(phrase.length<16||phrase.length>256)throw Error("Introduce la frase de recuperación.");
    if(!file&&!id)throw Error("Elige un archivo o una copia local.");
-   if(file&&file.size>RECOVERY_LIMITS.maxFileBytes)throw Error("Copia superior a 24 MiB.");
+   if(file&&file.size>RECOVERY_LIMITS.maxInputBytes)throw Error("Copia superior a 30 MiB.");
    let raw=file?await file.text():await (vault ||= createRoomRecoveryVault()).read(owner,id);assertValid();
    const verified=await openRoomRecovery({raw,uid:owner,cid,password:phrase,guard:valid,...(liveMessage?{liveMessage}:{})});raw=null;assertValid();
    let message=paint(verified.archive);

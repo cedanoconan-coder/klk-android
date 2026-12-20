@@ -1,8 +1,9 @@
 import {openFullBackup} from "./klk-full-backup-format.mjs";
 import {fullBackupItemsToChatArchive,fullBackupItemsToChatArchives} from "./klk-full-backup-chat-items.mjs";
 import {recoveredRecordMatches} from "./klk-backup-source-proof.mjs";
+import {BUNDLE_FORMAT,BUNDLE_MAX_BYTES,openRecoveryBundle} from "./klk-recovery-bundle.mjs";
 
-export const RECOVERY_LIMITS=Object.freeze({maxFileBytes:24*1024*1024,maxLocalCopies:3,maxLocalBytes:60*1024*1024});
+export const RECOVERY_LIMITS=Object.freeze({maxFileBytes:24*1024*1024,maxInputBytes:BUNDLE_MAX_BYTES,maxLocalCopies:3,maxLocalBytes:60*1024*1024});
 const FORMAT="klk-full-backup-v1", enc=new TextEncoder(), HEX=/^[a-f0-9]{64}$/;
 const verifiedRecords=new WeakSet();
 const ownerOk=uid=>typeof uid==="string"&&uid.length>0&&uid.length<=256;
@@ -23,6 +24,9 @@ function canonicalEnvelope(raw){
 export async function openRoomRecovery({raw,uid,cid,password,guard=()=>true,liveMessage=null}){
  if(!ownerOk(uid)||typeof cid!=="string"||!cid)throw Error("No hay una conversación seleccionada.");
  checkScope(guard);
+ if(typeof raw!=="string"||!raw||raw.length>RECOVERY_LIMITS.maxInputBytes||enc.encode(raw).length>RECOVERY_LIMITS.maxInputBytes)throw Error("Copia superior a 30 MiB.");
+ const inputFormat=JSON.parse(raw)?.format;
+ if(inputFormat===BUNDLE_FORMAT){const bundle=await openRecoveryBundle({raw,uid,password});checkScope(guard);raw=bundle.history;}
  const envelope=canonicalEnvelope(raw);
  const restored=await openFullBackup({envelope,uid,password});checkScope(guard);
  const multi=restored.items.some(item=>item?.kind==="backup-index");

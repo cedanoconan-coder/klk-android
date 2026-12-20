@@ -40,7 +40,7 @@ test("key import refreshes only an authorized visible active room; paired restor
  assert.ok(code.indexOf("await importKeys(uid,password,plan.keys,check)")<code.indexOf("await window.klkOpenPrivateBackupArchive(uid,plan.history,password)"));
  const html=readFileSync(new URL("../index.html",import.meta.url),"utf8");
  assert.match(html,/id="klkRecoveryImportFile" type="file" multiple/);
- const refresh=html.slice(html.indexOf("window.klkRefreshRecoveredRoomKeys=uid=>"),html.indexOf("function loadMessages(retryAttempt=0)"));
+ const refresh=html.slice(html.indexOf("window.klkRefreshRecoveredRoomKeys=uid=>"),html.indexOf("// Solicitar solo ubicación en primer plano",html.indexOf("window.klkRefreshRecoveredRoomKeys=uid=>")));
  assert.match(refresh,/auth.currentUser\?\.uid!==uid/);
  assert.match(refresh,/!klkRoomVisible\(activeConversationId\)/);
  assert.match(refresh,/!klkDurableUnlocked\(\)/);

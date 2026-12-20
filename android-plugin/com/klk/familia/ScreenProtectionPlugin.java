@@ -20,6 +20,24 @@ public class ScreenProtectionPlugin extends Plugin {
             return "AES-256-GCM".equals(envelope.optString("cipher")) &&
                 !envelope.optString("ciphertext").isEmpty();
         }
+        if ("klk-recovery-bundle-v1".equals(format)) {
+            if (envelope.optInt("version", -1) != 1 ||
+                !"AES-256-GCM".equals(envelope.optString("cipher")) ||
+                !"PBKDF2-SHA-256".equals(envelope.optString("kdf")) ||
+                envelope.optInt("iterations", -1) != 600000 ||
+                envelope.optString("salt").isEmpty() || envelope.optString("iv").isEmpty() ||
+                envelope.optString("ciphertext").isEmpty() || envelope.optString("ciphertext").length() > 1400) return false;
+            try {
+                if (!(envelope.opt("keys") instanceof String) || !(envelope.opt("history") instanceof String)) return false;
+                String keys = envelope.optString("keys"), history = envelope.optString("history");
+                if (keys.isEmpty() || history.isEmpty() || history.length() > 24 * 1024 * 1024 ||
+                    (long) keys.length() + history.length() > 30L * 1024 * 1024) return false;
+                org.json.JSONObject keyEnvelope = new org.json.JSONObject(keys), historyEnvelope = new org.json.JSONObject(history);
+                return "klk-e2ee-recovery-v1".equals(keyEnvelope.optString("format")) &&
+                    "klk-full-backup-v1".equals(historyEnvelope.optString("format")) &&
+                    isEncryptedBackupEnvelope(keyEnvelope) && isEncryptedBackupEnvelope(historyEnvelope);
+            } catch (Exception error) { return false; }
+        }
         if ("klk-full-backup-v1".equals(format)) {
             org.json.JSONArray blocks = envelope.optJSONArray("blocks");
             if (!"AES-256-GCM".equals(envelope.optString("cipher")) ||
@@ -309,6 +327,7 @@ public class ScreenProtectionPlugin extends Plugin {
         if ("klk-e2ee-recovery-v1".equals(format)) return name.matches("klk-claves-[A-Za-z0-9-]+\\.json");
         if ("klk-chat-archive-v1".equals(format)) return name.matches("klk-chat-[A-Za-z0-9-]+\\.json");
         if ("klk-full-backup-v1".equals(format)) return name.matches("klk-full-backup-[A-Za-z0-9-]+\\.json");
+        if ("klk-recovery-bundle-v1".equals(format)) return name.matches("klk-respaldo-[A-Za-z0-9-]+\\.json");
         return false;
     }
 

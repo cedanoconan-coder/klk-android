@@ -202,9 +202,14 @@
   if(document.hidden)throw Error("Abre KLK para consultar tu archivo privado.");
   opening=true;
   try{
-  const m=await mod();guard(uid,e);if(typeof raw!=="string"||new TextEncoder().encode(raw).length>m.MAX_FILE)throw Error("Selecciona una copia cifrada de hasta 24 MB.");
+  const m=await mod();guard(uid,e);if(typeof raw!=="string"||new TextEncoder().encode(raw).length>30*1024*1024)throw Error("Selecciona una copia cifrada de hasta 30 MB.");
+  let envelope=JSON.parse(raw);
+  if(envelope?.format==="klk-recovery-bundle-v1"){
+   const {openRecoveryBundle}=await import("./klk-recovery-bundle.mjs");guard(uid,e);
+   const bundle=await openRecoveryBundle({raw,uid,password});guard(uid,e);raw=bundle.history;envelope=JSON.parse(raw);
+  }
+  if(new TextEncoder().encode(raw).length>m.MAX_FILE)throw Error("El historial separado supera 24 MB.");
   clear();let data,summary=null;
-  const envelope=JSON.parse(raw);
   if(envelope?.format==="klk-full-backup-v1"){
    const [{openFullBackup},{fullBackupItemsToChatArchive,fullBackupItemsToChatArchives,summarizeChatBackup}]=await Promise.all([
     import("./klk-full-backup-format.mjs"),
@@ -232,7 +237,7 @@
   }finally{opening=false;}
  }
  $("klkArchiveOpen").onclick=run(async(uid,e)=>{
-  const chosen=file.files?.[0],password=pass(false),m=await mod();guard(uid,e);if(!chosen||chosen.size>m.MAX_FILE)throw Error("Selecciona una copia cifrada de hasta 24 MB.");
+  const chosen=file.files?.[0],password=pass(false),m=await mod();guard(uid,e);if(!chosen||chosen.size>30*1024*1024)throw Error("Selecciona una copia cifrada de hasta 30 MB.");
   const raw=await chosen.text();guard(uid,e);await openRawArchive(uid,e,raw,password);
  });
  // Entry point for the single recovery file picker; never writes messages to the server.
