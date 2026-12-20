@@ -1,7 +1,7 @@
 
-export const frequencies=Object.freeze(["off","day","week","month"]);
+export const frequencies=Object.freeze(["off","manual","day","week","month"]);
 export function nextDue(last,frequency){
- if(!frequencies.includes(frequency)||frequency==="off")return Infinity;
+ if(!frequencies.includes(frequency)||(frequency==="off"||frequency==="manual"))return Infinity;
  if(!Number.isFinite(last)||last<=0)return 0;
  const d=new Date(last);
  if(frequency==="day")d.setDate(d.getDate()+1);
