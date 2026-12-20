@@ -10046,6 +10046,23 @@ if(data.admin===uid&&!Object.prototype.hasOwnProperty.call(data,"encryptionVersi
   finally{if(groupScopeValid(uid,epoch,"chat")&&currentGroup===id)edit.disabled=false;}
  };
 }
+if(data.admin===uid&&!Object.prototype.hasOwnProperty.call(data,"encryptionVersion")&&data.members.some(member=>member!==uid)){
+ const panel=el("div"),label=el("label","","Nuevo administrador"),select=el("select"),transfer=el("button","secondary","Transferir administración");
+ select.setAttribute("aria-label","Nuevo administrador");transfer.type="button";
+ const placeholder=el("option","","Selecciona un participante");placeholder.value="";select.append(placeholder);
+ data.members.filter(member=>member!==uid).forEach(member=>{const person=peopleCache.get(member),option=el("option","",person?.displayName||person?.email||member);option.value=member;select.append(option);});
+ panel.append(label,select,transfer);content.append(panel);
+ transfer.onclick=async()=>{
+  if(!groupScopeValid(uid,epoch,"chat")||currentGroup!==id||transfer.disabled)return;
+  const target=select.value;if(!target||!data.members.includes(target)||target===uid)return;
+  if(!window.confirm("¿Transferir la administración a "+select.options[select.selectedIndex].textContent+"? Perderás los permisos de administrador."))return;
+  if(!groupScopeValid(uid,epoch,"chat")||currentGroup!==id)return;
+  transfer.disabled=true;
+  try{await db.collection("klkGroups").doc(id).update({admin:target});if(groupScopeValid(uid,epoch,"chat")&&currentGroup===id)showList();}
+  catch(e){if(groupScopeValid(uid,epoch,"chat")&&currentGroup===id)alert("No se pudo transferir la administración.");}
+  finally{if(groupScopeValid(uid,epoch,"chat")&&currentGroup===id)transfer.disabled=false;}
+ };
+}
 if(data.admin!==uid&&!Object.prototype.hasOwnProperty.call(data,"encryptionVersion")){
  const leave=el("button","secondary","Salir del grupo");leave.type="button";content.append(leave);
  leave.onclick=async()=>{
