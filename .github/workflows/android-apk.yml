@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: ["main"]
   push:
-    branches: ["feature/account-deletion-controls", "build/contactos-bloqueados-apk-prueba-20261217", "build/recepcion-voz-lecturas-20261216", "build/firestore-lecturas-20261216", "main", "market-readiness", "integrar-supabase-storage", "features/notificaciones-ajustes", "build/klk-ajustes-apk", "feature/complete-interface-settings", "feature/invitation-only-registration", "fix/integral-klk-reliability", "fix/remove-klk-puente", "fix/android-back-button", "fix/call-captions-remote-audio", "fix/three-session-presence-chat-adjustments-20261209", "klk/google-auth-no-sms"]
+    branches: ["build/klk-respaldo-incremental-prueba-20261219", "feature/account-deletion-controls", "build/contactos-bloqueados-apk-prueba-20261217", "build/recepcion-voz-lecturas-20261216", "build/firestore-lecturas-20261216", "main", "market-readiness", "integrar-supabase-storage", "features/notificaciones-ajustes", "build/klk-ajustes-apk", "feature/complete-interface-settings", "feature/invitation-only-registration", "fix/integral-klk-reliability", "fix/remove-klk-puente", "fix/android-back-button", "fix/call-captions-remote-audio", "fix/three-session-presence-chat-adjustments-20261209", "klk/google-auth-no-sms"]
   workflow_dispatch:
     inputs:
       publish_update:
@@ -110,6 +110,13 @@ jobs:
         run: node --check klk-chat-archive.js && node --test tests/klk-chat-archive.test.mjs
       - name: Probar frecuencia de respaldos
         run: node --check klk-backup-schedule.js && node --test tests/klk-backup-schedule.test.mjs
+      - name: Probar integridad y recuperación de copias cifradas
+        run: |
+          node --test tests/klk-backup-integrity.test.mjs tests/klk-full-backup-format.test.mjs tests/klk-room-recovery.test.mjs tests/klk-origin-recovery.test.mjs tests/klk-backup-simple.test.mjs tests/klk-button-audit.test.mjs tests/klk-paired-recovery.test.mjs tests/klk-recovery-bundle.test.mjs tests/klk-incremental-backup.test.mjs
+          if command -v google-chrome >/dev/null; then export KLK_CHROME=google-chrome; elif command -v chromium >/dev/null; then export KLK_CHROME=chromium; else exit 1; fi
+          node tests/run-encrypted-media-browser.mjs room-recovery-browser
+          node tests/run-encrypted-media-browser.mjs backup-simple-browser
+          node tests/run-encrypted-media-browser.mjs backup-buttons-browser
       - name: Test QR contact registration
         run: node --check qr-contacts.js && node --test tests/qr-contacts-client.test.mjs
 
@@ -146,6 +153,7 @@ jobs:
           test -s www/index.html
           test -s www/navigation.js
           test -s www/e2ee-crypto-wasm-bg.wasm
+          for module in klk-room-recovery.mjs klk-room-recovery-ui.mjs klk-backup-source-proof.mjs klk-backup-incremental.mjs klk-backup-simple.mjs klk-recovery-bundle.mjs klk-full-backup-format.mjs klk-full-backup-chat-items.mjs klk-backup-schedule.js klk-chat-archive.js; do test -s "www/$module"; done
 
       - name: Verificar sintaxis JavaScript
         run: |
