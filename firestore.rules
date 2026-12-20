@@ -513,6 +513,35 @@ service cloud.firestore {
         && request.resource.data.members.toSet().size() == request.resource.data.members.size()
         && resource.data.members.toSet().hasAll(request.resource.data.members)
         && request.auth.uid in request.resource.data.members;
+      // An invited user can accept only their own invitation into an open legacy group.
+      allow update: if signedIn()
+        && !resource.data.keys().hasAny(['encryptionVersion'])
+        && resource.data.get('closed', false) == false
+        && !(request.auth.uid in resource.data.members)
+        && exists(/databases/$(database)/documents/klkGroups/$(groupId)/invitations/$(request.auth.uid))
+        && get(/databases/$(database)/documents/klkGroups/$(groupId)/invitations/$(request.auth.uid)).data.inviter == resource.data.admin
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members'])
+        && request.resource.data.members == resource.data.members.concat([request.auth.uid])
+        && request.resource.data.members.size() <= 50
+        && !existsAfter(/databases/$(database)/documents/klkGroups/$(groupId)/invitations/$(request.auth.uid));
+      match /invitations/{invitee} {
+        function parentGroup() {
+          return get(/databases/$(database)/documents/klkGroups/$(groupId)).data;
+        }
+        allow get: if signedIn() && (request.auth.uid == invitee || request.auth.uid == parentGroup().admin);
+        allow list: if false;
+        allow create: if signedIn()
+          && request.auth.uid == parentGroup().admin
+          && request.auth.uid in parentGroup().members
+          && !(invitee in parentGroup().members)
+          && !parentGroup().keys().hasAny(['encryptionVersion'])
+          && parentGroup().get('closed', false) == false
+          && request.resource.data.keys().hasOnly(['inviter','createdAt'])
+          && request.resource.data.inviter == request.auth.uid
+          && request.resource.data.createdAt == request.time;
+        allow delete: if signedIn() && (request.auth.uid == invitee || request.auth.uid == parentGroup().admin);
+        allow update: if false;
+      }
       // Close a legacy group without deleting its history.
       allow update: if groupMember()
         && request.auth.uid == resource.data.admin
