@@ -18,6 +18,8 @@ on:
       - 'tests/klk-paired-recovery.test.mjs'
       - 'tests/backup-simple-browser.html'
       - 'tests/backup-buttons-browser.html'
+      - 'tests/room-media-controls-browser.html'
+      - 'tests/room-media-controls.test.mjs'
       - 'tests/klk-button-audit.test.mjs'
       - 'tests/klk-full-backup-format.test.mjs'
       - 'tests/klk-backup-integrity.test.mjs'
@@ -42,7 +44,7 @@ jobs:
         with:
           node-version: '22'
       - run: node --check klk-room-recovery.mjs && node --check klk-room-recovery-ui.mjs
-      - run: node --test tests/klk-room-recovery.test.mjs tests/klk-origin-recovery.test.mjs tests/klk-backup-simple.test.mjs tests/klk-backup-schedule.test.mjs tests/klk-backup-integrity.test.mjs tests/klk-full-backup-format.test.mjs tests/klk-button-audit.test.mjs tests/klk-paired-recovery.test.mjs tests/klk-recovery-bundle.test.mjs tests/chat-history-stability.test.mjs tests/klk-incremental-backup.test.mjs
+      - run: node --test tests/klk-room-recovery.test.mjs tests/klk-origin-recovery.test.mjs tests/klk-backup-simple.test.mjs tests/klk-backup-schedule.test.mjs tests/klk-backup-integrity.test.mjs tests/klk-full-backup-format.test.mjs tests/klk-button-audit.test.mjs tests/klk-paired-recovery.test.mjs tests/klk-recovery-bundle.test.mjs tests/chat-history-stability.test.mjs tests/klk-incremental-backup.test.mjs tests/room-media-controls.test.mjs
       - name: Verify local recovery across real browser restarts
         run: |
           if command -v google-chrome >/dev/null; then
@@ -56,3 +58,4 @@ jobs:
           node tests/run-encrypted-media-browser.mjs room-recovery-browser
           node tests/run-encrypted-media-browser.mjs backup-simple-browser
           node tests/run-encrypted-media-browser.mjs backup-buttons-browser
+          node tests/run-encrypted-media-browser.mjs room-media-controls-browser
