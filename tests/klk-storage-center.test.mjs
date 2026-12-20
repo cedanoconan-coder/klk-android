@@ -77,7 +77,7 @@ test("storage controls confirm before deleting and never touch another account",
  uid=null;elements.klkStorageClearThumbs.events.click();
  await new Promise(resolve=>setImmediate(resolve));assert.equal(deleteCalls,1);
 });
-test("native verified size and backup status metadata are wired, existing settings groups retain position",()=>{
+test("native verified size and backup status metadata are wired, settings shortcuts retain their targets after removing the preferences backup",()=>{
  const native=readFileSync("android-plugin/com/klk/familia/ScreenProtectionPlugin.java","utf8");
  const schedule=readFileSync("klk-backup-schedule.js","utf8");
  const html=readFileSync("index.html","utf8");
@@ -87,10 +87,11 @@ test("native verified size and backup status metadata are wired, existing settin
  assert.match(schedule,/destination:"drive",sizeBytes:/);
  assert.match(schedule,/window.klkBackupScheduleSummary=uid=>/);
  const groupTags=[...html.matchAll(/<details\b[^>]*\bclass="[^"]*\bsettingsGroup\b[^"]*"[^>]*>/g)].map(match=>match[0]);
- assert.equal(groupTags.length,10);
- assert.match(groupTags[6],/\bid="klkRecoverySettings"/);
- assert.match(groupTags[7],/\bid="klkUpdateSettings"/);
- assert.match(groupTags[8],/\bid="klkChatAppearanceSettings"/);
- assert.match(groupTags[9],/\bid="klkStorageSettings"/);
+ assert.equal(groupTags.length,9);
+ assert.doesNotMatch(html,/<strong>Copia de ajustes<\/strong>/);
+ assert.match(groupTags[5],/\bid="klkRecoverySettings"/);
+ assert.match(groupTags[6],/\bid="klkUpdateSettings"/);
+ assert.match(groupTags[7],/\bid="klkChatAppearanceSettings"/);
+ assert.match(groupTags[8],/\bid="klkStorageSettings"/);
  assert.match(html,/data-settings-id="klkRecoverySettings"/);
 });
