@@ -10004,23 +10004,24 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
 <script>
 (function(){
 const modal=document.getElementById("klkGroupModal"),content=document.getElementById("klkGroupContent"),bottom=document.getElementById("klkGroupBottom"),title=document.getElementById("klkGroupTitle");
-let stopList=null,stopMessages=null,currentGroup=null,groupView="list",groupOwner=null,groupEpoch=0;
+let stopList=null,stopMessages=null,stopGroup=null,currentGroup=null,groupView="list",groupOwner=null,groupEpoch=0;
+function stopGroupWatch(){if(stopGroup){stopGroup();stopGroup=null;}}
 function groupScopeValid(uid,epoch,view){return !!uid&&!modal.hidden&&groupOwner===uid&&auth?.currentUser?.uid===uid&&groupEpoch===epoch&&groupView===view;}
 const el=(tag,cls,text)=>{const node=document.createElement(tag);if(cls)node.className=cls;if(text!==undefined)node.textContent=text;return node;};
-function close(){if(stopMessages){stopMessages();stopMessages=null;}if(stopList){stopList();stopList=null;}modal.hidden=true;currentGroup=null;groupView="list";groupOwner=null;groupEpoch++;content.replaceChildren();bottom.replaceChildren();title.textContent="Grupos KLK";
+function close(){stopGroupWatch();if(stopMessages){stopMessages();stopMessages=null;}if(stopList){stopList();stopList=null;}modal.hidden=true;currentGroup=null;groupView="list";groupOwner=null;groupEpoch++;content.replaceChildren();bottom.replaceChildren();title.textContent="Grupos KLK";
  const bar=document.getElementById("klkChatFilters");
  if(bar){bar.querySelectorAll("button").forEach(button=>{const selected=button.dataset.chatFilter===klkChatFilter;button.classList.toggle("active",selected);button.setAttribute("aria-pressed",String(selected));});}
 }
 function groupBack(){if(modal.hidden)return false;if(groupView!=="list"){showList();return true;}close();return true;}
 window.klkGroupBack=groupBack;
 document.getElementById("klkGroupBack").onclick=groupBack;
-function open(){const uid=auth?.currentUser?.uid;if(!uid)return;groupOwner=uid;modal.hidden=false;showList();}
+function open(){const uid=auth?.currentUser?.uid;if(!uid)return;groupOwner=uid;showArchivedGroups=false;showHiddenGroups=false;modal.hidden=false;showList();}
 auth?.onAuthStateChanged(user=>{if(groupOwner&&user?.uid!==groupOwner)close();});
 let showArchivedGroups=false;
 let showHiddenGroups=false;
 function groupHidden(uid,id){try{return localStorage.getItem("klkGroupHidden:"+uid+":"+id)==="1";}catch(_){return false;}}
 function groupArchived(uid,id){try{return localStorage.getItem("klkGroupArchived:"+uid+":"+id)==="1";}catch(_){return false;}}
-function showList(){const uid=groupOwner,epoch=++groupEpoch;groupView="list";currentGroup=null;if(stopMessages){stopMessages();stopMessages=null;}title.textContent="Grupos KLK";content.replaceChildren();bottom.replaceChildren();const create=el("button","","＋ Crear nuevo grupo");bottom.append(create);const acceptInvite=el("button","secondary","Aceptar invitación con código");acceptInvite.type="button";bottom.append(acceptInvite);
+function showList(){const uid=groupOwner,epoch=++groupEpoch;stopGroupWatch();groupView="list";currentGroup=null;if(stopMessages){stopMessages();stopMessages=null;}title.textContent="Grupos KLK";content.replaceChildren();bottom.replaceChildren();const create=el("button","","＋ Crear nuevo grupo");bottom.append(create);const acceptInvite=el("button","secondary","Aceptar invitación con código");acceptInvite.type="button";bottom.append(acceptInvite);
 acceptInvite.onclick=async()=>{
  if(!groupScopeValid(uid,epoch,"list")||acceptInvite.disabled)return;
  const entered=window.prompt("Código del grupo recibido del administrador");if(entered===null)return;const id=entered.trim();if(!/^[A-Za-z0-9_-]{1,128}$/.test(id))return;
@@ -10042,7 +10043,7 @@ const visibleGroups=snap.docs.filter(doc=>showHiddenGroups?groupHidden(uid,doc.i
 if(!visibleGroups.length&&!snap.empty)content.append(el("p","","No hay grupos en esta lista."));
 visibleGroups.forEach(doc=>{const data=doc.data(),button=el("button","klkGroupEntry");button.append(el("span","","👥"),el("strong","",data.name||"Grupo KLK"));button.onclick=()=>{if(groupScopeValid(uid,epoch,"list"))showChat(doc.id,data);};content.append(button);});},error=>{if(groupScopeValid(uid,epoch,"list"))content.textContent="No se pudieron cargar los grupos: "+error.message;});
 }
-function showCreate(){const epoch=++groupEpoch;groupView="create";currentGroup=null;if(stopList){stopList();stopList=null;}title.textContent="Nuevo grupo";content.replaceChildren();bottom.replaceChildren();
+function showCreate(){const epoch=++groupEpoch;stopGroupWatch();groupView="create";currentGroup=null;if(stopList){stopList();stopList=null;}title.textContent="Nuevo grupo";content.replaceChildren();bottom.replaceChildren();
 content.append(el("p","","Ponle un nombre y selecciona los contactos que participarán."));
 const name=el("input");name.placeholder="Nombre del grupo";name.maxLength=60;name.setAttribute("aria-label","Nombre del grupo");content.append(name);
 const contacts=el("div");content.append(contacts);const uid=groupOwner;
@@ -10052,7 +10053,7 @@ people.forEach(([id,person])=>{const row=el("label","klkGroupPerson"),check=el("
 const status=el("p");content.append(status);const save=el("button","","Crear grupo");bottom.append(save);
 save.onclick=async()=>{if(!groupScopeValid(uid,epoch,"create"))return;const selected=[...contacts.querySelectorAll("input:checked")].map(n=>n.value);const groupName=name.value.trim();if(!groupName||selected.length<1){status.textContent="Escribe un nombre y selecciona al menos un contacto.";return;}if(selected.length>49){status.textContent="Máximo 50 participantes.";return;}save.disabled=true;try{await db.collection("klkGroups").add({name:groupName,members:[uid,...selected],admin:uid,createdAt:firebase.firestore.FieldValue.serverTimestamp()});if(groupScopeValid(uid,epoch,"create")&&save.isConnected)showList();}catch(e){if(groupScopeValid(uid,epoch,"create"))status.textContent="No se pudo crear el grupo: "+e.message;}finally{if(groupScopeValid(uid,epoch,"create"))save.disabled=false;}};
 }
-function showChat(id,data){const uid=groupOwner,epoch=++groupEpoch;groupView="chat";if(stopList){stopList();stopList=null;}if(stopMessages){stopMessages();stopMessages=null;}currentGroup=id;title.textContent=data.name||"Grupo KLK";content.replaceChildren();bottom.replaceChildren();const note=el("p","",data.members.length+" participantes · Administrador: "+(data.admin===uid?"tú":"otro miembro"));content.append(note);
+function showChat(id,data,draft=""){const uid=groupOwner,epoch=++groupEpoch;stopGroupWatch();groupView="chat";if(stopList){stopList();stopList=null;}if(stopMessages){stopMessages();stopMessages=null;}currentGroup=id;title.textContent=data.name||"Grupo KLK";content.replaceChildren();bottom.replaceChildren();const note=el("p","",data.members.length+" participantes · Administrador: "+(data.admin===uid?"tú":"otro miembro"));content.append(note);
 if(data.admin===uid&&!Object.prototype.hasOwnProperty.call(data,"encryptionVersion")){
  const edit=el("button","secondary","Cambiar nombre del grupo");edit.type="button";content.append(edit);
  edit.onclick=async()=>{
@@ -10169,9 +10170,24 @@ if(data.admin===uid&&!Object.prototype.hasOwnProperty.call(data,"encryptionVersi
  content.insertBefore(revokeSelect,revoke);
 }
 const privacy=el("p","hint","Solo los miembros autorizados pueden acceder al grupo. Los mensajes de grupo todavía no tienen cifrado de extremo a extremo.");privacy.setAttribute("role","note");content.append(privacy);const messages=el("div");content.append(messages);
-const compose=el("div","klkGroupCompose"),input=el("input");input.placeholder="Mensaje al grupo";input.maxLength=2000;const send=el("button","","Enviar");compose.append(input,send);if(data.closed===true){input.disabled=true;send.disabled=true;bottom.append(el("p","","Grupo cerrado. Historial disponible."));}else bottom.append(compose);
+const compose=el("div","klkGroupCompose"),input=el("input");input.placeholder="Mensaje al grupo";input.maxLength=2000;input.value=data.closed===true?"":draft;const send=el("button","","Enviar");compose.append(input,send);if(data.closed===true){input.disabled=true;send.disabled=true;bottom.append(el("p","","Grupo cerrado. Historial disponible."));}else bottom.append(compose);
 send.onclick=async()=>{if(!groupScopeValid(uid,epoch,"chat")||currentGroup!==id||send.disabled)return;const value=input.value.trim();if(!value)return;send.disabled=true;try{await db.collection("klkGroups").doc(id).collection("messages").add({uid,text:value,createdAt:firebase.firestore.FieldValue.serverTimestamp()});if(groupScopeValid(uid,epoch,"chat")&&currentGroup===id&&input.value.trim()===value)input.value="";}catch(e){if(groupScopeValid(uid,epoch,"chat")&&currentGroup===id)alert("No se pudo enviar: "+e.message);}finally{if(groupScopeValid(uid,epoch,"chat")&&currentGroup===id)send.disabled=false;}};input.addEventListener("keydown",e=>{if(e.key==="Enter")send.click();});
-stopMessages=db.collection("klkGroups").doc(id).collection("messages").orderBy("createdAt","desc").limit(100).onSnapshot(snap=>{if(!groupScopeValid(uid,epoch,"chat")||currentGroup!==id)return;const follow=!messages.children.length||content.scrollHeight-content.clientHeight-content.scrollTop<80;const oldTop=content.scrollTop;messages.replaceChildren();snap.docs.slice().reverse().forEach(doc=>{const msg=doc.data(),timestamp=msg.createdAt?.toMillis?.()||0;lastVisibleTimestamp=Math.max(lastVisibleTimestamp,timestamp);if(timestamp&&timestamp<=clearBefore)return;const mine=msg.uid===uid,bubble=el("div","klkGroupMessage"+(mine?" mine":""));const who=peopleCache.get(msg.uid);bubble.append(el("small","",mine?"Tú":(who?.displayName||"Participante")),el("span","",msg.text));messages.append(bubble);});if(follow){content.scrollTop=content.scrollHeight;requestAnimationFrame(()=>{if(groupScopeValid(uid,epoch,"chat")&&currentGroup===id)content.scrollTop=content.scrollHeight;});}else content.scrollTop=oldTop;},error=>{if(groupScopeValid(uid,epoch,"chat")&&currentGroup===id)messages.textContent="No se pudieron cargar los mensajes: "+error.message;});
+// Keep active permissions and closure state synchronized; do not trust the list snapshot indefinitely.
+const groupRef=db.collection("klkGroups").doc(id);
+const sameMembers=(a,b)=>Array.isArray(a)&&Array.isArray(b)&&a.length===b.length&&a.every((member,i)=>member===b[i]);
+const hasActiveScope=()=>groupScopeValid(uid,epoch,"chat")&&currentGroup===id;
+const accessLost=()=>{if(!hasActiveScope())return;showList();alert("Ya no se pudo verificar tu acceso a este grupo.");};
+stopGroup=groupRef.onSnapshot({includeMetadataChanges:true},snapshot=>{
+ if(!hasActiveScope()||snapshot.metadata?.fromCache||snapshot.metadata?.hasPendingWrites)return;
+ const fresh=snapshot.exists?snapshot.data():null;
+ if(!fresh||!Array.isArray(fresh.members)||!fresh.members.includes(uid)){accessLost();return;}
+ if(fresh.admin!==data.admin||!sameMembers(fresh.members,data.members)||fresh.closed!==data.closed||fresh.encryptionVersion!==data.encryptionVersion){
+  showChat(id,fresh,send.disabled?"":input.value);
+ }else{
+  title.textContent=fresh.name||"Grupo KLK";
+ }
+},accessLost);
+stopMessages=groupRef.collection("messages").orderBy("createdAt","desc").limit(100).onSnapshot(snap=>{if(!groupScopeValid(uid,epoch,"chat")||currentGroup!==id)return;const follow=!messages.children.length||content.scrollHeight-content.clientHeight-content.scrollTop<80;const oldTop=content.scrollTop;messages.replaceChildren();snap.docs.slice().reverse().forEach(doc=>{const msg=doc.data(),timestamp=msg.createdAt?.toMillis?.()||0;lastVisibleTimestamp=Math.max(lastVisibleTimestamp,timestamp);if(timestamp&&timestamp<=clearBefore)return;const mine=msg.uid===uid,bubble=el("div","klkGroupMessage"+(mine?" mine":""));const who=peopleCache.get(msg.uid);bubble.append(el("small","",mine?"Tú":(who?.displayName||"Participante")),el("span","",msg.text));messages.append(bubble);});if(follow){content.scrollTop=content.scrollHeight;requestAnimationFrame(()=>{if(groupScopeValid(uid,epoch,"chat")&&currentGroup===id)content.scrollTop=content.scrollHeight;});}else content.scrollTop=oldTop;},error=>{if(!hasActiveScope())return;if(error?.code==="permission-denied"){accessLost();return;}messages.textContent="No se pudieron cargar los mensajes.";});
 }
 const chats=document.getElementById("chatsPanel"),search=document.querySelector(".homeSearch");
 if(chats&&search&&!document.getElementById("klkChatFilters")){
