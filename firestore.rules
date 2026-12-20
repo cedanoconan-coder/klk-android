@@ -480,8 +480,15 @@ service cloud.firestore {
         && (!request.resource.data.keys().hasAny(['encryptionVersion'])
           || (request.resource.data.encryptionVersion == 1
             && pilotAllowed(request.resource.data.members)));
-      // No migration/downgrade of existing groups or changes to membership.
-      allow update, delete: if false;
+      // Legacy group administrator may rename only; pilot membership remains immutable.
+      allow update: if groupMember()
+        && request.auth.uid == resource.data.admin
+        && !resource.data.keys().hasAny(['encryptionVersion'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name'])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() >= 1
+        && request.resource.data.name.size() <= 60;
+      allow delete: if false;
       match /messages/{messageId} {
         function groupData() {
           return get(/databases/$(database)/documents/klkGroups/$(groupId)).data;
