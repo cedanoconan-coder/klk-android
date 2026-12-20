@@ -22,8 +22,9 @@ class Node {
 function setup() {
   const elements = new Map(["klkGroupModal", "klkGroupContent", "klkGroupBottom", "klkGroupTitle", "klkGroupBack"].map(id => [id, new Node(id)]));
   elements.get("klkGroupModal").hidden = true;
-  const watches = {group: [], list: [], messages: []}, notices = [];
-  let authListener;
+  const watches = {group: [], list: [], messages: []}, notices = [], sounds = [];
+  let authListener, now = 1000000;
+  class TestDate extends Date { static now() { return now; } }
   const auth = {currentUser: {uid: "member"}, onAuthStateChanged(fn) { authListener = fn; }};
   function watch(kind, options, callback, failure) {
     if (typeof options === "function") { failure = callback; callback = options; }
@@ -43,7 +44,7 @@ function setup() {
   const document = {getElementById: id => elements.get(id) || null, createElement: tag => new Node(tag)};
   const storage = new Map();
   const context = vm.createContext({
-    document, auth, db, window: {}, alert: message => notices.push(message),
+    document, auth, db, Date: TestDate, window: {klkPlayNotificationSound: () => sounds.push("notification")}, alert: message => notices.push(message),
     peopleCache: new Map(), blockedUsers: new Set(),
     localStorage: {getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key)},
     requestAnimationFrame: callback => callback()
@@ -54,7 +55,8 @@ function setup() {
   const initial = {name: "Grupo", admin: "admin", members: ["member", "admin"]};
   api.showChat("g", initial);
   const snap = (data, metadata = {}) => ({exists: !!data, data: () => data, metadata});
-  return {api, elements, watches, notices, initial, snap, changeAccount(uid) { auth.currentUser = {uid}; authListener(auth.currentUser); }};
+  return {api, elements, watches, notices, initial, snap, sounds, document, storage,
+    advance(ms) { now += ms; }, changeAccount(uid) { auth.currentUser = {uid}; authListener(auth.currentUser); }};
 }
 const title = s => s.elements.get("klkGroupTitle").textContent;
 const footer = s => s.elements.get("klkGroupBottom").children;
@@ -112,4 +114,101 @@ test("message permission loss and account changes remove chat contents", () => {
   assert.ok(s.elements.get("klkGroupModal").hidden);
   assert.equal(s.elements.get("klkGroupContent").children.length, 0);
   assert.ok(group.stopped && messages.stopped);
+});
+
+function findNode(node, condition) {
+  if (condition(node)) return node;
+  for (const child of node.children) {
+    const found = findNode(child, condition);
+    if (found) return found;
+  }
+}
+const messageDoc = (id, uid, time, pending = false) => ({
+  id, metadata: {hasPendingWrites: pending},
+  data: () => ({uid, text: "test", createdAt: {toMillis: () => time}})
+});
+const messageSnapshot = (docs, metadata = {}) => ({docs, metadata});
+const groupContent = s => s.elements.get("klkGroupContent");
+const soundButton = s => findNode(groupContent(s), n => n.tag === "button" && /sonido del grupo/.test(n.textContent));
+function confirmGroup(s) { last(s.watches.group).callback(s.snap(s.initial)); }
+function deliver(s, docs, metadata) { last(s.watches.messages).callback(messageSnapshot(docs, metadata)); }
+
+test("group sound: initial history, cached snapshots, own sends and duplicates are silent", () => {
+  const s = setup(); confirmGroup(s);
+  const old = messageDoc("old", "admin", 100);
+  deliver(s, [old], {fromCache: true});
+  deliver(s, [old]);
+  assert.equal(s.sounds.length, 0);
+  const mine = messageDoc("mine", "member", 101);
+  deliver(s, [mine, old]);
+  assert.equal(s.sounds.length, 0);
+  const peer = messageDoc("peer", "admin", 102);
+  deliver(s, [peer, mine, old]);
+  assert.equal(s.sounds.length, 1);
+  deliver(s, [peer, mine, old]);
+  assert.equal(s.sounds.length, 1);
+  const sameTime = messageDoc("another-peer", "admin", 102);
+  deliver(s, [sameTime, peer, mine, old]);
+  assert.equal(s.sounds.length, 2);
+  const pending = messageDoc("pending", "admin", 103, true);
+  deliver(s, [pending, sameTime, peer]);
+  assert.equal(s.sounds.length, 2);
+  const confirmed = messageDoc("pending", "admin", 103);
+  deliver(s, [confirmed, sameTime, peer]);
+  assert.equal(s.sounds.length, 3);
+});
+
+test("group sound: 8-hour mute blocks new messages, expires and persists across reopening", () => {
+  const s = setup(); confirmGroup(s);
+  const old = messageDoc("old", "admin", 100);
+  deliver(s, [old]);
+  const button = soundButton(s);
+  assert.equal(button.textContent, "Silenciar sonido del grupo");
+  button.onclick();
+  assert.equal(button.textContent, "Activar sonido del grupo");
+  const peer = messageDoc("peer", "admin", 101);
+  deliver(s, [peer, old]);
+  assert.equal(s.sounds.length, 0);
+  s.api.showList(); s.api.showChat("g", s.initial); confirmGroup(s);
+  assert.equal(soundButton(s).textContent, "Activar sonido del grupo");
+  deliver(s, [peer, old]);
+  s.advance(8*60*60*1000+1);
+  const after = messageDoc("after", "admin", 102);
+  deliver(s, [after, peer]);
+  assert.equal(s.sounds.length, 1);
+  assert.equal(soundButton(s).textContent, "Silenciar sonido del grupo");
+});
+
+test("group sound: indefinite mute is isolated by group and can be undone", () => {
+  const s = setup(); confirmGroup(s);
+  const select = findNode(groupContent(s), n => n.tag === "select" && n.children.some(c => c.value === "always"));
+  select.value = "always";
+  soundButton(s).onclick();
+  s.advance(30*24*60*60*1000);
+  assert.equal(soundButton(s).textContent, "Activar sonido del grupo");
+  s.api.showChat("another", s.initial);
+  assert.equal(soundButton(s).textContent, "Silenciar sonido del grupo");
+  s.api.showChat("g", s.initial);
+  assert.equal(soundButton(s).textContent, "Activar sonido del grupo");
+  soundButton(s).onclick();
+  assert.equal(soundButton(s).textContent, "Silenciar sonido del grupo");
+});
+
+test("group sound: no sound while hidden, unverified or after leaving the view", () => {
+  const s = setup();
+  const old = messageDoc("old", "admin", 100);
+  deliver(s, [old]);
+  const a = messageDoc("a", "admin", 101);
+  deliver(s, [a, old]);
+  assert.equal(s.sounds.length, 0);
+  confirmGroup(s);
+  s.document.hidden = true;
+  const b = messageDoc("b", "admin", 102);
+  deliver(s, [b, a]);
+  assert.equal(s.sounds.length, 0);
+  s.document.hidden = false;
+  const listener = last(s.watches.messages);
+  s.api.showList();
+  listener.callback(messageSnapshot([messageDoc("c", "admin", 103), b]));
+  assert.equal(s.sounds.length, 0);
 });
