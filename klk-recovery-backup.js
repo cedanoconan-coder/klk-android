@@ -7,7 +7,7 @@
  const save=$("klkRecoverySave"),restore=$("klkRecoveryRestore"),driveSave=$("klkRecoveryDriveSave"),driveList=$("klkRecoveryDriveList"),driveRestore=$("klkRecoveryDriveRestore"),versions=$("klkRecoveryDriveVersion");
  const cap=window.Capacitor,isNative=!!cap?.isNativePlatform?.();
  $("klkRecoveryNativeHint").hidden=!isNative;$("klkRecoveryWebDrive").hidden=isNative;
- let busy=false,driveToken=null,driveOwner=null,driveExpires=0,gisPromise=null;
+ let busy=false,driveToken=null,driveOwner=null,driveExpires=0,gisPromise=null,recoveryEpoch=0;
  const MAX=30*1024*1024,scope="https://www.googleapis.com/auth/drive.appdata";
  const status=message=>{feedback.textContent=message;};
  const owner=()=>window.auth?.currentUser?.uid||"";
@@ -16,7 +16,9 @@
  const sync=()=>{for(const b of [save,restore,driveSave,driveList])b.disabled=busy;driveRestore.disabled=busy||!versions.value;};
  versions.onchange=sync;
  function clearDrive(){driveToken=null;driveOwner=null;driveExpires=0;versions.replaceChildren(new Option("Busca tus copias",""));versions.disabled=true;sync();}
- window.auth?.onAuthStateChanged(()=>{clearDrive();secret.value="";repeat.value="";file.value="";});
+ window.auth?.onAuthStateChanged(()=>{recoveryEpoch++;clearDrive();secret.value="";repeat.value="";file.value="";});
+ new MutationObserver(()=>{if(!unlocked()){recoveryEpoch++;secret.value=repeat.value="";file.value="";}}).observe($("biometricLock"),{attributes:true,attributeFilter:["style","class"]});
+ document.addEventListener("visibilitychange",()=>{if(document.hidden){recoveryEpoch++;if(busy)secret.value=repeat.value="";}});
  function loadGIS(){
   if(window.google?.accounts?.oauth2)return Promise.resolve();
   if(!gisPromise)gisPromise=new Promise((resolve,reject)=>{
@@ -43,11 +45,12 @@
   guard(uid);const engine=await window.klkEnsureE2EEEngine();guard(uid);
   const raw=validateEnvelope(await engine.exportEncryptedRoomKeyBackup(password));guard(uid);return raw;
  }
- async function importKeys(uid,password,raw){
-  guard(uid);const engine=await window.klkEnsureE2EEEngine();guard(uid);
-  await engine.importEncryptedRoomKeyBackup(password,validateEnvelope(raw));guard(uid);
+ async function importKeys(uid,password,raw,check=()=>guard(uid)){
+  check();const engine=await window.klkEnsureE2EEEngine();check();
+  await engine.importEncryptedRoomKeyBackup(password,validateEnvelope(raw));check();
   window.klkDecryptedMessageCache?.clear();
-  status("Claves importadas. Vuelve a abrir los chats o reinicia KLK. Solo podrás recuperar mensajes y archivos que aún existan y tengan una clave incluida.");
+  let refreshed=false;try{refreshed=window.klkRefreshRecoveredRoomKeys?.(uid)===true;}catch(error){console.warn("No se pudo recargar la conversación recuperada.",error);}
+  status(refreshed?"Claves recuperadas. KLK está reintentando abrir los mensajes disponibles en este chat.":"Claves recuperadas. KLK usará las claves al abrir tus chats, sin reiniciar la aplicación. Solo se recupera contenido que aún exista y tenga una clave incluida.");
  }
  const filename=()=>"klk-claves-"+new Date().toISOString().replace(/[:.]/g,"-")+".json";
  async function saveLocal(raw){
@@ -88,9 +91,10 @@
   const account=await namespace(uid);guard(uid);
   const boundary="klk_"+crypto.randomUUID(),metadata={name:filename(),parents:["appDataFolder"],appProperties:{klkKind:"room-keys-v1",klkAccount:account}};
   const body=new Blob(["--"+boundary+"\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n",JSON.stringify(metadata),"\r\n--"+boundary+"\r\nContent-Type: application/json\r\n\r\n",raw,"\r\n--"+boundary+"--"],{type:"multipart/related; boundary="+boundary});
-  const response=await api("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id",token,{method:"POST",headers:{"Content-Type":body.type},body});
-  if(!(await response.json()).id)throw Error("Drive no confirmó el respaldo.");
+  const response=await api("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,size",token,{method:"POST",headers:{"Content-Type":body.type},body});
+  const saved=await response.json();if(!saved.id)throw Error("Drive no confirmó el respaldo.");
   guard(uid);status("Nueva copia cifrada guardada en Google Drive. Se conservaron las versiones anteriores.");
+  const bytes=Number(saved.size);return {sizeBytes:Number.isSafeInteger(bytes)&&bytes>0?bytes:null};
  }
  async function driveFind(uid,token){
   const account=await namespace(uid);guard(uid);
@@ -116,10 +120,25 @@
   };
  }
  save.onclick=run(async uid=>{const password=pass(true);status("Protegiendo las claves de tus conversaciones…");const raw=await exportKeys(uid,password);const saved=await saveLocal(raw);guard(uid);status(saved?"Copia cifrada preparada. Conserva el archivo y la frase en lugares separados.":"Guardado cancelado.");});
- restore.onclick=run(async uid=>{const password=pass(false),selected=file.files?.[0];if(!selected||selected.size>MAX)throw Error("Selecciona una copia válida de hasta 30 MB.");status("Recuperando claves…");await importKeys(uid,password,await selected.text());file.value="";});
+ restore.onclick=run(async uid=>{
+  const password=pass(false),selected=Array.from(file.files||[]),e=recoveryEpoch;
+  const valid=()=>owner()===uid&&unlocked()&&recoveryEpoch===e&&!document.hidden;
+  const check=()=>{if(!valid())throw Error("La sesión de recuperación cambió o KLK está bloqueado.");};
+  check();status("Comprobando las copias…");
+  const {prepareRecoverySelection}=await import("./klk-backup-simple.mjs");check();
+  const plan=await prepareRecoverySelection({files:selected,uid,password,guard:valid});check();
+  if(plan.history&&typeof window.klkOpenPrivateBackupArchive!=="function")throw Error("Actualiza KLK para abrir el historial recuperado.");
+  let imported=false;
+  if(plan.keys){status("Recuperando claves…");await importKeys(uid,password,plan.keys,check);imported=true;check();}
+  if(plan.history){
+   try{await window.klkOpenPrivateBackupArchive(uid,plan.history,password);check();status(imported?"Claves recuperadas e historial abierto. KLK intentará descifrar los mensajes disponibles al abrir los chats. La copia privada no modifica mensajes activos.":"Copia de conversaciones abierta en el visor privado. Los mensajes activos no cambiaron.");}
+   catch(error){check();if(imported)throw Error("Las claves ya se recuperaron, pero el historial privado no se pudo abrir: "+(error.message||"inténtalo de nuevo."));throw error;}
+  }
+  file.value="";
+ });
  driveSave.onclick=run(async uid=>{const password=pass(true),token=await accessToken(uid);status("Cifrando y guardando en Drive…");await driveUpload(uid,token,await exportKeys(uid,password));});
  driveList.onclick=run(async uid=>{const token=await accessToken(uid);await driveFind(uid,token);},{clear:false});
  driveRestore.onclick=run(async uid=>{const id=versions.value,password=pass(false);if(!id)throw Error("Selecciona una copia.");const token=await accessToken(uid);await importKeys(uid,password,await driveDownload(uid,token,id));});
- window.klkScheduledRecovery={authorize:accessToken,hasToken:uid=>!!driveToken&&driveOwner===uid&&Date.now()<driveExpires,export:exportKeys,upload:async(uid,raw)=>{if(!driveToken||driveOwner!==uid||Date.now()>=driveExpires)throw Error("Autoriza nuevamente Google Drive.");await driveUpload(uid,driveToken,raw);}};
+ window.klkScheduledRecovery={authorize:accessToken,hasToken:uid=>!!driveToken&&driveOwner===uid&&Date.now()<driveExpires,export:exportKeys,upload:async(uid,raw)=>{if(!driveToken||driveOwner!==uid||Date.now()>=driveExpires)throw Error("Autoriza nuevamente Google Drive.");return await driveUpload(uid,driveToken,raw);}};
  sync();
 })();

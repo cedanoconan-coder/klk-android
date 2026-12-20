@@ -53,7 +53,8 @@ test("el almacenamiento Android acepta el sobre integral cifrado por bloques", (
   const source = readFileSync(new URL("../android-plugin/com/klk/familia/ScreenProtectionPlugin.java", import.meta.url), "utf8");
   assert.match(source, /"klk-full-backup-v1"/);
   assert.match(source, /blocks\.optJSONObject\(i\)/);
-  assert.equal((source.match(/isEncryptedBackupEnvelope\(/g) || []).length, 3);
+  assert.match(source,/isEncryptedBackupEnvelope\(keyEnvelope\) && isEncryptedBackupEnvelope\(historyEnvelope\)/);
+  assert.match(source,/!isEncryptedBackupEnvelope\(e\) \|\| !isScheduledBackupFilename/);
 });
 
 test("inventario paginado solo incluye chats directos con membresía exacta", async () => {
@@ -256,7 +257,8 @@ test("el scheduler genera el sobre por bloques y el visor lo abre", () => {
   const scheduler = readFileSync(new URL("../klk-backup-schedule.js", import.meta.url), "utf8");
   const archive = readFileSync(new URL("../klk-chat-archive.js", import.meta.url), "utf8");
   assert.match(scheduler, /sealFullBackup/);
-  assert.match(scheduler, /klk-full-backup-/);
+  assert.match(scheduler, /klk-respaldo-/);
+  assert.match(scheduler, /sealRecoveryBundle/);
   assert.match(archive, /openFullBackup/);
   assert.match(archive, /fullBackupItemsToChatArchive/);
   assert.match(archive, /sourceId:doc\.id/);
@@ -422,9 +424,11 @@ test("la programación automática permite respaldar todos los chats directos de
   const scheduler = readFileSync(new URL("../klk-backup-schedule.js", import.meta.url), "utf8");
   const archive = readFileSync(new URL("../klk-chat-archive.js", import.meta.url), "utf8");
   const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
-  assert.match(html, /klkBackupAllChats/);
-  assert.match(scheduler, /allChats\.checked\?\{mode:"all"/);
-  assert.match(scheduler, /buildAll\(uid,password,record\.chat/);
+  assert.match(html, /id="klkBackupScope"/);
+  assert.match(html, /<option value="all">Claves y chats directos/);
+  assert.match(scheduler, /scope\.value==="all"\?\{mode:"all"/);
+  assert.match(scheduler, /scope\.value=isNative\?/);
+  assert.match(scheduler, /buildAll\(uid,password,\{\.\.\.record\.chat,checkpoints:/);
   assert.match(archive, /buildAll:async\(uid,password,selection,check\)/);
   assert.match(archive, /inventory\.truncated/);
   assert.match(archive, /maxConversations:250,maxScannedDocuments:5000/);

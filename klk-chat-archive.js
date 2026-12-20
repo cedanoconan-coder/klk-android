@@ -13,6 +13,7 @@
  window.auth?.onAuthStateChanged(reset);
  new MutationObserver(()=>{if(!unlocked()){epoch++;clear();secret.value=repeat.value="";}}).observe($("biometricLock"),{attributes:true,attributeFilter:["style","class"]});
  section.addEventListener("toggle",()=>{if(!section.open){epoch++;clear();}});
+ for(const id of ["klkBackupAdvanced","klkRecoverySettings"])$(id)?.addEventListener("toggle",()=>{if(!$(id).open){epoch++;clear();}});
  document.addEventListener("visibilitychange",()=>{if(document.hidden&&(opened||opening)){epoch++;clear();file.value="";secret.value=repeat.value="";status("Archivo privado cerrado por seguridad.");}});
  close.onclick=()=>{epoch++;clear();status("Archivo cerrado.");};
  const mod=()=>import("./klk-chat-archive.mjs");
@@ -30,18 +31,31 @@
    const p=peopleCache.get(members.find(x=>x!==uid)),name=p?.displayName||p?.name||"Contacto KLK";contacts.set(doc.id,name);select.add(new Option(name,doc.id));}
   status(contacts.size?"Selecciona una conversación.":"No hay chats individuales.");
  },true);
- async function buildArchive(uid,e,{cid,name,password,withMedia,date,strict=false,check=()=>{}}){
-  const m=await mod();guard(uid,e);check();
+ async function buildArchive(uid,e,{cid,name,password,withMedia,date,strict=false,check=()=>{},checkpoint=null}){
+  const [m,{sourceBinding,proofForBinding},{backupTimestampMs,alreadyBackedUp,checkpointForScan}]=await Promise.all([mod(),import("./klk-backup-source-proof.mjs"),import("./klk-backup-incremental.mjs")]);guard(uid,e);check();
   let query=db.collection("conversations").doc(cid).collection("messages");if(date)query=query.where("createdAt",">=",firebase.firestore.Timestamp.fromDate(new Date(date+"T00:00:00")));
+  if(checkpoint)query=query.where("createdAt",">=",firebase.firestore.Timestamp.fromMillis(checkpoint.ms));
   const snap=await query.orderBy("createdAt","desc").limit(501).get({source:"server"});guard(uid,e);
   if(snap.size>500)throw Error("Más de 500 mensajes. Elige una fecha de inicio más reciente.");
-  const {engine}=await klkPrepareDmE2EE(cid,{allowInboxFailure:true});guard(uid,e);
+  let engine=null;
+  // Empty chats (or only excluded messages) need no decryption engine.
+  const candidate=d=>m.eligible(d,uid,cid)&&backupTimestampMs(d)!==null&&(withMedia||!d.attachmentStoragePath);
+  if(snap.docs.some(doc=>candidate(doc.data())&&!alreadyBackedUp(checkpoint,doc.id,backupTimestampMs(doc.data())))){
+   try{({engine}=await klkPrepareDmE2EE(cid,{allowInboxFailure:true}));guard(uid,e);check();}
+   catch(err){guard(uid,e);check();if(!strict)throw err;}
+  }
   const messages=[];let omitted=0,failed=0,used=0;
   for(const doc of [...snap.docs].reverse()){
    guard(uid,e);check();const d=doc.data();
-   if(!m.eligible(d,uid,cid)||!d.createdAt?.toMillis||(!withMedia&&d.attachmentStoragePath)){omitted++;continue;}
+   const at=backupTimestampMs(d);
+   if(at===null||doc.metadata.fromCache||doc.metadata.hasPendingWrites){failed++;continue;}
+   if(alreadyBackedUp(checkpoint,doc.id,at))continue;
+   if(!candidate(d)){omitted++;continue;}
+   if(!engine){failed++;continue;}
    status("Preparando "+(messages.length+omitted+failed+1)+" / "+snap.size);
-   const params={scope:{scopeType:"dm",scopeId:cid},senderUid:d.uid,encryptedContent:d.encryptedContent.content,eventId:doc.id,originServerTs:d.createdAt.toMillis()};
+   const params={scope:{scopeType:"dm",scopeId:cid},senderUid:d.uid,encryptedContent:d.encryptedContent.content,eventId:doc.id,originServerTs:at};
+   const binding=sourceBinding({owner:uid,cid,id:doc.id,data:d,at:params.originServerTs});
+   if(!binding){failed++;continue;}
    let entry;
    try{
     const decoded=await engine.decryptRoomContent(params);guard(uid,e);if(String(decoded.senderDevice)!==d.deviceId)throw Error("Identidad no válida.");
@@ -57,16 +71,18 @@
      const bytes=new Uint8Array(await a.blob.arrayBuffer());try{entry={...meta,type:"attachment",name:safeName(a.metadata.name),data:m.b64(bytes)};}finally{bytes.fill(0);}
     }else{omitted++;continue;}
     const latest=await doc.ref.get({source:"server"});guard(uid,e);
-    if(!latest.exists||!m.eligible(latest.data(),uid,cid)||JSON.stringify(latest.data().encryptedContent)!==JSON.stringify(d.encryptedContent)){omitted++;continue;}
+    if(!latest.exists||latest.metadata.fromCache||latest.metadata.hasPendingWrites||!m.eligible(latest.data(),uid,cid)||sourceBinding({owner:uid,cid,id:doc.id,data:latest.data(),at:backupTimestampMs(latest.data())})!==binding){failed++;continue;}
+    const sourceProof=await proofForBinding(binding);guard(uid,e);check();entry.sourceProof=sourceProof;
    }catch(err){guard(uid,e);if(err.limit)throw err;failed++;continue;}
    used+=new TextEncoder().encode(JSON.stringify(entry)).length+1;if(used>m.MAX-4096)throw Error("Límite de 15 MB. Reduce el intervalo.");messages.push(entry);
   }
-  if(!messages.length)throw Error("No hay mensajes permanentes recuperables.");
+  if(!messages.length&&!strict)throw Error("No hay mensajes permanentes recuperables.");
   guard(uid,e);check();
-  if(strict&&failed)throw Error("La copia del chat no está completa: "+failed+" elementos no recuperables.");
+  // Scheduled copies retain recoverable data and the authenticated coverage report.
   if(!strict&&!confirm("Incluidos: "+messages.length+". Omitidos: "+omitted+". No recuperables: "+failed+". Las copias no se borran al eliminar un mensaje después. ¿Guardar?"))return null;
-  const raw=await m.seal({format:"klk-chat-content-v1",uid,chatName:name,messages},password);guard(uid,e);check();
-  return {raw,count:messages.length,omitted,failed,messages,chatName:name};
+  const raw=strict?null:await m.seal({format:"klk-chat-content-v1",uid,chatName:name,messages},password);guard(uid,e);check();
+  const cursor=checkpointForScan(cid,snap.docs,checkpoint,failed===0&&!snap.metadata?.fromCache&&!snap.metadata?.hasPendingWrites);
+  return {raw,count:messages.length,omitted,failed,messages,chatName:name,checkpoint:cursor.checkpoint,checkpointReady:cursor.ready};
  }
  $("klkArchiveSave").onclick=run(async(uid,e)=>{
   const cid=select.value,name=contacts.get(cid);if(!name)throw Error("Selecciona un chat.");
@@ -163,14 +179,19 @@
     });
     guard(uid,e);check();
     if(inventory.truncated||!inventory.conversations.length)throw Error(inventory.truncated?"El inventario de chats quedó incompleto; no se creó una copia parcial.":"No hay chats directos para respaldar.");
-    const chats=[];let totalBytes=0,totalItems=1;
+    const {checkpointMap}=await import("./klk-backup-incremental.mjs");guard(uid,e);check();
+    const previous=checkpointMap(selection.checkpoints),checkpoints=[];
+    if(selection.checkpoints!=null&&!previous)throw Error("El registro incremental no es válido. Crea una copia completa.");
+    const chats=[];let totalBytes=0,totalItems=1,checkpointReady=true;
     for(let i=0;i<inventory.conversations.length;i++){
      guard(uid,e);check();const conversation=inventory.conversations[i];
      const person=peopleCache.get(conversation.peerUid);
      const name=person?.displayName||person?.name||"Contacto KLK";
      status("Respaldando chat "+(i+1)+" de "+inventory.conversations.length+"…");
-     const result=await buildArchive(uid,e,{cid:conversation.id,name,password,withMedia:selection.withMedia!==false,date:selection.date||"",strict:true,check});
+     const result=await buildArchive(uid,e,{cid:conversation.id,name,password,withMedia:selection.withMedia!==false,date:selection.date||"",strict:true,check,checkpoint:previous?.get(conversation.id)||null});
      guard(uid,e);check();
+     if(!result?.checkpointReady)checkpointReady=false;
+     if(result?.checkpoint)checkpoints.push(result.checkpoint);
      if(!result)throw Error("Un chat no pudo completarse; se canceló la copia total.");
      const messageBytes=new TextEncoder().encode(JSON.stringify(result.messages)).length;
      const attachmentParts=result.messages.filter(message=>message.type==="attachment").reduce((sum,message)=>sum+Math.ceil(message.data.length/1_300_000),0);
@@ -178,7 +199,7 @@
      if(totalBytes>15*1024*1024||totalItems>10000)throw Error("El conjunto supera los límites seguros del respaldo completo (15 MB de contenido o 10,000 elementos). No se guardó una copia parcial.");
      chats.push({conversationId:conversation.id,chat:{chatName:result.chatName,messages:result.messages},omitted:result.omitted,failed:result.failed});
     }
-    return {chats,conversationCount:chats.length};
+    return {chats,conversationCount:chats.length,checkpoints,checkpointReady};
    }finally{busy=false;buttons.forEach(b=>b.disabled=false);}
   }
  };
@@ -187,21 +208,27 @@
    else{const bytes=m.un64(item.data,m.MAX);browserSave(new Blob([bytes],{type:"application/octet-stream"}),safeName(item.name));bytes.fill(0);}}
   catch(err){if(owner()===uid&&epoch===e)status(err.message||"No se pudo guardar.");}
  }
- $("klkArchiveOpen").onclick=run(async(uid,e)=>{
+ async function openRawArchive(uid,e,raw,password){
   if(document.hidden)throw Error("Abre KLK para consultar tu archivo privado.");
   opening=true;
   try{
-  const chosen=file.files?.[0],password=pass(false),m=await mod();if(!chosen||chosen.size>m.MAX_FILE)throw Error("Selecciona una copia cifrada de hasta 24 MB.");
-  clear();const raw=await chosen.text();let data;
-  const envelope=JSON.parse(raw);
+  const m=await mod();guard(uid,e);if(typeof raw!=="string"||new TextEncoder().encode(raw).length>30*1024*1024)throw Error("Selecciona una copia cifrada de hasta 30 MB.");
+  let envelope=JSON.parse(raw);
+  if(envelope?.format==="klk-recovery-bundle-v1"){
+   const {openRecoveryBundle}=await import("./klk-recovery-bundle.mjs");guard(uid,e);
+   const bundle=await openRecoveryBundle({raw,uid,password});guard(uid,e);raw=bundle.history;envelope=JSON.parse(raw);
+  }
+  if(new TextEncoder().encode(raw).length>m.MAX_FILE)throw Error("El historial separado supera 24 MB.");
+  clear();let data,summary=null;
   if(envelope?.format==="klk-full-backup-v1"){
-   const [{openFullBackup},{fullBackupItemsToChatArchive,fullBackupItemsToChatArchives}]=await Promise.all([
+   const [{openFullBackup},{fullBackupItemsToChatArchive,fullBackupItemsToChatArchives,summarizeChatBackup}]=await Promise.all([
     import("./klk-full-backup-format.mjs"),
     import("./klk-full-backup-chat-items.mjs")
    ]);
    guard(uid,e);
    const restored=await openFullBackup({envelope,uid,password});guard(uid,e);
-   const multi=restored.items.some(item=>item?.kind==="backup-index");
+   summary=summarizeChatBackup(restored.items,uid);
+    const multi=restored.items.some(item=>item?.kind==="backup-index");
    data=multi
     ?{format:"klk-chat-content-v1",chats:fullBackupItemsToChatArchives(restored.items,uid)}
     :fullBackupItemsToChatArchive(restored.items,uid);
@@ -216,7 +243,20 @@
     p.textContent=item.type==="attachment"?item.name:item.type==="location"?"Ubicación: "+item.latitude+", "+item.longitude:item.text;row.append(label,p);
     if(item.type==="attachment"){const b=document.createElement("button");b.type="button";b.textContent="Guardar archivo";b.onclick=()=>{if(opened===data&&confirm("El archivo fuera de KLK estará descifrado. ¿Guardar?"))void saveAttachment(item,uid,e);};row.append(b);}view.append(row);}
   }
-  view.hidden=false;close.hidden=false;file.value="";status("Archivo privado de solo lectura. Ciérralo al terminar.");
+  view.hidden=false;close.hidden=false;file.value="";status(summary?(summary.backupMode==="incremental"?"Copia incremental: solo los mensajes nuevos de este tramo. Conserva la base y las demás copias. ":"")+(summary.partial?"Copia parcial. ":"Copia verificada del alcance indicado. ")+summary.chats+" chat(s), "+summary.messages+" mensajes, "+summary.attachments+" adjuntos, "+summary.omitted+" omitidos y "+summary.failed+" no recuperables. Solo lectura; no incluye grupos.":"Archivo privado de solo lectura. Cobertura no registrada en este formato. Ciérralo al terminar.");
   }finally{opening=false;}
+ }
+ $("klkArchiveOpen").onclick=run(async(uid,e)=>{
+  const chosen=file.files?.[0],password=pass(false),m=await mod();guard(uid,e);if(!chosen||chosen.size>30*1024*1024)throw Error("Selecciona una copia cifrada de hasta 30 MB.");
+  const raw=await chosen.text();guard(uid,e);await openRawArchive(uid,e,raw,password);
  });
+ // Entry point for the single recovery file picker; never writes messages to the server.
+ window.klkOpenPrivateBackupArchive=async(uid,raw,password)=>{
+  if(busy)throw Error("Ya hay otra operación de respaldo en curso.");
+  if(uid!==owner()||!unlocked()||document.hidden)throw Error("Sesión cambiada o KLK bloqueado.");
+  $("klkRecoverySettings").open=true;$("klkBackupAdvanced").open=true;section.open=true;
+  busy=true;buttons.forEach(b=>b.disabled=true);const e=epoch;
+  try{await openRawArchive(uid,e,raw,password);guard(uid,e);if(!section.open||!$("klkBackupAdvanced").open||!$("klkRecoverySettings").open){clear();throw Error("Abre KLK para consultar tu archivo privado.");}view.scrollIntoView?.({block:"start"});}
+  finally{busy=false;buttons.forEach(b=>b.disabled=false);}
+ };
 })();

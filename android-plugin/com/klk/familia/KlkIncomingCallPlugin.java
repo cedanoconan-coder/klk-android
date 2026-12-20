@@ -37,6 +37,17 @@ public class KlkIncomingCallPlugin extends Plugin {
             JSObject data=new JSObject();data.put("token",token);data.put("nativeMessageAlerts",true);data.put("nativeGroupAlerts",true);call.resolve(data);
         }).addOnFailureListener(e->call.reject("Firebase no entregó el token",e));
     }
+    @PluginMethod public void storageAvatarCache(PluginCall call){
+        String uid=call.getString("uid","");
+        Context c=getContext();
+        synchronized(KlkIncomingCallService.class){
+            if(uid.isEmpty()||!uid.equals(c.getSharedPreferences("klk_incoming_call",0).getString("uid",""))){call.reject("Sesión modificada");return;}
+            long[] stats=KlkIncomingCallService.avatarCacheInfo(c,Boolean.TRUE.equals(call.getBoolean("clear",false)));
+            JSObject result=new JSObject();
+            result.put("count",stats[0]);result.put("sizeBytes",stats[1]);result.put("removed",stats[2]);result.put("removedBytes",stats[3]);
+            call.resolve(result);
+        }
+    }
     @PluginMethod public void getPendingGroup(PluginCall call){
         String uid=call.getString("uid","");
         JSObject data=new JSObject();

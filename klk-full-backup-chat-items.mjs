@@ -1,5 +1,6 @@
 const MAX_MESSAGES = 500;
 const MAX_ATTACHMENT_CHARS = 1_300_000;
+function optionalSourceProof(value){if(value===undefined)return {};if(typeof value!=="string"||!/^[a-f0-9]{64}$/.test(value))throw new Error("Huella de origen inválida.");return {sourceProof:value};}
 
 function validId(value, label) {
   if (typeof value !== "string" || !value || value.length > 512) {
@@ -19,8 +20,7 @@ export function chatArchiveToFullBackupItems({ conversationId, chat, omitted = 0
     throw new Error("Conteos del informe inválidos.");
   }
   if (!chat || typeof chat.chatName !== "string" ||
-      !Array.isArray(chat.messages) || chat.messages.length < 1 ||
-      chat.messages.length > MAX_MESSAGES) {
+      !Array.isArray(chat.messages) || chat.messages.length > MAX_MESSAGES) {
     throw new Error("Archivo de conversación no válido.");
   }
 
@@ -53,7 +53,7 @@ export function chatArchiveToFullBackupItems({ conversationId, chat, omitted = 0
         kind: "direct-message",
         data: {
           sourceId, mine: message.mine, at: message.at, type: "attachment",
-          name: message.name, attachmentParts: chunks.length
+          name: message.name, attachmentParts: chunks.length, ...optionalSourceProof(message.sourceProof)
         }
       });
       chunks.forEach((base64, partIndex) => items.push({
@@ -73,8 +73,8 @@ export function chatArchiveToFullBackupItems({ conversationId, chat, omitted = 0
       kind: "direct-message",
       data: message.type === "location"
         ? { sourceId, mine: message.mine, at: message.at, type: "location",
-            latitude: message.latitude, longitude: message.longitude }
-        : { sourceId, mine: message.mine, at: message.at, type: message.type, text: message.text }
+            latitude: message.latitude, longitude: message.longitude, ...optionalSourceProof(message.sourceProof) }
+        : { sourceId, mine: message.mine, at: message.at, type: message.type, text: message.text, ...optionalSourceProof(message.sourceProof) }
     });
   }
 
@@ -106,7 +106,7 @@ export function fullBackupItemsToChatArchive(items, uid) {
   }
   const cid = conversation.data.conversationId;
   const messageItems = items.filter(item => item?.kind === "direct-message");
-  if (!messageItems.length || messageItems.length > MAX_MESSAGES) {
+  if (messageItems.length > MAX_MESSAGES) {
     throw new Error("Cantidad de mensajes no válida.");
   }
   const chunks = new Map();
@@ -130,6 +130,7 @@ export function fullBackupItemsToChatArchive(items, uid) {
     const d = item.data;
     if (!d || typeof d.sourceId !== "string" || !Number.isFinite(d.at) ||
         typeof d.mine !== "boolean") throw new Error("Mensaje de respaldo inválido.");
+    optionalSourceProof(d.sourceProof);
     if (d.type === "attachment") {
       const chunkEntry = chunks.get(d.sourceId), parts = chunkEntry?.parts;
       if (!Array.isArray(parts) || chunkEntry.partCount !== d.attachmentParts ||
@@ -139,8 +140,10 @@ export function fullBackupItemsToChatArchive(items, uid) {
       }
       chunks.delete(d.sourceId);
       if (typeof d.name !== "string" || d.name.length > 180) throw new Error("Nombre de adjunto inválido.");
+      const data = parts.join("");
+      if (data.length % 4 !== 0 || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(data)) throw new Error("Adjunto codificado inválido.");
       return { sourceId: d.sourceId, mine: d.mine, at: d.at, type: "attachment",
-        name: d.name, data: parts.join("") };
+        name: d.name, data, ...optionalSourceProof(d.sourceProof) };
     }
     if (d.type === "location" && Number.isFinite(d.latitude) && Math.abs(d.latitude) <= 90 &&
         Number.isFinite(d.longitude) && Math.abs(d.longitude) <= 180) return { ...d };
@@ -148,6 +151,15 @@ export function fullBackupItemsToChatArchive(items, uid) {
     throw new Error("Contenido de mensaje no compatible.");
   });
   if (chunks.size) throw new Error("El respaldo contiene fragmentos de adjuntos huérfanos.");
+  const reports = items.filter(item => item?.kind === "backup-report");
+  if (reports.length !== 1 || reports[0].id !== "backup-report:" + cid) throw new Error("Informe de cobertura ausente o duplicado.");
+  const report = reports[0].data;
+  if (!report || report.scope !== "single-direct-chat" || report.coverage !== "selected-conversation-only" ||
+      !Number.isSafeInteger(report.omittedCount) || report.omittedCount < 0 ||
+      !Number.isSafeInteger(report.failedCount) || report.failedCount < 0 ||
+      report.messageCount !== messages.length ||
+      report.attachmentCount !== messages.filter(message => message.type === "attachment").length)
+    throw new Error("El informe de cobertura no coincide con los mensajes.");
   return { format: "klk-chat-content-v1", uid, chatName: conversation.data.chatName, messages };
 }
 
@@ -163,7 +175,8 @@ const MAX_DIRECT_CHATS = 250;
  * Packages multiple independently decrypted direct-chat archives into one
  * envelope item list. Each chat keeps its own bounded report and source IDs.
  */
-export function chatsToFullBackupItems({ chats }) {
+export function chatsToFullBackupItems({ chats, backupMode = "full" }) {
+  if(!["full","incremental"].includes(backupMode))throw new Error("Modo de respaldo inválido.");
   if (!Array.isArray(chats) || chats.length < 1 || chats.length > MAX_DIRECT_CHATS) {
     throw new Error("El respaldo debe contener entre 1 y 250 chats directos.");
   }
@@ -195,7 +208,7 @@ export function chatsToFullBackupItems({ chats }) {
   return [{
     id: "backup-index:direct-chats",
     kind: "backup-index",
-    data: { scope: "multiple-direct-chats", conversationCount: index.length, conversations: index }
+    data: { scope: "multiple-direct-chats", conversationCount: index.length, conversations: index, ...(backupMode==="incremental"?{backupMode}:{}) }
   }, ...items];
 }
 
@@ -207,7 +220,7 @@ export function fullBackupItemsToChatArchives(items, uid) {
   const indexes = items.filter(item => item?.kind === "backup-index");
   if (indexes.length !== 1) throw new Error("Índice de conversaciones ausente o duplicado.");
   const index = indexes[0].data;
-  if (!index || index.scope !== "multiple-direct-chats" ||
+  if (!index || index.scope !== "multiple-direct-chats" || (index.backupMode!==undefined&&index.backupMode!=="incremental") ||
       !Number.isInteger(index.conversationCount) || index.conversationCount < 1 ||
       index.conversationCount > MAX_DIRECT_CHATS || !Array.isArray(index.conversations) ||
       index.conversations.length !== index.conversationCount) {
@@ -257,3 +270,17 @@ export function fullBackupItemsToChatArchives(items, uid) {
 export const FULL_BACKUP_MULTI_CHAT_LIMITS = Object.freeze({
   maxDirectChats: MAX_DIRECT_CHATS
 });
+
+/** Summarizes authenticated records after the envelope reader verifies each block. */
+export function summarizeChatBackup(items, uid) {
+  const multi = items.some(item => item?.kind === "backup-index");
+  const archives = multi ? fullBackupItemsToChatArchives(items, uid) : [fullBackupItemsToChatArchive(items, uid)];
+  const reports = items.filter(item => item?.kind === "backup-report");
+  const summary = { scope: multi ? "direct-chats" : "selected-chat", chats: archives.length, messages: 0, attachments: 0, omitted: 0, failed: 0 };
+  for (const {data} of reports) {
+    summary.messages += data.messageCount; summary.attachments += data.attachmentCount;
+    summary.omitted += data.omittedCount; summary.failed += data.failedCount;
+  }
+  if (![summary.messages, summary.attachments, summary.omitted, summary.failed].every(Number.isSafeInteger)) throw new Error("Totales de cobertura inválidos.");
+  return { ...summary, ...(multi&&items.find(item=>item.kind==="backup-index").data.backupMode==="incremental"?{backupMode:"incremental"}:{}), partial: summary.omitted > 0 || summary.failed > 0 };
+}

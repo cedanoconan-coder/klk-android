@@ -5,6 +5,8 @@ import {tmpdir} from "node:os";
 import {join,resolve,extname,sep} from "node:path";
 import {once} from "node:events";
 import {setTimeout as delay} from "node:timers/promises";
+const suite=process.argv[2]||"encrypted-media-browser";
+if(!["encrypted-media-browser","room-recovery-browser","backup-simple-browser","backup-buttons-browser"].includes(suite))throw Error("Suite desconocida");
 const profile=await mkdtemp(join(tmpdir(),"klk-outbox-browser-"));
 const root=resolve(".");
 const browser=process.env.KLK_CHROME||"google-chrome";
@@ -17,7 +19,7 @@ const server=createServer(async(req,res)=>{
    const data=JSON.parse(body);res.end("ok");receiver?.(data);return;
   }
   const file=resolve(root,"."+decodeURIComponent(url.pathname));
-  if(!file.startsWith(root+sep)||![".html",".mjs"].includes(extname(file))){res.writeHead(404).end();return;}
+  if(!file.startsWith(root+sep)||![".html",".mjs",".js"].includes(extname(file))){res.writeHead(404).end();return;}
   res.setHeader("Content-Type",extname(file)===".html"?"text/html; charset=utf-8":"text/javascript; charset=utf-8");res.end(await readFile(file));
  }catch{res.writeHead(404).end();}
 });
@@ -38,7 +40,7 @@ async function run(phase){
  await rm(join(profile,"DevToolsActivePort"),{force:true});
  let resolveResult;const result=new Promise(r=>resolveResult=r);
  receiver=r=>{if(r.phase===phase)resolveResult(r);};
- const child=spawn(browser,["--headless","--no-sandbox","--disable-dev-shm-usage","--disable-popup-blocking","--remote-debugging-port=0","--no-first-run","--no-default-browser-check","--user-data-dir="+profile,"http://127.0.0.1:"+port+"/tests/encrypted-media-browser.html?phase="+phase],{stdio:"ignore"});
+ const child=spawn(browser,["--headless","--no-sandbox","--disable-dev-shm-usage","--disable-popup-blocking","--remote-debugging-port=0","--no-first-run","--no-default-browser-check","--user-data-dir="+profile,"http://127.0.0.1:"+port+"/tests/"+suite+".html?phase="+phase],{stdio:"ignore"});
  const closed=new Promise(r=>{child.once("exit",r);child.once("error",r);});
  let timer;
  try{
