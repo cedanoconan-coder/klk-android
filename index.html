@@ -10026,7 +10026,10 @@ acceptInvite.onclick=async()=>{
  const entered=window.prompt("Código del grupo recibido del administrador");if(entered===null)return;const id=entered.trim();if(!/^[A-Za-z0-9_-]{1,128}$/.test(id))return;
  if(!groupScopeValid(uid,epoch,"list"))return;acceptInvite.disabled=true;
  try{const group=db.collection("klkGroups").doc(id),invitation=group.collection("invitations").doc(uid);const snapshot=await invitation.get();if(!groupScopeValid(uid,epoch,"list"))return;if(!snapshot.exists){alert("No tienes una invitación válida para este grupo.");return;}
- if(!window.confirm("¿Aceptar la invitación a este grupo?"))return;
+ if(!window.confirm("¿Aceptar la invitación a este grupo?")){
+ if(groupScopeValid(uid,epoch,"list")&&window.confirm("¿Rechazar definitivamente esta invitación?")&&groupScopeValid(uid,epoch,"list")){await invitation.delete();if(groupScopeValid(uid,epoch,"list"))alert("Invitación rechazada.");}
+ return;
+ }
  if(!groupScopeValid(uid,epoch,"list"))return;
  const batch=db.batch();batch.update(group,{members:firebase.firestore.FieldValue.arrayUnion(uid)});batch.delete(invitation);await batch.commit();if(groupScopeValid(uid,epoch,"list"))showList();
  }catch(e){if(groupScopeValid(uid,epoch,"list"))alert("No se pudo aceptar la invitación.");}
@@ -10148,6 +10151,18 @@ if(data.admin===uid&&data.closed!==true&&!Object.prototype.hasOwnProperty.call(d
   catch(e){if(groupScopeValid(uid,epoch,"chat")&&currentGroup===id)inviteStatus.textContent="No se pudo registrar la invitación; puede existir una pendiente.";}
   finally{if(groupScopeValid(uid,epoch,"chat")&&currentGroup===id)inviteButton.disabled=false;}
  };
+}
+if(data.admin===uid&&!Object.prototype.hasOwnProperty.call(data,"encryptionVersion")){
+ const revoke=el("button","secondary","Cancelar invitación pendiente");revoke.type="button";content.append(revoke);
+ revoke.onclick=async()=>{
+  if(!groupScopeValid(uid,epoch,"chat")||currentGroup!==id||revoke.disabled)return;
+  const target=inviteTargetForRevocation();if(!target||!groupScopeValid(uid,epoch,"chat")||currentGroup!==id)return;
+  revoke.disabled=true;
+  try{await db.collection("klkGroups").doc(id).collection("invitations").doc(target).delete();if(groupScopeValid(uid,epoch,"chat")&&currentGroup===id)alert("Invitación cancelada.");}
+  catch(e){if(groupScopeValid(uid,epoch,"chat")&&currentGroup===id)alert("No se pudo cancelar la invitación.");}
+  finally{if(groupScopeValid(uid,epoch,"chat")&&currentGroup===id)revoke.disabled=false;}
+ };
+ function inviteTargetForRevocation(){const target=window.prompt("Identificador del contacto invitado");return target&&/^[^/]{1,128}$/.test(target)?target:null;}
 }
 const privacy=el("p","hint","Solo los miembros autorizados pueden acceder al grupo. Los mensajes de grupo todavía no tienen cifrado de extremo a extremo.");privacy.setAttribute("role","note");content.append(privacy);const messages=el("div");content.append(messages);
 const compose=el("div","klkGroupCompose"),input=el("input");input.placeholder="Mensaje al grupo";input.maxLength=2000;const send=el("button","","Enviar");compose.append(input,send);if(data.closed===true){input.disabled=true;send.disabled=true;bottom.append(el("p","","Grupo cerrado. Historial disponible."));}else bottom.append(compose);
