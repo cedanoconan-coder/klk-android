@@ -127,7 +127,7 @@ messaging.onBackgroundMessage(async payload => {
     ...(muted?{silent:true,renotify:false}:{renotify:true,vibrate:[180,80,180]})
   });
 });
-const CACHE_NAME = "klk-shell-consolidated-shared-contact-v1";
+const CACHE_NAME = "klk-shell-consolidated-local-lock-v1";
 // Only bound network-first requests when a same-version shell fallback exists.
 async function klkShellNetwork(request, cached){
   const controller=new AbortController();
