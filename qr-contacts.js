@@ -13,12 +13,13 @@ function close(){++openEpoch;stopScanner(); $("qrContactOverlay").hidden=true;un
 const PUBLIC_CONTACT_URL="https://cedanoconan-coder.github.io/klk-android/";
 const validUid=uid=>typeof uid==="string"&&/^[a-zA-Z0-9_-]{6,128}$/.test(uid);
 function qrLink(uid){const url=new URL(PUBLIC_CONTACT_URL);url.searchParams.set("contact",uid);return url.href;}
-async function ensureMember(owner,other){
- if(current()?.uid!==owner)throw new Error("Sesión cambiada");
+async function ensureMember(owner,other,valid=()=>true){
+ if(current()?.uid!==owner||!valid())throw new Error("Sesión cambiada");
  const ref=db.collection("qrContacts").doc(owner).collection("members").doc(other);
  // Existing membership is immutable by design; a repeat must not issue an update.
  return db.runTransaction(async tx=>{
   const existing=await tx.get(ref);
+  if(current()?.uid!==owner||!valid())throw new Error("Sesión cambiada");
   if(!existing.exists)tx.set(ref,{uid:other,addedAt:serverTime()});
  });
 }
@@ -91,18 +92,20 @@ async function open({addFirst=false,requestsFirst=false}={}){
   for(const request of pending){const row=document.createElement("p");row.textContent="Contacto "+request.data().to.slice(0,12)+"… · Esperando aprobación";list.append(row);}
  },e=>{if(epoch===openEpoch)$("qrContactOutgoing").textContent="No se pudieron consultar las solicitudes enviadas.";}));
 }
-async function add(uid){
- if(!current())return notify("Inicia sesión para agregar contactos");
- if(!validUid(uid)||uid===current().uid)return notify("Código de contacto no válido");
+async function add(uid,report=notify,valid=()=>true){
+ if(!current())return report("Inicia sesión para agregar contactos");
+ if(!validUid(uid)||uid===current().uid)return report("Código de contacto no válido");
  try{
   const owner=current().uid;
+  const check=()=>{if(current()?.uid!==owner||!valid())throw new Error("Sesión cambiada");};check();
   const member=db.collection("qrContacts").doc(owner).collection("members").doc(uid);
-  if((await member.get()).exists){notify("Este contacto ya está agregado");return "added";}
-  const privacy=await db.collection("contactPrivacy").doc(uid).get();
+  const existingMember=await member.get({source:"server"});check();
+  if(existingMember.exists){report("Este contacto ya está agregado");return "added";}
+  const privacy=await db.collection("contactPrivacy").doc(uid).get({source:"server"});check();
   const direct=privacy.exists&&privacy.data().mode==="direct";
   if(direct){
-   await ensureMember(owner,uid);
-   notify("Contacto agregado correctamente");
+   await ensureMember(owner,uid,valid);check();
+   report("Contacto agregado correctamente");
    return "added";
   }else{
    if(current()?.uid!==owner)throw new Error("Sesión cambiada");
@@ -115,32 +118,32 @@ async function add(uid){
     const batch=db.batch();
     batch.set(ref,payload);
     batch.set(db.collection("abuseGuards").doc(owner).collection("actions").doc("qrRequest"),{target:id,at:serverTime()});
-    try{await batch.commit();}catch(error){
+    check();try{await batch.commit();check();}catch(error){
      // Compatibility with rules not yet rolled out. Once enforcement is on,
      // the server rejects this fallback too; it cannot bypass the cooldown.
      if(error.code!=="permission-denied"||current()?.uid!==owner)throw error;
-     await ref.set(payload);
+     check();await ref.set(payload);check();
     }
-    notify("Solicitud enviada. Espera su aprobación.");
+    report("Solicitud enviada. Espera su aprobación.");
     return "pending";
    }catch(writeError){
     // An existing request is intentionally immutable to the sender.
     // Fetch its status only after the create attempt has failed.
-    let existing=null;
+    check();let existing=null;
     try{existing=await ref.get();}catch(readError){}
-    if(existing?.exists){
+    check();if(existing?.exists){
      if(existing.data().status==="approved"){
-      await ensureMember(owner,uid);
-      notify("Contacto agregado");
+      await ensureMember(owner,uid,valid);check();
+      report("Contacto agregado");
       return "added";
      }
-     notify("Esta solicitud ya existe: "+existing.data().status);
+     report("Esta solicitud ya existe: "+existing.data().status);
      return existing.data().status==="pending"?"pending":null;
     }
     throw writeError;
    }
   }
- }catch(e){console.warn("KLK contact add",e.code||e.message);notify(e.code==="permission-denied"?"No se pudo agregar. Comprueba que el contacto exista, permita solicitudes y que ninguno haya bloqueado al otro. Si enviaste otra solicitud recientemente, espera unos segundos.": "No se pudo agregar: "+e.message);}
+ }catch(e){console.warn("KLK contact add",e.code||e.message);if(!valid())return null;report(e.code==="permission-denied"?"No se pudo agregar. Comprueba que el contacto exista, permita solicitudes y que ninguno haya bloqueado al otro. Si enviaste otra solicitud recientemente, espera unos segundos.": "No se pudo agregar: "+e.message);}
 }
 function parseContact(raw){
  try{
@@ -179,9 +182,11 @@ async function startScanner(){
  }catch(e){if(epoch===scanEpoch){stopScanner();notify("No se pudo abrir la cámara: "+e.message);}}
 }
 function init(){
+ window.klkAddSharedContact=(uid,report,valid)=>add(uid,report,valid);
+ window.klkContactShareLink=qrLink;
  const style=document.createElement("style");style.textContent="#qrContactOverlay[hidden]{display:none!important}#qrContactOverlay{position:fixed;inset:0;z-index:10000;background:#fff;color:#17211e;overflow:auto;padding:22px;max-width:760px;margin:auto}#qrContactOverlay button{max-width:100%}#qrContactCode{width:200px;min-height:200px;margin:12px auto;padding:10px;background:white}";document.head.append(style);
  const panel=document.createElement("section");panel.id="qrContactOverlay";panel.hidden=true;
- panel.innerHTML='<button type="button" id="qrContactClose" class="secondary">← Volver</button><p id="qrContactNotice" role="status"></p><h2>Contactos KLK por QR</h2><p>Comparte tu QR personal con quien quieras agregar.</p><div id="qrContactCode"></div><input id="qrContactLink" readonly aria-label="Enlace de contacto"><button type="button" id="qrContactShare">Compartir enlace</button><h3>Privacidad</h3><label for="qrContactMode">Cuando escanean mi QR</label><select id="qrContactMode" style="width:100%;padding:12px"><option value="approval">Solicitar mi aprobación (predeterminado)</option><option value="direct">Agregar directamente</option></select><button type="button" id="qrContactSave">Guardar privacidad</button><section id="qrContactAddSection"><h3>Agregar contacto</h3><button type="button" id="qrScanStart">▦ Escanear código QR</button><div id="qrScannerArea" hidden><video id="qrScannerVideo" autoplay muted playsinline style="width:100%;max-height:55vh;background:#111;border-radius:14px"></video><button type="button" id="qrScanStop" class="secondary">Cerrar cámara</button></div><p>Pega el enlace o identificador recibido. También puedes escanear el QR con la cámara del teléfono para abrir el enlace.</p><input id="qrContactTarget" placeholder="Enlace o identificador KLK"><button type="button" id="qrContactAdd">Agregar contacto</button></section><section id="qrContactRequestsSection"><h3>Mis solicitudes</h3><h4>Recibidas</h4><div id="qrContactPending"></div><h4>Enviadas</h4><div id="qrContactOutgoing"></div></section><div id="qrContactSectionsEnd"></div>';
+ panel.innerHTML='<button type="button" id="qrContactClose" class="secondary">← Volver</button><p id="qrContactNotice" role="status"></p><h2>Contactos KLK por QR</h2><p>Comparte tu QR personal con quien quieras agregar.</p><div id="qrContactCode"></div><input id="qrContactLink" readonly aria-label="Enlace de contacto"><button type="button" id="qrContactShare">Compartir enlace</button><h3>Privacidad</h3><label for="qrContactMode">Cuando me encuentran por QR o contacto compartido</label><select id="qrContactMode" style="width:100%;padding:12px"><option value="approval">Solicitar mi aprobación (predeterminado)</option><option value="direct">Agregar directamente</option></select><button type="button" id="qrContactSave">Guardar privacidad</button><section id="qrContactAddSection"><h3>Agregar contacto</h3><button type="button" id="qrScanStart">▦ Escanear código QR</button><div id="qrScannerArea" hidden><video id="qrScannerVideo" autoplay muted playsinline style="width:100%;max-height:55vh;background:#111;border-radius:14px"></video><button type="button" id="qrScanStop" class="secondary">Cerrar cámara</button></div><p>Pega el enlace o identificador recibido. También puedes escanear el QR con la cámara del teléfono para abrir el enlace.</p><input id="qrContactTarget" placeholder="Enlace o identificador KLK"><button type="button" id="qrContactAdd">Agregar contacto</button></section><section id="qrContactRequestsSection"><h3>Mis solicitudes</h3><h4>Recibidas</h4><div id="qrContactPending"></div><h4>Enviadas</h4><div id="qrContactOutgoing"></div></section><div id="qrContactSectionsEnd"></div>';
  document.body.append(panel);
  const entry=document.createElement("button");entry.type="button";entry.textContent="▦ Contactos por QR";entry.className="secondary";entry.id="qrContactEntry";entry.onclick=open;
  const target=$("homeProfilePanel")||$("homeView");if(target)target.prepend(entry);

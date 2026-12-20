@@ -15,14 +15,14 @@ test("group callback scope rejects account, view, generation and hidden modal ch
  ctx.modal.hidden=false;ctx.groupOwner=null;assert.equal(valid(),false);
 });
 test("closing group clears private DOM and unsubscribes listeners",()=>{
- const code=html.match(/function close\(\)\{if\(stopMessages\)[\s\S]*?\n\}/)[0];
+ const code=html.match(/function close\(\)\{stopGroupWatch\(\);if\(stopMessages\)[\s\S]*?\n\}/)[0];
  let count=0,clears=0;
- const ctx={stopMessages:()=>count++,stopList:()=>count++,modal:{hidden:false},currentGroup:"g",groupView:"chat",groupOwner:"a",groupEpoch:1,content:{replaceChildren:()=>clears++},bottom:{replaceChildren:()=>clears++},title:{textContent:"private"},document:{getElementById:()=>null}};
+ const ctx={stopGroupWatch:()=>count++,stopMessages:()=>count++,stopList:()=>count++,modal:{hidden:false},currentGroup:"g",groupView:"chat",groupOwner:"a",groupEpoch:1,content:{replaceChildren:()=>clears++},bottom:{replaceChildren:()=>clears++},title:{textContent:"private"},document:{getElementById:()=>null}};
  vm.createContext(ctx);vm.runInContext(code+"\nclose()",ctx);
- assert.equal(count,2);assert.equal(clears,2);assert.equal(ctx.groupEpoch,2);assert.equal(ctx.groupOwner,null);assert.equal(ctx.modal.hidden,true);assert.equal(ctx.title.textContent,"Grupos KLK");
+ assert.equal(count,3);assert.equal(clears,2);assert.equal(ctx.groupEpoch,2);assert.equal(ctx.groupOwner,null);assert.equal(ctx.modal.hidden,true);assert.equal(ctx.title.textContent,"Grupos KLK");
 });
 test("group listeners and sends are scoped; UI accurately discloses current non-E2EE status",()=>{
- const section=html.slice(html.indexOf('let stopList=null,stopMessages=null,currentGroup=null'),html.indexOf('const chats=document.getElementById("chatsPanel"),search='));
+ const section=html.slice(html.indexOf('let stopList=null,stopMessages=null,stopGroup=null,currentGroup=null'),html.indexOf('const chats=document.getElementById("chatsPanel"),search='));
  assert.match(section,/onAuthStateChanged\(user=>\{if\(groupOwner&&user\?\.uid!==groupOwner\)close\(\)/);
  assert.match(section,/onSnapshot\(snap=>\{if\(!groupScopeValid\(uid,epoch,"list"\)\)return/);
  assert.match(section,/onSnapshot\(snap=>\{if\(!groupScopeValid\(uid,epoch,"chat"\)\|\|currentGroup!==id\)return/);

@@ -1,0 +1,33 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import {cloudBackupState} from "../klk-backup-schedule.mjs";
+const account="synthetic@example.test",record={id:"config",vault:{},frequency:"day",verifiedConfigId:"config",lastOutcome:{cloud:{state:"verified",account,sizeBytes:25}},lastCloud:{account,at:1,sizeBytes:25,configId:"config"}};
+test("Drive status only confirms a verified copy for this configuration and linked account",()=>{
+ assert.equal(cloudBackupState(record,{account}).state,"active");
+ assert.equal(cloudBackupState(record,{account:"other@example.test"}).state,"pending");
+ assert.equal(cloudBackupState(record,{}).state,"inactive");
+ assert.equal(cloudBackupState({...record,id:"new"},{account}).state,"pending");
+ assert.equal(cloudBackupState({...record,lastAttemptFailed:true},{account}).state,"pending");
+ assert.equal(cloudBackupState({...record,lastOutcome:{cloud:{state:"failed",account}}},{account}).state,"pending");
+ assert.equal(cloudBackupState(record,{account,error:true}).state,"pending");
+ assert.match(cloudBackupState(record,{account}).detail,/Última sincronización/);
+});
+test("Android Drive authorization is scoped and token is never bridged or persisted",()=>{
+ const java=fs.readFileSync(new URL("../android-plugin/com/klk/familia/KlkDriveBackupPlugin.java",import.meta.url),"utf8");
+ assert.match(java,/drive\.appdata/);assert.doesNotMatch(java,/auth\/drive\.file|auth\/drive.readonly/);
+ assert.match(java,/newChooseAccountIntent/);assert.match(java,/setAccount\(new Account\(email,"com.google"\)\)/);
+ assert.match(java,/getGrantedScopes\(\).contains\(SCOPE\)/);
+ assert.match(java,/about\?fields=user\(emailAddress\)/);assert.match(java,/email.equalsIgnoreCase\(actual\)/);
+ assert.doesNotMatch(java,/\.put\("token"|putString\([^\n]*token/);
+ assert.match(java,/namespace\(uid\).equals\(props.optString\("klkAccount"\)\)/);
+ assert.match(java,/setInstanceFollowRedirects\(false\)/);
+ assert.match(java,/isEncryptedBackupEnvelope\(envelope\)/);
+ assert.match(java,/sha256Checksum/);assert.match(java,/MessageDigest.isEqual/);
+ assert.match(java,/new JSONArray\(\).put\("appDataFolder"\)/);
+ assert.match(java,/size>MAX/);assert.match(java,/setFixedLengthStreamingMode/);
+ assert.match(java,/getSharedPreferences\("klk_incoming_call"/);
+ assert.match(java,/if\(!linking\)\{fail\(call,"Drive necesita autorización/);
+ const injection=fs.readFileSync(new URL("../scripts/inject-google-credential.py",import.meta.url),"utf8");
+ assert.match(injection,/play-services-auth:21\.4\.0/);assert.match(injection,/KlkDriveBackupPlugin/);
+});

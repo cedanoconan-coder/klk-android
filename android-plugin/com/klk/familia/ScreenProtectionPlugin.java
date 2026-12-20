@@ -14,11 +14,29 @@ public class ScreenProtectionPlugin extends Plugin {
     private boolean ownsSecureFlag = false;
 
     // Accept only authenticated encrypted backup envelopes; full backups store ciphertext in blocks.
-    private static boolean isEncryptedBackupEnvelope(org.json.JSONObject envelope) {
+    static boolean isEncryptedBackupEnvelope(org.json.JSONObject envelope) {
         String format = envelope.optString("format");
         if ("klk-e2ee-recovery-v1".equals(format) || "klk-chat-archive-v1".equals(format)) {
             return "AES-256-GCM".equals(envelope.optString("cipher")) &&
                 !envelope.optString("ciphertext").isEmpty();
+        }
+        if ("klk-recovery-bundle-v1".equals(format)) {
+            if (envelope.optInt("version", -1) != 1 ||
+                !"AES-256-GCM".equals(envelope.optString("cipher")) ||
+                !"PBKDF2-SHA-256".equals(envelope.optString("kdf")) ||
+                envelope.optInt("iterations", -1) != 600000 ||
+                envelope.optString("salt").isEmpty() || envelope.optString("iv").isEmpty() ||
+                envelope.optString("ciphertext").isEmpty() || envelope.optString("ciphertext").length() > 1400) return false;
+            try {
+                if (!(envelope.opt("keys") instanceof String) || !(envelope.opt("history") instanceof String)) return false;
+                String keys = envelope.optString("keys"), history = envelope.optString("history");
+                if (keys.isEmpty() || history.isEmpty() || history.length() > 24 * 1024 * 1024 ||
+                    (long) keys.length() + history.length() > 30L * 1024 * 1024) return false;
+                org.json.JSONObject keyEnvelope = new org.json.JSONObject(keys), historyEnvelope = new org.json.JSONObject(history);
+                return "klk-e2ee-recovery-v1".equals(keyEnvelope.optString("format")) &&
+                    "klk-full-backup-v1".equals(historyEnvelope.optString("format")) &&
+                    isEncryptedBackupEnvelope(keyEnvelope) && isEncryptedBackupEnvelope(historyEnvelope);
+            } catch (Exception error) { return false; }
         }
         if ("klk-full-backup-v1".equals(format)) {
             org.json.JSONArray blocks = envelope.optJSONArray("blocks");
@@ -295,42 +313,268 @@ public class ScreenProtectionPlugin extends Plugin {
         try {
             android.net.Uri uri = result.getData().getData();
             int flags = result.getData().getFlags() & (android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION | android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
-            if ((flags & android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION) == 0) throw new IllegalArgumentException();
+            if ((flags & android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION) == 0 ||
+                (flags & android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) == 0) throw new IllegalArgumentException();
             getContext().getContentResolver().takePersistableUriPermission(uri, flags);
             response.put("selected", true); response.put("uri", uri.toString());
             call.resolve(response);
-        } catch (Exception error) { call.reject("La carpeta no admite acceso persistente de escritura."); }
+        } catch (Exception error) { call.reject("La carpeta no admite acceso persistente de lectura y escritura."); }
     }
+
+    // Keep the extension and encrypted envelope format aligned.
+    private static boolean isScheduledBackupFilename(String name, String format) {
+        if (name == null) return false;
+        if ("klk-e2ee-recovery-v1".equals(format)) return name.matches("klk-claves-[A-Za-z0-9-]+\\.json");
+        if ("klk-chat-archive-v1".equals(format)) return name.matches("klk-chat-[A-Za-z0-9-]+\\.json");
+        if ("klk-full-backup-v1".equals(format)) return name.matches("klk-full-backup-[A-Za-z0-9-]+\\.json");
+        if ("klk-recovery-bundle-v1".equals(format)) return name.matches("klk-respaldo-[A-Za-z0-9-]+\\.json");
+        return false;
+    }
+
+    @PluginMethod
+    public void localStorageInfo(PluginCall call) {
+        try {
+            android.os.StatFs stat = new android.os.StatFs(getContext().getFilesDir().getAbsolutePath());
+            JSObject result = new JSObject();
+            result.put("totalBytes", stat.getTotalBytes());
+            result.put("availableBytes", stat.getAvailableBytes());
+            call.resolve(result);
+        } catch (Exception error) {
+            call.reject("No se pudo consultar el espacio de almacenamiento.");
+        }
+    }
+
+    private static final String AUTO_BACKUP_FOLDER = "klk-auto-downloads-v1";
+    private static final String AUTO_BACKUP_PATH =
+        android.os.Environment.DIRECTORY_DOWNLOADS + "/KLK Respaldos/";
 
     @PluginMethod
     public void writeScheduledBackup(PluginCall call) {
         android.net.Uri created = null;
+        byte[] expected = null;
+        boolean automatic = false;
         android.content.ContentResolver resolver = getContext().getContentResolver();
         try {
             String raw = call.getString("content"), name = call.getString("name"), folder = call.getString("folder");
-            if (raw == null || raw.length() > 30 * 1024 * 1024 || name == null ||
-                !name.matches("klk-(claves|chat)-[A-Za-z0-9-]+\\.json") || folder == null) throw new IllegalArgumentException();
+            String uid = call.getString("uid", "");
+            if (raw == null || raw.length() > 30 * 1024 * 1024 || name == null || folder == null) throw new IllegalArgumentException();
             org.json.JSONObject e = new org.json.JSONObject(raw);
-            if (!isEncryptedBackupEnvelope(e)) throw new IllegalArgumentException();
-            android.net.Uri tree = android.net.Uri.parse(folder);
-            boolean allowed = false;
-            for (android.content.UriPermission permission : resolver.getPersistedUriPermissions()) {
-                if (permission.getUri().equals(tree) && permission.isWritePermission()) { allowed = true; break; }
+            if (!isEncryptedBackupEnvelope(e) || !isScheduledBackupFilename(name, e.optString("format"))) throw new IllegalArgumentException();
+            expected = raw.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            if (expected.length > 30 * 1024 * 1024) throw new IllegalArgumentException();
+            byte[] expectedHash = java.security.MessageDigest.getInstance("SHA-256").digest(expected);
+            automatic = AUTO_BACKUP_FOLDER.equals(folder);
+            if (automatic) {
+                if (android.os.Build.VERSION.SDK_INT < 29) {
+                    call.reject("La carpeta automática de respaldo requiere Android 10 o posterior."); return;
+                }
+                if (!mediaOwnerCurrent(uid)) throw new SecurityException("Sesión modificada o no vinculada a Android.");
+                android.content.ContentValues values = new android.content.ContentValues();
+                values.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, name);
+                values.put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "application/json");
+                values.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, AUTO_BACKUP_PATH);
+                values.put(android.provider.MediaStore.MediaColumns.IS_PENDING, 1);
+                android.net.Uri downloads = android.provider.MediaStore.Downloads.getContentUri(
+                    android.provider.MediaStore.VOLUME_EXTERNAL_PRIMARY);
+                created = resolver.insert(downloads, values);
+            } else {
+                // Compatibility for existing installations using an explicitly authorized provider.
+                android.net.Uri tree = android.net.Uri.parse(folder);
+                boolean allowed = false;
+                for (android.content.UriPermission permission : resolver.getPersistedUriPermissions()) {
+                    if (permission.getUri().equals(tree) && permission.isReadPermission() && permission.isWritePermission()) { allowed = true; break; }
+                }
+                if (!allowed || !android.provider.DocumentsContract.isTreeUri(tree)) throw new IllegalArgumentException("Carpeta no autorizada.");
+                android.net.Uri parent = android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, android.provider.DocumentsContract.getTreeDocumentId(tree));
+                created = android.provider.DocumentsContract.createDocument(resolver, parent, "application/json", name);
             }
-            if (!allowed || !android.provider.DocumentsContract.isTreeUri(tree)) throw new IllegalArgumentException("Carpeta no autorizada.");
-            android.net.Uri parent = android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, android.provider.DocumentsContract.getTreeDocumentId(tree));
-            created = android.provider.DocumentsContract.createDocument(resolver, parent, "application/json", name);
             if (created == null) throw new java.io.IOException();
             try (java.io.OutputStream out = resolver.openOutputStream(created, "w")) {
                 if (out == null) throw new java.io.IOException();
-                out.write(raw.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                out.write(expected);
                 out.flush();
             }
-            JSObject response = new JSObject(); response.put("saved", true); call.resolve(response);
+            // Re-open and verify the new document before publishing it or claiming success.
+            java.security.MessageDigest stored = java.security.MessageDigest.getInstance("SHA-256");
+            long total = 0;
+            byte[] buffer = new byte[8192];
+            try (java.io.InputStream in = resolver.openInputStream(created)) {
+                if (in == null) throw new java.io.IOException();
+                int count;
+                while ((count = in.read(buffer)) != -1) {
+                    if (count == 0) throw new java.io.IOException("Empty read");
+                    total += count;
+                    if (total > expected.length) throw new java.io.IOException("Unexpected backup size");
+                    stored.update(buffer, 0, count);
+                }
+            } finally { java.util.Arrays.fill(buffer, (byte) 0); }
+            if (total != expected.length || !java.security.MessageDigest.isEqual(expectedHash, stored.digest())) {
+                throw new java.io.IOException("Backup readback mismatch");
+            }
+            synchronized (KlkIncomingCallService.class) {
+                if (automatic) {
+                    if (!mediaOwnerCurrent(uid)) throw new SecurityException("Sesión modificada.");
+                    android.content.ContentValues publish = new android.content.ContentValues();
+                    publish.put(android.provider.MediaStore.MediaColumns.IS_PENDING, 0);
+                    if (resolver.update(created, publish, null, null) != 1) throw new java.io.IOException("No se pudo publicar el respaldo.");
+                }
+                JSObject response = new JSObject(); response.put("saved", true); response.put("verified", true); response.put("sizeBytes", total);
+                if (automatic) response.put("folder", AUTO_BACKUP_FOLDER);
+                call.resolve(response);
+            }
         } catch (Exception error) {
-            if (created != null) try { android.provider.DocumentsContract.deleteDocument(resolver, created); } catch (Exception ignored) {}
-            call.reject("No se pudo guardar la copia automática. Revisa el permiso y el espacio de la carpeta.");
+            if (created != null) try {
+                if (automatic) resolver.delete(created, null, null);
+                else android.provider.DocumentsContract.deleteDocument(resolver, created);
+            } catch (Exception ignored) {}
+            call.reject(error instanceof SecurityException ? "Sesión de Android no vinculada. Abre KLK y vuelve a intentar." :
+                "No se pudo guardar y verificar el respaldo cifrado. Revisa el espacio del teléfono.");
+        } finally { if (expected != null) java.util.Arrays.fill(expected, (byte) 0); }
+    }
+
+    // KLK Media: ordinary, explicitly exported user files. Never stores chat keys or backups here.
+    private static final int KLK_MEDIA_MAX = 20 * 1024 * 1024;
+    private static final String[] KLK_MEDIA_FOLDERS = {"Fotos", "Videos", "Audios", "Documentos", "Stickers"};
+
+    private boolean mediaOwnerCurrent(String uid) {
+        return uid != null && !uid.isEmpty() && uid.length() <= 128 &&
+            uid.equals(getContext().getSharedPreferences("klk_incoming_call", 0).getString("uid", ""));
+    }
+
+    private static String mediaFolder(String mime, boolean sticker) {
+        if ("application/vnd.klk.sound-sticker".equals(mime) || (sticker && mime.startsWith("image/"))) return "Stickers";
+        if (mime.startsWith("image/")) return "Fotos";
+        if (mime.startsWith("video/")) return "Videos";
+        if (mime.startsWith("audio/")) return "Audios";
+        return "Documentos";
+    }
+
+    private static String mediaPath(String folder) {
+        return android.os.Environment.DIRECTORY_DOWNLOADS + "/KLK Media/" + folder + "/";
+    }
+
+    private static String mediaFilename(String raw) {
+        String candidate = raw == null ? "" : raw;
+        if (candidate.length() > 2048) candidate = candidate.substring(0, 2048);
+        String name = java.text.Normalizer.normalize(candidate, java.text.Normalizer.Form.NFKC);
+        name = name.replaceAll("[\\\\/\\p{Cc}\\p{Cf}:*?\"<>|]", "_").trim().replaceAll("^\\.+|[. ]+$", "");
+        if (name.isEmpty()) name = "archivo-klk";
+        if (name.codePointCount(0, name.length()) > 100) {
+            int dot = name.lastIndexOf('.');
+            String extension = dot > 0 && name.length() - dot <= 12 ? name.substring(dot) : "";
+            name = name.substring(0, name.offsetByCodePoints(0, 85)) + extension;
         }
+        return name;
+    }
+
+    @PluginMethod
+    public void mediaFoldersInfo(PluginCall call) {
+        JSObject result = new JSObject();
+        if (android.os.Build.VERSION.SDK_INT < 29) { result.put("supported", false); call.resolve(result); return; }
+        String uid = call.getString("uid", "");
+        if (!mediaOwnerCurrent(uid)) { call.reject("Sesión modificada o aún no vinculada a Android."); return; }
+        android.content.ContentResolver resolver = getContext().getContentResolver();
+        android.net.Uri collection = android.provider.MediaStore.Downloads.getContentUri(android.provider.MediaStore.VOLUME_EXTERNAL_PRIMARY);
+        org.json.JSONArray rows = new org.json.JSONArray();
+        for (String folder : KLK_MEDIA_FOLDERS) {
+            JSObject info = new JSObject(); info.put("name", folder);
+            try (android.database.Cursor cursor = resolver.query(collection,
+                    new String[]{android.provider.MediaStore.MediaColumns.SIZE},
+                    android.provider.MediaStore.MediaColumns.RELATIVE_PATH + "=? AND owner_package_name=? AND " +
+                    android.provider.MediaStore.MediaColumns.IS_PENDING + "=0",
+                    new String[]{mediaPath(folder), getContext().getPackageName()}, null)) {
+                if (cursor == null) throw new java.io.IOException();
+                long count = 0, total = 0;
+                boolean known = true;
+                while (cursor.moveToNext()) {
+                    count++;
+                    if (cursor.isNull(0) || cursor.getLong(0) < 0 || Long.MAX_VALUE - total < cursor.getLong(0)) known = false;
+                    else total += cursor.getLong(0);
+                }
+                info.put("count", count);
+                if (known) info.put("sizeBytes", total);
+            } catch (Exception ignored) { /* Missing measurements are not reported as zero. */ }
+            rows.put(info);
+        }
+        synchronized (KlkIncomingCallService.class) {
+            if (!mediaOwnerCurrent(uid)) { call.reject("Sesión modificada."); return; }
+            result.put("supported", true); result.put("folders", rows); call.resolve(result);
+        }
+    }
+
+    @PluginMethod
+    public void exportKlkMedia(PluginCall call) {
+        if (android.os.Build.VERSION.SDK_INT < 29) { call.reject("KLK Media requiere Android 10 o posterior."); return; }
+        android.net.Uri created = null;
+        byte[] data = null;
+        android.content.ContentResolver resolver = getContext().getContentResolver();
+        try {
+            String uid = call.getString("uid", ""), encoded = call.getString("base64");
+            String mime = call.getString("mimeType", "application/octet-stream").toLowerCase(java.util.Locale.ROOT);
+            Integer requestedSize = call.getInt("sizeBytes");
+            if (!mediaOwnerCurrent(uid)) throw new SecurityException("Sesión modificada o aún no vinculada a Android.");
+            if (encoded == null || encoded.length() > ((KLK_MEDIA_MAX + 2L) / 3L) * 4L ||
+                    requestedSize == null || requestedSize < 1 || requestedSize > KLK_MEDIA_MAX ||
+                    !mime.matches("[a-z0-9][a-z0-9!#$&^_.+-]{0,79}/[a-z0-9][a-z0-9!#$&^_.+-]{0,79}"))
+                throw new IllegalArgumentException("Archivo inválido o demasiado grande.");
+            data = android.util.Base64.decode(encoded, android.util.Base64.NO_WRAP);
+            if (data.length != requestedSize) throw new IllegalArgumentException("Tamaño de archivo inválido.");
+            String folder = mediaFolder(mime, Boolean.TRUE.equals(call.getBoolean("sticker", false)));
+            android.content.ContentValues values = new android.content.ContentValues();
+            values.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, mediaFilename(call.getString("name")));
+            values.put(android.provider.MediaStore.MediaColumns.MIME_TYPE, mime);
+            values.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, mediaPath(folder));
+            values.put(android.provider.MediaStore.MediaColumns.IS_PENDING, 1);
+            android.net.Uri collection = android.provider.MediaStore.Downloads.getContentUri(android.provider.MediaStore.VOLUME_EXTERNAL_PRIMARY);
+            synchronized (KlkIncomingCallService.class) {
+                if (!mediaOwnerCurrent(uid)) throw new SecurityException("Sesión modificada.");
+                created = resolver.insert(collection, values);
+            }
+            if (created == null) throw new java.io.IOException("No se pudo crear el archivo.");
+            byte[] expected = java.security.MessageDigest.getInstance("SHA-256").digest(data);
+            try (java.io.OutputStream out = resolver.openOutputStream(created, "w")) {
+                if (out == null) throw new java.io.IOException();
+                out.write(data); out.flush();
+            }
+            java.security.MessageDigest stored = java.security.MessageDigest.getInstance("SHA-256");
+            long total = 0;
+            byte[] buffer = new byte[8192];
+            try (java.io.InputStream in = resolver.openInputStream(created)) {
+                if (in == null) throw new java.io.IOException();
+                int n;
+                while ((n = in.read(buffer)) != -1) {
+                    if (n == 0 || (total += n) > data.length) throw new java.io.IOException();
+                    stored.update(buffer, 0, n);
+                }
+            } finally { java.util.Arrays.fill(buffer, (byte) 0); }
+            if (total != data.length || !java.security.MessageDigest.isEqual(expected, stored.digest()))
+                throw new java.io.IOException("Verificación de archivo fallida.");
+            synchronized (KlkIncomingCallService.class) {
+                if (!mediaOwnerCurrent(uid)) throw new SecurityException("Sesión modificada.");
+                android.content.ContentValues publish = new android.content.ContentValues();
+                publish.put(android.provider.MediaStore.MediaColumns.IS_PENDING, 0);
+                if (resolver.update(created, publish, null, null) != 1) throw new java.io.IOException("No se pudo publicar el archivo.");
+                JSObject result = new JSObject(); result.put("saved", true); result.put("verified", true);
+                result.put("folder", folder); result.put("sizeBytes", total); call.resolve(result);
+            }
+        } catch (Exception error) {
+            if (created != null) try { resolver.delete(created, null, null); } catch (Exception ignored) {}
+            call.reject(error instanceof SecurityException ? "Sesión modificada o no vinculada a Android." : "No se pudo guardar y verificar el archivo en KLK Media.");
+        } finally { if (data != null) java.util.Arrays.fill(data, (byte) 0); }
+    }
+
+    @PluginMethod
+    public void openKlkMediaDownloads(PluginCall call) {
+        String uid = call.getString("uid", "");
+        Activity activity = getActivity();
+        if (activity == null || !mediaOwnerCurrent(uid)) { call.reject("Sesión no disponible."); return; }
+        activity.runOnUiThread(() -> {
+            try {
+                if (!mediaOwnerCurrent(uid)) throw new SecurityException();
+                activity.startActivity(new android.content.Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS));
+                JSObject result = new JSObject(); result.put("opened", true); call.resolve(result);
+            } catch (Exception error) { call.reject("Abre Archivos > Descargas > KLK Media."); }
+        });
     }
 
 }

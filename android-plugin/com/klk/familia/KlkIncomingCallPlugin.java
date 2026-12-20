@@ -34,8 +34,34 @@ public class KlkIncomingCallPlugin extends Plugin {
         KlkIncomingCallService.channel(c);
         FirebaseMessaging.getInstance().getToken().addOnSuccessListener(token->{
             if(!uid.equals(c.getSharedPreferences("klk_incoming_call",0).getString("uid",""))){call.reject("Sesión modificada");return;}
-            JSObject data=new JSObject();data.put("token",token);data.put("nativeMessageAlerts",true);call.resolve(data);
+            JSObject data=new JSObject();data.put("token",token);data.put("nativeMessageAlerts",true);data.put("nativeGroupAlerts",true);call.resolve(data);
         }).addOnFailureListener(e->call.reject("Firebase no entregó el token",e));
+    }
+    @PluginMethod public void storageAvatarCache(PluginCall call){
+        String uid=call.getString("uid","");
+        Context c=getContext();
+        synchronized(KlkIncomingCallService.class){
+            if(uid.isEmpty()||!uid.equals(c.getSharedPreferences("klk_incoming_call",0).getString("uid",""))){call.reject("Sesión modificada");return;}
+            long[] stats=KlkIncomingCallService.avatarCacheInfo(c,Boolean.TRUE.equals(call.getBoolean("clear",false)));
+            JSObject result=new JSObject();
+            result.put("count",stats[0]);result.put("sizeBytes",stats[1]);result.put("removed",stats[2]);result.put("removedBytes",stats[3]);
+            call.resolve(result);
+        }
+    }
+    @PluginMethod public void getPendingGroup(PluginCall call){
+        String uid=call.getString("uid","");
+        JSObject data=new JSObject();
+        synchronized(KlkIncomingCallService.class){
+            if(uid.isEmpty()||!uid.equals(getContext().getSharedPreferences("klk_incoming_call",0).getString("uid",""))){call.resolve(data);return;}
+            Intent intent=getActivity()!=null?getActivity().getIntent():null;
+            android.net.Uri uri=intent!=null?intent.getData():null;
+            if(uri!=null&&"klk-group".equals(uri.getScheme())&&"open".equals(uri.getHost())){
+                java.util.List<String> parts=uri.getPathSegments();
+                intent.setData(null);
+                if(parts.size()==2&&uid.equals(parts.get(0))&&parts.get(1).matches("[A-Za-z0-9_-]{1,128}"))data.put("groupId",parts.get(1));
+            }
+        }
+        call.resolve(data);
     }
     @PluginMethod public void setMutedRooms(PluginCall call){
         String uid=call.getString("uid","");

@@ -102,3 +102,29 @@ test("directory provides distinct scan, invite and incoming/outgoing pending act
  assert.match(nav,/dataset\.returnToContacts==="true"/);
  assert.match(source,/if\(epoch!==scanEpoch\|\|current\(\)\?\.uid!==uid/);
 });
+
+test("shared contact uses the same approval path, never creates membership until authorized",async()=>{
+ const calls=[],notices=[],member={get:async()=>({exists:false})};
+ const request={get:async()=>({exists:false})};
+ const db={collection(name){return{doc(){if(name==="contactPrivacy")return{get:async()=>({exists:true,data:()=>({mode:"approval"})})};if(name==="qrContactRequests")return request;return{collection(){return{doc(){return name==="qrContacts"?member:{}}}}}}}},batch(){return{set(ref,data){calls.push({ref,data})},async commit(){}}},runTransaction(){throw Error("membership must not be created before approval")}};
+ const context={URL,auth:{currentUser:{uid:"owner123"}},db,firebase:{firestore:{FieldValue:{serverTimestamp:()=>"server-time"}}},document:{getElementById:()=>({})},console};
+ vm.createContext(context);vm.runInContext(source,context);
+ assert.equal(await context.qrTest.add("other123",m=>notices.push(m),()=>true),"pending");
+ assert.equal(calls[0].data.status,"pending");assert.match(notices[0],/aprobación/);
+});
+test("shared contact abandons an invalid room scope before creating membership",async()=>{
+ const {api,writes}=setup();
+ let checks=0;
+ assert.notEqual(await api.add("other123",()=>{},()=>++checks<2),"added");
+ assert.equal(writes.length,0);
+});
+test("shared contact card exposes both actions and opens chat only after authorized result",()=>{
+ const html=readFileSync("index.html","utf8");
+ const card=html.slice(html.indexOf('const actions=document.createElement("div");actions.className="klkSharedContactActions"'),html.indexOf('actions.append(message,add);body.append(actions,status);'));
+ assert.match(card,/Enviar mensaje/);assert.match(card,/Agregar contacto/);
+ assert.match(card,/isUserBlockedEitherWay\(targetUid\)/);
+ assert.match(card,/result!=="added"\|\|!write/);
+ assert.match(card,/publicProfiles/);assert.match(card,/source:"server"/);
+ assert.match(card,/activeConversationId===conversationId/);
+ assert.match(card,/openPrivateConversation\(targetUid,verifiedName\)/);
+});

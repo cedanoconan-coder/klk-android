@@ -307,7 +307,9 @@ service cloud.firestore {
       // Cada miembro solo puede registrar o actualizar sus propios dispositivos.
       allow create, update: if signedIn()
         && request.auth.uid == userId
-        && request.resource.data.keys().hasOnly(['token','platform','userAgent','updatedAt'])
+        && request.resource.data.keys().hasOnly(['token','platform','userAgent','updatedAt','groupPushV1'])
+        && (!request.resource.data.keys().hasAny(['groupPushV1'])
+          || (request.resource.data.platform in ['android','web'] && request.resource.data.groupPushV1 is bool))
         && request.resource.data.keys().hasAll(['token','platform','updatedAt'])
         && request.resource.data.token is string
         && request.resource.data.token.size() > 50
@@ -319,6 +321,27 @@ service cloud.firestore {
       allow read, delete: if false;
     }
 
+
+    // Account-level background group alerts are opt-in and private.
+    // A missing preference is OFF; -1 pauses indefinitely, 0 enables, positive values are mute expiry millis.
+    match /users/{userId}/groupPushPrefs/{groupId} {
+      function validGroupPushPreference() {
+        let group = get(/databases/$(database)/documents/klkGroups/$(groupId)).data;
+        return request.auth.uid in group.members
+          && !group.keys().hasAny(['encryptionVersion'])
+          && request.resource.data.keys().hasOnly(['muteUntil','updatedAt'])
+          && request.resource.data.keys().hasAll(['muteUntil','updatedAt'])
+          && request.resource.data.muteUntil is int
+          && request.resource.data.muteUntil >= -1
+          && request.resource.data.muteUntil <= request.time.toMillis() + 691200000
+          && request.resource.data.updatedAt == request.time;
+      }
+      allow get: if signedIn() && request.auth.uid == userId;
+      allow list: if false;
+      allow create, update: if signedIn() && request.auth.uid == userId
+        && validGroupPushPreference();
+      allow delete: if signedIn() && request.auth.uid == userId;
+    }
 
     // Contactos QR: privacidad por defecto = aprobación.
     match /contactPrivacy/{uid} {
@@ -480,11 +503,90 @@ service cloud.firestore {
         && (!request.resource.data.keys().hasAny(['encryptionVersion'])
           || (request.resource.data.encryptionVersion == 1
             && pilotAllowed(request.resource.data.members)));
-      // No migration/downgrade of existing groups or changes to membership.
-      allow update, delete: if false;
+      // Legacy group administrator may rename only; pilot membership remains immutable.
+      allow update: if groupMember()
+        && request.auth.uid == resource.data.admin
+        && !resource.data.keys().hasAny(['encryptionVersion'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name'])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() >= 1
+        && request.resource.data.name.size() <= 60;
+      // A non-admin legacy member may remove only their own membership.
+      allow update: if groupMember()
+        && request.auth.uid != resource.data.admin
+        && !resource.data.keys().hasAny(['encryptionVersion'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members'])
+        && request.resource.data.members is list
+        && request.resource.data.members == resource.data.members.removeAll([request.auth.uid])
+        && resource.data.admin in request.resource.data.members;
+      // Only the current legacy administrator may transfer to an existing member.
+      allow update: if groupMember()
+        && request.auth.uid == resource.data.admin
+        && !resource.data.keys().hasAny(['encryptionVersion'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['admin'])
+        && request.resource.data.admin is string
+        && request.resource.data.admin in resource.data.members;
+      // Legacy administrator may remove exactly one other member, never add here.
+      allow update: if groupMember()
+        && request.auth.uid == resource.data.admin
+        && !resource.data.keys().hasAny(['encryptionVersion'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members'])
+        && request.resource.data.members is list
+        && request.resource.data.members.size() == resource.data.members.size() - 1
+        && request.resource.data.members.toSet().size() == request.resource.data.members.size()
+        && resource.data.members.toSet().hasAll(request.resource.data.members)
+        && request.auth.uid in request.resource.data.members;
+      // An invited user can accept only their own invitation into an open legacy group.
+      allow update: if signedIn()
+        && !resource.data.keys().hasAny(['encryptionVersion'])
+        && resource.data.get('closed', false) == false
+        && !(request.auth.uid in resource.data.members)
+        && exists(/databases/$(database)/documents/klkGroups/$(groupId)/invitations/$(request.auth.uid))
+        && get(/databases/$(database)/documents/klkGroups/$(groupId)/invitations/$(request.auth.uid)).data.inviter == resource.data.admin
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members'])
+        && request.resource.data.members == resource.data.members.concat([request.auth.uid])
+        && request.resource.data.members.size() <= 50
+        && !existsAfter(/databases/$(database)/documents/klkGroups/$(groupId)/invitations/$(request.auth.uid));
+      match /invitations/{invitee} {
+        function parentGroup() {
+          return get(/databases/$(database)/documents/klkGroups/$(groupId)).data;
+        }
+        function parentGroupAfter() {
+          return getAfter(/databases/$(database)/documents/klkGroups/$(groupId)).data;
+        }
+        allow get: if signedIn() && (request.auth.uid == invitee || request.auth.uid == parentGroup().admin);
+        allow list: if false;
+        allow create: if signedIn()
+          && request.auth.uid == parentGroup().admin
+          && request.auth.uid in parentGroup().members
+          && !(invitee in parentGroup().members)
+          && !parentGroup().keys().hasAny(['encryptionVersion'])
+          && parentGroup().get('closed', false) == false
+          // Reject invitations issued in the same batch as closure or a role transfer.
+          && parentGroupAfter().get('closed', false) == false
+          && parentGroupAfter().admin == request.auth.uid
+          && request.auth.uid in parentGroupAfter().members
+          && !(invitee in parentGroupAfter().members)
+          && request.resource.data.keys().hasOnly(['inviter','createdAt'])
+          && request.resource.data.inviter == request.auth.uid
+          && request.resource.data.createdAt == request.time;
+        allow delete: if signedIn() && (request.auth.uid == invitee || request.auth.uid == parentGroup().admin);
+        allow update: if false;
+      }
+      // Close a legacy group without deleting its history.
+      allow update: if groupMember()
+        && request.auth.uid == resource.data.admin
+        && !resource.data.keys().hasAny(['encryptionVersion'])
+        && resource.data.get('closed', false) == false
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['closed'])
+        && request.resource.data.closed == true;
+      allow delete: if false;
       match /messages/{messageId} {
         function groupData() {
           return get(/databases/$(database)/documents/klkGroups/$(groupId)).data;
+        }
+        function groupDataAfter() {
+          return getAfter(/databases/$(database)/documents/klkGroups/$(groupId)).data;
         }
         function member() {
           return signedIn()
@@ -522,6 +624,10 @@ service cloud.firestore {
         }
         allow read: if member();
         allow create: if member()
+          && groupData().get('closed', false) == false
+          // A batch that leaves or closes a group must not also create a message.
+          && groupDataAfter().get('closed', false) == false
+          && request.auth.uid in groupDataAfter().members
           && request.resource.data.uid == request.auth.uid
           && request.resource.data.createdAt == request.time
           && ((!groupData().keys().hasAny(['encryptionVersion']) && legacyMessage(request.resource.data))
@@ -1264,6 +1370,11 @@ service cloud.firestore {
         && request.resource.data.reference != resource.data.reference
         && validNewTicket();
       allow delete: if false;
+    }
+
+    // Dispatch reservations are server-only. Do not grant client access.
+    match /klkGroupPushDispatch/{dispatchId} {
+      allow read, write: if false;
     }
 
     // The legacy global /messages collection is intentionally inaccessible.

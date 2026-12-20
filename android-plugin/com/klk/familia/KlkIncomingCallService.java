@@ -35,6 +35,7 @@ public class KlkIncomingCallService extends MessagingService {
     private static final String PREFIX="klk-call:";
     static final String MESSAGE_CHANNEL="klk_messages_v1";
     private static final String MESSAGE_PREFIX="klk-message:";
+    private static final String GROUP_MESSAGE_PREFIX="klk-group:";
     private static final int ID=72001;
     private static final long AVATAR_TTL=24L*60*60*1000;
     private static File avatarDir(Context c){return new File(c.getNoBackupFilesDir(),"klk-call-avatars");}
@@ -44,6 +45,21 @@ public class KlkIncomingCallService extends MessagingService {
     private static File avatarFile(Context c,String path){return new File(avatarDir(c),path.substring(8).replace('/','~'));}
     static synchronized void clearAvatars(Context c){
         File[] files=avatarDir(c).listFiles();if(files!=null)for(File f:files)f.delete();
+    }
+    // Only the disposable, bounded call thumbnail directory is inspected or cleared.
+    static synchronized long[] avatarCacheInfo(Context c, boolean clear){
+        File dir=avatarDir(c); File[] files=dir.listFiles();
+        long count=0, bytes=0, removed=0, removedBytes=0;
+        if(files!=null)for(File file:files){
+            try{
+                if(!file.isFile()||!file.getName().matches("[A-Za-z0-9_-]{1,128}~[A-Za-z0-9_-]{1,64}\\.[A-Za-z0-9]{1,8}"))continue;
+                if(!dir.getCanonicalFile().equals(file.getCanonicalFile().getParentFile()))continue;
+                long size=file.length();
+                count++;bytes+=size;
+                if(clear&&file.delete()){removed++;removedBytes+=size;}
+            }catch(Exception ignored){}
+        }
+        return new long[]{count,bytes,removed,removedBytes};
     }
     static synchronized boolean cacheAvatar(Context c,String owner,String path,String image){
         if(owner.isEmpty()||!owner.equals(c.getSharedPreferences("klk_incoming_call",0).getString("uid",""))||!validAvatarPath(path)||image==null||image.length()>32000)return false;
@@ -100,7 +116,7 @@ public class KlkIncomingCallService extends MessagingService {
     }
     static void cancelAll(Context c){
         NotificationManager n=c.getSystemService(NotificationManager.class);
-        if(n!=null)for(StatusBarNotification item:n.getActiveNotifications())if(item.getTag()!=null&&(item.getTag().startsWith(PREFIX)||item.getTag().startsWith(MESSAGE_PREFIX)))n.cancel(item.getTag(),item.getId());
+        if(n!=null)for(StatusBarNotification item:n.getActiveNotifications())if(item.getTag()!=null&&(item.getTag().startsWith(PREFIX)||item.getTag().startsWith(MESSAGE_PREFIX)||item.getTag().startsWith(GROUP_MESSAGE_PREFIX)))n.cancel(item.getTag(),item.getId());
     }
     private void showMessage(Map<String,String> d){
         String uid=getSharedPreferences("klk_incoming_call",0).getString("uid","");
@@ -131,10 +147,41 @@ public class KlkIncomingCallService extends MessagingService {
         if(Build.VERSION.SDK_INT<26)b.setDefaults(Notification.DEFAULT_SOUND|Notification.DEFAULT_VIBRATE);
         n.notify(MESSAGE_PREFIX+room+":"+id,72002,b.build());
     }
+    private void showGroupMessage(Map<String,String> d){
+        String uid=getSharedPreferences("klk_incoming_call",0).getString("uid","");
+        String groupId=d.get("groupId"),id=d.get("messageId");
+        if(uid.isEmpty()||!uid.equals(d.get("recipientUid"))||groupId==null||!groupId.matches("[A-Za-z0-9_-]{1,128}")||id==null||!id.matches("[A-Za-z0-9_-]{1,150}"))return;
+        long remaining;
+        try{remaining=Long.parseLong(d.get("expiresAt"))-System.currentTimeMillis();}catch(Exception e){return;}
+        if(remaining<=0||remaining>65000)return;
+        NotificationManager n=getSystemService(NotificationManager.class);
+        if(n==null||!n.areNotificationsEnabled()||(Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED))return;
+        ActivityManager.RunningAppProcessInfo process=new ActivityManager.RunningAppProcessInfo();
+        ActivityManager.getMyMemoryState(process);
+        PowerManager power=getSystemService(PowerManager.class);
+        android.app.KeyguardManager keyguard=getSystemService(android.app.KeyguardManager.class);
+        if(power!=null&&power.isInteractive()&&keyguard!=null&&!keyguard.isKeyguardLocked()&&process.importance==ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND)return;
+        channel(this);
+        Intent open=getPackageManager().getLaunchIntentForPackage(getPackageName());
+        if(open==null)return;
+        open.setData(new Uri.Builder().scheme("klk-group").authority("open").appendPath(uid).appendPath(groupId).build());
+        open.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        PendingIntent pending=PendingIntent.getActivity(this,72003,open,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
+        Notification.Builder b=Build.VERSION.SDK_INT>=26?new Notification.Builder(this,MESSAGE_CHANNEL):new Notification.Builder(this);
+        b.setSmallIcon(R.mipmap.ic_launcher).setContentTitle("KLK Familia").setContentText("Mensaje nuevo de grupo")
+         .setCategory(Notification.CATEGORY_MESSAGE).setPriority(Notification.PRIORITY_HIGH)
+         .setVisibility(Notification.VISIBILITY_PRIVATE).setContentIntent(pending).setAutoCancel(true).setOnlyAlertOnce(true);
+        if(Build.VERSION.SDK_INT<26)b.setDefaults(Notification.DEFAULT_SOUND|Notification.DEFAULT_VIBRATE);
+        synchronized(KlkIncomingCallService.class){
+            if(!uid.equals(getSharedPreferences("klk_incoming_call",0).getString("uid","")))return;
+            n.notify(GROUP_MESSAGE_PREFIX+groupId,72003,b.build());
+        }
+    }
     @Override public void onMessageReceived(@NonNull RemoteMessage message){
         Map<String,String> d=message.getData();
         String type=d.get("type");
         if("chat_message_v1".equals(type)){showMessage(d);return;}
+        if("group_message_v1".equals(type)){showGroupMessage(d);return;}
         if(!"incoming_call".equals(type)&&!"incoming_call_cancel".equals(type)){super.onMessageReceived(message);return;}
         String uid=getSharedPreferences("klk_incoming_call",0).getString("uid","");
         String id=d.get("callId");
