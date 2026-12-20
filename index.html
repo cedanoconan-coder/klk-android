@@ -2124,6 +2124,8 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
    <h3>Respaldo cifrado</h3>
    <div id="klkBackupActivation" role="status" aria-live="polite" data-state="inactive">Sin configurar</div>
    <p id="klkBackupActivationDetail" class="hint"></p>
+   <div id="klkCloudStatus" role="status" aria-live="polite" data-state="inactive" hidden>Google Drive sin conectar</div>
+   <p id="klkCloudDetail" class="hint" hidden></p>
    <p id="klkBackupScheduleLast" class="hint" aria-live="polite">Sin copia registrada en este dispositivo.</p>
    <p id="klkBackupCoverage" class="hint"></p>
   </div>
@@ -2133,9 +2135,11 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
    <div class="klkBackupFields">
    <label for="klkBackupFrequency">Frecuencia</label>
    <select id="klkBackupFrequency"><option value="manual">Solo cuando yo la guarde</option><option value="day">Diaria</option><option value="week">Semanal</option><option value="month">Mensual</option><option value="off">Desactivar y olvidar frase guardada</option></select>
-   <p id="klkBackupScheduleNative" class="hint" hidden>KLK crea Descargas / KLK Respaldos al guardar la primera copia. Conserva otra copia fuera del teléfono para protegerte si lo pierdes.</p>
+   <p id="klkBackupScheduleNative" class="hint" hidden>KLK crea Descargas / KLK Respaldos al guardar la primera copia. Conecta Google Drive para conservar otra copia cifrada fuera del teléfono.</p>
    <button id="klkBackupAuthorizeDrive" type="button" class="secondary" hidden>Conectar Google Drive</button>
    <p id="klkBackupFolderStatus" class="hint"></p>
+   <button id="klkBackupDisconnectDrive" type="button" class="secondary" hidden>Desconectar Drive</button>
+   <p id="klkCloudDisclosure" class="hint" hidden>Al conectar, KLK guardará una copia cifrada local y otra en el espacio privado de Google Drive. No se accede a tus otros archivos. Las nuevas copias de Drive son completas dentro de los límites indicados; las versiones anteriores se conservan y utilizan espacio.</p>
    <details id="klkBackupTechnical" class="klkBackupDisclosure"><summary><span><strong>Contenido y opciones técnicas</strong><small>Alcance, límites y copias incrementales</small></span><span aria-hidden="true" class="klkBackupChevron">⌄</span></summary>
    <div class="klkBackupFields">
    <label for="klkBackupScope">Qué guardar</label>
@@ -2151,7 +2155,7 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
    <p id="klkBackupPhraseHint" class="hint">Guarda la frase fuera del teléfono. KLK no puede recuperarla si la pierdes.</p>
    <label><input id="klkBackupConsent" type="checkbox" style="width:auto"> Recordar la frase cifrada en este teléfono.</label>
    <button id="klkBackupScheduleSave" type="button">Guardar y crear copia</button>
-   <details><summary>Información de seguridad</summary><p class="hint">La frase se cifra con una clave no exportable del navegador y no se envía al servidor. Las copias automáticas vencidas se hacen con KLK abierta, desbloqueada y conectada; no se garantiza ejecución con la app cerrada. Se conservan las copias anteriores. Desactivar olvida la frase local, no borra tus archivos.</p></details>
+   <details><summary>Información de seguridad</summary><p class="hint">La frase se cifra con una clave no exportable del navegador y no se envía al servidor ni a Google Drive. Las copias automáticas vencidas se hacen con KLK abierta, desbloqueada y conectada; no se garantiza ejecución con la app cerrada. Se conservan las copias anteriores. Desactivar olvida la frase local, no borra tus archivos.</p></details>
    </div>
   </details>
   <p id="klkBackupScheduleStatus" class="hint" role="status" aria-live="polite"></p>
@@ -2159,6 +2163,12 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
  <details id="klkBackupRestorePanel" class="klkBackupDisclosure"><summary><span><strong>Recuperar copia</strong><small>Abre tu respaldo cifrado</small></span><span aria-hidden="true" class="klkBackupChevron">⌄</span></summary>
  <div class="klkBackupFields">
   <p class="hint">Elige tu copia y escribe su frase. Se recuperarán las claves disponibles y el historial se abrirá en modo privado, sin modificar los chats activos.</p>
+  <div id="klkNativeDriveRecovery" hidden>
+   <button id="klkNativeDriveFind" type="button" class="secondary">Buscar copias en Google Drive</button>
+   <label for="klkNativeDriveVersion">Copia en Google Drive</label>
+   <select id="klkNativeDriveVersion" disabled><option value="">Busca tus copias</option></select>
+   <button id="klkNativeDriveRestore" type="button" class="secondary" disabled>Recuperar copia de Drive</button>
+  </div>
   <label for="klkRecoveryImportFile">Archivo de respaldo (hasta dos)</label>
   <input id="klkRecoveryImportFile" type="file" multiple accept=".json,application/json">
   <label for="klkRecoverySecret">Frase de recuperación</label>
@@ -2178,7 +2188,7 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
    <label for="klkRecoveryDriveVersion">Copia disponible</label><select id="klkRecoveryDriveVersion" disabled><option value="">Busca tus copias</option></select>
    <button id="klkRecoveryDriveRestore" type="button" class="secondary" disabled>Recuperar copia seleccionada</button>
   </div>
-  <p id="klkRecoveryNativeHint" class="hint" hidden>En Android puedes abrir una copia desde Descargas / KLK Respaldos u otro proveedor compatible. Las nuevas copias de chats contienen claves e historial en un archivo cifrado.</p>
+  <p id="klkRecoveryNativeHint" class="hint" hidden>En Android puedes abrir una copia desde Descargas / KLK Respaldos, desde Google Drive con tu cuenta vinculada o desde otro proveedor compatible. Las nuevas copias de chats contienen claves e historial en un archivo cifrado.</p>
   <details id="klkArchiveSection"><summary><strong>Archivo cifrado de un chat</strong></summary>
  <p class="hint">Crea una copia independiente de mensajes permanentes y archivos cifrados de un chat individual. Se consulta en modo lectura, no se restaura al chat activo. Las eliminaciones posteriores no borran copias existentes. Excluye mensajes temporales, sorpresas, grupos y contenido que no pueda descifrarse.</p>
  <button id="klkArchiveLoad" type="button" class="secondary">Buscar mis chats</button>
@@ -11245,9 +11255,9 @@ html body #chat.room-open .chatTop .muted,html body #chat.room-open .chatTop .kl
 </script>
 <script src="./klk-language.js?v=5"></script>
 <script src="./klk-drive-backup.js?v=4"></script>
-<script src="./klk-recovery-backup.js?v=7"></script>
+<script src="./klk-recovery-backup.js?v=8"></script>
 <script src="./klk-chat-archive.js?v=6"></script>
-<script src="./klk-backup-schedule.js?v=7"></script>
+<script src="./klk-backup-schedule.js?v=8"></script>
 <script type="module" src="./klk-storage-center.mjs?v=1"></script>
 <script type="module" src="./klk-media-folders.mjs?v=1"></script>
 <style id="klk-development-roadmap-v1">
@@ -12485,10 +12495,11 @@ html[data-density="comfortable"] body #chat.room-open #messages>.msg.klkTextBubb
 #klkRecoverySettings .klkBackupOverview{display:flex;flex-direction:column;align-items:flex-start;gap:5px;padding:16px 4px 12px}
 #klkRecoverySettings .klkBackupOverview h3{margin:3px 0 0!important;color:var(--kt-ink,var(--klk-text,#21192b))}
 #klkRecoverySettings .klkBackupGlyph{display:grid;place-items:center;background:var(--kt-tint,#f2e7fc);color:var(--kt-purple,#792eb0);width:44px;height:44px;border-radius:14px;font-size:26px;font-weight:700}
-#klkRecoverySettings #klkBackupActivation{display:inline-flex;align-items:center;min-height:30px;padding:5px 10px;border-radius:10px;background:#eee9f4;color:#57366e;font-size:13px;font-weight:700}
-#klkRecoverySettings #klkBackupActivation[data-state="active"]{background:#e2f7e9;color:#176839}
-#klkRecoverySettings #klkBackupActivation[data-state="pending"]{background:#fff2d4;color:#825407}
+#klkRecoverySettings #klkBackupActivation,#klkRecoverySettings #klkCloudStatus:not([hidden]){display:inline-flex;align-items:center;min-height:30px;padding:5px 10px;border-radius:10px;background:#eee9f4;color:#57366e;font-size:13px;font-weight:700}
+#klkRecoverySettings #klkBackupActivation[data-state="active"],#klkRecoverySettings #klkCloudStatus[data-state="active"]{background:#e2f7e9;color:#176839}
+#klkRecoverySettings #klkBackupActivation[data-state="pending"],#klkRecoverySettings #klkCloudStatus[data-state="pending"]{background:#fff2d4;color:#825407}
 #klkRecoverySettings #klkBackupActivationDetail:empty{display:none}
+#klkRecoverySettings #klkCloudDetail{overflow-wrap:anywhere}
 #klkRecoverySettings .klkBackupOverview p{margin:0!important;line-height:1.45}
 #klkRecoverySettings .klkBackupDisclosure{border-top:1px solid var(--kt-line,var(--klk-line,#e7e0ed));margin:8px 0 0;min-width:0}
 #klkRecoverySettings .klkBackupDisclosure>summary{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 4px;min-height:48px;cursor:pointer;list-style:none;color:var(--kt-ink,var(--klk-text,#21192b))}

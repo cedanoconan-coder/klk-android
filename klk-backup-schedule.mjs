@@ -37,3 +37,16 @@ export function backupActivationState(record,{loading=false,native=true,authoriz
  if(!verified)return {state:"pending",label:configured,detail:"Primera copia con esta configuración pendiente de verificación. "+detail};
  return {state:"active",label:confirmed,detail};
 }
+
+// A local copy must never be interpreted as a cloud-confirmed copy.
+export function cloudBackupState(record,{account="",loading=false,error=false}={}){
+ if(loading)return {state:"pending",label:"Comprobando Google Drive…",detail:""};
+ if(error)return {state:"pending",label:"Google Drive no comprobado",detail:"Vuelve a conectar o abre KLK de nuevo."};
+ if(!account)return {state:"inactive",label:"Google Drive sin conectar",detail:"Conecta tu cuenta para guardar una copia fuera del teléfono."};
+ const last=record?.lastCloud?.account===account?record.lastCloud:null;
+ const previous=last?.at?" · Última sincronización: "+new Date(last.at).toLocaleString()+(last.sizeBytes>0?" · "+(last.sizeBytes/1048576).toLocaleString(undefined,{maximumFractionDigits:2})+" MB":""):"";
+ if(!record?.vault)return {state:"pending",label:"Google Drive conectado",detail:account+" · Configura y guarda la primera copia."};
+ const verified=record.lastOutcome?.cloud?.state==="verified"&&record.lastOutcome.cloud.account===account&&last?.configId===record.id&&record.verifiedConfigId===record.id&&!record.lastAttemptFailed;
+ if(verified)return {state:"active",label:"Google Drive sincronizado",detail:account+previous};
+ return {state:"pending",label:record.lastOutcome?.cloud?.state==="failed"?"Google Drive pendiente de revisión":"Google Drive conectado · copia pendiente",detail:account+previous+(record.lastOutcome?.cloud?.state==="failed"?" · La última sincronización no se confirmó.":" · Guarda una copia para confirmar.")};
+}

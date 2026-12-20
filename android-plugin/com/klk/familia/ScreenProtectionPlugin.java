@@ -14,7 +14,7 @@ public class ScreenProtectionPlugin extends Plugin {
     private boolean ownsSecureFlag = false;
 
     // Accept only authenticated encrypted backup envelopes; full backups store ciphertext in blocks.
-    private static boolean isEncryptedBackupEnvelope(org.json.JSONObject envelope) {
+    static boolean isEncryptedBackupEnvelope(org.json.JSONObject envelope) {
         String format = envelope.optString("format");
         if ("klk-e2ee-recovery-v1".equals(format) || "klk-chat-archive-v1".equals(format)) {
             return "AES-256-GCM".equals(envelope.optString("cipher")) &&

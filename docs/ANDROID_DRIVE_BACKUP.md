@@ -1,0 +1,14 @@
+# KLK Familia — respaldo privado de Android en Google Drive
+
+## Configuración de Google (antes de publicar)
+* Proyecto de Google Cloud/Firebase que ya corresponde a `com.klk.familia`: habilitar Google Drive API, verificar la pantalla de consentimiento OAuth (aplicación, privacidad y soporte) y declarar el alcance `https://www.googleapis.com/auth/drive.appdata`.
+* Verificar que el cliente OAuth Android tiene el identificador de paquete y SHA-1 del certificado de la APK firmada oficial. Si OAuth está en modo de pruebas, añadir únicamente las cuentas de prueba autorizadas. No usar secretos de cliente ni claves de servicio para acceder al Drive de usuarios.
+* Probar la APK firmada instalada en Android 14/15 con Google Play Services, incluida cancelación, selección de una segunda cuenta, permisos revocados, falta de conexión o espacio, reinstalación y restauración. No publicar automáticamente hasta superar estas pruebas. Las pruebas simuladas no confirman el consentimiento real de Google ni que Drive API esté habilitada.
+
+## Funcionamiento
+* La carpeta pública local `Descargas / KLK Respaldos` se crea en el primer guardado verificado. La selección de cuenta y autorización de Drive son explícitas; KLK no usa automáticamente todas las cuentas del teléfono.
+* El plugin Android solicita un token a Google Play por operación, verifica la identidad de Drive contra la cuenta elegida y conserva solo el identificador de la cuenta en preferencias privadas por UID de KLK. El token no llega a JavaScript ni se guarda en disco por KLK.
+* Solo se suben sobres cifrados generados por el respaldo ya verificado localmente. Drive usa `appDataFolder`, no una carpeta visible en Mi unidad, y un identificador derivado del UID para separar cuentas de KLK. Verificación de tamaño y SHA-256 (lectura posterior si falta el checksum). Se preservan anteriores versiones; consumen espacio de la cuenta.
+* Con Drive conectado, el respaldo de chats es completo dentro de los límites de KLK (250 chats directos, 500 mensajes por chat, hasta 16 MB de contenido, 30 MB de archivo, sin grupos ni temporales). Una copia parcial se indica como tal; no se puede garantizar que todos los archivos históricos estén disponibles. Los respaldos incrementales locales anteriores se conservan.
+* La programación requiere KLK abierta, desbloqueada y conectada. Si Google no confirma el respaldo, la copia local permanece verificada; un nuevo intento se realiza en el siguiente intervalo o pulsando Guardar copia ahora. Desconectar no borra respaldos. Revocar el permiso se gestiona desde la cuenta Google.
+* La recuperación pide la cuenta Google empleada y la frase de recuperación. Importa las claves y abre el historial autenticado en el visor privado; no vuelve a publicar conversaciones en el servidor ni reescribe los chats activos. En web se mantiene el respaldo de claves existente.
