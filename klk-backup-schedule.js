@@ -111,11 +111,13 @@
     guard(uid,e);
     if(result?.saved!==true||result.verified!==true)throw Error("No se pudo comprobar la lectura de la copia. Actualiza KLK y vuelve a seleccionar una carpeta.");
    };
-   await writeVerified("klk-claves-"+stamp+".json",raw);
    if(fullBackup){
-    if(chat&&!outcome.partial)await writeVerified("klk-chat-"+stamp+".json",chat.raw);
-    await writeVerified("klk-full-backup-"+(outcome.partial?"partial-":"")+stamp+".json",fullBackup);
-   }
+    const {sealRecoveryBundle,openRecoveryBundle}=await import("./klk-recovery-bundle.mjs");guard(uid,e);
+    const bundle=await sealRecoveryBundle({uid,password,keys:raw,history:fullBackup});guard(uid,e);
+    const checked=await openRecoveryBundle({raw:bundle,uid,password});guard(uid,e);
+    if(checked.keys!==raw||checked.history!==fullBackup)throw Error("No se pudo verificar el respaldo único.");
+    await writeVerified("klk-respaldo-"+(outcome.partial?"partial-":"")+stamp+".json",bundle);
+   }else await writeVerified("klk-claves-"+stamp+".json",raw);
   }else await window.klkScheduledRecovery.upload(uid,raw);
   guard(uid,e);
   const updated=await markSuccess(uid,record,Date.now(),outcome);guard(uid,e);

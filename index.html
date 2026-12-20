@@ -2101,7 +2101,7 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
    <p id="klkBackupFolderStatus" class="hint"></p>
    <label for="klkBackupScope">Qué guardar</label>
    <select id="klkBackupScope"><option value="all">Claves y chats directos, con archivos disponibles</option><option value="keys">Solo claves de conversaciones</option><option value="single">Claves y un chat seleccionado (avanzado)</option></select>
-   <p id="klkBackupScopeNote" class="hint">Hasta 250 chats directos, 500 mensajes por chat y 16 MB de contenido por respaldo. No incluye grupos ni mensajes temporales. Las copias grandes pueden no completarse.</p>
+   <p id="klkBackupScopeNote" class="hint">Un archivo cifrado con claves y chats directos, hasta 250 chats, 500 mensajes por chat, 16 MB de contenido y 30 MB de archivo total. No incluye grupos ni mensajes temporales.</p>
    <label for="klkBackupPhrase">Frase de recuperación</label>
    <input id="klkBackupPhrase" type="password" minlength="16" maxlength="256" autocomplete="new-password" placeholder="16 caracteres o más">
    <label for="klkBackupPhraseConfirm">Confirmar frase</label>
@@ -2115,8 +2115,8 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
  </section>
  <section aria-label="Recuperar copia">
   <h3>Recuperar copia</h3>
-  <p class="hint">Selecciona la copia de claves y la de conversaciones juntas, o un solo archivo, e introduce su frase. KLK recuperará las claves y abrirá el historial privado en un paso. Los mensajes disponibles del servidor se intentarán descifrar al abrir cada chat.</p>
-  <label for="klkRecoveryImportFile">Archivos de respaldo (hasta dos)</label>
+  <p class="hint">Selecciona tu respaldo único e introduce su frase. KLK recuperará las claves y abrirá el historial privado en un paso. También puedes elegir dos archivos antiguos (claves e historial). Los mensajes disponibles del servidor se intentarán descifrar al abrir cada chat.</p>
+  <label for="klkRecoveryImportFile">Respaldo único o archivos antiguos (hasta dos)</label>
   <input id="klkRecoveryImportFile" type="file" multiple accept=".json,application/json">
   <label for="klkRecoverySecret">Frase de recuperación</label>
   <input id="klkRecoverySecret" type="password" minlength="16" maxlength="256" autocomplete="off" placeholder="Frase de la copia">
@@ -2134,7 +2134,7 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
    <label for="klkRecoveryDriveVersion">Copia disponible</label><select id="klkRecoveryDriveVersion" disabled><option value="">Busca tus copias</option></select>
    <button id="klkRecoveryDriveRestore" type="button" class="secondary" disabled>Recuperar copia seleccionada</button>
   </div>
-  <p id="klkRecoveryNativeHint" class="hint" hidden>En Android puedes elegir una copia desde una carpeta local o un proveedor compatible. Las claves y el historial se guardan en archivos separados.</p>
+  <p id="klkRecoveryNativeHint" class="hint" hidden>En Android puedes elegir una copia desde una carpeta local o un proveedor compatible. Las nuevas copias de chats contienen claves e historial en un archivo cifrado.</p>
   <details id="klkArchiveSection"><summary><strong>Archivo cifrado de un chat</strong></summary>
  <p class="hint">Crea una copia independiente de mensajes permanentes y archivos cifrados de un chat individual. Se consulta en modo lectura, no se restaura al chat activo. Las eliminaciones posteriores no borran copias existentes. Excluye mensajes temporales, sorpresas, grupos y contenido que no pueda descifrarse.</p>
  <button id="klkArchiveLoad" type="button" class="secondary">Buscar mis chats</button>
@@ -5613,12 +5613,6 @@ function klkUpdateRoomMessageTime(time,value){
  const label=formatMessageTime(value);
  if(time.textContent!==label)time.textContent=label;
 }
-// Retry the existing authorized encrypted history after importing room keys.
-// No live messages, timestamps or read receipts are synthesized by recovery.
-window.klkRefreshRecoveredRoomKeys=uid=>{
- if(!uid||auth.currentUser?.uid!==uid||!activeConversationId||!klkRoomVisible(activeConversationId)||!klkDurableUnlocked()||(klkIsPrivateChat(activeConversationPeerUid)&&!klkPrivateUnlocked()))return false;
- loadMessages();return true;
-};
 function loadMessages(retryAttempt=0) {
  retryAttempt=Number.isInteger(retryAttempt)?retryAttempt:0;
  const loadEpoch=++klkMessagesLoadEpoch;++messagesRenderGeneration;klkResumeRoomAttachments=null;
@@ -6169,6 +6163,12 @@ const meta=document.createElement("div");meta.className="messageMeta";
   showError("chatStatus", error);
  });
 }
+// Retry the existing authorized encrypted history after importing room keys.
+// No live messages, timestamps or read receipts are synthesized by recovery.
+window.klkRefreshRecoveredRoomKeys=uid=>{
+ if(!uid||auth.currentUser?.uid!==uid||!activeConversationId||!klkRoomVisible(activeConversationId)||!klkDurableUnlocked()||(klkIsPrivateChat(activeConversationPeerUid)&&!klkPrivateUnlocked()))return false;
+ loadMessages();return true;
+};
 // Solicitar solo ubicación en primer plano y únicamente al confirmar el envío.
 async function klkGetShareLocation(){
  const cap=window.Capacitor;
@@ -10667,8 +10667,8 @@ html body #chat.room-open .chatTop .muted,html body #chat.room-open .chatTop .kl
 <script src="./klk-language.js?v=5"></script>
 <script src="./klk-drive-backup.js?v=3"></script>
 <script src="./klk-recovery-backup.js?v=4"></script>
-<script src="./klk-chat-archive.js?v=3"></script>
-<script src="./klk-backup-schedule.js?v=2"></script>
+<script src="./klk-chat-archive.js?v=4"></script>
+<script src="./klk-backup-schedule.js?v=3"></script>
 <style id="klk-development-roadmap-v1">
 #toolsPanel .klkRoadmap{width:100%;display:flex;flex-direction:column;gap:10px}
 #toolsPanel .klkRoadmapIntro,#toolsPanel .klkRoadmapNote{font-size:13px;line-height:1.5;color:var(--klk-muted,#68736f);margin:0}

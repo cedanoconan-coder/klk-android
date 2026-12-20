@@ -3,6 +3,7 @@
 export function backupKind(raw,size){
  if(!Number.isSafeInteger(size)||size<=0||size>30*1024*1024||typeof raw!=="string"||raw.length>30*1024*1024)throw Error("Selecciona una copia válida de hasta 30 MB.");
  let data;try{data=JSON.parse(raw);}catch{throw Error("El archivo no es una copia cifrada de KLK.");}
+ if(data?.format==="klk-recovery-bundle-v1")return "bundle";
  if(data?.format==="klk-e2ee-recovery-v1")return "keys";
  if(data?.format==="klk-full-backup-v1"||data?.format==="klk-chat-archive-v1"){
   if(size>24*1024*1024)throw Error("La copia de conversaciones supera 24 MB.");
@@ -23,6 +24,12 @@ export async function prepareRecoverySelection({files,uid,password,guard=()=>tru
  for(const file of selected){
   const raw=await file.text();check(guard);
   const kind=backupKind(raw,file.size);
+  if(kind==="bundle"){
+   if(selected.length!==1)throw Error("El respaldo único ya incluye claves e historial. Selecciónalo sin otros archivos.");
+   const {openRecoveryBundle}=await import("./klk-recovery-bundle.mjs");check(guard);
+   const bundle=await openRecoveryBundle({raw,uid,password});check(guard);
+   result.keys=bundle.keys;result.history=bundle.history;continue;
+  }
   if(result[kind]!==null)throw Error("Elige solo una copia de claves y una de conversaciones.");
   result[kind]=raw;
  }
