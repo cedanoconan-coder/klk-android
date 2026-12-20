@@ -51,8 +51,16 @@ public class KlkChatBubblesPlugin extends Plugin {
         }
         activity.runOnUiThread(() -> {
             NotificationManager manager = activity.getSystemService(NotificationManager.class);
-            Intent settings = new Intent(manager.areNotificationsEnabled()
-                    ? Settings.ACTION_APP_NOTIFICATION_BUBBLE_SETTINGS : Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+            NotificationChannel channel = manager.getNotificationChannel(CHANNEL);
+            Intent settings;
+            if (!manager.areNotificationsEnabled()) {
+                settings = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+            } else if (channel != null && channel.getImportance() == NotificationManager.IMPORTANCE_NONE) {
+                settings = new Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                        .putExtra(Settings.EXTRA_CHANNEL_ID, CHANNEL);
+            } else {
+                settings = new Intent(Settings.ACTION_APP_NOTIFICATION_BUBBLE_SETTINGS);
+            }
             settings.putExtra(Settings.EXTRA_APP_PACKAGE, activity.getPackageName());
             try {
                 activity.startActivity(settings);
@@ -107,11 +115,23 @@ public class KlkChatBubblesPlugin extends Plugin {
                         .setLongLived(true).setIntent(chat).build();
                 activity.getSystemService(ShortcutManager.class).pushDynamicShortcut(shortcut);
 
-                Notification.BubbleMetadata bubble = new Notification.BubbleMetadata.Builder(id)
-                        .setAutoExpandBubble(!Boolean.FALSE.equals(call.getBoolean("expand"))).setSuppressNotification(true).setDesiredHeight(560).build();
                 android.app.Person self = new android.app.Person.Builder().setName("Tú").build();
                 android.app.PendingIntent content = android.app.PendingIntent.getActivity(activity, 0, chat,
                         android.app.PendingIntent.FLAG_UPDATE_CURRENT | android.app.PendingIntent.FLAG_IMMUTABLE);
+                NotificationChannel savedChannel = manager.getNotificationChannel(CHANNEL);
+                boolean channelBlocked = savedChannel.getImportance() == NotificationManager.IMPORTANCE_NONE;
+                boolean needsBubbleSettings;
+                if (Build.VERSION.SDK_INT >= 31) {
+                    int preference = manager.getBubblePreference();
+                    needsBubbleSettings = !manager.areBubblesEnabled()
+                            || preference == NotificationManager.BUBBLE_PREFERENCE_NONE
+                            || (preference == NotificationManager.BUBBLE_PREFERENCE_SELECTED && !savedChannel.canBubble());
+                } else {
+                    needsBubbleSettings = !manager.areBubblesAllowed() && !savedChannel.canBubble();
+                }
+                Notification.BubbleMetadata bubble = new Notification.BubbleMetadata.Builder(content, icon)
+                        .setAutoExpandBubble(!Boolean.FALSE.equals(call.getBoolean("expand")))
+                        .setDesiredHeight(560).build();
                 Notification notification = new Notification.Builder(activity, CHANNEL)
                         .setSmallIcon(iconResource).setShortcutId(id).setBubbleMetadata(bubble)
                         .setContentIntent(content).setVisibility(Notification.VISIBILITY_SECRET)
@@ -119,8 +139,7 @@ public class KlkChatBubblesPlugin extends Plugin {
                                 .addMessage("Abrir chat de KLK", System.currentTimeMillis(), person))
                         .setOnlyAlertOnce(true).build();
                 manager.notify(id, 1, notification);
-                result.put("needsSettings", Build.VERSION.SDK_INT >= 31
-                        && manager.getBubblePreference() == NotificationManager.BUBBLE_PREFERENCE_NONE);
+                result.put("needsSettings", channelBlocked || needsBubbleSettings);
                 call.resolve(result);
             } catch (Exception error) {
                 call.reject("Android no pudo preparar la burbuja.");
