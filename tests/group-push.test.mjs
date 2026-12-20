@@ -1,0 +1,52 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {validGroupPushIds,groupPushMembers,groupPushPreferenceActive,groupPushDevice,groupPushEnvelope} from "../supabase/functions/klk-push/group-push.mjs";
+const now=Date.parse("2026-12-19T19:00:00Z");
+const group=(members=["sender","recipient"],extra={})=>({fields:{members:{arrayValue:{values:members.map(stringValue=>({stringValue}))}},...extra}});
+const message=(uid="sender",created=now-1000)=>({fields:{uid:{stringValue:uid},text:{stringValue:"DO NOT NOTIFY CONTENT"},createdAt:{timestampValue:new Date(created).toISOString()}}});
+const pref=value=>({fields:{muteUntil:{integerValue:value}}});
+const device=(platform="android",enabled=true)=>({fields:{platform:{stringValue:platform},groupPushV1:{booleanValue:enabled},token:{stringValue:"x".repeat(60)}}});
+test("group push only targets current distinct members of a recent authored legacy message",()=>{
+ assert.deepEqual(groupPushMembers(group(),message(),"sender",now),["recipient"]);
+ assert.equal(groupPushMembers(group(["recipient"]),message(),"sender",now),null);
+ assert.equal(groupPushMembers(group(),message("other"),"sender",now),null);
+ assert.equal(groupPushMembers(group(),message("sender",now-120001),"sender",now),null);
+ assert.equal(groupPushMembers(group(),message("sender",now+10000),"sender",now),null);
+ assert.equal(groupPushMembers(group(["sender","recipient"],{closed:{booleanValue:true}}),message(),"sender",now),null);
+ assert.equal(groupPushMembers(group(["sender","recipient"],{encryptionVersion:{integerValue:"1"}}),message(),"sender",now),null);
+ assert.equal(groupPushMembers(group(["sender","recipient","recipient"]),message(),"sender",now),null);
+ assert.equal(groupPushMembers(group(["sender","bad/uid"]),message(),"sender",now),null);
+});
+test("missing, paused and malformed preferences fail closed; expiration permits delivery",()=>{
+ for(const value of [null,{},pref("-1"),pref(String(now+1)),pref(""),pref("invalid"),pref("1.1"),pref("9007199254740993")])assert.equal(groupPushPreferenceActive(value,now),false);
+ assert.equal(groupPushPreferenceActive(pref("0"),now),true);
+ assert.equal(groupPushPreferenceActive(pref(String(now)),now),true);
+});
+test("group push requires supported Android token and excludes plaintext or names",()=>{
+ assert.equal(groupPushDevice(device()),"x".repeat(60));
+ assert.equal(groupPushDevice(device("web")),null);
+ assert.equal(groupPushDevice(device("android",false)),null);
+ assert.equal(groupPushDevice({fields:{platform:{stringValue:"android"},token:{stringValue:"x".repeat(60)}}}),null);
+ assert.ok(validGroupPushIds("group_1","message-1"));
+ assert.equal(validGroupPushIds("../group","message-1"),false);
+ const data=groupPushEnvelope("group_1","message-1","recipient","token",now);
+ assert.deepEqual(Object.keys(data.data).sort(),["expiresAt","groupId","messageId","recipientUid","type"]);
+ assert.equal(data.android.ttl,"60s");
+ assert.equal(data.data.expiresAt,String(now+60000));
+});
+test("background dispatch is gated, reserved before sending and receiver checks account and expiry",()=>{
+ const edge=readFileSync("supabase/functions/klk-push/index.ts","utf8");
+ const service=readFileSync("android-plugin/com/klk/familia/KlkIncomingCallService.java","utf8");
+ const handler=edge.slice(edge.indexOf("async function dispatchGroupPush"),edge.indexOf("Deno.serve"));
+ assert.match(handler,/KLK_GROUP_PUSH_ENABLED/);
+ assert.match(handler,/klkGroupPushDispatch/);
+ assert.ok(handler.indexOf("markerResponse.status===409")<handler.indexOf("groupPushEnvelope("));
+ assert.match(handler,/confirmedPref/);
+ const block=service.slice(service.indexOf("private void showGroupMessage"),service.indexOf("@Override public void onMessageReceived"));
+ assert.match(block,/uid.equals\(d.get\("recipientUid"\)\)/);
+ assert.match(block,/remaining<=0/);
+ assert.match(block,/Mensaje nuevo de grupo/);
+ assert.doesNotMatch(block,/d\.get\("(?:text|title|body|senderName|groupName)"\)/);
+ assert.match(service,/startsWith\(GROUP_MESSAGE_PREFIX\)/);
+});

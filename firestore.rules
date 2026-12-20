@@ -307,7 +307,9 @@ service cloud.firestore {
       // Cada miembro solo puede registrar o actualizar sus propios dispositivos.
       allow create, update: if signedIn()
         && request.auth.uid == userId
-        && request.resource.data.keys().hasOnly(['token','platform','userAgent','updatedAt'])
+        && request.resource.data.keys().hasOnly(['token','platform','userAgent','updatedAt','groupPushV1'])
+        && (!request.resource.data.keys().hasAny(['groupPushV1'])
+          || (request.resource.data.platform == 'android' && request.resource.data.groupPushV1 is bool))
         && request.resource.data.keys().hasAll(['token','platform','updatedAt'])
         && request.resource.data.token is string
         && request.resource.data.token.size() > 50
@@ -319,6 +321,27 @@ service cloud.firestore {
       allow read, delete: if false;
     }
 
+
+    // Account-level background group alerts are opt-in and private.
+    // A missing preference is OFF; -1 pauses indefinitely, 0 enables, positive values are mute expiry millis.
+    match /users/{userId}/groupPushPrefs/{groupId} {
+      function validGroupPushPreference() {
+        let group = get(/databases/$(database)/documents/klkGroups/$(groupId)).data;
+        return request.auth.uid in group.members
+          && !group.keys().hasAny(['encryptionVersion'])
+          && request.resource.data.keys().hasOnly(['muteUntil','updatedAt'])
+          && request.resource.data.keys().hasAll(['muteUntil','updatedAt'])
+          && request.resource.data.muteUntil is int
+          && request.resource.data.muteUntil >= -1
+          && request.resource.data.muteUntil <= request.time.toMillis() + 691200000
+          && request.resource.data.updatedAt == request.time;
+      }
+      allow get: if signedIn() && request.auth.uid == userId;
+      allow list: if false;
+      allow create, update: if signedIn() && request.auth.uid == userId
+        && validGroupPushPreference();
+      allow delete: if signedIn() && request.auth.uid == userId;
+    }
 
     // Contactos QR: privacidad por defecto = aprobación.
     match /contactPrivacy/{uid} {
@@ -1347,6 +1370,11 @@ service cloud.firestore {
         && request.resource.data.reference != resource.data.reference
         && validNewTicket();
       allow delete: if false;
+    }
+
+    // Dispatch reservations are server-only. Do not grant client access.
+    match /klkGroupPushDispatch/{dispatchId} {
+      allow read, write: if false;
     }
 
     // The legacy global /messages collection is intentionally inaccessible.

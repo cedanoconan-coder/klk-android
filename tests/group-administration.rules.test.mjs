@@ -151,3 +151,28 @@ test("group: encrypted pilot membership and metadata remain immutable", async ()
   await assertFails(updateDoc(group(member), {members: arrayRemove("member")}));
   await assertFails(setDoc(invitation(admin, "invitee"), newInvitation("admin")));
 });
+
+test("group push preference is private, member-only, and bounded; legacy push token still works", async () => {
+  const admin=db("admin"), member=db("member"), outsider=db("outsider");
+  const pref=(client,uid)=>doc(client,"users/"+uid+"/groupPushPrefs/admin-permissions");
+  const value=muteUntil=>({muteUntil,updatedAt:serverTimestamp()});
+  await assertSucceeds(getDoc(pref(member,"member")));
+  await assertFails(getDoc(pref(admin,"member")));
+  await assertFails(setDoc(pref(admin,"member"),value(0)));
+  await assertFails(setDoc(pref(outsider,"outsider"),value(0)));
+  await assertFails(setDoc(pref(member,"member"),value(-2)));
+  await assertFails(setDoc(pref(member,"member"),value("0")));
+  await assertFails(setDoc(pref(member,"member"),value(Date.now()+9*86400000)));
+  await assertSucceeds(setDoc(pref(member,"member"),value(0)));
+  await assertSucceeds(setDoc(pref(member,"member"),value(Date.now()+7*86400000)));
+  await assertSucceeds(setDoc(pref(member,"member"),value(-1)));
+  await assertSucceeds(updateDoc(group(admin),{members:arrayRemove("member")}));
+  await assertFails(setDoc(pref(member,"member"),value(0)));
+  await assertSucceeds(deleteDoc(pref(member,"member")));
+  const token=doc(admin,"users/admin/pushTokens/group-test");
+  const tokenData=platform=>({token:"x".repeat(80),platform,updatedAt:serverTimestamp()});
+  await assertSucceeds(setDoc(token,tokenData("android")));
+  await assertSucceeds(setDoc(token,{...tokenData("android"),groupPushV1:true}));
+  await assertFails(setDoc(token,{...tokenData("web"),groupPushV1:true}));
+  await assertFails(setDoc(token,{...tokenData("android"),groupPushV1:"yes"}));
+});

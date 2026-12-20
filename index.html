@@ -2430,12 +2430,23 @@ async function registerKlkNativeCall(user,askPermission=false){
  if(klkNativeCallRegistration){await klkNativeCallRegistration.catch(()=>{});}
  if(auth?.currentUser?.uid!==user.uid)return;
  const task=(async()=>{
-  const {token,nativeMessageAlerts}=await bridge.register({uid:user.uid});
+  const {token,nativeMessageAlerts,nativeGroupAlerts}=await bridge.register({uid:user.uid});
   if(!token||auth?.currentUser?.uid!==user.uid)return;
   await klkSyncMutedRooms(user.uid);
   const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(token));
   const tokenId=Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,"0")).join("");
-  await db.collection("users").doc(user.uid).collection("pushTokens").doc(tokenId).set({token,platform:"android",userAgent:nativeMessageAlerts?"KLK-native-message-v1":"KLK-native-legacy",updatedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true});
+  if(auth?.currentUser?.uid!==user.uid)return;
+  const ref=db.collection("users").doc(user.uid).collection("pushTokens").doc(tokenId);
+  const tokenData={token,platform:"android",userAgent:nativeMessageAlerts?"KLK-native-message-v1":"KLK-native-legacy",updatedAt:firebase.firestore.FieldValue.serverTimestamp()};
+  let groupCapable=false;
+  if(nativeGroupAlerts===true){
+   try{await ref.set({...tokenData,groupPushV1:true});groupCapable=true;}
+   catch(error){if(error?.code!=="permission-denied")throw error;await ref.set(tokenData);}
+  }else await ref.set(tokenData);
+  if(auth?.currentUser?.uid===user.uid){
+   window.klkGroupPushOwner=groupCapable?user.uid:null;
+   if(groupCapable)void window.klkOpenPendingGroupNotice?.();
+  }
  })();
  klkNativeCallRegistration=task;
  try{await task;}finally{if(klkNativeCallRegistration===task)klkNativeCallRegistration=null;}
@@ -2496,6 +2507,16 @@ async function sendKlkPushForMessage(conversationId, messageId) {
   const result = await response.json().catch(()=>({}));
   if (!response.ok) console.warn("No se pudo enviar la notificación push:",result.error||response.status);
  } catch(error) { console.warn("No se pudo conectar con el servicio push:",error); }
+}
+// Group pushes reuse the authenticated KLK Edge Function after Firestore confirms the message.
+async function sendKlkPushForGroup(groupId,messageId,owner){
+ const user=auth?.currentUser;
+ if(!user||user.uid!==owner||!groupId||!messageId)return;
+ try{
+  const token=await user.getIdToken();
+  if(auth?.currentUser?.uid!==owner)return;
+  await fetch(KLK_PUSH_FUNCTION_URL,{method:"POST",headers:{"Content-Type":"application/json","apikey":SUPABASE_PUBLISHABLE_KEY,"Authorization":"Bearer "+token},body:JSON.stringify({groupId,messageId})});
+ }catch(_){console.warn("Aviso de grupo no disponible.");}
 }
 let auth, db, firebaseInitError = null, unsubscribe = null, sending = false, mediaRecorder = null, audioStream = null, audioStartedAt = 0;
 let klkVoiceDrafts=new Map(),klkVoiceSessionOwner=null,klkVoiceSessionEpoch=0;
@@ -10017,6 +10038,25 @@ window.klkGroupBack=groupBack;
 document.getElementById("klkGroupBack").onclick=groupBack;
 function open(){const uid=auth?.currentUser?.uid;if(!uid)return;groupOwner=uid;showArchivedGroups=false;showHiddenGroups=false;modal.hidden=false;showList();}
 auth?.onAuthStateChanged(user=>{if(groupOwner&&user?.uid!==groupOwner)close();});
+let pendingGroupNoticeCheck=false;
+async function openPendingGroupNotice(){
+ const uid=auth?.currentUser?.uid,bridge=window.Capacitor?.Plugins?.KlkIncomingCall;
+ if(!uid||window.klkGroupPushOwner!==uid||!bridge||document.hidden||pendingGroupNoticeCheck)return;
+ pendingGroupNoticeCheck=true;const epoch=groupEpoch;
+ try{
+  const result=await bridge.getPendingGroup({uid}),id=result?.groupId;
+  if(auth?.currentUser?.uid!==uid||groupEpoch!==epoch||typeof id!=="string"||!/^[A-Za-z0-9_-]{1,128}$/.test(id))return;
+  const snapshot=await db.collection("klkGroups").doc(id).get({source:"server"});
+  if(auth?.currentUser?.uid!==uid||groupEpoch!==epoch||document.hidden)return;
+  const group=snapshot.exists?snapshot.data():null;
+  if(!group||!Array.isArray(group.members)||!group.members.includes(uid))return;
+  klkPrivateLock(true);groupOwner=uid;showArchivedGroups=false;showHiddenGroups=false;modal.hidden=false;showChat(id,group);
+ }catch(_){/* A revoked, offline or obsolete notification never opens cached group content. */}
+ finally{pendingGroupNoticeCheck=false;}
+}
+window.klkOpenPendingGroupNotice=openPendingGroupNotice;
+document.addEventListener?.("visibilitychange",()=>{if(!document.hidden)void openPendingGroupNotice();});
+window.Capacitor?.Plugins?.App?.addListener?.("appStateChange",state=>{if(state?.isActive)void openPendingGroupNotice();});
 let showArchivedGroups=false;
 let showHiddenGroups=false;
 function groupHidden(uid,id){try{return localStorage.getItem("klkGroupHidden:"+uid+":"+id)==="1";}catch(_){return false;}}
@@ -10180,6 +10220,45 @@ soundToggle.onclick=()=>{
 };
 soundPanel.append(soundLabel,soundDuration,soundToggle,soundStatus);
 if(!Object.prototype.hasOwnProperty.call(data,"encryptionVersion")&&data.closed!==true){content.append(soundPanel);updateGroupSoundControls();}
+// Android background push is separate from local foreground sound and off by default.
+if(window.klkGroupPushOwner===uid&&!Object.prototype.hasOwnProperty.call(data,"encryptionVersion")&&data.closed!==true){
+ const pushPanel=el("div"),pushLabel=el("p","","Avisos de grupo en Android (segundo plano)"),
+ pushDuration=el("select"),pushButton=el("button","secondary","Consultando preferencia…"),pushStatus=el("p","hint");
+ pushButton.type="button";pushButton.disabled=true;pushDuration.hidden=true;
+ pushDuration.setAttribute("aria-label","Duración de la pausa de avisos Android");
+ for(const [value,label] of [["8h","8 horas"],["7d","7 días"],["always","Siempre"]]){
+  const choice=el("option","",label);choice.value=value;pushDuration.append(choice);
+ }
+ pushDuration.value="8h";pushStatus.setAttribute("role","status");
+ pushPanel.append(pushLabel,pushDuration,pushButton,pushStatus);content.append(pushPanel);
+ const prefRef=db.collection("users").doc(uid).collection("groupPushPrefs").doc(id);
+ let until=-1;
+ const active=()=>groupScopeValid(uid,epoch,"chat")&&currentGroup===id;
+ function refreshPushControl(){
+  const paused=until===-1||until>Date.now();
+  pushButton.textContent=paused?"Activar avisos Android":"Pausar avisos Android";
+  pushDuration.hidden=paused;
+  pushStatus.textContent=until===-1?"Desactivados para tu cuenta.":paused?"Pausados hasta "+new Date(until).toLocaleString("es-DO")+".":"Preferencia activa en dispositivos Android compatibles; requiere permiso y servicio de avisos habilitado.";
+ }
+ void prefRef.get({source:"server"}).then(snapshot=>{
+  if(!active())return;
+  const value=snapshot.exists?snapshot.data()?.muteUntil:-1;
+  until=Number.isSafeInteger(value)&&value>=-1?value:-1;
+  refreshPushControl();pushButton.disabled=false;
+ }).catch(()=>{if(active()){pushButton.textContent="Avisos Android no disponibles";pushStatus.textContent="No se pudo consultar la preferencia en el servidor.";}});
+ pushButton.onclick=async()=>{
+  if(!active()||pushButton.disabled)return;
+  const paused=until===-1||until>Date.now(),duration=pushDuration.value;
+  if(!paused&&!["8h","7d","always"].includes(duration))return;
+  const next=paused?0:duration==="always"?-1:Date.now()+(duration==="8h"?8*60*60*1000:7*24*60*60*1000);
+  pushButton.disabled=true;pushStatus.textContent="Guardando preferencia…";
+  try{
+   await prefRef.set({muteUntil:next,updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
+   if(active()){until=next;refreshPushControl();}
+  }catch(_){if(active())pushStatus.textContent="No se confirmó el cambio; vuelve a intentarlo con conexión.";}
+  finally{if(active())pushButton.disabled=false;}
+ };
+}
 const archive=el("button","secondary",groupArchived(uid,id)?"Desarchivar grupo":"Archivar grupo");archive.type="button";content.append(archive);
 archive.onclick=()=>{if(!groupScopeValid(uid,epoch,"chat")||currentGroup!==id)return;try{const key="klkGroupArchived:"+uid+":"+id;if(groupArchived(uid,id))localStorage.removeItem(key);else localStorage.setItem(key,"1");showList();}catch(_){alert("No se pudo guardar la preferencia de archivo.");}};
 const hide=el("button","secondary",groupHidden(uid,id)?"Mostrar grupo en mi lista":"Quitar grupo de mi lista");hide.type="button";content.append(hide);
@@ -10221,7 +10300,7 @@ if(data.admin===uid&&!Object.prototype.hasOwnProperty.call(data,"encryptionVersi
 }
 const privacy=el("p","hint","Solo los miembros autorizados pueden acceder al grupo. Los mensajes de grupo todavía no tienen cifrado de extremo a extremo.");privacy.setAttribute("role","note");content.append(privacy);const messages=el("div");content.append(messages);
 const compose=el("div","klkGroupCompose"),input=el("input");input.placeholder="Mensaje al grupo";input.maxLength=2000;input.value=data.closed===true?"":draft;const send=el("button","","Enviar");compose.append(input,send);if(data.closed===true){input.disabled=true;send.disabled=true;bottom.append(el("p","","Grupo cerrado. Historial disponible."));}else bottom.append(compose);
-send.onclick=async()=>{if(!groupScopeValid(uid,epoch,"chat")||currentGroup!==id||send.disabled)return;const value=input.value.trim();if(!value)return;send.disabled=true;try{await db.collection("klkGroups").doc(id).collection("messages").add({uid,text:value,createdAt:firebase.firestore.FieldValue.serverTimestamp()});if(groupScopeValid(uid,epoch,"chat")&&currentGroup===id&&input.value.trim()===value)input.value="";}catch(e){if(groupScopeValid(uid,epoch,"chat")&&currentGroup===id)alert("No se pudo enviar: "+e.message);}finally{if(groupScopeValid(uid,epoch,"chat")&&currentGroup===id)send.disabled=false;}};input.addEventListener("keydown",e=>{if(e.key==="Enter")send.click();});
+send.onclick=async()=>{if(!groupScopeValid(uid,epoch,"chat")||currentGroup!==id||send.disabled)return;const value=input.value.trim();if(!value)return;send.disabled=true;try{const created=await db.collection("klkGroups").doc(id).collection("messages").add({uid,text:value,createdAt:firebase.firestore.FieldValue.serverTimestamp()});if(auth?.currentUser?.uid===uid)void sendKlkPushForGroup(id,created.id,uid);if(groupScopeValid(uid,epoch,"chat")&&currentGroup===id&&input.value.trim()===value)input.value="";}catch(e){if(groupScopeValid(uid,epoch,"chat")&&currentGroup===id)alert("No se pudo enviar: "+e.message);}finally{if(groupScopeValid(uid,epoch,"chat")&&currentGroup===id)send.disabled=false;}};input.addEventListener("keydown",e=>{if(e.key==="Enter")send.click();});
 // Keep active permissions and closure state synchronized; do not trust the list snapshot indefinitely.
 const groupRef=db.collection("klkGroups").doc(id);
 const groupSoundState={time:null,ids:new Set()};

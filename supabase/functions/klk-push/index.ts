@@ -1,4 +1,5 @@
 import { createRemoteJWKSet, jwtVerify, importPKCS8, SignJWT } from "npm:jose@5";
+import {validGroupPushIds,groupPushMembers,groupPushPreferenceActive,groupPushDevice,groupPushEnvelope} from "./group-push.mjs";
 
 const PROJECT_ID = "klk-familia";
 const FIREBASE_KEYS = createRemoteJWKSet(new URL("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com"));
@@ -71,6 +72,66 @@ async function firestoreGet(accessToken: string, path: string) {
 function stringField(doc: any, key: string): string {
   return doc?.fields?.[key]?.stringValue ?? "";
 }
+// A committed, recent, authored legacy group message is the only source for this opt-in push.
+async function dispatchGroupPush(senderUid: string, groupId: string, messageId: string, origin: string | null) {
+  if (!validGroupPushIds(groupId,messageId)) return reply(400,{error:"Grupo o mensaje inválido."},origin);
+  // Off until the candidate APK, rules and Edge Function have all been tested.
+  if (Deno.env.get("KLK_GROUP_PUSH_ENABLED") !== "true") return reply(200,{ok:true,enabled:false},origin);
+  try {
+    const accessToken=await getGoogleAccessToken();
+    const [sender,group,message]=await Promise.all([
+      firestoreGet(accessToken,`users/${encodeURIComponent(senderUid)}`),
+      firestoreGet(accessToken,`klkGroups/${groupId}`),
+      firestoreGet(accessToken,`klkGroups/${groupId}/messages/${messageId}`)
+    ]);
+    const members=groupPushMembers(group,message,senderUid,Date.now());
+    if(!sender||!members)return reply(403,{error:"Aviso de grupo no autorizado o vencido."},origin);
+    // Reserve once per original message before reading recipients or sending anything.
+    const hash=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify([groupId,messageId])));
+    const markerId=Array.from(new Uint8Array(hash),n=>n.toString(16).padStart(2,"0")).join("");
+    const markerUrl=`https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents/klkGroupPushDispatch?documentId=${markerId}`;
+    const markerResponse=await fetch(markerUrl,{method:"POST",headers:{Authorization:`Bearer ${accessToken}`,"Content-Type":"application/json"},body:JSON.stringify({fields:{createdAt:{timestampValue:new Date().toISOString()},expiresAt:{timestampValue:new Date(Date.now()+86400000).toISOString()}}})});
+    if(markerResponse.status===409)return reply(200,{ok:true,duplicate:true},origin);
+    if(!markerResponse.ok)throw new Error("No se pudo reservar el aviso de grupo.");
+    const fcmUrl=`https://fcm.googleapis.com/v1/projects/${PROJECT_ID}/messages:send`;
+    let sent=0,failed=0;
+    // Bound concurrency and token fanout. Revalidate current membership and opt-in before sending.
+    for(let i=0;i<members.length;i+=5){
+      const latest=await firestoreGet(accessToken,`klkGroups/${groupId}`);
+      const stillAllowed=groupPushMembers(latest,message,senderUid,Date.now());
+      if(!stillAllowed)break;
+      await Promise.all(members.slice(i,i+5).map(async (recipientUid:string)=>{
+        if(!stillAllowed.includes(recipientUid))return;
+        try{
+          const root=`users/${encodeURIComponent(recipientUid)}`;
+          const pref=await firestoreGet(accessToken,`${root}/groupPushPrefs/${groupId}`);
+          if(!groupPushPreferenceActive(pref,Date.now()))return;
+          if(!await firestoreGet(accessToken,root))return;
+          const tokensResponse=await fetch(`https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents/${root}/pushTokens?pageSize=25`,{headers:{Authorization:`Bearer ${accessToken}`}});
+          if(!tokensResponse.ok){failed++;return;}
+          const tokenResult=await tokensResponse.json();
+          const tokens=[...new Set<string>((tokenResult.documents??[]).map(groupPushDevice).filter(Boolean))].slice(0,10);
+          // Prevent a user who has just muted or left the group from being targeted.
+          const [confirmedGroup,confirmedPref]=await Promise.all([
+            firestoreGet(accessToken,`klkGroups/${groupId}`),
+            firestoreGet(accessToken,`${root}/groupPushPrefs/${groupId}`)
+          ]);
+          if(!groupPushMembers(confirmedGroup,message,senderUid,Date.now())?.includes(recipientUid)||!groupPushPreferenceActive(confirmedPref,Date.now()))return;
+          for(const token of tokens){
+            if(!groupPushMembers(confirmedGroup,message,senderUid,Date.now()))break;
+            const response=await fetch(fcmUrl,{method:"POST",headers:{Authorization:`Bearer ${accessToken}`,"Content-Type":"application/json"},body:JSON.stringify({message:groupPushEnvelope(groupId,messageId,recipientUid,token,Date.now())})});
+            if(response.ok)sent++;else failed++;
+          }
+        }catch(_){failed++;}
+      }));
+    }
+    console.info("Group notification dispatch",{sent,failed});
+    return reply(200,{ok:true},origin);
+  }catch(_){
+    console.warn("Group notification could not be dispatched.");
+    return reply(500,{error:"No se pudo enviar el aviso de grupo."},origin);
+  }
+}
 Deno.serve(async (request: Request) => {
   const origin = request.headers.get("Origin");
   if (request.method === "OPTIONS") return new Response("ok", { headers: cors(origin) });
@@ -79,8 +140,10 @@ Deno.serve(async (request: Request) => {
   const senderUid = await verifyUser(request);
   if (!senderUid) return reply(401, { error: "La sesión de Firebase no es válida." }, origin);
 
-  let body: { conversationId?: string; messageId?: string };
+  let body: { conversationId?: string; messageId?: string; groupId?: string };
   try { body = await request.json(); } catch { return reply(400, { error: "Solicitud no válida." }, origin); }
+  if (!body || typeof body !== "object" || Array.isArray(body)) return reply(400,{error:"Solicitud no válida."},origin);
+  if ("groupId" in body) return dispatchGroupPush(senderUid,body.groupId??"",body.messageId??"",origin);
   const callId = typeof (body as any).callId === "string" ? (body as any).callId : "";
   const cancel = (body as any).cancel === true;
   if (callId) {

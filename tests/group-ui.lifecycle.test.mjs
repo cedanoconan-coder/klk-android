@@ -19,10 +19,10 @@ class Node {
   setAttribute() {}
   addEventListener() {}
 }
-function setup() {
+function setup(options={}) {
   const elements = new Map(["klkGroupModal", "klkGroupContent", "klkGroupBottom", "klkGroupTitle", "klkGroupBack"].map(id => [id, new Node(id)]));
   elements.get("klkGroupModal").hidden = true;
-  const watches = {group: [], list: [], messages: []}, notices = [], sounds = [];
+  const watches = {group: [], list: [], messages: []}, notices = [], sounds = [], writes=[];
   let authListener, now = 1000000;
   class TestDate extends Date { static now() { return now; } }
   const auth = {currentUser: {uid: "member"}, onAuthStateChanged(fn) { authListener = fn; }};
@@ -36,15 +36,17 @@ function setup() {
     orderBy() { return this; }, limit() { return this; },
     onSnapshot(...args) { return watch("messages", ...args); }
   };
-  const groupRef = { onSnapshot(...args) { return watch("group", ...args); }, collection() { return messageRef; }};
-  const db = {collection() { return {
+  const groupRef = { onSnapshot(...args) { return watch("group", ...args); }, collection() { return messageRef; }, async get(config){assert.equal(config.source,"server");return {exists:true,data:()=>options.noticeGroup??{name:"Notificación",admin:"admin",members:["member","admin"]}};} };
+  const prefRef={async get(config){assert.equal(config.source,"server");return {exists:options.pushUntil!==undefined,data:()=>({muteUntil:options.pushUntil})};},async set(data){if(options.rejectWrite)throw Error("offline");writes.push(data);}};
+  const db = {collection(name) { if(name==="users")return {doc:()=>({collection:()=>({doc:()=>prefRef})})};return {
     doc() { return groupRef; }, where() { return this; },
     onSnapshot(...args) { return watch("list", ...args); }
   }; }};
   const document = {getElementById: id => elements.get(id) || null, createElement: tag => new Node(tag)};
   const storage = new Map();
   const context = vm.createContext({
-    document, auth, db, Date: TestDate, window: {klkPlayNotificationSound: () => sounds.push("notification")}, alert: message => notices.push(message),
+    document, auth, db, Date: TestDate, window: {klkPlayNotificationSound: () => sounds.push("notification"),...(options.groupPush?{klkGroupPushOwner:"member",Capacitor:{Plugins:{KlkIncomingCall:{getPendingGroup:async()=>({groupId:options.noticeId})}}}}:{})}, alert: message => notices.push(message),
+    firebase:{firestore:{FieldValue:{serverTimestamp:()=>({server:true})}}},klkPrivateLock:()=>{},
     peopleCache: new Map(), blockedUsers: new Set(),
     localStorage: {getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key)},
     requestAnimationFrame: callback => callback()
@@ -55,7 +57,7 @@ function setup() {
   const initial = {name: "Grupo", admin: "admin", members: ["member", "admin"]};
   api.showChat("g", initial);
   const snap = (data, metadata = {}) => ({exists: !!data, data: () => data, metadata});
-  return {api, elements, watches, notices, initial, snap, sounds, document, storage,
+  return {api, elements, watches, notices, initial, snap, sounds, document, storage, writes, openNotice:context.window.klkOpenPendingGroupNotice,
     advance(ms) { now += ms; }, changeAccount(uid) { auth.currentUser = {uid}; authListener(auth.currentUser); }};
 }
 const title = s => s.elements.get("klkGroupTitle").textContent;
@@ -211,4 +213,34 @@ test("group sound: no sound while hidden, unverified or after leaving the view",
   s.api.showList();
   listener.callback(messageSnapshot([messageDoc("c", "admin", 103), b]));
   assert.equal(s.sounds.length, 0);
+});
+
+const pushButton=s=>findNode(groupContent(s),n=>n.tag==="button"&&/avisos Android/.test(n.textContent));
+test("group background alerts: default off, opt-in confirmed, pause persists on server",async()=>{
+ const s=setup({groupPush:true});
+ await Promise.resolve();await Promise.resolve();
+ const button=pushButton(s);
+ assert.equal(button.textContent,"Activar avisos Android");
+ await button.onclick();
+ assert.equal(button.textContent,"Pausar avisos Android");
+ assert.equal(s.writes[0].muteUntil,0);
+ await button.onclick();
+ assert.ok(s.writes[1].muteUntil>1000000);
+ assert.equal(button.textContent,"Activar avisos Android");
+});
+test("group background alerts: failed write never claims enabled",async()=>{
+ const s=setup({groupPush:true,rejectWrite:true});
+ await Promise.resolve();await Promise.resolve();
+ const button=pushButton(s);
+ await button.onclick();
+ assert.equal(button.textContent,"Activar avisos Android");
+ assert.equal(s.writes.length,0);
+});
+test("notification tap opens only a group confirmed by server membership",async()=>{
+ const s=setup({groupPush:true,noticeId:"target"});
+ await s.openNotice();
+ assert.equal(title(s),"Notificación");
+ const revoked=setup({groupPush:true,noticeId:"target",noticeGroup:{name:"Private",admin:"other",members:["other"]}});
+ await revoked.openNotice();
+ assert.equal(title(revoked),"Grupo");
 });
