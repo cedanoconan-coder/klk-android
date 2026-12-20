@@ -10063,6 +10063,26 @@ if(data.admin===uid&&!Object.prototype.hasOwnProperty.call(data,"encryptionVersi
   finally{if(groupScopeValid(uid,epoch,"chat")&&currentGroup===id)transfer.disabled=false;}
  };
 }
+if(data.admin===uid&&!Object.prototype.hasOwnProperty.call(data,"encryptionVersion")){
+ const membersPanel=el("div");membersPanel.append(el("strong","","Participantes"));
+ data.members.forEach(member=>{
+  const person=peopleCache.get(member),name=member===uid?"Tú":(person?.displayName||person?.email||member);
+  const row=el("div","klkGroupPerson");row.append(el("span","",name));
+  if(member!==uid){
+   const remove=el("button","secondary","Quitar");remove.type="button";remove.setAttribute("aria-label","Quitar a "+name);row.append(remove);
+   remove.onclick=async()=>{
+    if(!groupScopeValid(uid,epoch,"chat")||currentGroup!==id||remove.disabled)return;
+    if(!window.confirm("¿Quitar a "+name+" del grupo? Sus mensajes anteriores se conservarán."))return;
+    if(!groupScopeValid(uid,epoch,"chat")||currentGroup!==id)return;
+    remove.disabled=true;
+    try{await db.collection("klkGroups").doc(id).update({members:firebase.firestore.FieldValue.arrayRemove(member)});if(groupScopeValid(uid,epoch,"chat")&&currentGroup===id)showList();}
+    catch(e){if(groupScopeValid(uid,epoch,"chat")&&currentGroup===id)alert("No se pudo quitar al participante.");}
+    finally{if(groupScopeValid(uid,epoch,"chat")&&currentGroup===id)remove.disabled=false;}
+   };
+  }
+  membersPanel.append(row);
+ });content.append(membersPanel);
+}
 if(data.admin!==uid&&!Object.prototype.hasOwnProperty.call(data,"encryptionVersion")){
  const leave=el("button","secondary","Salir del grupo");leave.type="button";content.append(leave);
  leave.onclick=async()=>{
