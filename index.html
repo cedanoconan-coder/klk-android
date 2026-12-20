@@ -1327,6 +1327,14 @@ html[data-theme="dark"] #klkChatFilters .klkChatFilter.active{background:#49305f
 #homeView .chatRow.klkChatSelected{outline:none!important;background:#f1e7fa!important;border-radius:12px!important;position:relative}
 #homeView .chatRow.klkChatSelected:after{content:"✓";position:absolute;left:35px;top:50%;transform:translateY(8px);width:22px;height:22px;display:grid;place-items:center;border:2px solid white;border-radius:50%;background:#783aab;color:white;font-size:14px;font-weight:700;pointer-events:none}
 #homeView .homeTitle:has(>#klkChatActionMenu)>:not(#klkChatActionMenu){display:none!important}
+#homeView .chatRow[data-klk-bubble-drag]{touch-action:pan-y}
+.klkBubbleDragOverlay{position:fixed;inset:0;z-index:99998;pointer-events:none}
+.klkBubbleDragOverlay::before,.klkBubbleDragOverlay::after{content:"";position:absolute;top:0;bottom:0;width:28px;background:#a656de55}
+.klkBubbleDragOverlay::before{left:0;border-radius:0 24px 24px 0}
+.klkBubbleDragOverlay::after{right:0;border-radius:24px 0 0 24px}
+.klkBubbleDragOverlay[data-edge=left]::before,.klkBubbleDragOverlay[data-edge=right]::after{background:#8d2dc5ad}
+.klkBubbleDragHint{position:absolute;bottom:calc(80px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);width:max-content;max-width:85%;padding:9px 14px;border-radius:18px;background:#51216b;color:white;text-align:center}
+.klkBubbleDragMarker{position:absolute;width:52px;height:52px;transform:translate(-50%,-50%);border-radius:50%;border:2px solid white;object-fit:cover;box-shadow:0 3px 12px #32123d80}
 #homeView #klkChatActionMenu{display:flex!important;align-items:center;gap:2px;position:relative;flex:1;min-width:0;color:var(--klk-text,#202027);background:var(--klk-surface,#fff);z-index:50}
 #homeView #klkChatActionMenu>strong{flex:1;min-width:22px;font-size:20px;font-weight:650;text-align:left}
 #homeView #klkChatActionMenu button,#homeView #klkChatActionMenu summary{display:grid!important;place-items:center;width:38px;min-width:38px;min-height:44px;margin:0;padding:6px!important;color:inherit;background:transparent!important;border:0!important;box-shadow:none!important;border-radius:10px;cursor:pointer}
@@ -1625,6 +1633,7 @@ html body #chat.room-open #klkRoomMoreToggle{display:grid!important;place-items:
 html body #chat.room-open #klkRoomMorePanel[hidden]{display:none!important}
 html body #chat.room-open #klkRoomMorePanel:not([hidden]){display:flex!important;position:absolute;top:100%;right:0;z-index:90;flex-direction:column;gap:2px;width:min(250px,calc(100vw - 24px));max-height:min(76dvh,520px);overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;padding:5px;box-sizing:border-box;border:1px solid var(--klk-line,#e6d9ef);border-radius:14px;background:var(--klk-surface,#fff);color:var(--klk-text,#261a30);box-shadow:0 9px 28px #220d3833}
 html body #chat.room-open #klkRoomMorePanel button{display:flex!important;align-items:center;justify-content:flex-start;text-align:left;width:100%!important;min-width:0!important;height:auto!important;min-height:38px!important;padding:7px 12px!important;margin:0!important;font-size:14px!important;font-weight:400!important;line-height:1.25!important;text-align:left!important;justify-content:flex-start!important;color:inherit!important;background:transparent!important;box-shadow:none!important;border:0!important;border-radius:9px!important}
+html body #chat.room-open #klkRoomMorePanel button[hidden]{display:none!important}
 html body #chat.room-open #klkRoomMorePanel button:active{background:#a77bc825!important}
 html body #chat.room-open #klkRoomMorePanel button:is([data-room-action="clear"],[data-room-action="block"],[data-room-action="report"]){color:#b52b43!important}
 @media(max-width:360px){html body #chat.room-open #klkRoomMoreToggle{width:32px!important;min-width:32px!important}}
@@ -1849,6 +1858,12 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
 <details class="klkHelpTopic"><summary>🎨 Stickers</summary><p>Abre el selector desde un chat para enviar los diseños de KLK. En <strong>Crear</strong> puedes diseñar un sticker y en <strong>Importar</strong>, añadir imágenes compatibles. Tus stickers personales se guardan en ese dispositivo. Mantén presionado un sticker del chat y pulsa Añadir a favoritos; abre la estrella del selector para volver a enviarlo o quitarlo. Los favoritos son locales por cuenta y no se sincronizan entre dispositivos. En Mis stickers, toca × para quitar uno o Vaciar este paquete para eliminar los del paquete seleccionado.</p></details>
 <details class="klkHelpTopic"><summary>👤 Perfil y apariencia</summary><p>Abre tu perfil desde el menú principal para cambiar la foto y tus datos. En Herramientas → Apariencia puedes personalizar el tema y el atenuador de pantalla. Desde las opciones de un chat puedes cambiar el fondo de la conversación.</p></details>
 <details class="klkHelpTopic"><summary>👥 Contactos e invitaciones</summary><p>En <strong>Herramientas → Contactos e invitaciones</strong>, genera un código o QR sin vencimiento, con el límite de registros que elijas. En la misma sección, abre Contactos por QR para escanear y agregar contactos, de acuerdo con sus preferencias de privacidad.</p></details>
+<details class="klkHelpTopic"><summary>🔗 Compartir un contacto de KLK</summary><ol>
+<li>Abre el perfil del contacto y toca <strong>Compartir</strong>.</li>
+<li>Para enviarlo por chat, toca <strong>Enviar a un contacto de KLK</strong>, elige a quién se lo enviarás y pulsa <strong>Enviar</strong> en la conversación.</li>
+<li>Para enviarlo fuera de KLK, toca <strong>Compartir por WhatsApp</strong> y elige a quién enviarle el enlace. Quien lo reciba puede abrirlo en KLK Familia o seguir en la web.</li>
+<li>Para compartirlo en persona, toca <strong>Mostrar código QR</strong>. La otra persona puede escanearlo en <strong>Herramientas → Contactos e invitaciones → Contactos por QR</strong>.</li>
+</ol><p>Si recibes una tarjeta en el chat, toca <strong>Enviar mensaje</strong> para escribir o <strong>Agregar contacto</strong> para guardarlo. Si ya tienes a esa persona agregada o permite agregarla directamente, puedes abrir el chat. Si requiere aprobación, se envía una solicitud y podrás escribirle cuando la acepte. Consulta el estado en <strong>Contactos por QR → Mis solicitudes</strong>.</p></details>
 <details class="klkHelpTopic"><summary>🔒 Seguridad y privacidad</summary><p>KLK incluye cifrado de extremo a extremo en las rutas de chat compatibles. Conserva tus claves y los datos de recuperación; no los compartas. Puedes verificar la identidad del contacto cuando sea necesario. En las opciones de la conversación puedes configurar mensajes temporales; en el perfil del contacto puedes bloquearlo o denunciarlo. No todas las funciones de KLK tienen la misma cobertura de cifrado.</p></details>
 <details class="klkHelpTopic"><summary>📖 Biblia</summary><p>Abre la Biblia en Herramientas para leer y escuchar pasajes. Puedes seleccionar la Reina-Valera 1909 en español. La reproducción usa la voz del dispositivo cuando está disponible.</p></details>
 <details class="klkHelpTopic"><summary>☁️ Copia de seguridad</summary><p>En Copia de seguridad puedes guardar y recuperar claves cifradas. Android también admite respaldos cifrados de chats directos y archivos disponibles, sujetos a límites y posibles omisiones; el historial recuperado se consulta en un visor privado. En web se guardan las claves.</p></details>
@@ -1952,7 +1967,7 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
 
 <section id="callOverlay" aria-label="Llamada"><button id="klkMinimizeCall" type="button" hidden aria-label="Minimizar videollamada">↙ Minimizar</button><div><p id="callStatus">Preparando llamada...</p><h2 id="callPeerName">Contacto</h2></div><div id="callVideoStage"><div id="callAvatar">☎️</div><video id="remoteVideo" autoplay playsinline></video><video id="localVideo" autoplay muted playsinline></video><audio id="remoteAudio" autoplay></audio></div><div id="klkIncomingSwipe" hidden><div class="klkSwipeTrack"><div class="klkSwipeHint">Desliza hacia la derecha para responder</div><div id="klkSwipeHandle" role="button" tabindex="0" aria-label="Desliza hacia arriba para responder">☎</div><div class="klkSwipeArrow">→</div></div></div><div id="callControls"><button id="answerCall" type="button" hidden>Responder</button><button id="rejectCall" type="button" hidden>Rechazar</button><button id="muteCall" type="button" hidden>Silenciar</button><button id="cameraCall" type="button" hidden>Apagar cámara</button><button id="switchCameraCall" type="button" hidden>Cambiar cámara</button><button id="endCall" type="button" hidden>Finalizar</button></div></section>
 
-<div class="chatTop"><div class="chatHeading"><button id="backToChats" class="chatBack" type="button" aria-label="Volver a chats" title="Volver"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m12 5-7 7 7 7M5 12h14"/></svg></button><img id="roomAvatar" class="roomAvatar" alt="Foto de perfil del contacto" src="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 64 64%27%3E%3Crect width=%2764%27 height=%2764%27 rx=%2732%27 fill=%27%23e8efec%27/%3E%3Ctext x=%2732%27 y=%2743%27 text-anchor=%27middle%27 font-size=%2732%27%3E%F0%9F%91%A4%3C/text%3E%3C/svg%3E"><div class="roomIdentity"><h2 id="chatTitle" role="button" tabindex="0" aria-label="Ver perfil del contacto">Familia klk</h2><p id="who" class="muted">Conversación privada</p><p id="klkPeerActivity" aria-live="polite" hidden></p></div><div class="roomActions"><button id="roomWallpaperToggle" type="button" aria-label="Cambiar fondo del chat" title="Fondo del chat" ><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m4 18 5-5 3 3 4-5 5 6"/></svg></button><button id="e2eeSecurityToggle" hidden aria-hidden="true" tabindex="-1" type="button" aria-label="Seguridad y cifrado del chat" title="Cifrado automático · verificar identidad es opcional" style="display:none!important;width:40px!important;min-width:40px;height:40px;padding:0;margin:0;background:transparent;color:white;font-size:20px">🔐</button><div class="roomCallWrap"><button id="settingsToggle" class="settingsToggle" type="button" hidden aria-hidden="true" tabindex="-1" style="display:none!important" aria-label="Más opciones">⋮</button><button id="roomCallMenu" type="button" aria-label="Opciones de llamada" aria-expanded="false" title="Llamar" ><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.9v3a2 2 0 0 1-2.2 2A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7l.5 3a2 2 0 0 1-.6 1.7L7.1 10a16 16 0 0 0 6.9 6.9l1.6-1.9a2 2 0 0 1 1.7-.6l3 .5a2 2 0 0 1 1.7 2Z"/></svg></button><div id="roomCallOptions" class="roomCallOptions" hidden><button id="roomVoiceCall" type="button" aria-label="Llamada de voz">☎ <span>Llamada de voz</span></button><button id="roomVideoCall" type="button" aria-label="Videollamada">▣ <span>Videollamada</span></button><button id="roomGroupVideoCall" type="button" aria-label="Videollamada grupal">▦ <span>Video grupal (4)</span></button></div></div><div class="klkRoomMoreWrap"><button id="klkRoomMoreToggle" type="button" aria-label="Más opciones del chat" title="Más opciones" aria-expanded="false" aria-controls="klkRoomMorePanel"><svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg></button><div id="klkRoomMorePanel" hidden role="group" aria-label="Opciones de la conversación"><button type="button" data-room-action="profile">Ver contacto</button><button type="button" data-room-action="search">Buscar mensajes</button><button type="button" data-room-action="stars">Mensajes destacados</button><button type="button" data-room-action="media">Archivos, fotos y videos</button><button type="button" data-room-action="mute">Silenciar notificaciones</button><button type="button" data-room-action="wallpaper">Fondo del chat</button><button type="button" data-room-action="temporary">Mensajes temporales</button><button type="button" data-room-action="security">Cifrado y seguridad</button><button type="button" data-room-action="recovered">Historial recuperado</button><button type="button" data-room-action="favorite">Añadir a favoritos</button><button type="button" data-room-action="private">Mover a privados</button><button type="button" data-room-action="clear">Vaciar chat</button><button type="button" data-room-action="block">Bloquear contacto</button><button type="button" data-room-action="report">Reportar contacto</button></div></div></div></div></div>
+<div class="chatTop"><div class="chatHeading"><button id="backToChats" class="chatBack" type="button" aria-label="Volver a chats" title="Volver"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m12 5-7 7 7 7M5 12h14"/></svg></button><img id="roomAvatar" class="roomAvatar" alt="Foto de perfil del contacto" src="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 64 64%27%3E%3Crect width=%2764%27 height=%2764%27 rx=%2732%27 fill=%27%23e8efec%27/%3E%3Ctext x=%2732%27 y=%2743%27 text-anchor=%27middle%27 font-size=%2732%27%3E%F0%9F%91%A4%3C/text%3E%3C/svg%3E"><div class="roomIdentity"><h2 id="chatTitle" role="button" tabindex="0" aria-label="Ver perfil del contacto">Familia klk</h2><p id="who" class="muted">Conversación privada</p><p id="klkPeerActivity" aria-live="polite" hidden></p></div><div class="roomActions"><button id="roomWallpaperToggle" type="button" aria-label="Cambiar fondo del chat" title="Fondo del chat" ><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m4 18 5-5 3 3 4-5 5 6"/></svg></button><button id="e2eeSecurityToggle" hidden aria-hidden="true" tabindex="-1" type="button" aria-label="Seguridad y cifrado del chat" title="Cifrado automático · verificar identidad es opcional" style="display:none!important;width:40px!important;min-width:40px;height:40px;padding:0;margin:0;background:transparent;color:white;font-size:20px">🔐</button><div class="roomCallWrap"><button id="settingsToggle" class="settingsToggle" type="button" hidden aria-hidden="true" tabindex="-1" style="display:none!important" aria-label="Más opciones">⋮</button><button id="roomCallMenu" type="button" aria-label="Opciones de llamada" aria-expanded="false" title="Llamar" ><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.9v3a2 2 0 0 1-2.2 2A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7l.5 3a2 2 0 0 1-.6 1.7L7.1 10a16 16 0 0 0 6.9 6.9l1.6-1.9a2 2 0 0 1 1.7-.6l3 .5a2 2 0 0 1 1.7 2Z"/></svg></button><div id="roomCallOptions" class="roomCallOptions" hidden><button id="roomVoiceCall" type="button" aria-label="Llamada de voz">☎ <span>Llamada de voz</span></button><button id="roomVideoCall" type="button" aria-label="Videollamada">▣ <span>Videollamada</span></button><button id="roomGroupVideoCall" type="button" aria-label="Videollamada grupal">▦ <span>Video grupal (4)</span></button></div></div><div class="klkRoomMoreWrap"><button id="klkRoomMoreToggle" type="button" aria-label="Más opciones del chat" title="Más opciones" aria-expanded="false" aria-controls="klkRoomMorePanel"><svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg></button><div id="klkRoomMorePanel" hidden role="group" aria-label="Opciones de la conversación"><button type="button" data-room-action="profile">Ver contacto</button><button type="button" data-room-action="bubble" hidden>Abrir en burbuja</button><button type="button" data-room-action="search">Buscar mensajes</button><button type="button" data-room-action="stars">Mensajes destacados</button><button type="button" data-room-action="media">Archivos, fotos y videos</button><button type="button" data-room-action="mute">Silenciar notificaciones</button><button type="button" data-room-action="wallpaper">Fondo del chat</button><button type="button" data-room-action="temporary">Mensajes temporales</button><button type="button" data-room-action="security">Cifrado y seguridad</button><button type="button" data-room-action="recovered">Historial recuperado</button><button type="button" data-room-action="favorite">Añadir a favoritos</button><button type="button" data-room-action="private">Mover a privados</button><button type="button" data-room-action="clear">Vaciar chat</button><button type="button" data-room-action="block">Bloquear contacto</button><button type="button" data-room-action="report">Reportar contacto</button></div></div></div></div></div>
 <section id="disappearingPanel" class="disappearingPanel" hidden aria-label="Mensajes temporales">
  <div class="disappearingHead"><div><strong>Mensajes temporales</strong><small>Los mensajes nuevos desaparecerán después del plazo elegido.</small></div><button id="closeDisappearing" type="button" aria-label="Cerrar">×</button></div>
  <label class="disappearingOption"><input type="radio" name="disappearingDuration" value="0"><span><b>Desactivados</b><small>Los mensajes se conservan</small></span></label>
@@ -3995,6 +4010,20 @@ async function openContactProfile(uid,person,returnTo="people"){
     const input=$("message");if(input){input.value=shareText;input.dispatchEvent(new Event("input",{bubbles:true}));input.focus();}
    }));
   });
+  const contactLink=window.klkContactShareLink?.(uid);
+  if(contactLink){
+   const whatsapp=document.createElement("a");
+   whatsapp.textContent="Compartir por WhatsApp";
+   whatsapp.target="_blank";
+   whatsapp.rel="noopener noreferrer";
+   whatsapp.style.cssText="display:block;box-sizing:border-box;width:100%;margin:10px 0;padding:14px;border:1px solid #aa91c6;border-radius:14px;color:inherit;text-align:left;text-decoration:none";
+   const contactName=String(displayName).replace(/[\r\n]+/g," ").replace(/\\n/g," ").trim()||"Contacto";
+   const appLink=new URL("contacto.html",contactLink);
+   appLink.search=new URL(contactLink).search;
+   const message="Contacto de KLK Familia: "+contactName+"\n"+appLink.href;
+   whatsapp.href="https://wa.me/?text="+encodeURIComponent(message);
+   content.append(whatsapp);
+  }
   option("▦ Mostrar código QR",()=>{
    content.replaceChildren();const back=document.createElement("button");back.type="button";back.textContent="← Volver";back.onclick=home;content.append(back);
    const hint=document.createElement("p");hint.textContent="Escanea el QR para agregar el contacto según su privacidad.";content.append(hint);
@@ -4019,8 +4048,9 @@ async function openContactSharedMedia(kind){
  try{
   const cid=[user.uid,peer].sort().join("__");
   if(activeConversationId!==cid||!klkRoomVisible(cid)){
-   await openPrivateConversation(peer,$("contactProfileName").textContent||"Contacto");
-   if(activeContactProfileUid!==peer||auth?.currentUser!==user||panel.hidden)return;
+   const canOpen=()=>activeContactProfileUid===peer&&auth?.currentUser===user&&!panel.hidden;
+   await openPrivateConversation(peer,$("contactProfileName").textContent||"Contacto",canOpen);
+   if(!canOpen())return;
   }
   if(activeConversationId!==cid||!klkRoomVisible(cid)){
    status.textContent=$("chatStatus").textContent||"No se pudo abrir la conversación.";
@@ -4327,8 +4357,25 @@ async function klkConfirmClearChats(peers,status){
  const tell=message=>{if(status)status.textContent=message;else window.alert(message);};
  try{for(const peer of peers){await klkClearChatForMe(owner,peer);}if(auth?.currentUser?.uid!==owner)return;klkSelectedChats.clear();document.getElementById("klkChatActionMenu")?.remove();renderConversations();if(status&&peers.includes(activeContactProfileUid)){$("contactSharedMedia").textContent="No hay contenido compartido.";}tell("Chat vaciado solo para ti.");}catch(error){if(auth?.currentUser?.uid===owner)tell("No se pudo vaciar completamente el chat. Los mensajes ya eliminados no se restaurarán. Puedes reintentar. "+(error.message||""));}
 }
+function klkChatBubbleBridge(){
+ const cap=window.Capacitor;
+ if(!cap?.isNativePlatform?.()||cap.getPlatform?.()!=="android")return null;
+ return cap.Plugins?.KlkChatBubbles||cap.registerPlugin?.("KlkChatBubbles");
+}
+async function klkOpenChatBubble(peer,owner,expand=true){
+ const bridge=klkChatBubbleBridge();
+ if(!bridge||!owner||auth?.currentUser?.uid!==owner||klkIsPrivateChat(peer)||blockedUsers.has(peer)||!klkDurableUnlocked())return;
+ const result=await bridge.open({owner,peer,expand});
+ if(auth?.currentUser?.uid!==owner)return;
+ klkResetChatSelection();
+ if(result.needsSettings&&confirm("Activa las notificaciones y burbujas para KLK Familia en Ajustes. ¿Quieres abrir los ajustes de Android?"))await bridge.openSettings();
+}
 async function klkChatAction(action){
  const ids=[...klkSelectedChats],owner=auth?.currentUser?.uid;if(!ids.length||!owner)return;
+ if(action==="bubble"){
+  if(ids.length===1)await klkOpenChatBubble(ids[0],owner);
+  return;
+ }
  if(action==="private"){
   if(!await klkUnlockPrivate()||auth?.currentUser?.uid!==owner||!klkPrivateUnlocked())return;
   const prefs=klkChatPrefs(),makePrivate=klkChatFilter!=="Privados";
@@ -4387,13 +4434,15 @@ function klkShowChatActions(){
  const more=document.createElement("details"),summary=document.createElement("summary"),extra=document.createElement("div");
  summary.setAttribute("aria-label","Más acciones");summary.title="Más acciones";summary.innerHTML=icon("more");extra.className="klkChatExtra";
  for(const [name,action] of [[klkChatFilter==="Privados"?"Quitar protección":"Mover a privados","private"],["Bloquear","block"],["Quitar chat de mi lista","delete"]])extra.append(make(name,action,true));
+ const [bubblePeer]=klkSelectedChats;
+ if(klkSelectedChats.size===1&&klkChatBubbleBridge()&&!klkIsPrivateChat(bubblePeer)&&!blockedUsers.has(bubblePeer))extra.prepend(make("Abrir en burbuja","bubble",true));
  more.append(summary,extra);menu.append(more);header.append(menu);
 }
 document.addEventListener("click",event=>{
  if(event.target.closest?.(".homeBottom button[data-tab],#klkChatFilters button"))klkResetChatSelection();
 },true);
 document.addEventListener("keydown",event=>{if(event.key==="Escape"&&klkSelectedChats.size&&!document.querySelector("dialog[open]")){event.preventDefault();klkResetChatSelection();}},true);
-document.addEventListener("visibilitychange",()=>{if(document.hidden)klkResetChatSelection();});
+document.addEventListener("visibilitychange",()=>{if(document.hidden){document.querySelector(".klkBubbleDragOverlay")?.remove();klkResetChatSelection();}});
 auth?.onAuthStateChanged(user=>{klkResetChatSelection();if(!klkNativeCallBridge())void klkSyncMutedRooms(user?.uid||null);});
 new MutationObserver(()=>{if($("homeView")?.dataset.klkTab&&$("homeView").dataset.klkTab!=="chats")klkResetChatSelection();}).observe($("homeView"),{attributes:true,attributeFilter:["data-klk-tab"]});
 // Local read state is scoped to the signed-in account and the exact conversation.
@@ -4439,16 +4488,79 @@ function renderConversations() {
   row.dataset.chatUid=item.uid;
   if(klkSelectedChats.has(item.uid))row.classList.add("klkChatSelected");
   if(klkSelectedChats.size)row.setAttribute("aria-pressed",String(klkSelectedChats.has(item.uid)));
-  let holdTimer=null,held=false,origin=null;
+  const bubbleDragEnabled=!!klkChatBubbleBridge()&&!prefs[item.uid]?.private&&!blockedUsers.has(item.uid);
+  if(bubbleDragEnabled)row.dataset.klkBubbleDrag="1";
+  let holdTimer=null,held=false,origin=null,drag=null;
+  function clearDrag(){
+   if(!drag)return;
+   drag.overlay.remove();
+   delete row.dataset.noTabSwipe;
+   drag=null;
+  }
+  function armBubbleDrag(pointer){
+   const overlay=document.createElement("div");
+   document.querySelector(".klkBubbleDragOverlay")?.remove();
+   overlay.className="klkBubbleDragOverlay";
+   row.dataset.noTabSwipe="1";
+   overlay.dataset.noTabSwipe="1";
+   const hint=document.createElement("div");
+   hint.className="klkBubbleDragHint";
+   hint.textContent="Arrastra a un borde para abrir en burbuja";
+   hint.setAttribute("role","status");
+   const marker=document.createElement("img");
+   marker.className="klkBubbleDragMarker";
+   marker.src=avatar.currentSrc||avatar.src;
+   marker.alt="";
+   marker.style.left=pointer.x+"px";marker.style.top=pointer.y+"px";
+   overlay.append(hint,marker);
+   document.body.append(overlay);
+   drag={overlay,hint,marker,startX:pointer.x,startY:pointer.y,id:pointer.id,owner:auth?.currentUser?.uid};
+   try{row.setPointerCapture(pointer.id);}catch(_){}
+  }
+  function edgeFor(e){
+   const dx=e.clientX-drag.startX,dy=e.clientY-drag.startY;
+   if(Math.abs(dx)<36||Math.abs(dx)<Math.abs(dy))return "";
+   if(dx<0&&e.clientX<=34)return "left";
+   if(dx>0&&e.clientX>=document.documentElement.clientWidth-34)return "right";
+   return "";
+  }
   const stopHold=()=>{clearTimeout(holdTimer);holdTimer=null;origin=null;};
   const select=()=>{if(klkChatActionBusy||!row.isConnected)return;klkSelectedChats.has(item.uid)?klkSelectedChats.delete(item.uid):klkSelectedChats.add(item.uid);klkShowChatActions();};
+  function finishHold(){
+   const pointer=origin;
+   stopHold();
+   if(held||!row.isConnected)return;
+   held=true;
+   select();
+   if(pointer&&bubbleDragEnabled&&klkSelectedChats.size===1&&klkSelectedChats.has(item.uid))armBubbleDrag(pointer);
+  }
   row.addEventListener("pointerdown",e=>{
-   stopHold();held=false;if(e.pointerType==="mouse"||!e.isPrimary||klkChatActionBusy)return;
-   origin={x:e.clientX,y:e.clientY,id:e.pointerId};holdTimer=setTimeout(()=>{stopHold();held=true;select();},550);
+   stopHold();clearDrag();held=false;if(e.pointerType==="mouse"||!e.isPrimary||klkChatActionBusy)return;
+   origin={x:e.clientX,y:e.clientY,id:e.pointerId};
+   holdTimer=setTimeout(finishHold,550);
   });
-  row.addEventListener("pointermove",e=>{if(origin&&e.pointerId===origin.id&&Math.hypot(e.clientX-origin.x,e.clientY-origin.y)>10)stopHold();});
-  ["pointerup","pointercancel","pointerleave"].forEach(ev=>row.addEventListener(ev,stopHold));
-  row.addEventListener("contextmenu",e=>{e.preventDefault();stopHold();if(!held){held=true;select();}});
+  row.addEventListener("pointermove",e=>{
+   if(drag&&e.pointerId===drag.id){
+    drag.marker.style.left=e.clientX+"px";drag.marker.style.top=e.clientY+"px";
+    const edge=edgeFor(e);
+    drag.overlay.dataset.edge=edge;
+    drag.hint.textContent=edge?"Suelta para abrir en burbuja":"Arrastra a un borde para abrir en burbuja";
+    return;
+   }
+   if(origin&&e.pointerId===origin.id&&Math.hypot(e.clientX-origin.x,e.clientY-origin.y)>10)stopHold();
+  });
+  row.addEventListener("pointerup",e=>{
+   stopHold();
+   if(!drag||e.pointerId!==drag.id)return;
+   const edge=edgeFor(e),{owner}=drag;
+   clearDrag();
+   if(!edge||!row.isConnected||klkChatActionBusy||klkSelectedChats.size!==1||!klkSelectedChats.has(item.uid))return;
+   klkChatActionBusy=true;
+   void klkOpenChatBubble(item.uid,owner,false).catch(error=>alert(error.message||"No se pudo abrir la burbuja.")).finally(()=>{klkChatActionBusy=false;});
+  });
+  row.addEventListener("pointerleave",()=>{if(!drag)stopHold();});
+  for(const event of ["pointercancel","lostpointercapture"])row.addEventListener(event,()=>{stopHold();clearDrag();});
+  row.addEventListener("contextmenu",e=>{e.preventDefault();finishHold();});
   row.onclick=()=>{if(klkChatActionBusy)return;if(held){held=false;return;}if(klkSelectedChats.size){select();return;}openPrivateConversation(item.uid,item.name);};
   fragment.append(row);
  }
@@ -4801,7 +4913,7 @@ $("disappearingPanel").addEventListener("change",event=>{
  const input=event.target.closest('input[name="disappearingDuration"]');
  if(input)saveDisappearingDuration(Number(input.value));
 });
-async function openPrivateConversation(otherUid, otherName) {
+async function openPrivateConversation(otherUid, otherName, canOpen=()=>true) {
  window.klkCloseRecoveredHistory?.();klkCloseRoomMore();klkCloseRoomFinder();
  const user = auth.currentUser;
  if (!user || !otherUid || otherUid === user.uid) return;
@@ -4822,7 +4934,7 @@ async function openPrivateConversation(otherUid, otherName) {
    if(blocked){ $("chatStatus").textContent="No puedes abrir este chat porque uno de los dos miembros ha bloqueado al otro."; return; }
    if (!existing.exists) await ref.set({members,createdAt:firebase.firestore.FieldValue.serverTimestamp()});
   }
-  if (auth.currentUser?.uid !== user.uid||(klkIsPrivateChat(otherUid)&&(!klkPrivateUnlocked()||privateEpoch!==klkPrivateEpoch))) return;
+  if (!canOpen()||auth.currentUser?.uid !== user.uid||(klkIsPrivateChat(otherUid)&&(!klkPrivateUnlocked()||privateEpoch!==klkPrivateEpoch))) return;
   if(activeConversationId!==conversationId)klkRememberRoomView();
   activeConversationId = conversationId; activeConversationName = otherName; activeConversationPeerUid = otherUid;klkMediaRecoveryScopeChanged(true); klkWatchActivity(); klkStartPresence(); watchDisappearingSettings(); $("disappearingPanel").hidden=true;
   klkPushView("conversation");$("chat").classList.add("room-open"); const chatFooter=$("chat").querySelector(".chatFoot"); if(chatFooter){chatFooter.hidden=false;chatFooter.style.display="block";} $("chatTitle").textContent = otherName; updateRoomAvatar(otherUid);
@@ -4850,6 +4962,7 @@ klkRoomMoreToggle.addEventListener("click",()=>{
  closeRoomCallOptions();
  klkRoomMoreScope=[auth.currentUser.uid,activeConversationId,activeConversationPeerUid];
  const self=activeConversationPeerUid===auth.currentUser.uid;
+ klkRoomMorePanel.querySelector('[data-room-action="bubble"]').hidden=self||!klkChatBubbleBridge()||klkIsPrivateChat(activeConversationPeerUid)||blockedUsers.has(activeConversationPeerUid);
  const pref=klkChatPrefs()[activeConversationPeerUid]||{};
  for(const [key,label] of [["mute",pref.muted?"Activar notificaciones":"Silenciar notificaciones"],["favorite",pref.favorite?"Quitar de favoritos":"Añadir a favoritos"],["private",pref.private?"Quitar protección privada":"Mover a privados"]])klkRoomMorePanel.querySelector('[data-room-action="'+key+'"]').textContent=label;
  for(const b of klkRoomMorePanel.querySelectorAll('[data-room-action="block"],[data-room-action="report"]'))b.disabled=self;
@@ -4865,6 +4978,7 @@ klkRoomMorePanel.addEventListener("click",async event=>{
  try{
   switch(action){
    case "profile":openActiveContactProfile();break;
+   case "bubble":await klkOpenChatBubble(peer,owner);break;
    case "search":klkOpenRoomMessageFinder("search");break;
    case "stars":klkOpenRoomMessageFinder("stars");break;
    case "mute":case "favorite":{
@@ -9383,6 +9497,51 @@ async function klkForwardEncrypted(items,status,onSuccess,options={}){
  finally{klkForwardBusy=false;}
 }
 
+/* Open the selected conversation through the regular live chat viewer. */
+(async function(){
+ const bridge=klkChatBubbleBridge();
+ if(!bridge)return;
+ let launch;
+ try{launch=await bridge.getChat();}catch(_){return;}
+ if(!launch?.owner||!launch.peer)return;
+ const {owner,peer}=launch;
+ const authorized=()=>auth?.currentUser?.uid===owner&&klkDurableUnlocked()&&!klkIsPrivateChat(peer)&&!blockedUsers.has(peer);
+ let timer=null, opening=false, finished=false;
+ async function tryOpen(){
+  if(finished||opening||!authorized()||window.klkShareProfileReady!==owner||window.klkShareContactsReady!==owner||peopleListenerOwner!==owner)return;
+  clearInterval(timer);timer=null;
+  if(!isInvitedContact(peer)&&!isAcceptedContact(peer)){
+   $("homeStatus").textContent="Este contacto ya no está disponible para abrir en burbuja.";
+   finished=true;
+   return;
+  }
+  opening=true;
+  try{
+   await openPrivateConversation(peer,peopleCache.get(peer)?.displayName||"Contacto",authorized);
+   finished=activeConversationPeerUid===peer&&$("chat").classList.contains("room-open");
+  }finally{opening=false;}
+ }
+ function resume(){
+  if(document.hidden||finished||opening)return;
+  if(timer===null){
+   const deadline=Date.now()+20000;
+   timer=setInterval(()=>{
+    if(document.hidden||Date.now()>=deadline){
+     clearInterval(timer);timer=null;
+     if(!document.hidden&&authorized())$("homeStatus").textContent="El chat todavía no está listo. Cierra y vuelve a tocar la burbuja para reintentar.";
+     return;
+    }
+    void tryOpen();
+   },400);
+  }
+  void tryOpen();
+ }
+ document.addEventListener("visibilitychange",resume);
+ window.addEventListener("focus",resume);
+ window.addEventListener("online",resume);
+ resume();
+})();
+
 /* Android share intake: only after account validation and explicit recipient selection. */
 (function(){
  const cap=window.Capacitor;
@@ -10999,7 +11158,7 @@ if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",
  photo.addEventListener('dblclick',e=>{e.preventDefault();scale=scale>1?1:2.5;x=0;y=0;render()});
 })();
 </script>
-<script src="./qr-contacts.js?v=10" defer></script>
+<script src="./qr-contacts.js?v=11" defer></script>
 
 <style id="klk-tools-navigation-v2-css">
 /* Herramientas: navegación por pantallas, sin acordeones ni saltos de desplazamiento. */
@@ -11340,7 +11499,7 @@ html[data-theme="dark"] #toolsPanel .klkRoadmapAvailable .klkRoadmapBadge{backgr
 #chat.room-open #messages .msg:has(.klkOriginalMessage) .messageMeta,
 #chat.room-open #messages .msg:has(.klkAnimatedSticker) .messageMeta{margin:0!important;padding:0 3px!important;background:transparent!important}
 </style>
-  <script src="./bible.js?v=20261213-2"></script>
+  <script src="./bible.js?v=20261220-1"></script>
 <style id="klk-interface-polish-v1">
 /* Scoped final layout rules; keep existing themes, media and encryption untouched. */
 #chat:not(.room-open):not(.profile-open) #homeView{overflow-y:auto!important;max-height:calc(100dvh - 72px)!important;padding-bottom:calc(100px + env(safe-area-inset-bottom))!important;overscroll-behavior-y:contain}
@@ -12056,6 +12215,10 @@ const symbols=["👋","🎟️","👤","✉️","🛡️","💬"];
 // which tips are new; never reset the registration guide for a feature release.
 // Do not register unreleased features; use a DOM capability gate when possible.
 const featureCatalog=[
+{id:"share-klk-contact",revision:2,requires:"contactProfileShare",symbol:"🔗",text:{
+es:["Compartir un contacto de KLK","Abre el perfil del contacto y toca Compartir. Elige Enviar a un contacto de KLK, selecciona a quién se lo enviarás y pulsa Enviar en el chat. También puedes elegir Compartir por WhatsApp o Mostrar código QR. Si recibes una tarjeta, toca Enviar mensaje o Agregar contacto. Si esa persona requiere aprobación, espera a que acepte la solicitud para escribirle."],
+en:["Share a KLK contact","Open the contact’s profile and tap Share. Choose the option to send it to a KLK contact, pick a recipient, and tap Send in the chat. You can also share via WhatsApp or show a QR code. On a received card, choose Send message or Add contact. If approval is required, wait for the person to accept your request before messaging them."],
+fr:["Partager un contact KLK","Ouvrez le profil du contact et touchez Partager. Choisissez l’option d’envoi à un contact KLK, sélectionnez le destinataire, puis touchez Envoyer dans la discussion. Vous pouvez aussi partager via WhatsApp ou afficher un code QR. Sur une fiche reçue, choisissez Envoyer un message ou Ajouter le contact. Si une approbation est nécessaire, attendez que la personne accepte votre demande avant de lui écrire."]}},
 {id:"official-updates",revision:1,requires:"klkCheckUpdate",symbol:"↻",text:{
 es:["Actualizaciones de KLK","En Herramientas, abre Actualizaciones si está disponible en tu dispositivo. Puedes consultar la versión oficial e instalarla sin desinstalar la aplicación."],
 en:["KLK updates","In Tools, open Updates if available on your device. You can check the official version and install it without uninstalling the app."],

@@ -150,7 +150,7 @@ function parseContact(raw){
   const u=new URL(raw);
   const normalize=path=>path.endsWith("/")?path.slice(0,-1):path;
   const canonical=new URL(PUBLIC_CONTACT_URL);
-  const publicMatch=u.origin===canonical.origin&&normalize(u.pathname)===normalize(canonical.pathname);
+  const publicMatch=u.origin===canonical.origin&&(normalize(u.pathname)===normalize(canonical.pathname)||u.pathname===new URL("contacto.html",canonical).pathname);
   // Accept legacy APK QR codes as identifiers only, never navigate to localhost.
   const legacyMatch=u.origin==="https://localhost"&&normalize(u.pathname)==="";
   if(u.username||u.password||(!publicMatch&&!legacyMatch))return null;
@@ -201,38 +201,65 @@ function init(){
  $("qrContactSave").onclick=async()=>{try{await db.collection("contactPrivacy").doc(current().uid).set({mode:$("qrContactMode").value,updatedAt:serverTime()});notify("Privacidad guardada");}catch(e){notify(e.message);}};
  $("qrContactShare").onclick=async()=>{const url=$("qrContactLink").value;try{if(navigator.share)await navigator.share({title:"Mi contacto KLK",url});else{await navigator.clipboard.writeText(url);notify("Enlace copiado");}}catch(e){notify("Comparte este enlace manualmente");}};
  $("qrContactAdd").onclick=()=>{let val=$("qrContactTarget").value.trim();try{val=parseContact(val)||"";}catch(e){}void add(val);};
- // QR deep links should complete contact creation, not strand users in QR settings.
- const incoming=new URLSearchParams(location.search).get("contact");
- if(incoming){
-  $("qrContactTarget").value=incoming;
-  let timer=null;
-  let processing=false;
-  const finish=async()=>{
-   if(processing||!current()||!store())return;
-   processing=true;
-   if(timer!==null)clearInterval(timer);
+ // Keep the link pending until Firebase Auth has restored or created the session.
+ let incoming=null,processing=false;
+ const finish=async()=>{
+  if(processing||!incoming||!current()||!store())return;
+  processing=true;
+  const uid=incoming,owner=current().uid;
+  incoming=null;
+  try{
    await open();
-   const result=await add(incoming);
+   if(current()?.uid!==owner)return;
+   $("qrContactTarget").value=uid;
+   const result=await add(uid);
+   if(current()?.uid!==owner)return;
    if(result==="added"||result==="pending"){
     const url=new URL(location.href);
-    url.searchParams.delete("contact");
-    history.replaceState(history.state,"",url.pathname+url.search+url.hash);
-    close();
-    const chats=document.querySelector('.homeBottom button[data-tab="chats"]');
-    if(chats)chats.click();
-    const notice=document.createElement("div");
-    notice.setAttribute("role","status");
-    notice.textContent=result==="added"?"Contacto agregado a KLK":"Solicitud de contacto enviada; pendiente de aprobación";
-    notice.style.cssText="position:fixed;bottom:95px;left:16px;right:16px;z-index:10001;padding:14px;border-radius:12px;background:#075e54;color:#fff;text-align:center;box-shadow:0 4px 18px #0003";
-    document.body.append(notice);
-    setTimeout(()=>notice.remove(),4500);
-   }else{
-    processing=false; // Leave the QR panel visible with the actionable error.
+    if(url.searchParams.get("contact")===uid){
+     url.searchParams.delete("contact");
+     history.replaceState(history.state,"",url.pathname+url.search+url.hash);
+    }
+    if(!window.Capacitor?.isNativePlatform?.()){
+     close();
+     document.querySelector('.homeBottom button[data-tab="chats"]')?.click();
+     const notice=document.createElement("div");
+     notice.setAttribute("role","status");
+     notice.textContent=result==="added"?"Contacto agregado a KLK":"Solicitud de contacto enviada; pendiente de aprobación";
+     notice.style.cssText="position:fixed;bottom:95px;left:16px;right:16px;z-index:10001;padding:14px;border-radius:12px;background:#075e54;color:#fff;text-align:center;box-shadow:0 4px 18px #0003";
+     document.body.append(notice);
+     setTimeout(()=>notice.remove(),4500);
+    }
    }
-  };
-  timer=setInterval(()=>{if(current()&&store())void finish();},500);
-  setTimeout(()=>{if(timer!==null)clearInterval(timer);},30000);
+  }finally{
+   processing=false;
+   if(incoming)void finish();
+  }
+ };
+ const queueContact=uid=>{
+  if(!validUid(uid))return;
+  incoming=uid;
   void finish();
+ };
+ queueContact(new URLSearchParams(location.search).get("contact"));
+ if(typeof auth!=="undefined")auth?.onAuthStateChanged(user=>{if(user)void finish();});
+ const app=window.Capacitor?.Plugins?.App;
+ if(window.Capacitor?.isNativePlatform?.()&&app){
+  let receivedLiveLink=false;
+  const openContactUrl=url=>{
+   try{
+    const parsed=new URL(url);
+    if(parsed.origin!==new URL(PUBLIC_CONTACT_URL).origin)return;
+    queueContact(parseContact(parsed.href));
+   }catch(_){}
+  };
+  app.addListener("appUrlOpen",({url})=>{
+   receivedLiveLink=true;
+   openContactUrl(url);
+  });
+  app.getLaunchUrl().then(result=>{
+   if(!receivedLiveLink&&result?.url)openContactUrl(result.url);
+  }).catch(()=>{});
  }
  window.addEventListener("popstate",()=>{if(!$("qrContactOverlay").hidden)close();});
 }
