@@ -2105,7 +2105,8 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
  <div class="settingRow"><span>Notificaciones del teléfono</span><button id="enableNotifications" type="button" style="width:auto;margin:0;padding:9px 12px">Activar</button></div>
  </div></details><details class="settingsGroup"><summary><span class="settingsGroupIcon">🔐</span><span><strong>Seguridad y cuenta</strong><small>Bloqueo del teléfono y sesión</small></span><b>⌄</b></summary><div class="settingsGroupBody"><h3>🔐 Seguridad de la cuenta</h3>
  <div class="settingRow"><span>Huella digital / bloqueo del teléfono</span><button id="enableBiometric" type="button" style="width:auto;margin:0;padding:9px 12px">Activar</button></div>
- <p id="biometricStatus" class="hint" role="status" aria-live="polite">Usa la autenticación segura del dispositivo para bloquear el acceso local a Klk.</p>
+ <button id="klkBiometricLockNow" type="button" class="secondary" hidden>Bloquear KLK ahora</button>
+ <p id="biometricStatus" class="hint" role="status" aria-live="polite">Protege el acceso local a KLK mediante la huella, rostro o método seguro del dispositivo, si es compatible. No sustituye el cifrado ni los controles de cuenta.</p>
  <div class="settingRow"><span>Cerrar sesión</span><button id="settingsLogout" class="secondary" type="button" style="width:auto;margin:0;padding:9px 12px">Salir de Klk</button></div>
  </div></details><details class="settingsGroup"><summary><span class="settingsGroupIcon">🛡️</span><span><strong>Privacidad y datos</strong><small>Preferencias de conexión y mensajes</small></span><b>⌄</b></summary><div class="settingsGroupBody"><h3>🔒 Privacidad y datos</h3><details class="klkBlockedPanel" id="settingsBlockedContacts"><summary><span>Contactos bloqueados <small class="klkBlockedCount"></small></span><b aria-hidden="true">⌄</b></summary><p class="klkBlockedHint">Consulta y desbloquea contactos. Desbloquear permite que el contacto vuelva a comunicarse contigo, según tus ajustes.</p><p class="klkBlockedStatus" role="status" aria-live="polite"></p><div class="klkBlockedList"></div></details><p class="hint">Preferencias locales: estas opciones aún no cambian lo que ven otras personas ni la sincronización. Para proteger un chat, usa las opciones de esa conversación.</p>
  <div class="settingRow"><span>Mostrar última conexión (preferencia)</span><input id="settingLastSeen" type="checkbox" checked></div>
@@ -2260,10 +2261,10 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
   </section>
  </section>
 </div>
-<div id="biometricLock" role="dialog" aria-modal="true" aria-label="Desbloquear Klk" style="display:none;position:fixed;z-index:1000;inset:0;background:#f7faf8;color:#15211d;align-items:center;justify-content:center;padding:24px;text-align:center"><div style="width:min(100%,360px);padding:26px;background:#fff;border-radius:22px;box-shadow:0 12px 40px #0002"><div style="font-size:48px">🔐</div><h2>Klk está bloqueado</h2><p class="hint">Confirma tu identidad con la huella, rostro o método seguro configurado en tu teléfono.</p><button id="unlockBiometric" type="button">Desbloquear Klk</button><p id="biometricLockStatus" class="hint" role="status" aria-live="polite"></p></div></div>
+<dialog id="biometricLock" role="dialog" aria-modal="true" aria-label="Desbloquear Klk" style="display:none;position:fixed;z-index:2147483647;inset:0;width:100%;height:100%;max-width:none;max-height:none;box-sizing:border-box;margin:0;border:0;background:#f7faf8;color:#15211d;align-items:center;justify-content:center;padding:24px;text-align:center"><div style="width:min(100%,360px);padding:26px;background:#fff;border-radius:22px;box-shadow:0 12px 40px #0002"><div style="font-size:48px">🔐</div><h2>Klk está bloqueado</h2><p class="hint">Confirma tu identidad con la huella, rostro o método seguro configurado en tu teléfono.</p><button id="unlockBiometric" type="button">Desbloquear Klk</button><p id="biometricLockStatus" class="hint" role="status" aria-live="polite"></p></div></dialog>
 <div id="statusViewer" class="statusViewer" role="dialog" aria-modal="true" aria-label="Ver estado"><div class="klkCubeFace" data-klk-live-face><div id="statusViewerMeta"></div><div id="statusViewerContent"></div><button id="closeStatusViewer" type="button">Cerrar</button></div></div>
 <script src="./navigation.js"></script>
-<script src="./android-back-navigation.js?v=9"></script>
+<script src="./android-back-navigation.js?v=10"></script>
 
 <script>
 /* Diagnóstico temporal visible: identifica errores que detienen los controles de KLK. */
@@ -3347,45 +3348,117 @@ $("logout").onclick = performKlkLogout;
 $("quickLogout").addEventListener("click", performKlkLogout);
 $("settingsLogout").addEventListener("click", performKlkLogout);
 
-// Bloqueo biométrico local mediante WebAuthn del dispositivo. La credencial privada
-// permanece en el autenticador; Klk solo conserva el identificador público local.
+// Bloqueo local mediante WebAuthn del autenticador de plataforma.
+// Es una barrera de interfaz, no una nueva capa de cifrado de datos.
 const KLK_BIOMETRIC_KEY="klk-biometric-credential-v1";
+const klkBiometricAccountKey=uid=>KLK_BIOMETRIC_KEY+":"+encodeURIComponent(uid);
 const klkRandomBytes=n=>{const b=new Uint8Array(n);crypto.getRandomValues(b);return b;};
 const klkB64url=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
-const klkFromB64url=s=>{const clean=String(s||"").replace(/-/g,"+").replace(/_/g,"/").replace(/[^A-Za-z0-9+/=]/g,"");const rem=clean.length%4;if(rem===1)throw new Error("La credencial biométrica guardada está dañada. Desactiva y vuelve a activar la huella.");const padded=clean.replace(/=+$/,"")+(rem===2?"==":rem===3?"=":"");return Uint8Array.from(atob(padded),c=>c.charCodeAt(0));};
-function showKlkBiometricLock(){const el=$("biometricLock");if(el)el.style.display="flex";klkMediaRecoveryScopeChanged();}
-function hideKlkBiometricLock(){const el=$("biometricLock");if(el)el.style.display="none";klkMediaRecoveryScopeChanged(true);if(auth?.currentUser)klkScheduleDurableSends();}
-async function enableKlkBiometric(){
- const status=$("biometricStatus");
- try{
-  if(!window.isSecureContext||!window.PublicKeyCredential||!navigator.credentials)throw new Error("Este navegador no admite autenticación biométrica segura. Abre Klk desde Chrome actualizado.");
-  if(!auth||!auth.currentUser)throw new Error("Inicia sesión antes de activar esta protección.");
-  status.textContent="Solicitando la autenticación segura del teléfono...";
-  const user=auth.currentUser,challenge=klkRandomBytes(32),userId=klkRandomBytes(16);
-  const credential=await navigator.credentials.create({publicKey:{challenge,rp:{name:"Klk",id:location.hostname},user:{id:userId,name:user.uid,displayName:(user.displayName||"Usuario de Klk").slice(0,64)},pubKeyCredParams:[{type:"public-key",alg:-7},{type:"public-key",alg:-257}],authenticatorSelection:{authenticatorAttachment:"platform",residentKey:"discouraged",userVerification:"required"},timeout:60000,attestation:"none"}});
-  if(!credential)throw new Error("No se pudo registrar la autenticación del teléfono.");
-  localStorage.setItem(KLK_BIOMETRIC_KEY,JSON.stringify({id:klkB64url(credential.rawId),uid:user.uid,createdAt:Date.now()}));
-  status.textContent="Protección activada. La próxima vez que abras Klk, el teléfono te pedirá verificar tu identidad.";
-  $("enableBiometric").textContent="Activada";
- }catch(error){status.textContent=error.message||"No se pudo activar la protección biométrica.";}
+const klkFromB64url=s=>{
+ if(typeof s!=="string"||!s||s.length>4096||!/^[A-Za-z0-9_-]+$/.test(s)||s.length%4===1)throw new Error("La credencial del teléfono guardada no es válida.");
+ return Uint8Array.from(atob(s.replace(/-/g,"+").replace(/_/g,"/").padEnd(Math.ceil(s.length/4)*4,"=")),c=>c.charCodeAt(0));
+};
+let klkBiometricSessionUid=null,klkBiometricEpoch=0,klkBiometricFlight=null,klkBiometricNativeActive=true;
+function klkBiometricStorageReadable(){try{localStorage.getItem(KLK_BIOMETRIC_KEY);return true;}catch(error){return false;}}
+function klkSavedBiometric(uid){
+ if(!uid||!klkBiometricStorageReadable())return null;
+ const key=klkBiometricAccountKey(uid);
+ const own=localStorage.getItem(key);
+ if(own!==null){
+  try{const value=JSON.parse(own);return {key,raw:own,id:value?.uid===uid?value.id:null};}catch(error){return {key,raw:own,id:null};}
+ }
+ // Preserve the pre-existing credential of its original owner, without
+ // overwriting or deleting it when another account enables its lock.
+ const legacy=localStorage.getItem(KLK_BIOMETRIC_KEY);
+ if(legacy===null)return null;
+ try{const value=JSON.parse(legacy);return value?.uid===uid?{key:KLK_BIOMETRIC_KEY,raw:legacy,id:value.id}:null;}catch(error){return null;}
 }
-async function unlockKlkBiometric(){
- const status=$("biometricLockStatus"),saved=(()=>{try{return JSON.parse(localStorage.getItem(KLK_BIOMETRIC_KEY)||"null");}catch(e){return null;}})();
- try{
-  if(!saved||!navigator.credentials)throw new Error("No se encontró la credencial biométrica de este teléfono.");
-  status.textContent="Esperando confirmación del teléfono...";
-  const assertion=await navigator.credentials.get({publicKey:{challenge:klkRandomBytes(32),allowCredentials:[{type:"public-key",id:klkFromB64url(saved.id)}],userVerification:"required",timeout:60000}});
-  if(!assertion)throw new Error("No se pudo verificar tu identidad.");
-  hideKlkBiometricLock();status.textContent="";
- }catch(error){status.textContent=error.message||"No se pudo desbloquear Klk. Inténtalo otra vez."}
+function klkBiometricSupported(requireModal=true){
+ return !!(window.isSecureContext&&window.PublicKeyCredential&&navigator.credentials&&(!requireModal||typeof $("biometricLock").showModal==="function"));
 }
-$("enableBiometric").addEventListener("click",()=>{let saved=null;try{saved=JSON.parse(localStorage.getItem(KLK_BIOMETRIC_KEY)||"null");}catch(e){}if(saved){if(window.confirm("¿Quieres desactivar el bloqueo biométrico de este teléfono?")){localStorage.removeItem(KLK_BIOMETRIC_KEY);$("enableBiometric").textContent="Activar";$("biometricStatus").textContent="Bloqueo biométrico desactivado en este teléfono."}}else enableKlkBiometric();});
-$("unlockBiometric").addEventListener("click",unlockKlkBiometric);
-try{const savedBiometric=JSON.parse(localStorage.getItem(KLK_BIOMETRIC_KEY)||"null");if(savedBiometric)$("enableBiometric").textContent="Activada";}catch(e){}
+function klkRefreshBiometricControls(){
+ const uid=auth?.currentUser?.uid,saved=klkSavedBiometric(uid),button=$("enableBiometric");
+ button.textContent=saved?"Desactivar":"Activar";
+ button.disabled=!uid||!!klkBiometricFlight||!klkBiometricStorageReadable()||(!saved&&!klkBiometricSupported());
+ $("klkBiometricLockNow").hidden=!saved;
+ $("klkBiometricLockNow").disabled=!!klkBiometricFlight;
+ if(uid&&!saved&&(!klkBiometricSupported()||!klkBiometricStorageReadable()))$("biometricStatus").textContent="Este dispositivo o navegador no permite activar el bloqueo seguro.";
+ $("unlockBiometric").disabled=!!klkBiometricFlight;
+}
+function showKlkBiometricLock(){
+ const el=$("biometricLock");if(!el||el.style.display==="flex")return;
+ el.style.display="flex";
+ if(!el.open&&typeof el.showModal==="function")el.showModal();
+ klkMediaRecoveryScopeChanged();
+}
+function hideKlkBiometricLock(retry=true){
+ const el=$("biometricLock");if(!el)return;
+ const wasLocked=el.style.display!=="none";
+ if(el.open)el.close();
+ el.style.display="none";
+ if(wasLocked){klkMediaRecoveryScopeChanged(retry);if(retry&&auth?.currentUser)klkScheduleDurableSends();}
+}
+function klkSyncBiometricSession(user){
+ const uid=user?.uid||null,changed=uid!==klkBiometricSessionUid;
+ if(changed){
+  klkBiometricSessionUid=uid;++klkBiometricEpoch;klkBiometricFlight=null;
+  $("biometricStatus").textContent="Protección de acceso local en este dispositivo.";
+  $("biometricLockStatus").textContent="";
+ }
+ if(klkSavedBiometric(uid))showKlkBiometricLock();else if(changed||klkBiometricStorageReadable())hideKlkBiometricLock(false);
+ klkRefreshBiometricControls();
+}
+function klkBiometricCurrent(task){
+ return klkBiometricFlight===task&&klkBiometricEpoch===task.epoch&&auth?.currentUser?.uid===task.uid;
+}
+async function klkRunBiometric(action){
+ const uid=auth?.currentUser?.uid;
+ if(!["enable","unlock","disable"].includes(action)||!uid||uid!==klkBiometricSessionUid||klkBiometricFlight)return false;
+ const saved=klkSavedBiometric(uid);
+ if(action==="enable"?!!saved:!saved)return false;
+ const status=$(action==="unlock"?"biometricLockStatus":"biometricStatus");
+ const task={uid,epoch:klkBiometricEpoch};klkBiometricFlight=task;klkRefreshBiometricControls();
+ try{
+  if(!klkBiometricSupported(action==="enable")||!klkBiometricStorageReadable())throw new Error("La autenticación segura no está disponible en este dispositivo.");
+  status.textContent="Confirma tu identidad en el teléfono...";
+  if(action==="enable"){
+   const credential=await navigator.credentials.create({publicKey:{challenge:klkRandomBytes(32),rp:{name:"KLK Familia",id:location.hostname},user:{id:klkRandomBytes(16),name:uid,displayName:(auth.currentUser.displayName||"Usuario de KLK").slice(0,64)},pubKeyCredParams:[{type:"public-key",alg:-7},{type:"public-key",alg:-257}],authenticatorSelection:{authenticatorAttachment:"platform",residentKey:"discouraged",userVerification:"required"},timeout:60000,attestation:"none"}});
+   if(!klkBiometricCurrent(task)||klkSavedBiometric(uid))return false;
+   if(!credential||credential.type!=="public-key"||!credential.rawId?.byteLength)throw new Error("No se pudo registrar el método seguro.");
+   localStorage.setItem(klkBiometricAccountKey(uid),JSON.stringify({id:klkB64url(credential.rawId),uid,createdAt:Date.now()}));
+   status.textContent="Protección activada para esta cuenta. KLK se bloqueará cuando salgas de la aplicación.";
+   if(document.hidden||!klkBiometricNativeActive)showKlkBiometricLock();
+  }else{
+   const assertion=await navigator.credentials.get({publicKey:{challenge:klkRandomBytes(32),allowCredentials:[{type:"public-key",id:klkFromB64url(saved.id)}],userVerification:"required",timeout:60000}});
+   if(!klkBiometricCurrent(task))return false;
+   const current=klkSavedBiometric(uid);
+   if(!assertion||assertion.type!=="public-key"||!assertion.rawId||klkB64url(assertion.rawId)!==saved.id||current?.key!==saved.key||current.raw!==saved.raw)throw new Error("No se pudo verificar el método seguro registrado.");
+   if(document.hidden||!klkBiometricNativeActive)throw new Error("Vuelve a KLK e inténtalo nuevamente.");
+   if(action==="disable"){
+    localStorage.removeItem(saved.key);
+    status.textContent="Bloqueo desactivado para esta cuenta.";
+   }else status.textContent="";
+   hideKlkBiometricLock();
+  }
+  return true;
+ }catch(error){if(klkBiometricCurrent(task))status.textContent=error.name==="NotAllowedError"?"Verificación cancelada o no completada. La protección no cambió.":(error.message||"No se pudo completar la verificación.");return false;}
+ finally{if(klkBiometricCurrent(task)){klkBiometricFlight=null;klkRefreshBiometricControls();}}
+}
+$("enableBiometric").addEventListener("click",()=>{const uid=auth?.currentUser?.uid;void klkRunBiometric(klkSavedBiometric(uid)?"disable":"enable");});
+$("unlockBiometric").addEventListener("click",()=>void klkRunBiometric("unlock"));
+$("klkBiometricLockNow").addEventListener("click",()=>{if(klkSavedBiometric(auth?.currentUser?.uid))showKlkBiometricLock();});
+// Escape or Back must not dismiss the local lock without verification.
+$("biometricLock").addEventListener("cancel",event=>event.preventDefault());
+function klkBiometricBackground(){
+ if(klkSavedBiometric(auth?.currentUser?.uid))showKlkBiometricLock();
+}
+document.addEventListener("visibilitychange",()=>{if(document.hidden)klkBiometricBackground();});
+window.Capacitor?.Plugins?.App?.addListener?.("appStateChange",state=>{if(typeof state?.isActive!=="boolean")return;klkBiometricNativeActive=state.isActive;if(!state.isActive)klkBiometricBackground();})?.catch?.(()=>{});
 function klkProfileFieldsChanged(existing,desired){return Object.keys(desired).some(key=>existing?.[key]!==desired[key]);}
 let klkAuthViewGeneration=0;
 auth && auth.onAuthStateChanged(async user => {
  const generation=++klkAuthViewGeneration;
+ klkSyncBiometricSession(user);
  const stillCurrent=()=>generation===klkAuthViewGeneration&&(auth.currentUser?.uid||null)===(user?.uid||null);
  if(conversationListenersOwnerUid&&conversationListenersOwnerUid!==user?.uid){
   klkResetConversationListeners();
@@ -3425,7 +3498,6 @@ auth && auth.onAuthStateChanged(async user => {
  $("chat").style.display = user ? "block" : "none";
  updateProfileOnlineStatus();
  if (user) {
-  try{const biometric=JSON.parse(localStorage.getItem(KLK_BIOMETRIC_KEY)||"null");if(biometric&&biometric.uid===user.uid)showKlkBiometricLock();else hideKlkBiometricLock();}catch(e){hideKlkBiometricLock();}
   if (klkNativeCallBridge()) registerKlkNativeCall(user).catch(error=>console.warn("Registro de llamadas Android:",error));
   else if ("Notification" in window && Notification.permission === "granted") registerKlkWebPush(user,false).catch(error=>console.warn("Registro push:",error));
   window.klkSetCurrentUid && window.klkSetCurrentUid(user.uid);
@@ -3476,8 +3548,6 @@ auth && auth.onAuthStateChanged(async user => {
    if(stillCurrent())showError("chatStatus",error);
   }
  } else {
-  hideKlkBiometricLock();
-  
   window.klkSetCurrentUid && window.klkSetCurrentUid(null);
   if (unsubscribe) unsubscribe(); unsubscribe = null;
   if (peopleUnsubscribe) peopleUnsubscribe(); peopleUnsubscribe = null;
