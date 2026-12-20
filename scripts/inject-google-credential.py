@@ -1,6 +1,7 @@
 """Register a native Google credential picker without using an embedded OAuth browser."""
 from pathlib import Path
 import json
+import shutil
 root=Path(__file__).resolve().parents[1]
 app=root/"android/app/src/main"
 java=app/"java/com/klk/familia/KlkGoogleCredentialPlugin.java"
@@ -78,6 +79,7 @@ dependencies {
     implementation 'androidx.credentials:credentials:1.3.0'
     implementation 'androidx.credentials:credentials-play-services-auth:1.3.0'
     implementation 'com.google.android.libraries.identity.googleid:googleid:1.1.1'
+    implementation 'com.google.android.gms:play-services-auth:21.4.0'
 }
 """)
 registry=app/"assets/capacitor.plugins.json"
@@ -85,5 +87,10 @@ plugins=json.loads(registry.read_text())
 classpath="com.klk.familia.KlkGoogleCredentialPlugin"
 if not any(p.get("classpath")==classpath for p in plugins):
     plugins.append({"pkg":"klk-google-credential","classpath":classpath})
+drive="com/klk/familia/KlkDriveBackupPlugin.java"
+shutil.copyfile(root/"android-plugin"/drive,app/"java"/drive)
+drive_classpath="com.klk.familia.KlkDriveBackupPlugin"
+if not any(p.get("classpath")==drive_classpath for p in plugins):
+    plugins.append({"pkg":"klk-drive-backup","classpath":drive_classpath})
 registry.write_text(json.dumps(plugins,indent=2)+"\n")
 print("KlkGoogleCredential registered.")

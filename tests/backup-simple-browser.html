@@ -9,6 +9,7 @@ const user={uid};window.auth={currentUser:user,onAuthStateChanged(fn){queueMicro
 window.klkShareProfileReady=uid;
 window.klkRefreshRecoveredRoomKeys=account=>{check(account===uid,"wrong refreshed account");refreshes.push(account);return true;};
 window.Capacitor={isNativePlatform:()=>true,registerPlugin:()=>({
+ getLink:async()=>({account:""}),
  chooseBackupFolder:async()=>{throw Error("should never ask for a folder");},
  writeScheduledBackup:async options=>{check(options.folder==="klk-auto-downloads-v1"&&options.uid===uid,"wrong automatic folder or owner");writes.push(options);return {saved:true,verified:true,folder:options.folder,sizeBytes:options.content.length};}
 })};

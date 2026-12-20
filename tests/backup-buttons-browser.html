@@ -6,7 +6,7 @@ async function wait(fn,message){for(let i=0;i<220;i++){if(fn())return;await paus
 const load=src=>new Promise((resolve,reject)=>{const tag=document.createElement("script");tag.src=src;tag.onload=resolve;tag.onerror=()=>reject(Error("Cannot load "+src));document.head.append(tag);});
 const $=id=>document.getElementById(id);
 const writes=[],exports=[],imports=[],savedFiles=[],driveWrites=[],checked=new Set();
-let uploads=0,tokenRequests=0,verifyWrite=true,incrementalBounds=[];
+let uploads=0,tokenRequests=0,verifyWrite=true,incrementalBounds=[],nativeDriveAccount="",nativeDriveWrites=[],nativeDriveFail=false;
 const user={uid};window.auth={currentUser:user,onAuthStateChanged(fn){queueMicrotask(()=>fn(user));}};window.klkShareProfileReady=uid;
 const keyRaw=JSON.stringify({format:"klk-e2ee-recovery-v1",cipher:"AES-256-GCM",kdf:"PBKDF2-SHA-256",iterations:600000,salt:"c3ludGhldGlj",iv:"c3ludGhldGlj",ciphertext:"synthetic"});
 const msg=(id,data)=>{const doc={id,exists:true,metadata:{fromCache:false,hasPendingWrites:false},data:()=>data};doc.ref={get:async options=>{check(options.source==="server","source authorization");return doc;}};return doc;};
@@ -25,6 +25,12 @@ window.klkPrepareDmE2EE=async id=>{check(id===cid,"wrong chat");return {engine:{
 window.getMediaUrl=async()=>"data:application/octet-stream;base64,YWJj";
 window.confirm=()=>true;
 window.Capacitor={isNativePlatform:()=>native,registerPlugin:()=>({
+ getLink:async o=>{check(o.uid===uid,"Drive link account scope");return {account:nativeDriveAccount};},
+ connect:async o=>{check(o.uid===uid,"Drive auth scope");nativeDriveAccount="fixture@example.test";return {account:nativeDriveAccount};},
+ disconnect:async o=>{check(o.uid===uid,"Drive disconnect scope");nativeDriveAccount="";return {account:""};},
+ upload:async o=>{check(o.uid===uid&&o.account===nativeDriveAccount&&nativeDriveAccount,"Drive upload account scope");check(o.content===writes.at(-1).content&&o.name===writes.at(-1).name&&!o.content.includes(phrase)&&!o.content.includes("Mensaje fixture"),"only the verified local ciphertext may be uploaded");if(nativeDriveFail)throw Error("Drive unavailable");nativeDriveWrites.push(o);return {account:nativeDriveAccount,verified:true,id:"native-backup",sizeBytes:new Blob([o.content]).size};},
+ list:async o=>{check(o.uid===uid&&o.account===nativeDriveAccount&&nativeDriveAccount,"Drive list account scope");return {account:nativeDriveAccount,files:[{id:"native-backup",name:"fixture.json",createdTime:"2026-12-19T12:00:00Z",size:new Blob([nativeDriveWrites[0].content]).size,appProperties:{klkKind:"bundle-v1"}}]};},
+ download:async o=>{check(o.uid===uid&&o.id==="native-backup"&&o.account===nativeDriveAccount&&nativeDriveAccount,"Drive download account scope");return {account:nativeDriveAccount,content:nativeDriveWrites[0].content,sizeBytes:new Blob([nativeDriveWrites[0].content]).size};},
  chooseBackupFolder:async()=>{throw Error("manual Android folder picker should never be called");},
  writeScheduledBackup:async o=>{check(o.folder==="klk-auto-downloads-v1"&&o.uid===uid,"wrong automatic destination or account");writes.push(o);return {saved:true,verified:verifyWrite,folder:o.folder,sizeBytes:o.content.length};},
  saveRecoveryBackup:async o=>{exports.push(o);return {saved:true};},
@@ -110,6 +116,26 @@ try{
   password();setFile("klkRecoveryImportFile",writes.find(o=>o.name.startsWith("klk-respaldo-")).content,"full.json");click("klkRecoveryRestore");await wait(()=>!$("klkArchiveView").hidden&&imports.length===2&&!$("klkRecoveryRestore").disabled,"full history restore failed");
   check($("klkArchiveView").textContent.includes("Mensaje fixture"),"full history not visible");
   click("klkArchiveClose");
+  $( "klkBackupSetup").open=true;
+  await wait(()=>!$("klkBackupAuthorizeDrive").disabled,"Drive availability not loaded");
+  click("klkBackupAuthorizeDrive");
+  await wait(()=>$("klkCloudStatus").dataset.state==="pending"&&$("klkCloudDetail").textContent.includes("fixture@example.test")&&!$("klkBackupAuthorizeDrive").disabled,"Drive must start connected but unverified");
+  check(nativeDriveWrites.length===0,"connecting must not silently upload");
+  nativeDriveFail=true;click("klkBackupScheduleNow");
+  await wait(()=>writes.length===6&&$("klkBackupScheduleStatus").textContent.includes("Drive no confirmó")&&!$("klkBackupScheduleNow").disabled,"cloud failure must leave local backup working");
+  await wait(()=>$("klkCloudStatus").dataset.state==="pending"&&$("klkBackupActivation").dataset.state==="active","cloud failure must not claim synchronization or invalidate a verified local copy");
+  nativeDriveFail=false;click("klkBackupScheduleNow");
+  await wait(()=>nativeDriveWrites.length===1&&$("klkCloudStatus").dataset.state==="active"&&!$("klkBackupScheduleNow").disabled,"verified cloud upload not shown");
+  check($("klkCloudDetail").textContent.includes("Última sincronización"),"cloud confirmation should include time");
+  const cloudFull=(await import("../klk-full-backup-chat-items.mjs")).summarizeChatBackup(await (async()=>{const {history}=await (await import("../klk-recovery-bundle.mjs")).openRecoveryBundle({raw:nativeDriveWrites[0].content,uid,password:phrase});return (await (await import("../klk-full-backup-format.mjs")).openFullBackup({envelope:JSON.parse(history),uid,password:phrase})).items;})(),uid);
+  check(cloudFull.backupMode!=="incremental"&&cloudFull.messages===4,"cloud copy must be independently recoverable");
+  click("klkNativeDriveFind");await wait(()=>$("klkNativeDriveVersion").options.length===2&&!$("klkNativeDriveFind").disabled,"native Drive list failed");
+  $("klkNativeDriveVersion").value="native-backup";$("klkNativeDriveVersion").dispatchEvent(new Event("change"));password();
+  click("klkNativeDriveRestore");await wait(()=>imports.length===3&&!$("klkArchiveView").hidden&&!$("klkNativeDriveRestore").disabled,"native cloud restore failed");
+  click("klkArchiveClose");
+  $("klkBackupSetup").open=true;click("klkBackupDisconnectDrive");
+  await wait(()=>$("klkCloudStatus").dataset.state==="inactive"&&nativeDriveAccount==="","Drive did not disconnect");
+  check(nativeDriveWrites.length===1,"disconnect must preserve cloud versions");
  }else{
   password(true);click("klkRecoveryDriveSave");await wait(()=>uploads===3&&!$("klkRecoveryDriveSave").disabled,"Drive save failed");
   click("klkRecoveryDriveList");await wait(()=>$("klkRecoveryDriveVersion").options.length===2&&!$("klkRecoveryDriveList").disabled,"Drive list failed");
