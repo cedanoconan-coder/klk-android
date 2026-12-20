@@ -513,6 +513,13 @@ service cloud.firestore {
         && request.resource.data.members.toSet().size() == request.resource.data.members.size()
         && resource.data.members.toSet().hasAll(request.resource.data.members)
         && request.auth.uid in request.resource.data.members;
+      // Close a legacy group without deleting its history.
+      allow update: if groupMember()
+        && request.auth.uid == resource.data.admin
+        && !resource.data.keys().hasAny(['encryptionVersion'])
+        && resource.data.get('closed', false) == false
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['closed'])
+        && request.resource.data.closed == true;
       allow delete: if false;
       match /messages/{messageId} {
         function groupData() {
@@ -554,6 +561,7 @@ service cloud.firestore {
         }
         allow read: if member();
         allow create: if member()
+          && groupData().get('closed', false) == false
           && request.resource.data.uid == request.auth.uid
           && request.resource.data.createdAt == request.time
           && ((!groupData().keys().hasAny(['encryptionVersion']) && legacyMessage(request.resource.data))
