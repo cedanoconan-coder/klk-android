@@ -488,6 +488,14 @@ service cloud.firestore {
         && request.resource.data.name is string
         && request.resource.data.name.size() >= 1
         && request.resource.data.name.size() <= 60;
+      // A non-admin legacy member may remove only their own membership.
+      allow update: if groupMember()
+        && request.auth.uid != resource.data.admin
+        && !resource.data.keys().hasAny(['encryptionVersion'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members'])
+        && request.resource.data.members is list
+        && request.resource.data.members == resource.data.members.removeAll([request.auth.uid])
+        && resource.data.admin in request.resource.data.members;
       allow delete: if false;
       match /messages/{messageId} {
         function groupData() {
