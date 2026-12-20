@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Contacto de KLK Familia</title>
+<style>
+body{margin:0;padding:2rem 1rem;background:#f7f2fb;color:#281c35;font:1rem system-ui}
+main{max-width:26rem;margin:8vh auto;padding:1.5rem;background:#fff;border-radius:1rem}
+a{display:block;margin-top:1rem;color:#612f8a}a.primary{background:#612f8a;color:#fff;border-radius:.7rem;padding:.8rem;text-align:center;text-decoration:none}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<h1>Contacto de KLK Familia</h1>
+<p id="status">Abre el contacto en KLK Familia.</p>
+<a id="open" class="primary" hidden>Abrir en KLK Familia</a>
+<a id="web" hidden>Continuar en la web</a>
+<a href="https://github.com/cedanoconan-coder/klk-android/releases/latest/download/klk-manin.apk">Descargar KLK Familia para Android</a>
+</main>
+<script>
+const uid=new URLSearchParams(location.search).get("contact");
+if(uid&&/^[a-zA-Z0-9_-]{6,128}$/.test(uid)){
+ const web=new URL("./",location.href);
+ web.searchParams.set("contact",uid);
+ const fallback=document.getElementById("web");
+ fallback.href=web.href;
+ fallback.hidden=false;
+ if(/Android/i.test(navigator.userAgent)){
+  const app=document.getElementById("open");
+  app.href="intent://cedanoconan-coder.github.io/klk-android/contacto.html?contact="+encodeURIComponent(uid)+"#Intent;scheme=https;package=com.klk.familia;S.browser_fallback_url="+encodeURIComponent(web.href)+";end";
+  app.hidden=false;
+ }
+}else{
+ document.getElementById("status").textContent="El enlace de contacto no es válido.";
+}
+</script>
+</body>
+</html>

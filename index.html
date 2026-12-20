@@ -4009,6 +4009,20 @@ async function openContactProfile(uid,person,returnTo="people"){
     const input=$("message");if(input){input.value=shareText;input.dispatchEvent(new Event("input",{bubbles:true}));input.focus();}
    }));
   });
+  const contactLink=window.klkContactShareLink?.(uid);
+  if(contactLink){
+   const whatsapp=document.createElement("a");
+   whatsapp.textContent="Compartir por WhatsApp";
+   whatsapp.target="_blank";
+   whatsapp.rel="noopener noreferrer";
+   whatsapp.style.cssText="display:block;box-sizing:border-box;width:100%;margin:10px 0;padding:14px;border:1px solid #aa91c6;border-radius:14px;color:inherit;text-align:left;text-decoration:none";
+   const contactName=String(displayName).replace(/[\r\n]+/g," ").replace(/\\n/g," ").trim()||"Contacto";
+   const appLink=new URL("contacto.html",contactLink);
+   appLink.search=new URL(contactLink).search;
+   const message="Contacto de KLK Familia: "+contactName+"\n"+appLink.href;
+   whatsapp.href="https://wa.me/?text="+encodeURIComponent(message);
+   content.append(whatsapp);
+  }
   option("▦ Mostrar código QR",()=>{
    content.replaceChildren();const back=document.createElement("button");back.type="button";back.textContent="← Volver";back.onclick=home;content.append(back);
    const hint=document.createElement("p");hint.textContent="Escanea el QR para agregar el contacto según su privacidad.";content.append(hint);
@@ -11114,7 +11128,7 @@ if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",
  photo.addEventListener('dblclick',e=>{e.preventDefault();scale=scale>1?1:2.5;x=0;y=0;render()});
 })();
 </script>
-<script src="./qr-contacts.js?v=10" defer></script>
+<script src="./qr-contacts.js?v=11" defer></script>
 
 <style id="klk-tools-navigation-v2-css">
 /* Herramientas: navegación por pantallas, sin acordeones ni saltos de desplazamiento. */
