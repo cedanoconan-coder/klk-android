@@ -127,7 +127,7 @@ try{
   nativeDriveFail=false;click("klkBackupScheduleNow");
   await wait(()=>nativeDriveWrites.length===1&&$("klkCloudStatus").dataset.state==="active"&&!$("klkBackupScheduleNow").disabled,"verified cloud upload not shown");
   check($("klkCloudDetail").textContent.includes("Última sincronización"),"cloud confirmation should include time");
-  const cloudFull=summarizeChatBackup(await (async()=>{const {history}=await (await import("../klk-recovery-bundle.mjs")).openRecoveryBundle({raw:nativeDriveWrites[0].content,uid,password:phrase});return (await (await import("../klk-full-backup-format.mjs")).openFullBackup({envelope:JSON.parse(history),uid,password:phrase})).items;})(),uid);
+  const cloudFull=(await import("../klk-full-backup-chat-items.mjs")).summarizeChatBackup(await (async()=>{const {history}=await (await import("../klk-recovery-bundle.mjs")).openRecoveryBundle({raw:nativeDriveWrites[0].content,uid,password:phrase});return (await (await import("../klk-full-backup-format.mjs")).openFullBackup({envelope:JSON.parse(history),uid,password:phrase})).items;})(),uid);
   check(cloudFull.backupMode!=="incremental"&&cloudFull.messages===4,"cloud copy must be independently recoverable");
   click("klkNativeDriveFind");await wait(()=>$("klkNativeDriveVersion").options.length===2&&!$("klkNativeDriveFind").disabled,"native Drive list failed");
   $("klkNativeDriveVersion").value="native-backup";$("klkNativeDriveVersion").dispatchEvent(new Event("change"));password();
