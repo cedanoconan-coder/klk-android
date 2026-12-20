@@ -92,6 +92,7 @@ jobs:
           p.write_text(s.replace(old,f'const installedVersion={code}; // KLK_NATIVE_VERSION_CODE: reemplazado en compilaciones release',1))
           PY
       - run: npx cap add android
+      - run: python3 scripts/register-android-contact-links.py
       - name: Aplicar icono oficial y adaptativo KLK a Android
         run: python3 scripts/generate-klk-icons.py --android
 
