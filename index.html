@@ -2002,6 +2002,7 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
  <div class="stickerPackBar" aria-label="Paquetes de stickers KLK">
   <button type="button" class="stickerPackChoice active" data-klk-pack="all">✨ Todos <span></span></button>
   <button type="button" class="stickerPackChoice" data-klk-pack="familia">💜 Familia <span>6</span></button>
+  <button type="button" class="stickerPackChoice" data-klk-pack="dominicano">🇩🇴 Dominicanos <span></span></button>
   <button type="button" class="stickerPackChoice" data-klk-pack="basicos">😊 Básicos</button>
   <button type="button" class="stickerPackChoice" data-klk-pack="animados">✨ Animados <span>6</span></button><button type="button" class="stickerPackChoice" data-klk-pack="3d">💎 3D <span>6</span></button>
  </div>
@@ -7270,6 +7271,73 @@ let activeStickerMode="sticker",activeStickerCategory="recent",activeStickerPack
 const klk3DStickers=[["KLK:D01","😂","Risas","#ffd35e"],["KLK:D02","💜","Amor","#c59af9"],["KLK:D03","👍","De acuerdo","#8bd9fc"],["KLK:D04","😲","Sorpresa","#ffcc84"],["KLK:D05","🎉","Fiesta","#ff9ac5"],["KLK:D06","🙏","Bendiciones","#b5e9c5"]];
 function klkMake3DSticker(id){const item=klk3DStickers.find(x=>x[0]===id);if(!item)return null;const el=document.createElement("span");el.className="klk3DSticker";el.style.setProperty("--klk-3d-color",item[3]);el.setAttribute("role","img");el.setAttribute("aria-label",item[2]);const symbol=document.createElement("span");symbol.textContent=item[1];symbol.setAttribute("aria-hidden","true");el.append(symbol);return el;}
 for(const [id,emoji,label] of klk3DStickers){const b=document.createElement("button");b.type="button";b.className="stickerChoice klk3DChoice";b.dataset.sticker=id;b.dataset.klkStickerPack="3d";b.title=label+" 3D";b.setAttribute("aria-label",b.title);b.append(klkMake3DSticker(id));stickerItemsGrid.append(b);}
+const klkDominicanStickers=[
+ ["dominicano-01-klk-manin.webp", "¿KLK, manín?"],
+ ["dominicano-02-dimelo.webp", "Dímelo"],
+ ["dominicano-03-que-loco.webp", "¡Qué loco!"],
+ ["dominicano-04-ay-mi-madre.webp", "¡Ay, mi madre!"],
+ ["dominicano-05-ta-to.webp", "Ta to"],
+ ["dominicano-06-diache.webp", "¡Diache!"],
+ ["dominicano-07-dame-un-chin.webp", "Dame un chin"],
+ ["dominicano-08-que-coro.webp", "¡Qué coro!"],
+ ["dominicano-09-se-boto.webp", "¡Se botó!"],
+ ["dominicano-10-tengo-un-hambre.webp", "Tengo un hambre"],
+ ["dominicano-11-que-calor.webp", "¡Qué calor!"],
+ ["dominicano-12-nos-fuimos.webp", "Nos fuimos"],
+ ["colmado-01-una-fria.webp", "¡Una fría!"],
+ ["colmado-02-salud-manin.webp", "¡Salud, manín!"],
+ ["colmado-03-corito-de-barrio.webp", "Corito de barrio"],
+ ["colmado-04-ta-fria.webp", "¡Ta fría!"],
+ ["colmado-05-ponme-otra-fria.webp", "¡Ponme otra fría!"],
+ ["colmado-06-se-armo-el-coro.webp", "¡Se armó el coro!"],
+ ["colmado-07-capicu.webp", "¡Capicú!"],
+ ["colmado-08-ahi-e-que-prende.webp", "¡Ahí e que prende!"],
+ ["diario-01-toy-ahi-mismito.webp", "¡Toy ahí mismito!"],
+ ["diario-02-esa-guagua-me-dejo.webp", "¡Esa guagua me dejó a pie!"],
+ ["diario-03-ando-en-olla.webp", "Ando en olla"],
+ ["diario-04-se-fue-la-luz.webp", "¡Otra vez se fue la luz!"],
+ ["diario-05-llego-la-luz.webp", "¡Llegó la luuuuz!"],
+ ["diario-06-guardame-un-chin.webp", "¡Guárdame un chin!"],
+ ["diario-07-suave.webp", "Suave, que no vamo’ tarde"],
+ ["diario-08-suelta-eso.webp", "¿Y entonce’? ¡Suelta eso!"],
+ ["diario-09-y-ese-atraco.webp", "¿Y ese atraco?"],
+ ["diario-10-y-tu-viene.webp", "¿Y tú viene’ o qué?"],
+ ["diario-11-voy-al-colmado.webp", "Voy al colmado y vengo"],
+ ["diario-12-quedo-durisimo.webp", "¡Eso quedó durísimo!"]
+];
+const klkDominicanStickerFiles=new Map();
+for(const [file,label] of klkDominicanStickers){
+ const id="KLK:RD-"+file.slice(0,-5);
+ klkDominicanStickerFiles.set(id,file);
+ const button=document.createElement("button");
+ button.type="button";
+ button.className="stickerChoice klkAnimatedChoice";
+ button.dataset.sticker=id;
+ button.dataset.klkStickerPack="dominicano";
+ button.title=label;
+ button.setAttribute("aria-label",label);
+ const image=document.createElement("img");
+ image.src="assets/stickers-dominicanos/"+file;
+ image.alt=label;
+ image.loading="lazy";
+ button.append(image);
+ stickerItemsGrid.append(button);
+}
+let klkPreparingDominicanSticker=false;
+async function klkSendDominicanSticker(fileName,current){
+ if(klkPreparingDominicanSticker)return;
+ klkPreparingDominicanSticker=true;
+ try{
+  const response=await fetch("assets/stickers-dominicanos/"+fileName);
+  if(!response.ok)throw Error("No se pudo cargar el sticker. Intenta de nuevo.");
+  const blob=await response.blob();
+  if(!current()||sending)return;
+  const file=new File([blob],fileName,{type:"image/webp"});
+  await uploadMedia(file,"image",null,{isSticker:true,onLocalPreview:closeStickersPanel});
+  if(current())closeStickersPanel();
+ }catch(error){if(current())showError("chatStatus",error);}
+ finally{klkPreparingDominicanSticker=false;}
+}
 function classifySticker(value){if(value.startsWith("KLK:"))return"recent";if(["❤️","💔","💕","💞","💓","💗","💖","💘","💝"].includes(value))return"hearts";if(["👍","👎","👏","🙏","🤝","👋","🙌"].includes(value))return"gestures";if(["🔥","💯","🎉"].includes(value))return"other";return"faces";}
 function updateStickerPicker(){
  const query=(stickerSearch?.value||"").trim().toLocaleLowerCase();
@@ -7284,10 +7352,10 @@ function updateStickerPicker(){
  stickerCategoryButtons.forEach(button=>button.classList.toggle("active",button.dataset.stickerCategory===activeStickerCategory));
  stickerEmojiGrid.querySelectorAll("[data-emoji]").forEach(button=>{button.hidden=activeStickerMode!=="emoji"||!!query&&!button.dataset.emoji.toLocaleLowerCase().includes(query);});
  const available=Array.from(stickerItemsGrid.querySelectorAll("[data-sticker]")).filter(b=>!/^KLK:A0[1-4]$/.test(b.dataset.sticker));
- stickerPackButtons.forEach(b=>{const count=b.querySelector("span");if(!count)return;const pack=b.dataset.klkPack;count.textContent=String(available.filter(x=>pack==="all"||pack==="animados"&&x.dataset.sticker.startsWith("KLK:B")||x.dataset.klkStickerPack===pack).length);});
+ stickerPackButtons.forEach(b=>{const count=b.querySelector("span");if(!count)return;const pack=b.dataset.klkPack;count.textContent=String(available.filter(x=>pack==="all"||pack==="animados"&&(x.dataset.sticker.startsWith("KLK:B")||klkDominicanStickerFiles.has(x.dataset.sticker))||x.dataset.klkStickerPack===pack).length);});
  let shown=0;
  stickerItemsGrid.classList.toggle("klkBasicStickerPack",activeStickerMode==="sticker"&&activeStickerPack==="basicos");
- stickerItemsGrid.querySelectorAll("[data-sticker]").forEach(button=>{const value=button.dataset.sticker;const isAnimated=value.startsWith("KLK:A")||value.startsWith("KLK:B");const matchesCategory=activeStickerCategory==="recent"||classifySticker(value)===activeStickerCategory;const matchesPack=activeStickerPack==="all"||activeStickerPack==="basicos"&&!value.startsWith("KLK:")||activeStickerPack==="animados"&&isAnimated||button.dataset.klkStickerPack===activeStickerPack;const matchesQuery=!query||value.toLocaleLowerCase().includes(query)||button.title.toLocaleLowerCase().includes(query);button.hidden=/^KLK:A0[1-4]$/.test(value)||(activeStickerMode==="gif"?!isAnimated||!matchesQuery:activeStickerMode!=="sticker"||!matchesCategory||!matchesPack||!matchesQuery);if(!button.hidden)shown++;});
+ stickerItemsGrid.querySelectorAll("[data-sticker]").forEach(button=>{const value=button.dataset.sticker;const isAnimated=value.startsWith("KLK:A")||value.startsWith("KLK:B");const matchesCategory=activeStickerCategory==="recent"||classifySticker(value)===activeStickerCategory;const matchesPack=activeStickerPack==="all"||activeStickerPack==="basicos"&&!value.startsWith("KLK:")||activeStickerPack==="animados"&&(isAnimated||klkDominicanStickerFiles.has(value))||button.dataset.klkStickerPack===activeStickerPack;const matchesQuery=!query||value.toLocaleLowerCase().includes(query)||button.title.toLocaleLowerCase().includes(query);button.hidden=/^KLK:A0[1-4]$/.test(value)||(activeStickerMode==="gif"?!isAnimated||!matchesQuery:activeStickerMode!=="sticker"||!matchesCategory||!matchesPack||!matchesQuery);if(!button.hidden)shown++;});
  if(favoritesActive)shown=renderFavoriteGrid(query);else renderFavoriteGrid("");
  let empty=stickersPanel.querySelector(".stickerNoResults");
  if(!empty){empty=document.createElement("p");empty.className="stickerNoResults";empty.textContent="No hay stickers en esta categoría.";favoriteGrid.after(empty);}
@@ -7306,7 +7374,7 @@ new MutationObserver(()=>{if(activeStickerCategory==="favorites")updateStickerPi
 
 function closeStickersPanel(){if(!stickersPanel||!stickersToggle)return;stickersPanel.classList.remove("open");stickersPanel.setAttribute("aria-hidden","true");stickersToggle.setAttribute("aria-expanded","false");}
 stickersToggle.addEventListener("click",()=>{closeAttachmentPanel();const opening=!stickersPanel.classList.contains("open");if(opening){activeStickerMode="sticker";activeStickerCategory="recent";activeStickerPack="all";if(stickerSearch)stickerSearch.value="";updateStickerPicker();stickersPanel.classList.add("open");stickersPanel.setAttribute("aria-hidden","false");stickersToggle.setAttribute("aria-expanded","true");$("message").blur();}else closeStickersPanel();});
-stickersPanel.addEventListener("click",async event=>{const emoji=event.target.closest("[data-emoji]");if(emoji){const input=$("message"),value=emoji.dataset.emoji,start=input.selectionStart??input.value.length,end=input.selectionEnd??input.value.length;input.value=input.value.slice(0,start)+value+input.value.slice(end);const cursor=start+value.length;input.setSelectionRange(cursor,cursor);input.dispatchEvent(new Event("input",{bubbles:true}));closeStickersPanel();input.focus({preventScroll:true});return;}const choice=event.target.closest("[data-sticker]");if(!choice)return;const sticker=choice.dataset.sticker,user=auth&&auth.currentUser;if(/^KLK:A0[1-4]$/.test(sticker))return;if(!user||!activeConversationId){$("chatStatus").textContent="Abre una conversación para enviar stickers.";return;}if(sending)return;const conversationId=activeConversationId,owner=user.uid,peer=activeConversationPeerUid;const current=()=>auth?.currentUser?.uid===owner&&activeConversationId===conversationId&&(!klkIsPrivateChat(peer)||klkPrivateUnlocked());const target=db.collection("conversations").doc(conversationId).collection("messages");sending=true;stickersPanel.querySelectorAll("button").forEach(button=>button.disabled=true);$("chatStatus").textContent="";try{const stickerPayload={type:"sticker",text:sticker};const encrypted=await klkEncryptDmMessage(conversationId,stickerPayload);if(!encrypted||encrypted.type!=="encrypted")throw new Error("El cifrado no preparó el sticker; no se envió texto claro.");if(!current())return;const sent=await target.add({...encrypted,createdAt:firebase.firestore.FieldValue.serverTimestamp()});if(auth?.currentUser?.uid===owner)void sendKlkPushForMessage(conversationId,sent.id);if(current()){$("chatStatus").textContent="";closeStickersPanel();}}catch(error){if(current())showError("chatStatus",error);else console.warn("KLK: envío de sticker interrumpido al cambiar de conversación.");}finally{sending=false;stickersPanel.querySelectorAll("button").forEach(button=>button.disabled=false);syncComposerMode();}});
+stickersPanel.addEventListener("click",async event=>{const emoji=event.target.closest("[data-emoji]");if(emoji){const input=$("message"),value=emoji.dataset.emoji,start=input.selectionStart??input.value.length,end=input.selectionEnd??input.value.length;input.value=input.value.slice(0,start)+value+input.value.slice(end);const cursor=start+value.length;input.setSelectionRange(cursor,cursor);input.dispatchEvent(new Event("input",{bubbles:true}));closeStickersPanel();input.focus({preventScroll:true});return;}const choice=event.target.closest("[data-sticker]");if(!choice)return;const sticker=choice.dataset.sticker,user=auth&&auth.currentUser;if(/^KLK:A0[1-4]$/.test(sticker))return;if(!user||!activeConversationId){$("chatStatus").textContent="Abre una conversación para enviar stickers.";return;}if(sending)return;const conversationId=activeConversationId,owner=user.uid,peer=activeConversationPeerUid;const current=()=>auth?.currentUser?.uid===owner&&activeConversationId===conversationId&&(!klkIsPrivateChat(peer)||klkPrivateUnlocked());const bundledFile=klkDominicanStickerFiles.get(sticker);if(bundledFile){if(current())await klkSendDominicanSticker(bundledFile,current);return;}const target=db.collection("conversations").doc(conversationId).collection("messages");sending=true;stickersPanel.querySelectorAll("button").forEach(button=>button.disabled=true);$("chatStatus").textContent="";try{const stickerPayload={type:"sticker",text:sticker};const encrypted=await klkEncryptDmMessage(conversationId,stickerPayload);if(!encrypted||encrypted.type!=="encrypted")throw new Error("El cifrado no preparó el sticker; no se envió texto claro.");if(!current())return;const sent=await target.add({...encrypted,createdAt:firebase.firestore.FieldValue.serverTimestamp()});if(auth?.currentUser?.uid===owner)void sendKlkPushForMessage(conversationId,sent.id);if(current()){$("chatStatus").textContent="";closeStickersPanel();}}catch(error){if(current())showError("chatStatus",error);else console.warn("KLK: envío de sticker interrumpido al cambiar de conversación.");}finally{sending=false;stickersPanel.querySelectorAll("button").forEach(button=>button.disabled=false);syncComposerMode();}});
 $("message").addEventListener("focus",()=>{closeStickersPanel();closeAttachmentPanel();});
 async function compressImage(file,{avatar=false}={}) {
  if (!file || !file.type.startsWith("image/") || klkIsStickerMedia(file) || await klkIsAnimatedWebp(file) || file.size < (avatar?100:350) * 1024) return file;
