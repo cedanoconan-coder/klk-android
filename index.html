@@ -1763,7 +1763,7 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
 <button id="contactProfileShare" type="button"><span><svg viewBox="0 0 24 24" width="29" height="29" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.7 10.7 6.6-4.4M8.7 13.3l6.6 4.4"/></svg></span><span>Compartir</span></button>
 </div>
 <div class="contactProfileSection" id="contactSafetySection"><h3>Privacidad y seguridad</h3><button id="contactChatEncryption" class="profileAction" type="button" hidden style="display:none"><span><strong>Cifrado de la conversación</strong><small>Consultar seguridad y verificar identidad.</small></span><span>›</span></button><button id="contactBlockButton" class="profileAction" type="button"><span><strong>🚫 Bloquear contacto</strong><small>Esta persona no podrá enviarte mensajes ni llamarte.</small></span><span>›</span></button><p id="contactBlockStatus" class="hint" role="status" aria-live="polite"></p><button id="contactReportButton" class="profileAction" type="button"><span><strong>🚩 Reportar cuenta</strong><small>Enviar una denuncia privada al equipo de KLK.</small></span><span>›</span></button><p id="contactReportStatus" class="hint" role="status" aria-live="polite"></p></div>
-<div class="contactProfileSection"><h3>Archivos, enlaces y contenido multimedia</h3><button id="roomMediaToggle" class="contactMediaGalleryButton" type="button" hidden>▧ Abrir galería de fotos y videos</button><div class="contactMediaTabs"><button type="button" data-media-tab="image" class="active">Fotos</button><button type="button" data-media-tab="file">Documentos</button><button type="button" data-media-tab="all">Todo</button></div><div id="contactSharedMedia" class="contactSharedMedia">Selecciona una conversación.</div></div>
+<div class="contactProfileSection"><h3>Archivos compartidos</h3><button id="roomMediaToggle" type="button" hidden></button><button id="contactMediaGalleryButton" class="contactMediaGalleryButton" type="button">Abrir galería</button><div class="contactMediaTabs"><button type="button" data-media-tab="image">Fotos</button><button type="button" data-media-tab="document">Documentos</button><button type="button" data-media-tab="all">Todo</button></div><p id="contactSharedMedia" class="hint" role="status"></p></div>
 <div class="contactProfileSection"><h3>Conversación</h3><button id="contactClearChat" class="profileAction" type="button" hidden><span><strong>🗑 Vaciar chat</strong><small>Eliminar todos los mensajes solo para mí, sin quitar el contacto.</small></span><span>›</span></button></div><div class="contactProfileSection"><h3>Información</h3><div class="contactInfoRow"><span class="contactInfoIcon">ℹ</span><div class="contactInfoText"><small>Info. / Acerca de</small><strong id="contactProfileAboutDetail">Miembro de klk</strong></div></div></div>
 <p class="contactProfileInfo">Este es el perfil de contacto de klk. Aquí puedes iniciar una conversación, llamar y consultar el contenido compartido.</p><p id="contactProfileStatus" class="hint" role="status" aria-live="polite"></p></section>
  <section id="callsPanel" aria-label="Historial de llamadas"><div class="klkCallsHeading"><h2>Llamadas</h2><h3>Recientes</h3></div><div id="callContacts" class="hint">Cargando historial...</div><div class="callDiagnosticsBox"><button id="callDiagnostics" class="secondary" type="button">Comprobar cámara, micrófono y conexión</button><pre id="callDiagnosticsStatus" class="hint" role="status" aria-live="polite" style="white-space:pre-line;margin:8px 0"></pre></div><p id="callsStatus" class="hint" role="status" aria-live="polite"></p></section>
@@ -1861,6 +1861,7 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
 <details class="klkHelpTopic"><summary>🔗 Compartir un contacto de KLK</summary><ol>
 <li>Abre el perfil del contacto y toca <strong>Compartir</strong>.</li>
 <li>Para enviarlo por chat, toca <strong>Enviar a un contacto de KLK</strong>, elige a quién se lo enviarás y pulsa <strong>Enviar</strong> en la conversación.</li>
+<li>Para enviarlo fuera de KLK, toca <strong>Compartir por WhatsApp</strong> y elige a quién enviarle el enlace. Quien lo reciba puede abrirlo en KLK Familia o seguir en la web.</li>
 <li>Para compartirlo en persona, toca <strong>Mostrar código QR</strong>. La otra persona puede escanearlo en <strong>Herramientas → Contactos e invitaciones → Contactos por QR</strong>.</li>
 </ol><p>Si recibes una tarjeta en el chat, toca <strong>Enviar mensaje</strong> para escribir o <strong>Agregar contacto</strong> para guardarlo. Si ya tienes a esa persona agregada o permite agregarla directamente, puedes abrir el chat. Si requiere aprobación, se envía una solicitud y podrás escribirle cuando la acepte. Consulta el estado en <strong>Contactos por QR → Mis solicitudes</strong>.</p></details>
 <details class="klkHelpTopic"><summary>🔒 Seguridad y privacidad</summary><p>KLK incluye cifrado de extremo a extremo en las rutas de chat compatibles. Conserva tus claves y los datos de recuperación; no los compartas. Puedes verificar la identidad del contacto cuando sea necesario. En las opciones de la conversación puedes configurar mensajes temporales; en el perfil del contacto puedes bloquearlo o denunciarlo. No todas las funciones de KLK tienen la misma cobertura de cifrado.</p></details>
@@ -3965,7 +3966,7 @@ function closeContactProfile(){ $("contactProfilePanel").hidden=true; $("contact
 async function openContactProfile(uid,person,returnTo="people"){
  if(window.klkNavigateTab)window.klkNavigateTab(returnTo==="chat"?"chats":"contacts");
  else $("homeView").dataset.klkTab=returnTo==="chat"?"chats":"contacts";
- klkPushView("contact-profile");activeContactProfileUid=uid;contactProfileReturnTo=returnTo;const encryptionShortcut=$("contactChatEncryption");const canInspectEncryption=returnTo==="chat"&&!!activeConversationId&&activeConversationPeerUid===uid;if(encryptionShortcut){encryptionShortcut.hidden=!canInspectEncryption;encryptionShortcut.style.display=canInspectEncryption?"":"none";encryptionShortcut.onclick=()=>{if(activeContactProfileUid!==uid||activeConversationPeerUid!==uid||!activeConversationId)return;$("e2eeSecurityToggle").click();};}const galleryShortcut=$("roomMediaToggle");if(galleryShortcut)galleryShortcut.hidden=!(returnTo==="chat"&&!!activeConversationId);const clearShortcut=$("contactClearChat");clearShortcut.hidden=!canInspectEncryption;clearShortcut.onclick=()=>{if(activeContactProfileUid===uid&&activeConversationPeerUid===uid&&activeConversationId)void klkConfirmClearChats([uid],$("contactProfileStatus"));};
+ klkPushView("contact-profile");activeContactProfileUid=uid;contactProfileReturnTo=returnTo;const encryptionShortcut=$("contactChatEncryption");const canInspectEncryption=returnTo==="chat"&&!!activeConversationId&&activeConversationPeerUid===uid;if(encryptionShortcut){encryptionShortcut.hidden=!canInspectEncryption;encryptionShortcut.style.display=canInspectEncryption?"":"none";encryptionShortcut.onclick=()=>{if(activeContactProfileUid!==uid||activeConversationPeerUid!==uid||!activeConversationId)return;$("e2eeSecurityToggle").click();};}$("contactSharedMedia").textContent="";const clearShortcut=$("contactClearChat");clearShortcut.hidden=!canInspectEncryption;clearShortcut.onclick=()=>{if(activeContactProfileUid===uid&&activeConversationPeerUid===uid&&activeConversationId)void klkConfirmClearChats([uid],$("contactProfileStatus"));};
  $("homeProfilePanel").style.display="none";$("peopleList").style.display="none";
  document.querySelectorAll(".homeFilters").forEach(el=>el.style.display="none");
  $("contactProfilePanel").hidden=false;$("contactProfilePanel").style.display="block";
@@ -4033,11 +4034,37 @@ async function openContactProfile(uid,person,returnTo="people"){
   });};
   home();dialog.append(panel);dialog.addEventListener("click",e=>{if(e.target===dialog)dialog.remove()});document.body.append(dialog);
  };
- await renderContactSharedMedia("image");
  $("contactProfilePanel").scrollIntoView({block:"start",behavior:"smooth"});
 }
-async function renderContactSharedMedia(type){document.querySelectorAll(".contactMediaTabs button").forEach(b=>b.classList.toggle("active",b.dataset.mediaTab===type));const box=$("contactSharedMedia");if(!activeContactProfileUid||!auth.currentUser||!isAcceptedContact(activeContactProfileUid)){box.textContent="Abre primero una conversación privada con este miembro para consultar el contenido compartido.";return;}box.textContent="Cargando contenido...";const cid=[auth.currentUser.uid,activeContactProfileUid].sort().join("__");try{const snap=await db.collection("conversations").doc(cid).collection("messages").orderBy("createdAt","desc").limit(100).get();box.innerHTML="";const data=snap.docs.map(d=>d.data()).filter(d=>!d.deletedFor?.includes(auth.currentUser?.uid)&&!(d.expiresAt?.toMillis?.()<=Date.now())).filter(d=>d.type==="image"||d.type==="file").filter(d=>type==="all"||d.type===type);if(!data.length){box.textContent=type==="image"?"No hay fotos compartidas.":type==="file"?"No hay documentos compartidos.":"No hay contenido compartido.";return;}for(const item of data){try{const url=await getMediaUrl(item.storagePath,cid);if(item.type==="image"){const img=document.createElement("img");img.src=url;img.alt=item.fileName||"Foto compartida";img.loading="lazy";img.onclick=()=>window.open(url,"_blank","noopener");box.append(img);}else{const a=document.createElement("a");a.href=url;a.target="_blank";a.rel="noopener";a.textContent="📄 "+(item.fileName||"Documento");box.append(a);}}catch(e){const p=document.createElement("p");p.textContent="Archivo no disponible";box.append(p);}}}catch(e){box.textContent="No se pudo consultar el contenido: "+e.message;}}
-$("contactProfileBack").addEventListener("click",closeContactProfile);/* El título usa el único controlador openActiveContactProfile definido más abajo. */document.querySelectorAll(".contactMediaTabs button").forEach(b=>b.addEventListener("click",()=>renderContactSharedMedia(b.dataset.mediaTab)));
+async function openContactSharedMedia(kind){
+ const peer=activeContactProfileUid,user=auth?.currentUser,panel=$("contactProfilePanel"),status=$("contactSharedMedia");
+ if(!peer||!user||panel.hidden||status.dataset.opening==="true")return;
+ if(!isInvitedContact(peer)&&!isAcceptedContact(peer)){
+  status.textContent="Agrega el contacto para consultar sus archivos compartidos.";
+  return;
+ }
+ status.dataset.opening="true";
+ status.textContent="Abriendo galería…";
+ try{
+  const cid=[user.uid,peer].sort().join("__");
+  if(activeConversationId!==cid||!klkRoomVisible(cid)){
+   const canOpen=()=>activeContactProfileUid===peer&&auth?.currentUser===user&&!panel.hidden;
+   await openPrivateConversation(peer,$("contactProfileName").textContent||"Contacto",canOpen);
+   if(!canOpen())return;
+  }
+  if(activeConversationId!==cid||!klkRoomVisible(cid)){
+   status.textContent=$("chatStatus").textContent||"No se pudo abrir la conversación.";
+   return;
+  }
+  if(window.klkOpenRoomMedia?.(kind)){
+   panel.hidden=true;
+   panel.style.display="none";
+   status.textContent="";
+  }else status.textContent="Desbloquea el chat para consultar sus archivos.";
+ }finally{delete status.dataset.opening;}
+}
+$("contactMediaGalleryButton").addEventListener("click",()=>void openContactSharedMedia("all"));
+$("contactProfileBack").addEventListener("click",closeContactProfile);/* El título usa el único controlador openActiveContactProfile definido más abajo. */document.querySelectorAll(".contactMediaTabs button").forEach(b=>b.addEventListener("click",()=>openContactSharedMedia(b.dataset.mediaTab)));
 
 function klkRetryProfileImage(img,path,onSuccess){
  if(typeof path!=="string"||!path.startsWith("avatars/"))return;
@@ -9637,7 +9664,7 @@ async function klkForwardEncrypted(items,status,onSuccess,options={}){
   for(const [id,fingerprint] of selected){const r=live(id,ctx);if(!shown.has(id)||!r||!ready(r.data)||r.rawFingerprint!==fingerprint){selected.delete(id);hideDeleteOptions();}}
   if(next===signature){syncActions();return;}
   signature=next;grid.replaceChildren();
-  if(!visible.length){const p=document.createElement("p");p.className="roomMediaEmpty";p.textContent=entries.length?"No hay archivos que coincidan con estos filtros.":"No hay archivos en el historial cargado. No se incluyen archivos temporales ni de una sola vista.";grid.append(p);syncActions();return;}
+  if(!visible.length){const p=document.createElement("p");p.className="roomMediaEmpty";p.textContent=entries.length?"No hay archivos que coincidan con estos filtros.":typeof renderedMessagesConversationId!=="undefined"&&renderedMessagesConversationId!==ctx.cid?"Cargando archivos del chat…":"No hay archivos en el historial cargado. No se incluyen archivos temporales ni de una sola vista.";grid.append(p);syncActions();return;}
   for(const x of visible){
    const d=x.data,card=document.createElement("div");card.className="roomMediaCard";card.dataset.roomMediaId=x.id;
    const mediaType=mediaKind(d),video=mediaType==="video",image=mediaType==="image"||mediaType==="sticker"&&String(d.mimeType||"").startsWith("image/");
@@ -9658,12 +9685,14 @@ async function klkForwardEncrypted(items,status,onSuccess,options={}){
  }
  function schedule(){if(gallery.hidden||frame)return;frame=requestAnimationFrame(()=>{frame=0;refresh();});}
  const observer=new MutationObserver(schedule);
- function open(){
-  if(busy||!activeConversationId||!auth?.currentUser)return;
+ function open(initialKind="all"){
+  if(busy||!activeConversationId||!auth?.currentUser)return false;
   close();scope={user:auth.currentUser,cid:activeConversationId,peer:activeConversationPeerUid};gallery.hidden=false;
-  if(!valid()){close();return;}
+  if(!valid()){close();return false;}
+  kind.value=initialKind;
   observer.observe(pane,{childList:true,subtree:true,attributes:true,attributeFilter:["src","data-klk-media-failed"]});observer.observe($id("chat"),{attributes:true,attributeFilter:["class"]});observer.observe($id("biometricLock"),{attributes:true,attributeFilter:["style"]});refresh();
   const ctx=scope;if(!klkIsPrivateChat(ctx.peer)&&window.klkMediaFolders?.getFolders)void window.klkMediaFolders.getFolders(ctx.user.uid).then(report=>{if(valid(ctx)){nativeFolders=Array.isArray(report);syncActions();}}).catch(()=>{});
+  return true;
  }
  function chosen(ctx){return Array.from(selected,([id,fingerprint])=>{const r=live(id,ctx);return r&&ready(r.data)&&r.rawFingerprint===fingerprint?{id,...r}:null;}).filter(Boolean);}
  async function source(x,ctx){
@@ -9723,7 +9752,8 @@ async function klkForwardEncrypted(items,status,onSuccess,options={}){
   const prepared=[];for(const x of items){const url=await source(x,ctx);const r=live(x.id,ctx);if(!r)throw Error("El archivo ya no está disponible.");prepared.push({...x,data:r.data,url,conversationId:ctx.cid});}
   await klkForwardEncrypted(prepared,status,()=>{if(valid(ctx)){selected.clear();signature="";refresh();}},{guard:()=>valid(ctx)&&prepared.every(x=>{const r=live(x.id,ctx);return !!r&&r.rawFingerprint===x.rawFingerprint&&ready(r.data);})});
  });}
- $id("roomMediaToggle")?.addEventListener("click",open);$id("closeRoomMedia").addEventListener("click",close);
+ window.klkOpenRoomMedia=open;
+ $id("roomMediaToggle")?.addEventListener("click",()=>open());$id("closeRoomMedia").addEventListener("click",close);
  $id("roomMediaSaveKlk").addEventListener("click",saveKlkSelected);
  $id("roomMediaDownload").addEventListener("click",downloadSelected);$id("roomMediaDelete").addEventListener("click",showDeleteOptions);$id("roomMediaForward").addEventListener("click",forwardSelected);
  $id("roomMediaDeleteMine").addEventListener("click",()=>deleteSelected("mine"));
@@ -12185,10 +12215,10 @@ const symbols=["👋","🎟️","👤","✉️","🛡️","💬"];
 // which tips are new; never reset the registration guide for a feature release.
 // Do not register unreleased features; use a DOM capability gate when possible.
 const featureCatalog=[
-{id:"share-klk-contact",revision:1,requires:"contactProfileShare",symbol:"🔗",text:{
-es:["Compartir un contacto de KLK","Abre el perfil del contacto y toca Compartir. Elige Enviar a un contacto de KLK, selecciona a quién se lo enviarás y pulsa Enviar en el chat. También puedes tocar Mostrar código QR. Si recibes una tarjeta, toca Enviar mensaje o Agregar contacto. Si esa persona requiere aprobación, espera a que acepte la solicitud para escribirle."],
-en:["Share a KLK contact","Open the contact’s profile and tap Share. Choose the option to send it to a KLK contact, pick a recipient, and tap Send in the chat. You can also show a QR code. On a received card, choose Send message or Add contact. If approval is required, wait for the person to accept your request before messaging them."],
-fr:["Partager un contact KLK","Ouvrez le profil du contact et touchez Partager. Choisissez l’option d’envoi à un contact KLK, sélectionnez le destinataire, puis touchez Envoyer dans la discussion. Vous pouvez aussi afficher un code QR. Sur une fiche reçue, choisissez Envoyer un message ou Ajouter le contact. Si une approbation est nécessaire, attendez que la personne accepte votre demande avant de lui écrire."]}},
+{id:"share-klk-contact",revision:2,requires:"contactProfileShare",symbol:"🔗",text:{
+es:["Compartir un contacto de KLK","Abre el perfil del contacto y toca Compartir. Elige Enviar a un contacto de KLK, selecciona a quién se lo enviarás y pulsa Enviar en el chat. También puedes elegir Compartir por WhatsApp o Mostrar código QR. Si recibes una tarjeta, toca Enviar mensaje o Agregar contacto. Si esa persona requiere aprobación, espera a que acepte la solicitud para escribirle."],
+en:["Share a KLK contact","Open the contact’s profile and tap Share. Choose the option to send it to a KLK contact, pick a recipient, and tap Send in the chat. You can also share via WhatsApp or show a QR code. On a received card, choose Send message or Add contact. If approval is required, wait for the person to accept your request before messaging them."],
+fr:["Partager un contact KLK","Ouvrez le profil du contact et touchez Partager. Choisissez l’option d’envoi à un contact KLK, sélectionnez le destinataire, puis touchez Envoyer dans la discussion. Vous pouvez aussi partager via WhatsApp ou afficher un code QR. Sur une fiche reçue, choisissez Envoyer un message ou Ajouter le contact. Si une approbation est nécessaire, attendez que la personne accepte votre demande avant de lui écrire."]}},
 {id:"official-updates",revision:1,requires:"klkCheckUpdate",symbol:"↻",text:{
 es:["Actualizaciones de KLK","En Herramientas, abre Actualizaciones si está disponible en tu dispositivo. Puedes consultar la versión oficial e instalarla sin desinstalar la aplicación."],
 en:["KLK updates","In Tools, open Updates if available on your device. You can check the official version and install it without uninstalling the app."],
