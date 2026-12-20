@@ -503,6 +503,16 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['admin'])
         && request.resource.data.admin is string
         && request.resource.data.admin in resource.data.members;
+      // Legacy administrator may remove exactly one other member, never add here.
+      allow update: if groupMember()
+        && request.auth.uid == resource.data.admin
+        && !resource.data.keys().hasAny(['encryptionVersion'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members'])
+        && request.resource.data.members is list
+        && request.resource.data.members.size() == resource.data.members.size() - 1
+        && request.resource.data.members.toSet().size() == request.resource.data.members.size()
+        && resource.data.members.toSet().hasAll(request.resource.data.members)
+        && request.auth.uid in request.resource.data.members;
       allow delete: if false;
       match /messages/{messageId} {
         function groupData() {
