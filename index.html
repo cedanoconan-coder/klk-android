@@ -1490,6 +1490,8 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),textarea,se
 .klkSharedContactPrivacy{background:#ffffffb8!important;border:1px solid #fff;color:#4e2872!important}
 .klkSharedContactOpen{background:linear-gradient(180deg,#bd20ff,#5d009b)!important;border:2px solid #efb4ff!important;border-radius:18px!important;box-shadow:0 3px 0 #420070,0 0 9px #c425ff88!important;font-size:15px!important}
 .klkSharedContactOpen:active{transform:translateY(2px);box-shadow:0 1px 0 #420070!important}
+.klkSharedContactActions{display:grid;grid-template-columns:1fr;gap:7px;margin-top:10px}.klkSharedContactActions .klkSharedContactOpen{margin:0;min-height:44px;white-space:normal}.klkSharedContactActionStatus{display:block;color:#4e2872;font-size:12px;line-height:1.4;overflow-wrap:anywhere;margin-top:6px}.klkSharedContactActions button:disabled{opacity:.65}
+
 </style>
 <link rel="stylesheet" href="./klk-call-theme.css?v=4"><style id="klk-outgoing-waiting-heading-fix">
 /* Keep the contact identity visible above the avatar on outgoing video calls. */
@@ -3889,7 +3891,7 @@ async function openContactProfile(uid,person,returnTo="people"){
   const close=document.createElement("button");close.type="button";close.textContent="Cerrar";close.style.cssText="float:right;padding:8px;border:0;background:transparent;color:inherit";
   close.onclick=()=>dialog.remove();panel.append(close,title);
   const content=document.createElement("div");panel.append(content);
-  const shareText="Contacto de KLK: "+displayName+"\nIdentificador: "+uid+"\nPara agregarlo, solicita su aprobación en KLK.";
+  const shareText="Contacto de KLK: "+String(displayName).replace(/[\r\n]+/g," ").replace(/\\n/g," ")+"\nIdentificador: "+uid+"\nAbre la tarjeta para escribir o agregar según su privacidad.";
   const option=(label,fn)=>{const b=document.createElement("button");b.type="button";b.textContent=label;b.style.cssText="display:block;width:100%;margin:10px 0;padding:14px;border:1px solid #aa91c6;border-radius:14px;background:transparent;color:inherit;text-align:left";b.onclick=fn;content.append(b)};
   const home=()=>{content.replaceChildren();option("💬 Enviar a un contacto de KLK",()=>{
    content.replaceChildren();const back=document.createElement("button");back.type="button";back.textContent="← Volver";back.onclick=home;content.append(back);
@@ -3903,9 +3905,9 @@ async function openContactProfile(uid,person,returnTo="people"){
   });
   option("▦ Mostrar código QR",()=>{
    content.replaceChildren();const back=document.createElement("button");back.type="button";back.textContent="← Volver";back.onclick=home;content.append(back);
-   const hint=document.createElement("p");hint.textContent="Este QR contiene el nombre y el identificador de KLK. No concede acceso automático al contacto.";content.append(hint);
+   const hint=document.createElement("p");hint.textContent="Escanea el QR para agregar el contacto según su privacidad.";content.append(hint);
    const qr=document.createElement("div");qr.style.cssText="display:flex;justify-content:center;padding:15px;background:white";content.append(qr);
-   if(window.QRCode){new QRCode(qr,{text:shareText,width:210,height:210,colorDark:"#171020",colorLight:"#ffffff"});}
+   if(window.QRCode){new QRCode(qr,{text:window.klkContactShareLink?.(uid)||shareText,width:210,height:210,colorDark:"#171020",colorLight:"#ffffff"});}
    else{const p=document.createElement("p");p.textContent="El generador QR no está disponible. Puedes copiar los datos del contacto.";content.append(p)}
    option("Copiar datos",async()=>{try{await navigator.clipboard.writeText(shareText)}catch(e){window.prompt("Copia los datos:",shareText)}});
   });};
@@ -6164,7 +6166,7 @@ function loadMessages(retryAttempt=0) {
     const body = document.createElement("p"); body.textContent = data.text || (data.type === "image" ? "📷 Foto" : data.type === "audio" ? "🎙️ Nota de voz" : data.type === "file" ? "📄 "+(data.fileName||"Documento no disponible") : ""); if(data.type==="sticker"){body.className="stickerMessage";body.setAttribute("aria-label","Sticker "+(data.text||""));if(typeof data.text==="string"&&(data.text.startsWith("KLK:A")||data.text.startsWith("KLK:B"))){const gifMap={"KLK:A01":"klk-saludos.gif","KLK:A02":"klk-amor.gif","KLK:A03":"klk-fiesta.gif","KLK:A04":"klk-alegria.gif","KLK:B01":"klk-familia-original-01.webp","KLK:B02":"klk-familia-original-02.webp","KLK:B03":"klk-familia-original-03.webp","KLK:B04":"klk-familia-original-04.webp","KLK:B05":"klk-familia-original-05.webp","KLK:B06":"klk-familia-original-06.webp"};const file=gifMap[data.text];if(file){body.textContent="";body.classList.add("klkAnimatedSticker");const image=document.createElement("img");image.src="assets/"+file;image.alt="Sticker animado de KLK Familia";image.loading="lazy";const fallback=data.text.startsWith("KLK:B")?"assets/klk-familia-original-"+data.text.slice(-2)+".png":"";if(fallback)image.onerror=()=>{image.onerror=null;image.src=fallback};body.appendChild(image);}}else if(typeof data.text==="string"&&klk3DStickers.some(x=>x[0]===data.text)){body.textContent="";body.classList.add("klk3DMessage");body.append(klkMake3DSticker(data.text));}else if(typeof data.text==="string"&&data.text.startsWith("KLK:")){body.textContent="";body.classList.add("klkMessageSticker");const letters=document.createElement("span");letters.className="klkStickerLetters";letters.textContent="KLK";const mood=document.createElement("span");mood.className="klkStickerMood";mood.textContent=data.text.slice(4);body.append(letters,mood);}} if(typeof data.text==="string"&&data.text.startsWith("Contacto de KLK: ")){
       // Acepta mensajes antiguos con saltos reales, literales o eliminados.
       const normalized=data.text.replace(/\\n/g,"\n");
-      const match=normalized.match(/Contacto\s+de\s+KLK\s*:\s*([\s\S]*?)\s*Identificador\s*:?\s*([A-Za-z0-9_-]{12,128})/i);
+      const match=normalized.match(/^Contacto de KLK: ([^\n]+)\nIdentificador: ([A-Za-z0-9_-]{6,128})(?=\n|$)/)||normalized.match(/^Contacto\s+de\s+KLK\s*:\s*([\s\S]*?)\s*Identificador\s*:?\s*([A-Za-z0-9_-]{6,128})(?=\s|$)/i);
       if(match){
        body.textContent="";body.className="klkSharedContactCard";
        const targetUid=match[2],target=peopleCache.get(targetUid);
@@ -6178,14 +6180,42 @@ function loadMessages(retryAttempt=0) {
        if(typeof photo==="string"&&/^https:\/\//i.test(photo)){const img=document.createElement("img");img.src=photo;img.alt="";img.loading="lazy";img.referrerPolicy="no-referrer";avatar.append(img);}
        else{avatar.textContent=(match[1].trim().charAt(0)||"K").toUpperCase();}
        const textWrap=document.createElement("div");
-       const name=document.createElement("strong");name.textContent=match[1].trim();
-       const subtitle=document.createElement("small");subtitle.textContent="Contacto compartido";
+       const name=document.createElement("strong");name.textContent=target?.displayName||match[1].trim();
+       const subtitle=document.createElement("small");subtitle.textContent=target?"Contacto compartido":"Contacto compartido · nombre enviado por otra persona";
        textWrap.append(name,subtitle);identity.append(avatar,textWrap);
-       const privacy=document.createElement("div");privacy.className="klkSharedContactPrivacy";privacy.textContent="♢ Privacidad protegida · Puede requerir aprobación";
+       const privacy=document.createElement("div");privacy.className="klkSharedContactPrivacy";privacy.textContent="Si el contacto permite acceso directo, puedes escribirle. Si no, se enviará una solicitud.";
        body.append(top,identity,privacy);
-       if(target&&targetUid!==auth.currentUser?.uid){
-        const open=document.createElement("button");open.type="button";open.className="klkSharedContactOpen";open.textContent="Ver contacto";
-        open.onclick=()=>openContactProfile(targetUid,target,"chat");body.append(open);
+       if(targetUid!==readOwner){
+        const actions=document.createElement("div");actions.className="klkSharedContactActions";
+        const message=document.createElement("button"),add=document.createElement("button"),status=document.createElement("small");
+        message.type=add.type="button";message.className=add.className="klkSharedContactOpen";
+        message.textContent="Enviar mensaje";add.textContent="Agregar contacto";
+        status.className="klkSharedContactActionStatus";status.setAttribute("role","status");status.setAttribute("aria-live","polite");
+        const valid=()=>body.isConnected&&auth.currentUser?.uid===readOwner&&activeConversationId===conversationId&&$("chat").classList.contains("room-open")&&(!klkIsPrivateChat(activeConversationPeerUid)||klkPrivateUnlocked());
+        const report=value=>{if(valid())status.textContent=value;};
+        let busy=false;
+        const act=async(event,write)=>{
+         event.stopPropagation();if(busy||!valid())return;
+         busy=true;message.disabled=add.disabled=true;
+         try{
+          if(!navigator.onLine)throw Error("Necesitas conexión para verificar este contacto.");
+          if(await isUserBlockedEitherWay(targetUid))throw Error("La comunicación con este contacto está bloqueada.");
+          if(!valid())return;
+          if(typeof window.klkAddSharedContact!=="function")throw Error("La función de contactos no está disponible. Abre KLK de nuevo.");
+          const result=await window.klkAddSharedContact(targetUid,report,valid);
+          if(!valid()||result!=="added"||!write)return;
+          const profile=await db.collection("publicProfiles").doc(targetUid).get({source:"server"});
+          if(!valid())return;
+          if(!profile.exists||profile.data().directoryVisible!==true)throw Error("Este contacto no está disponible para iniciar conversaciones.");
+          const verifiedName=String(profile.data().displayName||"Contacto KLK");
+          name.textContent=verifiedName;
+          await openPrivateConversation(targetUid,verifiedName);
+          if(valid()&&activeConversationPeerUid!==targetUid)report("No se pudo abrir el chat. Comprueba la privacidad y los bloqueos.");
+         }catch(error){report(error.code==="permission-denied"?"No se pudo abrir el contacto. Comprueba su privacidad y los bloqueos.":error.message||"No se pudo completar la acción.");}
+         finally{busy=false;if(valid())message.disabled=add.disabled=false;}
+        };
+        message.onclick=e=>void act(e,true);add.onclick=e=>void act(e,false);
+        actions.append(message,add);body.append(actions,status);
        }
       }else{body.textContent=normalized;}
      }
@@ -10849,7 +10879,7 @@ if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",
  photo.addEventListener('dblclick',e=>{e.preventDefault();scale=scale>1?1:2.5;x=0;y=0;render()});
 })();
 </script>
-<script src="./qr-contacts.js?v=9" defer></script>
+<script src="./qr-contacts.js?v=10" defer></script>
 
 <style id="klk-tools-navigation-v2-css">
 /* Herramientas: navegación por pantallas, sin acordeones ni saltos de desplazamiento. */
