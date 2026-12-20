@@ -70,3 +70,19 @@ test("scheduler verifies envelope before write and never marks success without n
  assert.match(archive,/if\(!messages.length&&!strict\)/);
  assert.match(archive,/summary=summarizeChatBackup\(restored.items,uid\)/);
 });
+
+test("automatic local backup uses its own MediaStore Downloads folder, validates owner and publishes only verified ciphertext",()=>{
+ const java=readFileSync(new URL("../android-plugin/com/klk/familia/ScreenProtectionPlugin.java",import.meta.url),"utf8");
+ const section=java.slice(java.indexOf("private static final String AUTO_BACKUP_FOLDER"),java.indexOf("// KLK Media:"));
+ assert.match(section,/DIRECTORY_DOWNLOADS \+ "\/KLK Respaldos\/"/);
+ assert.match(section,/MediaStore\.Downloads\.getContentUri/);
+ assert.match(section,/isEncryptedBackupEnvelope\(e\)/);
+ assert.match(section,/mediaOwnerCurrent\(uid\)/);
+ assert.match(section,/IS_PENDING, 1/);
+ assert.ok(section.indexOf("MessageDigest.isEqual(expectedHash, stored.digest())")<section.indexOf("IS_PENDING, 0"));
+ assert.match(section,/if \(automatic\) resolver.delete\(created, null, null\)/);
+ const scheduler=readFileSync(new URL("../klk-backup-schedule.js",import.meta.url),"utf8");
+ assert.match(scheduler,/writeScheduledBackup\(\{uid,folder:AUTO_BACKUP_FOLDER,name,content\}\)/);
+ assert.doesNotMatch(scheduler,/chooseBackupFolder\(/);
+ assert.match(scheduler,/record.folder===AUTO_BACKUP_FOLDER\)\&\&checkpointMap/);
+});

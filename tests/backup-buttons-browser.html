@@ -6,7 +6,7 @@ async function wait(fn,message){for(let i=0;i<220;i++){if(fn())return;await paus
 const load=src=>new Promise((resolve,reject)=>{const tag=document.createElement("script");tag.src=src;tag.onload=resolve;tag.onerror=()=>reject(Error("Cannot load "+src));document.head.append(tag);});
 const $=id=>document.getElementById(id);
 const writes=[],exports=[],imports=[],savedFiles=[],driveWrites=[],checked=new Set();
-let cancelFolder=true,uploads=0,tokenRequests=0,verifyWrite=true,incrementalBounds=[];
+let uploads=0,tokenRequests=0,verifyWrite=true,incrementalBounds=[];
 const user={uid};window.auth={currentUser:user,onAuthStateChanged(fn){queueMicrotask(()=>fn(user));}};window.klkShareProfileReady=uid;
 const keyRaw=JSON.stringify({format:"klk-e2ee-recovery-v1",cipher:"AES-256-GCM",kdf:"PBKDF2-SHA-256",iterations:600000,salt:"c3ludGhldGlj",iv:"c3ludGhldGlj",ciphertext:"synthetic"});
 const msg=(id,data)=>{const doc={id,exists:true,metadata:{fromCache:false,hasPendingWrites:false},data:()=>data};doc.ref={get:async options=>{check(options.source==="server","source authorization");return doc;}};return doc;};
@@ -25,8 +25,8 @@ window.klkPrepareDmE2EE=async id=>{check(id===cid,"wrong chat");return {engine:{
 window.getMediaUrl=async()=>"data:application/octet-stream;base64,YWJj";
 window.confirm=()=>true;
 window.Capacitor={isNativePlatform:()=>native,registerPlugin:()=>({
- chooseBackupFolder:async()=>{if(cancelFolder){cancelFolder=false;return {selected:false};}return {selected:true,uri:"content://fixture/backup"};},
- writeScheduledBackup:async o=>{check(o.folder==="content://fixture/backup","wrong destination");writes.push(o);return {saved:true,verified:verifyWrite};},
+ chooseBackupFolder:async()=>{throw Error("manual Android folder picker should never be called");},
+ writeScheduledBackup:async o=>{check(o.folder==="klk-auto-downloads-v1"&&o.uid===uid,"wrong automatic destination or account");writes.push(o);return {saved:true,verified:verifyWrite,folder:o.folder,sizeBytes:o.content.length};},
  saveRecoveryBackup:async o=>{exports.push(o);return {saved:true};},
  saveArchivedAttachment:async o=>{savedFiles.push(o);return {saved:true};}
 })};
@@ -59,8 +59,7 @@ try{
  check(!$("klkBackupSetup").open&&!$("klkBackupRestorePanel").open,"initial backup screen should be collapsed");
  click("klkBackupScheduleNow");check($("klkBackupSetup").open,"first click should open setup");
  if(native){
-  click("klkBackupChooseFolder");await wait(()=>$("klkBackupScheduleStatus").textContent.includes("cancelada"),"cancel feedback missing");
-  click("klkBackupChooseFolder");await wait(()=>$("klkBackupFolderStatus").textContent.includes("Carpeta seleccionada"),"no folder");
+  check(!$("klkBackupChooseFolder")&&$("klkBackupFolderStatus").textContent.includes("KLK Respaldos"),"automatic folder missing");
   check($("klkBackupScope").value==="all","Android should propose all direct chats");$("klkBackupTechnical").open=true;$("klkBackupIncremental").checked=true;
  }else{
   check($("klkBackupScope").value==="keys"&&$("klkBackupScope").disabled,"web keys only");
@@ -78,6 +77,7 @@ try{
   docs.push(msg("m4",{...base,createdAt:{toMillis:()=>at+1.75}}));
   verifyWrite=false;
   click("klkBackupScheduleNow");await wait(()=>writes.length===2&&$("klkBackupScheduleStatus").textContent.includes("última copia válida")&&!$("klkBackupScheduleNow").disabled,"readback failure not handled");
+  await wait(()=>$("klkBackupActivation").dataset.state==="pending"&&$("klkBackupActivation").textContent.includes("revisión"),"failed write must not confirm activation");
   verifyWrite=true;
  }
  click("klkBackupScheduleNow");await wait(()=>$("klkBackupScheduleStatus").textContent.includes("conservaron")&&(native?writes.length===3:uploads===2),"one-click save failed");
@@ -92,6 +92,9 @@ try{
   check(incrementalBounds.every(ms=>ms===at)&&incrementalBounds.length===2,"unexpected incremental server query");
   click("klkBackupFullNow");await wait(()=>writes.length===4&&$("klkBackupScheduleStatus").textContent.includes("conservaron"),"forced complete backup failed");
   const full=summarizeChatBackup(await inspect(writes[3]),uid);check(!full.backupMode&&full.messages===4&&full.attachments===1,"complete button did not rebuild base");
+  $("klkBackupSetup").open=true;$("klkBackupFrequency").value="day";$("klkBackupFrequency").dispatchEvent(new Event("change"));
+  click("klkBackupScheduleSave");await wait(()=>writes.length===5&&$("klkBackupActivation").dataset.state==="active"&&$("klkBackupActivation").textContent==="Copias automáticas activas","daily activation not confirmed after readback");
+  check($("klkBackupActivationDetail").textContent.includes("KLK abierta"),"schedule limitations must be visible");
  }
  $("klkBackupRestorePanel").open=true;$("klkBackupAdvanced").open=true;$("klkArchiveSection").open=true;await pause(50);
  if(native){
@@ -116,6 +119,7 @@ try{
  $("klkBackupSetup").open=true;$("klkBackupFrequency").value="off";$("klkBackupFrequency").dispatchEvent(new Event("change"));click("klkBackupScheduleSave");
  await wait(()=>$("klkBackupScheduleStatus").textContent.includes("desactivada")&&!$("klkBackupScheduleSave").disabled,"disable schedule failed");
  click("klkBackupScheduleNow");check($("klkBackupSetup").open,"disabled schedule should reopen setup instead of silently backing up");
+ await wait(()=>$("klkBackupActivation").dataset.state==="inactive","disabled frequency cannot remain active");
  check(!$("klkBackupPhrase").value&&!$("klkRecoverySecret").value,"phrase inputs remain");
  await fetch("/__result",{method:"POST",body:JSON.stringify({phase,ok:true,message:"Buttons executed: "+[...checked].join(", ")})});
 }catch(error){await fetch("/__result",{method:"POST",body:JSON.stringify({phase,ok:false,message:String(error.stack||error)})});}

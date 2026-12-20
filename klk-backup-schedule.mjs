@@ -17,3 +17,23 @@ export function describeBackupOutcome(outcome) {
  const scope=outcome.backupMode==="incremental"?"Chats directos · copia incremental (solo este tramo)":outcome.scope==="direct-chats"?"Chats directos":"Chat seleccionado";
  return scope+": "+(outcome.partial?"copia parcial":"sin omisiones registradas")+" · "+outcome.messages+" mensajes, "+outcome.attachments+" adjuntos, "+outcome.omitted+" omitidos, "+outcome.failed+" no recuperables";
 }
+
+
+// Activation records are scoped to the current account and distinguish a schedule
+// being configured from the first successful, verified copy under that configuration.
+export const AUTO_BACKUP_FOLDER="klk-auto-downloads-v1";
+export function backupActivationState(record,{loading=false,native=true,authorized=true}={}){
+ if(loading)return {state:"pending",label:"Comprobando configuración…",detail:""};
+ if(!record?.vault||!["manual","day","week","month"].includes(record.frequency))return {state:"inactive",label:"Copia de seguridad sin activar",detail:"Configura el respaldo una vez."};
+ const automatic=record.frequency!=="manual";
+ const interval={day:"Diaria",week:"Semanal",month:"Mensual"}[record.frequency];
+ const configured=automatic?"Copias automáticas configuradas":"Respaldo manual configurado";
+ const confirmed=automatic?"Copias automáticas activas":"Respaldo manual activo";
+ const detail=automatic?interval+" · Con KLK abierta, desbloqueada y conectada.":"Se guarda cuando pulses Guardar copia ahora.";
+ if(record.lastAttemptFailed)return {state:"pending",label:"Respaldo pendiente de revisión",detail:configured+". La última operación no se verificó."};
+ if(!native&&!authorized)return {state:"pending",label:configured,detail:"Conecta Google Drive para continuar."};
+ if(native&&record.folder!==AUTO_BACKUP_FOLDER)return {state:"pending",label:configured,detail:"La próxima copia usará Descargas / KLK Respaldos."};
+ const verified=record.verifiedConfigId===record.id&&Boolean(record.id);
+ if(!verified)return {state:"pending",label:configured,detail:"Primera copia con esta configuración pendiente de verificación. "+detail};
+ return {state:"active",label:confirmed,detail};
+}

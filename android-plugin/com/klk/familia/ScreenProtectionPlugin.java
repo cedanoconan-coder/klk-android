@@ -344,33 +344,57 @@ public class ScreenProtectionPlugin extends Plugin {
         }
     }
 
+    private static final String AUTO_BACKUP_FOLDER = "klk-auto-downloads-v1";
+    private static final String AUTO_BACKUP_PATH =
+        android.os.Environment.DIRECTORY_DOWNLOADS + "/KLK Respaldos/";
+
     @PluginMethod
     public void writeScheduledBackup(PluginCall call) {
         android.net.Uri created = null;
+        byte[] expected = null;
+        boolean automatic = false;
         android.content.ContentResolver resolver = getContext().getContentResolver();
         try {
             String raw = call.getString("content"), name = call.getString("name"), folder = call.getString("folder");
+            String uid = call.getString("uid", "");
             if (raw == null || raw.length() > 30 * 1024 * 1024 || name == null || folder == null) throw new IllegalArgumentException();
             org.json.JSONObject e = new org.json.JSONObject(raw);
             if (!isEncryptedBackupEnvelope(e) || !isScheduledBackupFilename(name, e.optString("format"))) throw new IllegalArgumentException();
-            android.net.Uri tree = android.net.Uri.parse(folder);
-            boolean allowed = false;
-            for (android.content.UriPermission permission : resolver.getPersistedUriPermissions()) {
-                if (permission.getUri().equals(tree) && permission.isReadPermission() && permission.isWritePermission()) { allowed = true; break; }
-            }
-            if (!allowed || !android.provider.DocumentsContract.isTreeUri(tree)) throw new IllegalArgumentException("Carpeta no autorizada.");
-            android.net.Uri parent = android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, android.provider.DocumentsContract.getTreeDocumentId(tree));
-            created = android.provider.DocumentsContract.createDocument(resolver, parent, "application/json", name);
-            if (created == null) throw new java.io.IOException();
-            byte[] expected = raw.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            expected = raw.getBytes(java.nio.charset.StandardCharsets.UTF_8);
             if (expected.length > 30 * 1024 * 1024) throw new IllegalArgumentException();
             byte[] expectedHash = java.security.MessageDigest.getInstance("SHA-256").digest(expected);
+            automatic = AUTO_BACKUP_FOLDER.equals(folder);
+            if (automatic) {
+                if (android.os.Build.VERSION.SDK_INT < 29) {
+                    call.reject("La carpeta automática de respaldo requiere Android 10 o posterior."); return;
+                }
+                if (!mediaOwnerCurrent(uid)) throw new SecurityException("Sesión modificada o no vinculada a Android.");
+                android.content.ContentValues values = new android.content.ContentValues();
+                values.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, name);
+                values.put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "application/json");
+                values.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, AUTO_BACKUP_PATH);
+                values.put(android.provider.MediaStore.MediaColumns.IS_PENDING, 1);
+                android.net.Uri downloads = android.provider.MediaStore.Downloads.getContentUri(
+                    android.provider.MediaStore.VOLUME_EXTERNAL_PRIMARY);
+                created = resolver.insert(downloads, values);
+            } else {
+                // Compatibility for existing installations using an explicitly authorized provider.
+                android.net.Uri tree = android.net.Uri.parse(folder);
+                boolean allowed = false;
+                for (android.content.UriPermission permission : resolver.getPersistedUriPermissions()) {
+                    if (permission.getUri().equals(tree) && permission.isReadPermission() && permission.isWritePermission()) { allowed = true; break; }
+                }
+                if (!allowed || !android.provider.DocumentsContract.isTreeUri(tree)) throw new IllegalArgumentException("Carpeta no autorizada.");
+                android.net.Uri parent = android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, android.provider.DocumentsContract.getTreeDocumentId(tree));
+                created = android.provider.DocumentsContract.createDocument(resolver, parent, "application/json", name);
+            }
+            if (created == null) throw new java.io.IOException();
             try (java.io.OutputStream out = resolver.openOutputStream(created, "w")) {
                 if (out == null) throw new java.io.IOException();
                 out.write(expected);
                 out.flush();
             }
-            // Re-open the newly-created document after closing the output stream.
+            // Re-open and verify the new document before publishing it or claiming success.
             java.security.MessageDigest stored = java.security.MessageDigest.getInstance("SHA-256");
             long total = 0;
             byte[] buffer = new byte[8192];
@@ -383,17 +407,30 @@ public class ScreenProtectionPlugin extends Plugin {
                     if (total > expected.length) throw new java.io.IOException("Unexpected backup size");
                     stored.update(buffer, 0, count);
                 }
-            }
+            } finally { java.util.Arrays.fill(buffer, (byte) 0); }
             if (total != expected.length || !java.security.MessageDigest.isEqual(expectedHash, stored.digest())) {
                 throw new java.io.IOException("Backup readback mismatch");
             }
-            JSObject response = new JSObject(); response.put("saved", true); response.put("verified", true); response.put("sizeBytes", total); call.resolve(response);
+            synchronized (KlkIncomingCallService.class) {
+                if (automatic) {
+                    if (!mediaOwnerCurrent(uid)) throw new SecurityException("Sesión modificada.");
+                    android.content.ContentValues publish = new android.content.ContentValues();
+                    publish.put(android.provider.MediaStore.MediaColumns.IS_PENDING, 0);
+                    if (resolver.update(created, publish, null, null) != 1) throw new java.io.IOException("No se pudo publicar el respaldo.");
+                }
+                JSObject response = new JSObject(); response.put("saved", true); response.put("verified", true); response.put("sizeBytes", total);
+                if (automatic) response.put("folder", AUTO_BACKUP_FOLDER);
+                call.resolve(response);
+            }
         } catch (Exception error) {
-            if (created != null) try { android.provider.DocumentsContract.deleteDocument(resolver, created); } catch (Exception ignored) {}
-            call.reject("No se pudo guardar la copia automática. Revisa el permiso y el espacio de la carpeta.");
-        }
+            if (created != null) try {
+                if (automatic) resolver.delete(created, null, null);
+                else android.provider.DocumentsContract.deleteDocument(resolver, created);
+            } catch (Exception ignored) {}
+            call.reject(error instanceof SecurityException ? "Sesión de Android no vinculada. Abre KLK y vuelve a intentar." :
+                "No se pudo guardar y verificar el respaldo cifrado. Revisa el espacio del teléfono.");
+        } finally { if (expected != null) java.util.Arrays.fill(expected, (byte) 0); }
     }
-
 
     // KLK Media: ordinary, explicitly exported user files. Never stores chat keys or backups here.
     private static final int KLK_MEDIA_MAX = 20 * 1024 * 1024;

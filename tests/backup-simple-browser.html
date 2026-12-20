@@ -9,8 +9,8 @@ const user={uid};window.auth={currentUser:user,onAuthStateChanged(fn){queueMicro
 window.klkShareProfileReady=uid;
 window.klkRefreshRecoveredRoomKeys=account=>{check(account===uid,"wrong refreshed account");refreshes.push(account);return true;};
 window.Capacitor={isNativePlatform:()=>true,registerPlugin:()=>({
- chooseBackupFolder:async()=>({selected:true,uri:"content://fixture/backups"}),
- writeScheduledBackup:async options=>{check(options.folder==="content://fixture/backups","wrong folder");writes.push(options);return {saved:true,verified:true};}
+ chooseBackupFolder:async()=>{throw Error("should never ask for a folder");},
+ writeScheduledBackup:async options=>{check(options.folder==="klk-auto-downloads-v1"&&options.uid===uid,"wrong automatic folder or owner");writes.push(options);return {saved:true,verified:true,folder:options.folder,sizeBytes:options.content.length};}
 })};
 window.klkEnsureE2EEEngine=async()=>({exportEncryptedRoomKeyBackup:async password=>{check(password===phrase,"wrong phrase");return keyRaw;},importEncryptedRoomKeyBackup:async(password,raw)=>{check(password===phrase&&raw===keyRaw,"wrong recovery keys");imports.push(raw);}});
 window.klkScheduledArchive={buildAll:async(account,password,selection)=>{check(account===uid&&password===phrase&&selection.mode==="all","wrong archive scope");return {chats:[{conversationId:"c1",chat:{chatName:"fixture",messages:[{sourceId:"message1",mine:true,at:1700000000000,type:"text",text:"test"}]},omitted:0,failed:0}]};}};
@@ -31,14 +31,18 @@ try{
   check($("klkBackupFrequency").getBoundingClientRect().right<=(document.body.getBoundingClientRect().right+1),"frequency select overflows 320px");
   check($("klkBackupScope").value==="all","Android should default to direct chats");
   check($("klkBackupFrequency").value==="manual","frequency should default to manual");
-  $("klkBackupChooseFolder").click();await waitFor(()=>$("klkBackupFolderStatus").textContent.includes("Carpeta seleccionada"),"folder not chosen");
+  check(!$("klkBackupChooseFolder")&&$("klkBackupFolderStatus").textContent.includes("KLK Respaldos"),"automatic folder must not ask user");
+  check($("klkBackupActivation").dataset.state==="inactive","unconfigured backup must not be active");
   $("klkBackupPhrase").value=phrase;$("klkBackupPhraseConfirm").value=phrase;$("klkBackupConsent").checked=true;
   $("klkBackupScheduleSave").click();
   await waitFor(()=>writes.length===1&&$("klkBackupScheduleStatus").textContent.includes("conservaron"),"first manual backup not verified");
+  await waitFor(()=>$("klkBackupActivation").dataset.state==="active","verified manual activation not confirmed");
+  check($("klkBackupActivation").textContent.includes("manual activo"),"manual backup must not claim automatic");
   check(!$("klkBackupSetup").open,"configuration should collapse");
   check(!$("klkBackupPhrase").value&&!$("klkBackupPhraseConfirm").value,"phrase inputs not cleared");
  }else{
   check(writes.length===0,"manual backup must not run on reopen");
+  await waitFor(()=>$("klkBackupActivation").dataset.state==="active","activation not persisted across restart");
   $("klkBackupScheduleNow").click();await waitFor(()=>writes.length===1&&$("klkBackupScheduleStatus").textContent.includes("conservaron"),"one-click backup failed");
  }
  check(writes.length===1&&writes[0].name.startsWith("klk-respaldo-"),"expected one integrated file");
