@@ -27,15 +27,16 @@ try{
  add("photo",{type:"image",fileName:"Foto.jpg",mimeType:"image/jpeg",createdAt:{toMillis:()=>30}});
  add("video",{fileName:"Video.mp4",mimeType:"video/mp4",encryptedContent:true,localMediaUrl:"blob:local",createdAt:{toMillis:()=>40}});
  add("pending",{encryptedContent:true,localMediaUrl:"blob:locked",createdAt:{toMillis:()=>50}});
- add("once",{viewOnce:true});add("foreign",{},"other");
+ add("voice",{type:"audio",fileName:"Nota.ogg",mimeType:"audio/ogg",createdAt:{toMillis:()=>5}});add("sticker",{type:"image",isSticker:true,fileName:"Sticker.webp",mimeType:"image/webp",createdAt:{toMillis:()=>6}});add("once",{viewOnce:true});add("foreign",{},"other");
  window.klkMessageRecords=records;
+ const saved=[];window.klkMediaFolders={getFolders:async()=>[{name:"Fotos"}],save:async args=>{assert(args.guard(),"Guardado fuera del ámbito");saved.push(args.data.fileName);return {saved:true,verified:true};}};
  const bindings={auth,activeConversationId:"chat",activeConversationPeerUid:"b",klkRoomVisible:()=>true,klkDurableUnlocked:()=>true,klkIsPrivateChat:()=>false,klkPrivateUnlocked:()=>true,klkIsStickerMedia:()=>false,klkEncryptedMediaObjectUrls:new Set(["blob:local"]),confirm:message=>{confirmations.push(message);return accept;},getMediaUrl:async p=>"https://example.invalid/"+p,klkForwardEncrypted:async(items,status,done,options)=>{assert(options.guard(),"Reenvío fuera de ámbito");forwarded.push(items.map(x=>x.id));done();},firebase:{firestore:{FieldValue:{arrayUnion:uid=>[uid]}}}};
  new Function(...Object.keys(bindings),source)(...Object.values(bindings));
  const ids=()=>[...document.querySelectorAll("#roomMediaGrid [data-room-media-id]")].map(c=>c.dataset.roomMediaId);
  const same=(actual,expected,label)=>assert(JSON.stringify(actual)===JSON.stringify(expected),label+": "+JSON.stringify(actual));
  const choose=(id,value,event="change")=>{$(id).value=value;$(id).dispatchEvent(new Event(event,{bubbles:true}));};
  const check=id=>{const card=[...document.querySelectorAll("#roomMediaGrid [data-room-media-id]")].find(el=>el.dataset.roomMediaId===id);card.querySelector("input[type=checkbox]").click();};
- $("roomMediaToggle").click();same(ids(),["pending","video","photo","received","pdf"],"Orden inicial");
+ $("roomMediaToggle").click();await flush();assert(!$("roomMediaSaveKlk").hidden,"KLK Media disponible");same(ids(),["pending","video","photo","received","pdf","sticker","voice"],"Orden inicial");
  choose("roomMediaKind","document");same(ids(),["pending","received","pdf"],"Filtro documentos");
  choose("roomMediaAvailability","pending");same(ids(),["pending"],"Filtro pendientes");assert($("roomMediaSelectVisible").disabled,"Pendiente no seleccionable");
  $("roomMediaReset").click();choose("roomMediaSearch","album","input");same(ids(),["pdf"],"Búsqueda sin acentos");
@@ -47,6 +48,7 @@ try{
  $("roomMediaDelete").click();accept=false;$("roomMediaDeleteMine").click();await flush();same(writes,[],"Cancelar confirmación no elimina");
  accept=true;$("roomMediaDelete").click();$("roomMediaDeleteMine").click();await flush();same(writes,[["mine","pdf"],["mine","received"]],"Borrar solo para mí");
  choose("roomMediaKind","video");$("roomMediaSelectVisible").click();$("roomMediaForward").click();await flush();same(forwarded,[["video"]],"Reenvío conectado");
+ choose("roomMediaKind","audio");$("roomMediaSelectVisible").click();accept=false;$("roomMediaSaveKlk").click();await flush();same(saved,[],"Cancelar guardado no exporta");accept=true;$("roomMediaSaveKlk").click();await flush();same(saved,["Nota.ogg"],"Guardar en KLK Media conectado");
  choose("roomMediaKind","image");$("roomMediaSelectVisible").click();$("roomMediaDelete").click();assert(!$("roomMediaDeleteEveryone").hidden,"Borrado propio permitido");
  auth.currentUser={uid:"b"};auth.change();assert($("roomMediaGallery").hidden,"Cambio de cuenta cierra galería");$("roomMediaDeleteEveryone").click();await flush();assert(writes.length===2,"Selección anterior no puede borrar archivos");
  await report(true,"Controles reales de archivos: filtros, selección, reenvío, cancelación, eliminación privada y aislamiento de cuenta.");

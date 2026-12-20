@@ -40,7 +40,7 @@ function fixture(){
  add("photo",{type:"image",mimeType:"image/jpeg",fileName:"Foto.jpg",createdAt:{toMillis:()=>200}});
  add("video",{mimeType:"video/mp4",fileName:"Video.mp4",encryptedContent:true,localMediaUrl:"blob:ready",createdAt:{toMillis:()=>300}});
  add("pending",{fileName:"Pendiente.pdf",encryptedContent:true,localMediaUrl:"blob:unknown",createdAt:{toMillis:()=>400}});
- add("temporary",{expiresAt:99});add("once",{viewOnce:true});add("other",{},"foreign");add("deleted",{deletedFor:["a"]});add("voice",{mimeType:"audio/ogg"});add("sticker",{isSticker:true});
+ add("temporary",{expiresAt:99});add("once",{viewOnce:true});add("other",{},"foreign");add("deleted",{deletedFor:["a"]});add("voice",{type:"audio",mimeType:"audio/ogg",fileName:"Nota.ogg",createdAt:{toMillis:()=>5}});add("sticker",{type:"image",isSticker:true,mimeType:"image/webp",fileName:"Sticker.webp",createdAt:{toMillis:()=>25}});
  const original={dataset:{messageId:"pending"},querySelector:selector=>selector===".klkFileOpen"?{disabled:false,click:()=>pendingOpens.push("pending")}:null};
  get("messages").querySelectorAll=selector=>selector==="[data-message-id]"?[original]:[];
  const ctx={document:doc,window:{klkMessageRecords:records},auth,activeConversationId:"chat",activeConversationPeerUid:"b",klkRoomVisible:()=>true,klkDurableUnlocked:()=>true,klkIsPrivateChat:()=>false,klkPrivateUnlocked:()=>true,klkIsStickerMedia:()=>false,klkEncryptedMediaObjectUrls:new Set(["blob:ready"]),MutationObserver:class{observe(){}disconnect(){}},requestAnimationFrame:fn=>{fn();return 1;},cancelAnimationFrame(){},confirm:m=>{confirms.push(m);return accept;},getMediaUrl:async p=>"https://example.test/"+p,klkForwardEncrypted:async(items,status,success,options)=>{if(options.guard()){forwards.push(items.map(x=>x.id));success();}},firebase:{firestore:{FieldValue:{arrayUnion:uid=>["union",uid]}}},setTimeout:fn=>{fn();return 0;},console};
@@ -54,21 +54,23 @@ function fixture(){
  return {get,open,ids,change,check,records,auth,ctx,writes,confirms,downloads,forwards,pendingOpens,cards,flush,setAccept:v=>{accept=v;},setFailure:v=>{failId=v;}};
 }
 test("gallery controls have accessible markup and correct filters and counts",()=>{
- const f=fixture();f.open();assert.deepEqual(f.ids(),["pending","video","photo","mine-pdf","received"]);
- assert.match(f.get("roomMediaCount").textContent,/5 de 5.*0 seleccionados/);
+ const f=fixture();f.open();assert.deepEqual(f.ids(),["pending","video","photo","mine-pdf","received","sticker","voice"]);
+ assert.match(f.get("roomMediaCount").textContent,/7 de 7.*0 seleccionados/);
  f.change("roomMediaKind","video");assert.deepEqual(f.ids(),["video"]);
  f.change("roomMediaKind","document");assert.deepEqual(f.ids(),["pending","mine-pdf","received"]);
  f.change("roomMediaAvailability","pending");assert.deepEqual(f.ids(),["pending"]);
  assert.equal(f.get("roomMediaSelectVisible").disabled,true);
  f.cards()[0].children.find(c=>c.tagName==="button").click();assert.deepEqual(f.pendingOpens,["pending"]);
- f.get("roomMediaReset").click();assert.equal(f.ids().length,5);
+ f.get("roomMediaReset").click();assert.equal(f.ids().length,7);
+ f.change("roomMediaKind","audio");assert.deepEqual(f.ids(),["voice"]);
+ f.change("roomMediaKind","sticker");assert.deepEqual(f.ids(),["sticker"]);f.get("roomMediaReset").click();
  f.change("roomMediaSearch","album","input");assert.deepEqual(f.ids(),["mine-pdf"]);
- f.change("roomMediaSearch","","input");f.change("roomMediaOrder","oldest");assert.deepEqual(f.ids(),["received","mine-pdf","photo","video","pending"]);
- f.change("roomMediaOrder","name");assert.deepEqual(f.ids(),["mine-pdf","photo","pending","received","video"]);
+ f.change("roomMediaSearch","","input");f.change("roomMediaOrder","oldest");assert.deepEqual(f.ids(),["voice","sticker","received","mine-pdf","photo","video","pending"]);
+ f.change("roomMediaOrder","name");assert.deepEqual(f.ids(),["mine-pdf","photo","voice","pending","received","sticker","video"]);
  assert.match(html,/aria-controls="roomMediaDeleteOptions"/);assert.match(html,/id="roomMediaCount" role="status"/);
 });
 test("select visible and clear only operate on available visible items; filter changes clear selection",()=>{
- const f=fixture();f.open();f.get("roomMediaSelectVisible").click();assert.match(f.get("roomMediaCount").textContent,/4 seleccionados/);
+ const f=fixture();f.open();f.get("roomMediaSelectVisible").click();assert.match(f.get("roomMediaCount").textContent,/6 seleccionados/);
  assert.equal(f.get("roomMediaSelectVisible").disabled,true);
  f.get("roomMediaClearSelection").click();assert.match(f.get("roomMediaCount").textContent,/0 seleccionados/);assert.equal(f.get("roomMediaDelete").disabled,true);
  f.change("roomMediaKind","image");f.get("roomMediaSelectVisible").click();assert.match(f.get("roomMediaCount").textContent,/1 seleccionados/);
@@ -100,4 +102,18 @@ test("closing, changing conversation or account prevents use of stale selection"
 
 test("a changed attachment fingerprint invalidates deletion even before the next render",async()=>{
  const f=fixture();f.open();f.check("photo");f.get("roomMediaDelete").click();f.records.get("photo").rawFingerprint="changed";f.get("roomMediaDeleteEveryone").click();f.get("roomMediaDeleteMine").click();await f.flush();assert.equal(f.writes.length,0);
+});
+
+test("explicit native export saves only selected ordinary files, with a second confirmation and current-record guard",async()=>{
+ const f=fixture();const saved=[];
+ f.ctx.window.klkMediaFolders={getFolders:async()=>[{name:"Fotos"}],save:async args=>{assert.equal(args.uid,"a");assert.equal(args.guard(),true);saved.push(args.data.fileName);return {saved:true,verified:true};}};
+ f.open();await f.flush();assert.equal(f.get("roomMediaSaveKlk").hidden,false);
+ f.change("roomMediaKind","audio");f.get("roomMediaSelectVisible").click();f.setAccept(false);f.get("roomMediaSaveKlk").click();await f.flush();assert.deepEqual(saved,[]);
+ f.setAccept(true);f.get("roomMediaSaveKlk").click();await f.flush();assert.deepEqual(saved,["Nota.ogg"]);assert.match(f.get("roomMediaStatus").textContent,/1 archivo\(s\) guardado/);
+ f.get("closeRoomMedia").click();f.ctx.klkIsPrivateChat=()=>true;f.ctx.klkPrivateUnlocked=()=>true;f.open();await f.flush();assert.equal(f.get("roomMediaSaveKlk").hidden,true);assert.equal(f.get("roomMediaSaveKlk").disabled,true);
+});
+test("native export cannot continue after current attachment fingerprint changes",async()=>{
+ const f=fixture();let called=0;
+ f.ctx.window.klkMediaFolders={getFolders:async()=>[{name:"Fotos"}],save:async()=>{called++;}};
+ f.open();await f.flush();f.check("photo");f.records.get("photo").rawFingerprint="changed";f.get("roomMediaSaveKlk").click();await f.flush();assert.equal(called,0);
 });
