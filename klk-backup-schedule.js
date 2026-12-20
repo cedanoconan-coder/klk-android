@@ -8,7 +8,7 @@
  const owner=()=>window.auth?.currentUser?.uid||"",unlocked=()=>getComputedStyle($("biometricLock")).display==="none";
  const status=s=>{$("klkBackupScheduleStatus").textContent=s;};
  frequency.addEventListener("change",sync);
- scope.addEventListener("change",()=>{sync();if(scope.value==="single"&&isNative){$("klkBackupAdvanced").open=true;$("klkArchiveSection").open=true;status("Selecciona el chat en Opciones avanzadas antes de guardar.");}});
+ scope.addEventListener("change",()=>{sync();if(scope.value==="single"&&isNative){$("klkBackupRestorePanel").open=true;$("klkBackupAdvanced").open=true;$("klkArchiveSection").open=true;status("Selecciona el chat en Opciones avanzadas antes de guardar.");}});
  const ready=uid=>!!uid&&owner()===uid&&unlocked()&&!document.hidden&&navigator.onLine&&window.klkShareProfileReady===uid;
  let databasePromise,active=null,epoch=0,authGeneration=0,busy=false,retryAfter=0,folderDraft="",loadedUid="";
  const mod=()=>import("./klk-backup-schedule.mjs");
@@ -38,13 +38,15 @@
  function guard(uid,e){if(!ready(uid)||epoch!==e)throw Error("La copia se pausó por cambio de sesión, bloqueo o conexión.");}
  function ui(){
   frequency.value=active?.frequency||"manual";consent.checked=!!active?.vault;scope.value=isNative?(active?(active.chat?.mode==="all"?"all":active.chat?"single":"keys"):"all"):"keys";
-  incremental.checked=!!active?.incremental;setup.open=!active;
+  incremental.checked=!!active?.incremental;setup.open=false;$("klkBackupTechnical").open=false;
   $("klkBackupPhraseHint").textContent=active?.vault?"Ya tienes una frase protegida. Deja los campos vacíos para conservarla.":"Guarda la frase fuera del teléfono. KLK no puede recuperarla si la pierdes.";
   folderDraft=active?.folder||"";
   $("klkBackupFolderStatus").textContent=isNative?(folderDraft?"Carpeta autorizada.":"Selecciona una carpeta."):"Google Drive requiere autorización vigente.";
+  const fLabels={manual:"Manual",day:"Diaria",week:"Semanal",month:"Mensual"};
+  $("klkBackupConfigSummary").textContent=active?(fLabels[active.frequency]||"Manual")+" · "+(isNative?"Carpeta autorizada":"Google Drive"):"Sin configurar";
   showLast();sync();
  }
- function sync(){const loading=!!owner()&&loadedUid!==owner();for(const b of [choose,authorize,save,now,frequency,consent,secret,repeat])b.disabled=busy||loading;scope.disabled=busy||loading||!isNative;incremental.disabled=busy||loading||!isNative||scope.value!=="all";$("klkBackupIncrementalOption").hidden=!isNative||scope.value!=="all";fullNow.hidden=!active?.incremental;fullNow.disabled=busy||loading;now.textContent=active?"Guardar copia ahora":"Configurar y guardar copia";save.textContent=frequency.value==="off"?"Desactivar copias":"Guardar configuración y crear copia";}
+ function sync(){const loading=!!owner()&&loadedUid!==owner();for(const b of [choose,authorize,save,now,frequency,consent,secret,repeat])b.disabled=busy||loading;scope.disabled=busy||loading||!isNative;incremental.disabled=busy||loading||!isNative||scope.value!=="all";$("klkBackupIncrementalOption").hidden=!isNative||scope.value!=="all";fullNow.hidden=!active?.incremental;fullNow.disabled=busy||loading;now.textContent="Guardar copia ahora";save.textContent=frequency.value==="off"?"Desactivar copias":"Guardar y crear copia";}
  // Expose only the active account's non-secret, locally recorded backup metadata.
  window.klkBackupScheduleSummary=uid=>{
   if(!uid||owner()!==uid||loadedUid!==uid||!active)return null;
@@ -58,18 +60,26 @@
    lastNoOmissions:Number.isFinite(active.lastNoOmissions)&&active.lastNoOmissions>0?active.lastNoOmissions:null};
  };
  function showLast(){
-  const el=$("klkBackupScheduleLast");
-  if(!active){el.textContent="Sin copia registrada en este dispositivo.";window.dispatchEvent(new Event("klkBackupStatusChanged"));return;}
+  const el=$("klkBackupScheduleLast"),coverage=$("klkBackupCoverage"),detail=$("klkBackupOutcomeDetail");
+  const offered=isNative?"Chats directos y archivos disponibles. No incluye grupos.":"En el navegador se respaldan solo las claves.";
+  if(!active?.last){el.textContent="Sin copia registrada en este dispositivo.";coverage.textContent=active?(active.chat?.mode==="single"?"Chat seleccionado.":active.chat?offered:"Solo claves; no incluye conversaciones."):offered;detail.textContent="";window.dispatchEvent(new Event("klkBackupStatusChanged"));return;}
   const snapshot=active;
-  void mod().then(m=>{if(active!==snapshot)return;const next=m.nextDue(snapshot.last||0,snapshot.frequency);el.textContent="Última copia guardada: "+(snapshot.last?new Date(snapshot.last).toLocaleString():"ninguna")+(snapshot.last?" · "+m.describeBackupOutcome(snapshot.lastOutcome):"")+(snapshot.lastNoOmissions?" · Último respaldo de chats sin omisiones registradas: "+new Date(snapshot.lastNoOmissions).toLocaleString():"")+(snapshot.frequency==="manual"?" · Frecuencia: manual":" · Próxima: "+(next>0&&Number.isFinite(next)?new Date(next).toLocaleString():"pendiente"));window.dispatchEvent(new Event("klkBackupStatusChanged"));});
+  void mod().then(m=>{if(active!==snapshot)return;const next=m.nextDue(snapshot.last||0,snapshot.frequency),outcome=snapshot.lastOutcome,bytes=outcome?.sizeBytes;
+   el.textContent="Última copia guardada: "+new Date(snapshot.last).toLocaleString()+(Number.isSafeInteger(bytes)&&bytes>0?" · "+(bytes/1048576).toLocaleString(undefined,{maximumFractionDigits:2,minimumFractionDigits:bytes<1048576?2:0})+" MB":"");
+   coverage.textContent=!outcome?"Cobertura no registrada.":outcome.scope==="keys-only"?"Solo claves; no incluye conversaciones.":(outcome.partial?"Copia parcial. ": "")+(outcome.backupMode==="incremental"?"Copia incremental; conserva la base. ": "")+(outcome.scope==="selected-chat"?"Chat seleccionado.":"Chats directos y archivos disponibles.")+" No incluye grupos.";
+   detail.textContent=m.describeBackupOutcome(outcome)+(snapshot.lastNoOmissions?" · Último respaldo de chats sin omisiones registradas: "+new Date(snapshot.lastNoOmissions).toLocaleString():"")+(snapshot.frequency==="manual"?" · Frecuencia: manual":" · Próxima: "+(next>0&&Number.isFinite(next)?new Date(next).toLocaleString():"pendiente"));
+   window.dispatchEvent(new Event("klkBackupStatusChanged"));
+  });
  }
+ $("klkRecoverySettings").addEventListener("toggle",()=>{if(!$("klkRecoverySettings").open){setup.open=false;$("klkBackupTechnical").open=false;$("klkBackupRestorePanel").open=false;secret.value=repeat.value="";}});
+ setup.addEventListener("toggle",()=>{if(!setup.open){$("klkBackupTechnical").open=false;secret.value=repeat.value="";}});
  window.auth?.onAuthStateChanged(async user=>{
   epoch++;const generation=++authGeneration;active=null;loadedUid="";folderDraft="";retryAfter=0;secret.value=repeat.value="";status("");ui();
   if(!user)return;
   try{const result=await get(user.uid);if(authGeneration!==generation||owner()!==user.uid)return;active=result;loadedUid=user.uid;ui();void tick();}catch{status("No se pudo cargar la programación.");}
  });
  new MutationObserver(()=>{if(!unlocked()){epoch++;secret.value=repeat.value="";}}).observe($("biometricLock"),{attributes:true,attributeFilter:["style","class"]});
- choose.onclick=async()=>{if(busy)return;const uid=owner(),e=epoch;if(!uid||!unlocked()||loadedUid!==uid)return;busy=true;sync();try{const r=await native().chooseBackupFolder();if(owner()===uid&&epoch===e&&unlocked()){if(r.selected){folderDraft=r.uri;$("klkBackupFolderStatus").textContent="Carpeta seleccionada. Guarda la configuración para crear la copia.";}else status("Selección de carpeta cancelada. Tu configuración no cambió.");}}catch(e){status(e.message);}finally{busy=false;sync();}};
+ choose.onclick=async()=>{if(busy)return;const uid=owner(),e=epoch;if(!uid||!unlocked()||loadedUid!==uid)return;busy=true;sync();try{const r=await native().chooseBackupFolder();if(owner()===uid&&epoch===e&&unlocked()){if(r.selected){folderDraft=r.uri;$("klkBackupFolderStatus").textContent="Carpeta seleccionada. Guarda la configuración para crear la copia.";}else { $("klkBackupFolderStatus").textContent=folderDraft?"Carpeta anterior conservada.":"Selecciona una carpeta.";status("Selección de carpeta cancelada. Tu configuración no cambió."); }}}catch(e){status(e.message);}finally{busy=false;sync();}};
  authorize.onclick=async()=>{const uid=owner();if(busy||!uid||!unlocked())return;busy=true;sync();try{await window.klkScheduledRecovery.authorize(uid);if(owner()===uid){retryAfter=0;status("Drive autorizado para esta sesión.");}}catch(e){status(e.message);}finally{busy=false;sync();void tick();}};
  save.onclick=async()=>{
   if(busy)return;const uid=owner(),e=epoch;if(!uid||loadedUid!==uid||!unlocked()){status("Inicia sesión, desbloquea KLK y espera que se cargue la configuración.");return;}
@@ -140,7 +150,7 @@
   guard(uid,e);
   const updated=await markSuccess(uid,record,Date.now(),outcome,nextCheckpoints);guard(uid,e);
   if(!updated){active=await get(uid);guard(uid,e);ui();status("La programación cambió; la copia creada se conserva.");return;}
-  active=updated;showLast();const m=await mod();guard(uid,e);status(m.describeBackupOutcome(outcome)+(record.incremental&&nextCheckpoints===undefined?". No se avanzó el respaldo incremental; se reintentará desde la base anterior.":"")+". Se conservaron las copias anteriores.");
+  active=updated;showLast();guard(uid,e);status((outcome.partial?"Copia parcial guardada y verificada.":"Copia guardada y verificada.")+(record.incremental&&nextCheckpoints===undefined?" No se avanzó el respaldo incremental; se reintentará desde la base anterior.":"")+" Se conservaron las copias anteriores.");
  }
  async function tick(force=false,forceFull=false){
   const uid=owner(),e=epoch,record=active;if(busy||!record||loadedUid!==uid||!ready(uid)||(!force&&Date.now()<retryAfter))return;
@@ -154,7 +164,7 @@
   }catch(err){retryAfter=Date.now()+15*60*1000;if(owner()===uid)status(err.message+" La última copia válida se conserva.");}
   finally{busy=false;sync();}
  }
- now.onclick=()=>{if(!active){setup.open=true;status("Elige destino y frase para guardar tu primera copia.");choose.hidden?frequency.focus():choose.focus();return;}if(!ready(owner())){status("Abre KLK, desbloquéala y conéctate a internet para guardar la copia.");return;}void tick(true);};
+ now.onclick=()=>{if(!active){setup.open=true;status("Elige destino y frase para guardar tu primera copia.");frequency.focus();return;}if(!ready(owner())){status("Abre KLK, desbloquéala y conéctate a internet para guardar la copia.");return;}void tick(true);};
  fullNow.onclick=()=>{if(!active?.incremental||!ready(owner())){status("Abre KLK, desbloquéala y conéctate a internet para guardar la copia.");return;}void tick(true,true);};
  document.addEventListener("visibilitychange",()=>{if(!document.hidden)void tick();});
  window.addEventListener("online",()=>void tick());

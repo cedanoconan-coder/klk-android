@@ -17,6 +17,8 @@
  versions.onchange=sync;
  function clearDrive(){driveToken=null;driveOwner=null;driveExpires=0;versions.replaceChildren(new Option("Busca tus copias",""));versions.disabled=true;sync();}
  window.auth?.onAuthStateChanged(()=>{recoveryEpoch++;clearDrive();secret.value="";repeat.value="";file.value="";});
+ const restorePanel=$("klkBackupRestorePanel");
+ restorePanel.addEventListener("toggle",()=>{if(!restorePanel.open){recoveryEpoch++;secret.value=repeat.value=file.value="";$("klkBackupAdvanced").open=false;}});
  new MutationObserver(()=>{if(!unlocked()){recoveryEpoch++;secret.value=repeat.value="";file.value="";}}).observe($("biometricLock"),{attributes:true,attributeFilter:["style","class"]});
  document.addEventListener("visibilitychange",()=>{if(document.hidden){recoveryEpoch++;if(busy)secret.value=repeat.value="";}});
  function loadGIS(){

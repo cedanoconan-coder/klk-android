@@ -2119,43 +2119,53 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
  <div class="settingRow"><span>Reducir animaciones</span><input id="settingReduceMotion" type="checkbox"></div>
  </div></details><details class="settingsGroup" id="klkRecoverySettings"><summary><span class="settingsGroupIcon">🔐</span><span><strong>Copia de seguridad</strong><small>Guarda y recupera tus conversaciones</small></span><b>⌄</b></summary><div class="settingsGroupBody">
  <section id="klkBackupSchedule" aria-label="Guardar copia">
-  <h3>Guardar copia</h3>
-  <p id="klkBackupScheduleLast" class="hint" aria-live="polite">Sin copia registrada en este dispositivo.</p>
+  <div class="klkBackupOverview">
+   <span class="klkBackupGlyph" aria-hidden="true">↥</span>
+   <h3>Respaldo cifrado</h3>
+   <p id="klkBackupScheduleLast" class="hint" aria-live="polite">Sin copia registrada en este dispositivo.</p>
+   <p id="klkBackupCoverage" class="hint"></p>
+  </div>
   <button id="klkBackupScheduleNow" type="button">Guardar copia ahora</button>
   <button id="klkBackupFullNow" type="button" class="secondary" hidden>Guardar copia completa</button>
-  <details id="klkBackupSetup" open><summary><strong>Configurar copia</strong></summary>
+  <details id="klkBackupSetup" class="klkBackupDisclosure"><summary><span><strong>Ajustes de copia</strong><small id="klkBackupConfigSummary">Sin configurar</small></span><span aria-hidden="true" class="klkBackupChevron">⌄</span></summary>
+   <div class="klkBackupFields">
    <label for="klkBackupFrequency">Frecuencia</label>
    <select id="klkBackupFrequency"><option value="manual">Solo cuando yo la guarde</option><option value="day">Diaria</option><option value="week">Semanal</option><option value="month">Mensual</option><option value="off">Desactivar y olvidar frase guardada</option></select>
-   <p id="klkBackupScheduleNative" class="hint" hidden>Elige una carpeta para guardar tus copias. Para protegerlas si pierdes el teléfono, usa un proveedor de nube compatible o conserva los archivos fuera del dispositivo.</p>
+   <p id="klkBackupScheduleNative" class="hint" hidden>Elige una carpeta. Si quieres recuperar la copia tras perder el teléfono, guárdala fuera del dispositivo o en un proveedor de nube compatible.</p>
    <button id="klkBackupChooseFolder" type="button" class="secondary" hidden>Elegir carpeta</button>
    <button id="klkBackupAuthorizeDrive" type="button" class="secondary" hidden>Conectar Google Drive</button>
    <p id="klkBackupFolderStatus" class="hint"></p>
+   <details id="klkBackupTechnical" class="klkBackupDisclosure"><summary><span><strong>Contenido y opciones técnicas</strong><small>Alcance, límites y copias incrementales</small></span><span aria-hidden="true" class="klkBackupChevron">⌄</span></summary>
+   <div class="klkBackupFields">
    <label for="klkBackupScope">Qué guardar</label>
    <select id="klkBackupScope"><option value="all">Claves y chats directos, con archivos disponibles</option><option value="keys">Solo claves de conversaciones</option><option value="single">Claves y un chat seleccionado (avanzado)</option></select>
    <p id="klkBackupScopeNote" class="hint">Un archivo cifrado con claves y chats directos, hasta 250 chats, 500 mensajes por chat, 16 MB de contenido y 30 MB de archivo total. No incluye grupos ni mensajes temporales.</p>
    <div id="klkBackupIncrementalOption" hidden><label><input id="klkBackupIncremental" type="checkbox" style="width:auto"> Ahorrar datos con copias incrementales</label><p class="hint">Primero se guarda una base; luego solo los mensajes nuevos. Conserva la base y todas las copias. Cada archivo se consulta por separado. No registra cambios o eliminaciones de mensajes anteriores.</p></div>
+   <p id="klkBackupOutcomeDetail" class="hint"></p>
+   </div></details>
    <label for="klkBackupPhrase">Frase de recuperación</label>
    <input id="klkBackupPhrase" type="password" minlength="16" maxlength="256" autocomplete="new-password" placeholder="16 caracteres o más">
    <label for="klkBackupPhraseConfirm">Confirmar frase</label>
    <input id="klkBackupPhraseConfirm" type="password" minlength="16" maxlength="256" autocomplete="new-password">
    <p id="klkBackupPhraseHint" class="hint">Guarda la frase fuera del teléfono. KLK no puede recuperarla si la pierdes.</p>
-   <label><input id="klkBackupConsent" type="checkbox" style="width:auto"> Recordar la frase cifrada en este dispositivo para guardar copias sin escribirla cada vez.</label>
-   <button id="klkBackupScheduleSave" type="button">Guardar configuración y crear copia</button>
+   <label><input id="klkBackupConsent" type="checkbox" style="width:auto"> Recordar la frase cifrada en este teléfono.</label>
+   <button id="klkBackupScheduleSave" type="button">Guardar y crear copia</button>
    <details><summary>Información de seguridad</summary><p class="hint">La frase se cifra con una clave no exportable del navegador y no se envía al servidor. Las copias automáticas vencidas se hacen con KLK abierta, desbloqueada y conectada; no se garantiza ejecución con la app cerrada. Se conservan las copias anteriores. Desactivar olvida la frase local, no borra tus archivos.</p></details>
+   </div>
   </details>
   <p id="klkBackupScheduleStatus" class="hint" role="status" aria-live="polite"></p>
  </section>
- <section aria-label="Recuperar copia">
-  <h3>Recuperar copia</h3>
-  <p class="hint">Selecciona tu respaldo único e introduce su frase. KLK recuperará las claves y abrirá el historial privado en un paso. También puedes elegir dos archivos antiguos (claves e historial). Los mensajes disponibles del servidor se intentarán descifrar al abrir cada chat.</p>
-  <label for="klkRecoveryImportFile">Respaldo único o archivos antiguos (hasta dos)</label>
+ <details id="klkBackupRestorePanel" class="klkBackupDisclosure"><summary><span><strong>Recuperar copia</strong><small>Abre tu respaldo cifrado</small></span><span aria-hidden="true" class="klkBackupChevron">⌄</span></summary>
+ <div class="klkBackupFields">
+  <p class="hint">Elige tu copia y escribe su frase. Se recuperarán las claves disponibles y el historial se abrirá en modo privado, sin modificar los chats activos.</p>
+  <label for="klkRecoveryImportFile">Archivo de respaldo (hasta dos)</label>
   <input id="klkRecoveryImportFile" type="file" multiple accept=".json,application/json">
   <label for="klkRecoverySecret">Frase de recuperación</label>
   <input id="klkRecoverySecret" type="password" minlength="16" maxlength="256" autocomplete="off" placeholder="Frase de la copia">
   <button id="klkRecoveryRestore" type="button">Recuperar copia</button>
   <p id="klkRecoveryFeedback" class="hint" role="status" aria-live="polite"></p>
- </section>
- <details id="klkBackupAdvanced"><summary><strong>Opciones avanzadas</strong></summary>
+ <details id="klkBackupAdvanced" class="klkBackupDisclosure"><summary><span><strong>Otras herramientas de recuperación</strong></span><span aria-hidden="true" class="klkBackupChevron">⌄</span></summary>
+ <div class="klkBackupFields">
   <label for="klkRecoveryConfirm">Confirmar frase para exportaciones individuales</label>
   <input id="klkRecoveryConfirm" type="password" minlength="16" maxlength="256" autocomplete="new-password">
   <button id="klkRecoverySave" type="button" class="secondary">Guardar solo claves en un archivo</button>
@@ -2183,7 +2193,8 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
  <div id="klkArchiveView" hidden></div>
  </details>
 
- </details>
+ </div></details>
+ </div></details>
  </div></details><details class="settingsGroup" id="klkUpdateSettings" hidden><summary><span class="settingsGroupIcon">↻</span><span><strong>Actualizaciones de KLK</strong><small>Consulta la última versión oficial</small></span><b>⌄</b></summary><div class="settingsGroupBody"><p id="klkInstalledVersion" class="hint"></p><button id="klkCheckUpdate" type="button">Buscar actualizaciones</button><p id="klkUpdateResult" class="hint" role="status" aria-live="polite"></p><a id="klkUpdateDownload" hidden style="display:none;text-align:center;padding:12px;border-radius:12px;background:#793bb1;color:white;text-decoration:none;font-weight:700">Descargar y actualizar</a><p class="hint">Instala sobre la versión actual, sin desinstalar KLK.</p></div></details><details class="settingsGroup" id="klkChatAppearanceSettings"><summary><span class="settingsGroupIcon">💬</span><span><strong>Chats</strong><small>Fondos y burbujas</small></span><b>⌄</b></summary><div class="settingsGroupBody">
  <div class="settingRow"><span>Fondo de conversaciones</span><select id="settingWallpaper"><option value="pattern">Puntos suaves</option><option value="plain">Liso</option><option value="gradient">Degradado verde</option><option value="blue">Azul cielo</option><option value="sunset">Atardecer</option><option value="hearts">Corazones</option><option value="nature">Naturaleza</option><option value="night">Noche</option></select></div>
  <div class="settingRow"><span>Fondo animado del chat</span><select id="settingLiveWallpaper"><option value="off">Desactivado</option><option value="aurora">Aurora morada</option><option value="ocean">Ondas azules</option><option value="neon">Neón futurista</option></select></div>
@@ -11233,9 +11244,9 @@ html body #chat.room-open .chatTop .muted,html body #chat.room-open .chatTop .kl
 </script>
 <script src="./klk-language.js?v=5"></script>
 <script src="./klk-drive-backup.js?v=4"></script>
-<script src="./klk-recovery-backup.js?v=6"></script>
-<script src="./klk-chat-archive.js?v=5"></script>
-<script src="./klk-backup-schedule.js?v=5"></script>
+<script src="./klk-recovery-backup.js?v=7"></script>
+<script src="./klk-chat-archive.js?v=6"></script>
+<script src="./klk-backup-schedule.js?v=6"></script>
 <script type="module" src="./klk-storage-center.mjs?v=1"></script>
 <script type="module" src="./klk-media-folders.mjs?v=1"></script>
 <style id="klk-development-roadmap-v1">
@@ -12467,5 +12478,30 @@ html[data-density="comfortable"] body #chat.room-open #messages>.msg.klkTextBubb
  html body #chat.room-open #messages>.msg:has(>.voiceMessageLayout) .voicePlayer{grid-template-columns:32px minmax(0,1fr) 32px!important}
  html body #chat.room-open #messages>.msg:has(>.voiceMessageLayout) .voicePlayButton{width:32px!important;height:32px!important;min-width:32px!important}
 }
+</style>
+<style id="klk-backup-clean-v2">
+#klkRecoverySettings .settingsGroupBody{min-width:0}
+#klkRecoverySettings .klkBackupOverview{display:flex;flex-direction:column;align-items:flex-start;gap:5px;padding:16px 4px 12px}
+#klkRecoverySettings .klkBackupOverview h3{margin:3px 0 0!important;color:var(--kt-ink,var(--klk-text,#21192b))}
+#klkRecoverySettings .klkBackupGlyph{display:grid;place-items:center;background:var(--kt-tint,#f2e7fc);color:var(--kt-purple,#792eb0);width:44px;height:44px;border-radius:14px;font-size:26px;font-weight:700}
+#klkRecoverySettings .klkBackupOverview p{margin:0!important;line-height:1.45}
+#klkRecoverySettings .klkBackupDisclosure{border-top:1px solid var(--kt-line,var(--klk-line,#e7e0ed));margin:8px 0 0;min-width:0}
+#klkRecoverySettings .klkBackupDisclosure>summary{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 4px;min-height:48px;cursor:pointer;list-style:none;color:var(--kt-ink,var(--klk-text,#21192b))}
+#klkRecoverySettings .klkBackupDisclosure>summary::-webkit-details-marker{display:none}
+#klkRecoverySettings .klkBackupDisclosure>summary small{display:block;color:var(--kt-muted,#655e6c);font-size:12px;font-weight:400;margin-top:4px;line-height:1.4}
+#klkRecoverySettings .klkBackupChevron{flex:none;color:var(--kt-purple,#792eb0);font-size:21px}
+#klkRecoverySettings .klkBackupDisclosure[open]>summary>.klkBackupChevron{transform:rotate(180deg)}
+#klkRecoverySettings .klkBackupDisclosure:not([open])>.klkBackupFields{display:none!important}
+#klkRecoverySettings .klkBackupFields{min-width:0;padding:0 4px 12px}
+#klkRecoverySettings .klkBackupFields :is(select,input:not([type=checkbox]),button){box-sizing:border-box;width:100%;max-width:100%;min-width:0;min-height:44px}
+#klkRecoverySettings .klkBackupFields select{display:block;border:1px solid var(--kt-line,#d9d0e0);background:var(--kt-card,var(--klk-surface,#fff));color:var(--kt-ink,var(--klk-text,#21192b));border-radius:12px;padding:9px 10px;font-size:15px;text-overflow:ellipsis}
+#klkRecoverySettings .klkBackupFields label{display:block;margin-top:12px;line-height:1.4}
+#klkRecoverySettings .klkBackupFields [type=file]{font-size:13px}
+#klkRecoverySettings .klkBackupFields [type=file]::-webkit-file-upload-button{max-width:100%;padding:8px 10px;border:0;border-radius:8px;background:var(--kt-tint,#f2e7fc);color:var(--kt-purple,#792eb0);font:inherit}
+#klkRecoverySettings #klkBackupScheduleNow{background:#792eb0!important;color:white!important;min-height:48px;border-radius:14px!important}
+#klkRecoverySettings :is(#klkBackupScheduleStatus,#klkRecoveryFeedback):empty{display:none}
+#klkRecoverySettings [hidden]{display:none!important}
+#settingsPanel.klkScopedSettings:has(>#klkRecoverySettings.klkScopedGroup) #settingsStatus{display:none!important}
+#settingsPanel.klkScopedSettings:has(>#klkRecoverySettings.klkScopedGroup) .settingsHeader p{display:none!important}
 </style>
 </body></html>

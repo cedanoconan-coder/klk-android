@@ -13,7 +13,7 @@
  window.auth?.onAuthStateChanged(reset);
  new MutationObserver(()=>{if(!unlocked()){epoch++;clear();secret.value=repeat.value="";}}).observe($("biometricLock"),{attributes:true,attributeFilter:["style","class"]});
  section.addEventListener("toggle",()=>{if(!section.open){epoch++;clear();}});
- for(const id of ["klkBackupAdvanced","klkRecoverySettings"])$(id)?.addEventListener("toggle",()=>{if(!$(id).open){epoch++;clear();}});
+ for(const id of ["klkBackupAdvanced","klkBackupRestorePanel","klkRecoverySettings"])$(id)?.addEventListener("toggle",()=>{if(!$(id).open){epoch++;clear();}});
  document.addEventListener("visibilitychange",()=>{if(document.hidden&&(opened||opening)){epoch++;clear();file.value="";secret.value=repeat.value="";status("Archivo privado cerrado por seguridad.");}});
  close.onclick=()=>{epoch++;clear();status("Archivo cerrado.");};
  const mod=()=>import("./klk-chat-archive.mjs");
@@ -254,9 +254,9 @@
  window.klkOpenPrivateBackupArchive=async(uid,raw,password)=>{
   if(busy)throw Error("Ya hay otra operación de respaldo en curso.");
   if(uid!==owner()||!unlocked()||document.hidden)throw Error("Sesión cambiada o KLK bloqueado.");
-  $("klkRecoverySettings").open=true;$("klkBackupAdvanced").open=true;section.open=true;
+  $("klkRecoverySettings").open=true;$("klkBackupRestorePanel").open=true;$("klkBackupAdvanced").open=true;section.open=true;
   busy=true;buttons.forEach(b=>b.disabled=true);const e=epoch;
-  try{await openRawArchive(uid,e,raw,password);guard(uid,e);if(!section.open||!$("klkBackupAdvanced").open||!$("klkRecoverySettings").open){clear();throw Error("Abre KLK para consultar tu archivo privado.");}view.scrollIntoView?.({block:"start"});}
+  try{await openRawArchive(uid,e,raw,password);guard(uid,e);if(!section.open||!$("klkBackupAdvanced").open||!$("klkBackupRestorePanel").open||!$("klkRecoverySettings").open){clear();throw Error("Abre KLK para consultar tu archivo privado.");}view.scrollIntoView?.({block:"start"});}
   finally{busy=false;buttons.forEach(b=>b.disabled=false);}
  };
 })();

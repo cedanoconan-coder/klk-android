@@ -18,11 +18,17 @@ window.klkOpenPrivateBackupArchive=async(account,raw,password)=>{check(account==
 try{
  const markup=await (await fetch("../index.html")).text(),parsed=new DOMParser().parseFromString(markup,"text/html");
  const panel=parsed.getElementById("klkRecoverySettings");check(panel,"settings not found");document.body.append(document.importNode(panel,true));
+ const style=parsed.getElementById("klk-backup-clean-v2");check(style,"missing backup layout");document.head.append(document.importNode(style,true));document.body.style.maxWidth="320px";
  const lock=document.createElement("div");lock.id="biometricLock";lock.style.display="none";document.body.append(lock);
  const $=id=>document.getElementById(id);$("klkRecoverySettings").open=true;
  await load("../klk-recovery-backup.js");await load("../klk-backup-schedule.js");
  await waitFor(()=>!$("klkBackupScheduleSave").disabled&&$("klkBackupScheduleLast").textContent.includes(phase==="write"?"Sin copia":"Última copia guardada"),"schedule did not load");
+ check(!$("klkBackupSetup").open&&!$("klkBackupRestorePanel").open&&!$("klkBackupTechnical").open,"initial screen must only show main actions");
+ check(!$("klkBackupPhrase").getClientRects().length&&!$("klkRecoveryImportFile").getClientRects().length,"sensitive controls should be collapsed");
  if(phase==="write"){
+  $("klkBackupScheduleNow").click();check($("klkBackupSetup").open,"first manual backup must open settings");
+  check(!$("klkBackupTechnical").open&&!$("klkBackupScope").getClientRects().length,"technical controls must remain collapsed");
+  check($("klkBackupFrequency").getBoundingClientRect().right<=(document.body.getBoundingClientRect().right+1),"frequency select overflows 320px");
   check($("klkBackupScope").value==="all","Android should default to direct chats");
   check($("klkBackupFrequency").value==="manual","frequency should default to manual");
   $("klkBackupChooseFolder").click();await waitFor(()=>$("klkBackupFolderStatus").textContent.includes("Carpeta seleccionada"),"folder not chosen");
@@ -37,6 +43,7 @@ try{
  }
  check(writes.length===1&&writes[0].name.startsWith("klk-respaldo-"),"expected one integrated file");
  const bundle=JSON.parse(writes[0].content);check(bundle.keys===keyRaw&&typeof bundle.history==="string","missing encrypted children");
+ $("klkBackupRestorePanel").open=true;await new Promise(r=>setTimeout(r,50));
  const select=(raw,name)=>{const files=new DataTransfer();files.items.add(new File([raw],name,{type:"application/json"}));$("klkRecoveryImportFile").files=files.files;$("klkRecoverySecret").value=phrase;$("klkRecoveryRestore").click();};
  select(keyRaw,"keys.json");await waitFor(()=>imports.length===1&&!$("klkRecoveryRestore").disabled,"key recovery failed");
  select(bundle.history,"history.json");await waitFor(()=>archives.length===1&&!$("klkRecoveryRestore").disabled,"history recovery failed");

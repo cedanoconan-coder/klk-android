@@ -56,11 +56,12 @@ try{
  $("klkRecoverySettings").open=true;
  await load("../klk-recovery-backup.js");await load("../klk-chat-archive.js");await load("../klk-backup-schedule.js");
  await wait(()=>!$("klkBackupScheduleSave").disabled,"settings not loaded");
+ check(!$("klkBackupSetup").open&&!$("klkBackupRestorePanel").open,"initial backup screen should be collapsed");
  click("klkBackupScheduleNow");check($("klkBackupSetup").open,"first click should open setup");
  if(native){
   click("klkBackupChooseFolder");await wait(()=>$("klkBackupScheduleStatus").textContent.includes("cancelada"),"cancel feedback missing");
   click("klkBackupChooseFolder");await wait(()=>$("klkBackupFolderStatus").textContent.includes("Carpeta seleccionada"),"no folder");
-  check($("klkBackupScope").value==="all","Android should propose all direct chats");$("klkBackupIncremental").checked=true;
+  check($("klkBackupScope").value==="all","Android should propose all direct chats");$("klkBackupTechnical").open=true;$("klkBackupIncremental").checked=true;
  }else{
   check($("klkBackupScope").value==="keys"&&$("klkBackupScope").disabled,"web keys only");
   click("klkBackupAuthorizeDrive");await wait(()=>$("klkBackupScheduleStatus").textContent.includes("Drive autorizado"),"Drive auth failed");
@@ -92,7 +93,7 @@ try{
   click("klkBackupFullNow");await wait(()=>writes.length===4&&$("klkBackupScheduleStatus").textContent.includes("conservaron"),"forced complete backup failed");
   const full=summarizeChatBackup(await inspect(writes[3]),uid);check(!full.backupMode&&full.messages===4&&full.attachments===1,"complete button did not rebuild base");
  }
- $("klkBackupAdvanced").open=true;$("klkArchiveSection").open=true;await pause(50);
+ $("klkBackupRestorePanel").open=true;$("klkBackupAdvanced").open=true;$("klkArchiveSection").open=true;await pause(50);
  if(native){
   password(true);click("klkRecoverySave");await wait(()=>exports.length===1&&!$("klkRecoverySave").disabled,"key export failed");
   click("klkArchiveLoad");await wait(()=>$("klkArchiveChat").options.length===2&&!$("klkArchiveLoad").disabled,"chat list failed");
@@ -114,7 +115,7 @@ try{
  }
  $("klkBackupSetup").open=true;$("klkBackupFrequency").value="off";$("klkBackupFrequency").dispatchEvent(new Event("change"));click("klkBackupScheduleSave");
  await wait(()=>$("klkBackupScheduleStatus").textContent.includes("desactivada")&&!$("klkBackupScheduleSave").disabled,"disable schedule failed");
- check($("klkBackupScheduleNow").textContent.includes("Configurar"),"disable should remove one-click record");
+ click("klkBackupScheduleNow");check($("klkBackupSetup").open,"disabled schedule should reopen setup instead of silently backing up");
  check(!$("klkBackupPhrase").value&&!$("klkRecoverySecret").value,"phrase inputs remain");
  await fetch("/__result",{method:"POST",body:JSON.stringify({phase,ok:true,message:"Buttons executed: "+[...checked].join(", ")})});
 }catch(error){await fetch("/__result",{method:"POST",body:JSON.stringify({phase,ok:false,message:String(error.stack||error)})});}
