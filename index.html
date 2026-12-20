@@ -10046,6 +10046,18 @@ if(data.admin===uid&&!Object.prototype.hasOwnProperty.call(data,"encryptionVersi
   finally{if(groupScopeValid(uid,epoch,"chat")&&currentGroup===id)edit.disabled=false;}
  };
 }
+if(data.admin!==uid&&!Object.prototype.hasOwnProperty.call(data,"encryptionVersion")){
+ const leave=el("button","secondary","Salir del grupo");leave.type="button";content.append(leave);
+ leave.onclick=async()=>{
+  if(!groupScopeValid(uid,epoch,"chat")||currentGroup!==id||leave.disabled)return;
+  if(!window.confirm("¿Salir del grupo? Dejarás de recibir sus mensajes."))return;
+  if(!groupScopeValid(uid,epoch,"chat")||currentGroup!==id)return;
+  leave.disabled=true;
+  try{await db.collection("klkGroups").doc(id).update({members:firebase.firestore.FieldValue.arrayRemove(uid)});if(groupScopeValid(uid,epoch,"chat")&&currentGroup===id)showList();}
+  catch(e){if(groupScopeValid(uid,epoch,"chat")&&currentGroup===id)alert("No se pudo salir del grupo.");}
+  finally{if(groupScopeValid(uid,epoch,"chat")&&currentGroup===id)leave.disabled=false;}
+ };
+}
 const privacy=el("p","hint","Solo los miembros autorizados pueden acceder al grupo. Los mensajes de grupo todavía no tienen cifrado de extremo a extremo.");privacy.setAttribute("role","note");content.append(privacy);const messages=el("div");content.append(messages);
 const compose=el("div","klkGroupCompose"),input=el("input");input.placeholder="Mensaje al grupo";input.maxLength=2000;const send=el("button","","Enviar");compose.append(input,send);bottom.append(compose);
 send.onclick=async()=>{if(!groupScopeValid(uid,epoch,"chat")||currentGroup!==id||send.disabled)return;const value=input.value.trim();if(!value)return;send.disabled=true;try{await db.collection("klkGroups").doc(id).collection("messages").add({uid,text:value,createdAt:firebase.firestore.FieldValue.serverTimestamp()});if(groupScopeValid(uid,epoch,"chat")&&currentGroup===id&&input.value.trim()===value)input.value="";}catch(e){if(groupScopeValid(uid,epoch,"chat")&&currentGroup===id)alert("No se pudo enviar: "+e.message);}finally{if(groupScopeValid(uid,epoch,"chat")&&currentGroup===id)send.disabled=false;}};input.addEventListener("keydown",e=>{if(e.key==="Enter")send.click();});
