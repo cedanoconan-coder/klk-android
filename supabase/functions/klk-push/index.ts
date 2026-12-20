@@ -110,16 +110,20 @@ async function dispatchGroupPush(senderUid: string, groupId: string, messageId: 
           const tokensResponse=await fetch(`https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents/${root}/pushTokens?pageSize=25`,{headers:{Authorization:`Bearer ${accessToken}`}});
           if(!tokensResponse.ok){failed++;return;}
           const tokenResult=await tokensResponse.json();
-          const tokens=[...new Set<string>((tokenResult.documents??[]).map(groupPushDevice).filter(Boolean))].slice(0,10);
+          const devices=new Map<string,{token:string;platform:string}>();
+          for(const doc of tokenResult.documents??[]){
+            const device=groupPushDevice(doc);
+            if(device&&(!devices.has(device.token)||device.platform==="android"))devices.set(device.token,device);
+          }
           // Prevent a user who has just muted or left the group from being targeted.
           const [confirmedGroup,confirmedPref]=await Promise.all([
             firestoreGet(accessToken,`klkGroups/${groupId}`),
             firestoreGet(accessToken,`${root}/groupPushPrefs/${groupId}`)
           ]);
           if(!groupPushMembers(confirmedGroup,message,senderUid,Date.now())?.includes(recipientUid)||!groupPushPreferenceActive(confirmedPref,Date.now()))return;
-          for(const token of tokens){
+          for(const device of Array.from(devices.values()).slice(0,10)){
             if(!groupPushMembers(confirmedGroup,message,senderUid,Date.now()))break;
-            const response=await fetch(fcmUrl,{method:"POST",headers:{Authorization:`Bearer ${accessToken}`,"Content-Type":"application/json"},body:JSON.stringify({message:groupPushEnvelope(groupId,messageId,recipientUid,token,Date.now())})});
+            const response=await fetch(fcmUrl,{method:"POST",headers:{Authorization:`Bearer ${accessToken}`,"Content-Type":"application/json"},body:JSON.stringify({message:groupPushEnvelope(groupId,messageId,recipientUid,device,Date.now())})});
             if(response.ok)sent++;else failed++;
           }
         }catch(_){failed++;}

@@ -15,9 +15,44 @@ function klkNotificationTarget(value, scope) {
     return url.href;
   } catch (_) { return base.href; }
 }
+function validKlkWebGroupNotice(data) {
+  return typeof data?.groupId==="string" && /^[A-Za-z0-9_-]{1,128}$/.test(data.groupId)
+    && typeof data.recipientUid==="string" && data.recipientUid.length>0 && data.recipientUid.length<=128 && !data.recipientUid.includes("/");
+}
+async function klkWebGroupOwnerMatches(uid) {
+  try {
+    const cache=await caches.open("klk-notification-prefs-v1");
+    const response=await cache.match(new URL("./klk-local-muted-rooms",self.registration.scope));
+    if(!response)return false;
+    const prefs=await response.json();
+    return typeof uid==="string" && prefs.owner===uid;
+  } catch (_) { return false; }
+}
+self.addEventListener("message",event=>{
+  const data=event.data,port=event.ports?.[0];
+  if(data?.type!=="klk_group_push_capability_v1"||!port)return;
+  event.waitUntil((async()=>{
+    const supported=typeof self.registration.showNotification==="function"&&await klkWebGroupOwnerMatches(data.owner);
+    port.postMessage({type:"klk_group_push_capability_v1",supported});
+  })());
+});
+async function openKlkWebGroupNotice(info){
+  if(!validKlkWebGroupNotice(info)||!await klkWebGroupOwnerMatches(info.recipientUid))return;
+  const target=new URL(self.registration.scope);
+  target.hash=new URLSearchParams({klkGroupNotice:info.groupId,klkGroupRecipient:info.recipientUid}).toString();
+  const windows=await self.clients.matchAll({type:"window",includeUncontrolled:true});
+  for(const client of windows){
+    if(client.url.startsWith(self.registration.scope)&&"focus" in client){
+      client.postMessage({type:"klk_group_open_v1",groupId:info.groupId,recipientUid:info.recipientUid});
+      await client.focus();return;
+    }
+  }
+  if(self.clients.openWindow)await self.clients.openWindow(target.href);
+}
 self.addEventListener("notificationclick", event => {
   event.notification.close();
   const info = event.notification.data || {};
+  if(info.type==="klk_group_notice_v1"){event.waitUntil(openKlkWebGroupNotice(info));return;}
   const target = klkNotificationTarget(info.url, self.registration.scope);
   if (event.action === "decline") return;
   event.waitUntil((async () => {
@@ -54,6 +89,17 @@ async function klkWebRoomMuted(data){
 }
 messaging.onBackgroundMessage(async payload => {
   const data = payload && payload.data ? payload.data : {};
+  if(data.type==="group_message_v1"){
+    const remaining=Number(data.expiresAt)-Date.now();
+    if(!validKlkWebGroupNotice(data)||typeof data.messageId!=="string"||!(/^[A-Za-z0-9_-]{1,150}$/).test(data.messageId)
+      ||!Number.isFinite(remaining)||remaining<=0||remaining>65000||!await klkWebGroupOwnerMatches(data.recipientUid))return;
+    return self.registration.showNotification("KLK Familia",{
+      body:"Mensaje nuevo de grupo",icon:"./icon-192.png",badge:"./icon-192.png",
+      tag:"klk-group-"+data.groupId,renotify:false,
+      data:{type:"klk_group_notice_v1",groupId:data.groupId,recipientUid:data.recipientUid},
+      actions:[{action:"open",title:"Abrir grupo"}]
+    });
+  }
   if (data.type === "incoming_call" && typeof data.callId === "string" && /^[a-zA-Z0-9_-]{1,128}$/.test(data.callId)) {
     const video = data.mode === "video";
     const caller = typeof data.callerName === "string" ? data.callerName.slice(0,80) : "Un contacto";
@@ -81,7 +127,7 @@ messaging.onBackgroundMessage(async payload => {
     ...(muted?{silent:true,renotify:false}:{renotify:true,vibrate:[180,80,180]})
   });
 });
-const CACHE_NAME = "klk-shell-gestos-seleccion-chat-v3";
+const CACHE_NAME = "klk-shell-group-web-push-v1";
 // Only bound network-first requests when a same-version shell fallback exists.
 async function klkShellNetwork(request, cached){
   const controller=new AbortController();

@@ -309,7 +309,7 @@ service cloud.firestore {
         && request.auth.uid == userId
         && request.resource.data.keys().hasOnly(['token','platform','userAgent','updatedAt','groupPushV1'])
         && (!request.resource.data.keys().hasAny(['groupPushV1'])
-          || (request.resource.data.platform == 'android' && request.resource.data.groupPushV1 is bool))
+          || (request.resource.data.platform in ['android','web'] && request.resource.data.groupPushV1 is bool))
         && request.resource.data.keys().hasAll(['token','platform','updatedAt'])
         && request.resource.data.token is string
         && request.resource.data.token.size() > 50

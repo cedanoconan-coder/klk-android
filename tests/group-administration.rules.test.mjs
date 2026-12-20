@@ -173,6 +173,6 @@ test("group push preference is private, member-only, and bounded; legacy push to
   const tokenData=platform=>({token:"x".repeat(80),platform,updatedAt:serverTimestamp()});
   await assertSucceeds(setDoc(token,tokenData("android")));
   await assertSucceeds(setDoc(token,{...tokenData("android"),groupPushV1:true}));
-  await assertFails(setDoc(token,{...tokenData("web"),groupPushV1:true}));
+  await assertSucceeds(setDoc(token,{...tokenData("web"),groupPushV1:true}));
   await assertFails(setDoc(token,{...tokenData("android"),groupPushV1:"yes"}));
 });

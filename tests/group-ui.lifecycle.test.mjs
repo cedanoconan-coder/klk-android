@@ -23,9 +23,9 @@ function setup(options={}) {
   const elements = new Map(["klkGroupModal", "klkGroupContent", "klkGroupBottom", "klkGroupTitle", "klkGroupBack"].map(id => [id, new Node(id)]));
   elements.get("klkGroupModal").hidden = true;
   const watches = {group: [], list: [], messages: []}, notices = [], sounds = [], writes=[];
-  let authListener, now = 1000000;
+  const authListeners=[],workerEvents={},historyChanges=[];let now = 1000000;
   class TestDate extends Date { static now() { return now; } }
-  const auth = {currentUser: {uid: "member"}, onAuthStateChanged(fn) { authListener = fn; }};
+  const auth = {currentUser: {uid: "member"}, onAuthStateChanged(fn) { authListeners.push(fn); }};
   function watch(kind, options, callback, failure) {
     if (typeof options === "function") { failure = callback; callback = options; }
     const item = {callback, failure, stopped: false};
@@ -45,7 +45,13 @@ function setup(options={}) {
   const document = {getElementById: id => elements.get(id) || null, createElement: tag => new Node(tag)};
   const storage = new Map();
   const context = vm.createContext({
-    document, auth, db, Date: TestDate, window: {klkPlayNotificationSound: () => sounds.push("notification"),...(options.groupPush?{klkGroupPushOwner:"member",Capacitor:{Plugins:{KlkIncomingCall:{getPendingGroup:async()=>({groupId:options.noticeId})}}}}:{})}, alert: message => notices.push(message),
+    document, auth, db, Date: TestDate, URLSearchParams, window: {
+      klkPlayNotificationSound: () => sounds.push("notification"),
+      location:{hash:options.hash??"",pathname:"/klk-android/",search:""},
+      history:{state:null,replaceState:(state,title,url)=>historyChanges.push(url)},
+      navigator:{serviceWorker:{addEventListener:(name,callback)=>{workerEvents[name]=callback;}}},
+      ...(options.groupPush?{klkGroupPushOwner:"member",Capacitor:{Plugins:{KlkIncomingCall:{getPendingGroup:async()=>({groupId:options.noticeId})}}}}:{})
+    }, alert: message => notices.push(message),
     firebase:{firestore:{FieldValue:{serverTimestamp:()=>({server:true})}}},klkPrivateLock:()=>{},
     peopleCache: new Map(), blockedUsers: new Set(),
     localStorage: {getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key)},
@@ -58,7 +64,8 @@ function setup(options={}) {
   api.showChat("g", initial);
   const snap = (data, metadata = {}) => ({exists: !!data, data: () => data, metadata});
   return {api, elements, watches, notices, initial, snap, sounds, document, storage, writes, openNotice:context.window.klkOpenPendingGroupNotice,
-    advance(ms) { now += ms; }, changeAccount(uid) { auth.currentUser = {uid}; authListener(auth.currentUser); }};
+    advance(ms) { now += ms; }, changeAccount(uid) { auth.currentUser = {uid}; for(const listener of authListeners)listener(auth.currentUser); },
+    webMessage(data){workerEvents.message({data});},historyChanges};
 }
 const title = s => s.elements.get("klkGroupTitle").textContent;
 const footer = s => s.elements.get("klkGroupBottom").children;
@@ -215,25 +222,25 @@ test("group sound: no sound while hidden, unverified or after leaving the view",
   assert.equal(s.sounds.length, 0);
 });
 
-const pushButton=s=>findNode(groupContent(s),n=>n.tag==="button"&&/avisos Android/.test(n.textContent));
+const pushButton=s=>findNode(groupContent(s),n=>n.tag==="button"&&/avisos del grupo/.test(n.textContent));
 test("group background alerts: default off, opt-in confirmed, pause persists on server",async()=>{
  const s=setup({groupPush:true});
  await Promise.resolve();await Promise.resolve();
  const button=pushButton(s);
- assert.equal(button.textContent,"Activar avisos Android");
+ assert.equal(button.textContent,"Activar avisos del grupo");
  await button.onclick();
- assert.equal(button.textContent,"Pausar avisos Android");
+ assert.equal(button.textContent,"Pausar avisos del grupo");
  assert.equal(s.writes[0].muteUntil,0);
  await button.onclick();
  assert.ok(s.writes[1].muteUntil>1000000);
- assert.equal(button.textContent,"Activar avisos Android");
+ assert.equal(button.textContent,"Activar avisos del grupo");
 });
 test("group background alerts: failed write never claims enabled",async()=>{
  const s=setup({groupPush:true,rejectWrite:true});
  await Promise.resolve();await Promise.resolve();
  const button=pushButton(s);
  await button.onclick();
- assert.equal(button.textContent,"Activar avisos Android");
+ assert.equal(button.textContent,"Activar avisos del grupo");
  assert.equal(s.writes.length,0);
 });
 test("notification tap opens only a group confirmed by server membership",async()=>{
@@ -243,4 +250,38 @@ test("notification tap opens only a group confirmed by server membership",async(
  const revoked=setup({groupPush:true,noticeId:"target",noticeGroup:{name:"Private",admin:"other",members:["other"]}});
  await revoked.openNotice();
  assert.equal(title(revoked),"Grupo");
+});
+
+test("web group notice: warm browser opens only the signed-in recipient's authorized group",async()=>{
+ const s=setup();
+ s.webMessage({type:"klk_group_open_v1",groupId:"target",recipientUid:"other"});
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(title(s),"Grupo");
+ s.webMessage({type:"klk_group_open_v1",groupId:"target",recipientUid:"member"});
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(title(s),"Notificación");
+ const revoked=setup({noticeGroup:{name:"Private",admin:"other",members:["other"]}});
+ revoked.webMessage({type:"klk_group_open_v1",groupId:"target",recipientUid:"member"});
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(title(revoked),"Grupo");
+});
+test("web group notice: cold-start fragment is consumed and membership checked",async()=>{
+ const s=setup({hash:"#klkGroupNotice=target&klkGroupRecipient=member"});
+ assert.deepEqual(s.historyChanges,["/klk-android/"]);
+ await s.openNotice();
+ assert.equal(title(s),"Notificación");
+ const wrong=setup({hash:"#klkGroupNotice=target&klkGroupRecipient=other"});
+ await wrong.openNotice();
+ assert.equal(title(wrong),"Grupo");
+});
+
+test("expired background mute refreshes the action before making another change",async()=>{
+ const s=setup({groupPush:true,pushUntil:1000100});
+ await Promise.resolve();await Promise.resolve();
+ const button=pushButton(s);
+ assert.equal(button.textContent,"Activar avisos del grupo");
+ s.advance(101);
+ await button.onclick();
+ assert.equal(button.textContent,"Pausar avisos del grupo");
+ assert.equal(s.writes.length,0);
 });

@@ -22,12 +22,13 @@ export function groupPushPreferenceActive(pref,now){
  return Number.isSafeInteger(until)&&until>=0&&until<=now;
 }
 export function groupPushDevice(doc){
- const values=doc?.fields;
+ const values=doc?.fields,platform=values?.platform?.stringValue;
  const token=values?.token?.stringValue;
- return values?.platform?.stringValue==="android"&&values?.groupPushV1?.booleanValue===true&&
-  typeof token==="string"&&token.length>50&&token.length<=4096?token:null;
+ return ["android","web"].includes(platform)&&values?.groupPushV1?.booleanValue===true&&
+  typeof token==="string"&&token.length>50&&token.length<=4096?{token,platform}:null;
 }
-export function groupPushEnvelope(groupId,messageId,recipientUid,token,now){
- if(!validGroupPushIds(groupId,messageId)||!validUid(recipientUid)||typeof token!=="string")throw new Error("Invalid group notification");
- return {token,data:{type:"group_message_v1",groupId,messageId,recipientUid,expiresAt:String(now+60000)},android:{priority:"HIGH",ttl:"60s"}};
+export function groupPushEnvelope(groupId,messageId,recipientUid,device,now){
+ if(!validGroupPushIds(groupId,messageId)||!validUid(recipientUid)||typeof device?.token!=="string"||!["android","web"].includes(device.platform))throw new Error("Invalid group notification");
+ return {token:device.token,data:{type:"group_message_v1",groupId,messageId,recipientUid,expiresAt:String(now+60000)},
+  ...(device.platform==="android"?{android:{priority:"HIGH",ttl:"60s"}}:{webpush:{headers:{TTL:"60",Urgency:"high"}}})};
 }

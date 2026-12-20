@@ -23,17 +23,23 @@ test("missing, paused and malformed preferences fail closed; expiration permits 
  assert.equal(groupPushPreferenceActive(pref("0"),now),true);
  assert.equal(groupPushPreferenceActive(pref(String(now)),now),true);
 });
-test("group push requires supported Android token and excludes plaintext or names",()=>{
- assert.equal(groupPushDevice(device()),"x".repeat(60));
- assert.equal(groupPushDevice(device("web")),null);
+test("group push requires supported Android or web token and excludes plaintext or names",()=>{
+ assert.deepEqual(groupPushDevice(device()),{token:"x".repeat(60),platform:"android"});
+ assert.deepEqual(groupPushDevice(device("web")),{token:"x".repeat(60),platform:"web"});
+ assert.equal(groupPushDevice(device("web",false)),null);
  assert.equal(groupPushDevice(device("android",false)),null);
  assert.equal(groupPushDevice({fields:{platform:{stringValue:"android"},token:{stringValue:"x".repeat(60)}}}),null);
  assert.ok(validGroupPushIds("group_1","message-1"));
  assert.equal(validGroupPushIds("../group","message-1"),false);
- const data=groupPushEnvelope("group_1","message-1","recipient","token",now);
+ const data=groupPushEnvelope("group_1","message-1","recipient",{token:"token",platform:"android"},now);
  assert.deepEqual(Object.keys(data.data).sort(),["expiresAt","groupId","messageId","recipientUid","type"]);
  assert.equal(data.android.ttl,"60s");
  assert.equal(data.data.expiresAt,String(now+60000));
+ const web=groupPushEnvelope("group_1","message-1","recipient",{token:"token",platform:"web"},now);
+ assert.deepEqual(web.data,data.data);
+ assert.equal(web.webpush.headers.TTL,"60");
+ assert.equal(web.android,undefined);
+ assert.equal(web.notification,undefined);
 });
 test("background dispatch is gated, reserved before sending and receiver checks account and expiry",()=>{
  const edge=readFileSync("supabase/functions/klk-push/index.ts","utf8");
