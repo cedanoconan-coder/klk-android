@@ -62,5 +62,5 @@ test("live pending recovery reads once from server only on user action and check
  assert.match(index,/lastRoomSnapshot=snapshot;window\.klkValidateRecoveredHistory/);
  const archive=readFileSync(new URL("../klk-chat-archive.js",import.meta.url),"utf8");
  assert.match(archive,/latest\.metadata\.fromCache\|\|latest\.metadata\.hasPendingWrites/);
- assert.match(archive,/sourceBinding\(\{owner:uid,cid,id:doc.id,data:latest.data\(\),at:latest.data\(\).createdAt\?\.toMillis\?\.\(\)\}\)!==binding/);
+ assert.match(archive,/sourceBinding\(\{owner:uid,cid,id:doc.id,data:latest.data\(\),at:backupTimestampMs\(latest.data\(\)\)\}\)!==binding/);
 });

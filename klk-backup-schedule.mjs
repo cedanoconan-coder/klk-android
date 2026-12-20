@@ -14,6 +14,6 @@ export function due(last,frequency,now=Date.now()){return Number.isFinite(now)&&
 export function describeBackupOutcome(outcome) {
  if(!outcome)return "Cobertura no registrada";
  if(outcome.scope==="keys-only")return "Copia de claves (no incluye conversaciones)";
- const scope=outcome.scope==="direct-chats"?"Chats directos":"Chat seleccionado";
+ const scope=outcome.backupMode==="incremental"?"Chats directos · copia incremental (solo este tramo)":outcome.scope==="direct-chats"?"Chats directos":"Chat seleccionado";
  return scope+": "+(outcome.partial?"copia parcial":"sin omisiones registradas")+" · "+outcome.messages+" mensajes, "+outcome.attachments+" adjuntos, "+outcome.omitted+" omitidos, "+outcome.failed+" no recuperables";
 }

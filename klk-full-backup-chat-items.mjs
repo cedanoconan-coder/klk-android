@@ -175,7 +175,8 @@ const MAX_DIRECT_CHATS = 250;
  * Packages multiple independently decrypted direct-chat archives into one
  * envelope item list. Each chat keeps its own bounded report and source IDs.
  */
-export function chatsToFullBackupItems({ chats }) {
+export function chatsToFullBackupItems({ chats, backupMode = "full" }) {
+  if(!["full","incremental"].includes(backupMode))throw new Error("Modo de respaldo inválido.");
   if (!Array.isArray(chats) || chats.length < 1 || chats.length > MAX_DIRECT_CHATS) {
     throw new Error("El respaldo debe contener entre 1 y 250 chats directos.");
   }
@@ -207,7 +208,7 @@ export function chatsToFullBackupItems({ chats }) {
   return [{
     id: "backup-index:direct-chats",
     kind: "backup-index",
-    data: { scope: "multiple-direct-chats", conversationCount: index.length, conversations: index }
+    data: { scope: "multiple-direct-chats", conversationCount: index.length, conversations: index, ...(backupMode==="incremental"?{backupMode}:{}) }
   }, ...items];
 }
 
@@ -219,7 +220,7 @@ export function fullBackupItemsToChatArchives(items, uid) {
   const indexes = items.filter(item => item?.kind === "backup-index");
   if (indexes.length !== 1) throw new Error("Índice de conversaciones ausente o duplicado.");
   const index = indexes[0].data;
-  if (!index || index.scope !== "multiple-direct-chats" ||
+  if (!index || index.scope !== "multiple-direct-chats" || (index.backupMode!==undefined&&index.backupMode!=="incremental") ||
       !Number.isInteger(index.conversationCount) || index.conversationCount < 1 ||
       index.conversationCount > MAX_DIRECT_CHATS || !Array.isArray(index.conversations) ||
       index.conversations.length !== index.conversationCount) {
@@ -281,5 +282,5 @@ export function summarizeChatBackup(items, uid) {
     summary.omitted += data.omittedCount; summary.failed += data.failedCount;
   }
   if (![summary.messages, summary.attachments, summary.omitted, summary.failed].every(Number.isSafeInteger)) throw new Error("Totales de cobertura inválidos.");
-  return { ...summary, partial: summary.omitted > 0 || summary.failed > 0 };
+  return { ...summary, ...(multi&&items.find(item=>item.kind==="backup-index").data.backupMode==="incremental"?{backupMode:"incremental"}:{}), partial: summary.omitted > 0 || summary.failed > 0 };
 }

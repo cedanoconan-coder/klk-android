@@ -2092,6 +2092,7 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
   <h3>Guardar copia</h3>
   <p id="klkBackupScheduleLast" class="hint" aria-live="polite">Sin copia registrada en este dispositivo.</p>
   <button id="klkBackupScheduleNow" type="button">Guardar copia ahora</button>
+  <button id="klkBackupFullNow" type="button" class="secondary" hidden>Guardar copia completa</button>
   <details id="klkBackupSetup" open><summary><strong>Configurar copia</strong></summary>
    <label for="klkBackupFrequency">Frecuencia</label>
    <select id="klkBackupFrequency"><option value="manual">Solo cuando yo la guarde</option><option value="day">Diaria</option><option value="week">Semanal</option><option value="month">Mensual</option><option value="off">Desactivar y olvidar frase guardada</option></select>
@@ -2102,6 +2103,7 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
    <label for="klkBackupScope">Qué guardar</label>
    <select id="klkBackupScope"><option value="all">Claves y chats directos, con archivos disponibles</option><option value="keys">Solo claves de conversaciones</option><option value="single">Claves y un chat seleccionado (avanzado)</option></select>
    <p id="klkBackupScopeNote" class="hint">Un archivo cifrado con claves y chats directos, hasta 250 chats, 500 mensajes por chat, 16 MB de contenido y 30 MB de archivo total. No incluye grupos ni mensajes temporales.</p>
+   <div id="klkBackupIncrementalOption" hidden><label><input id="klkBackupIncremental" type="checkbox" style="width:auto"> Ahorrar datos con copias incrementales</label><p class="hint">Primero se guarda una base; luego solo los mensajes nuevos. Conserva la base y todas las copias. Cada archivo se consulta por separado. No registra cambios o eliminaciones de mensajes anteriores.</p></div>
    <label for="klkBackupPhrase">Frase de recuperación</label>
    <input id="klkBackupPhrase" type="password" minlength="16" maxlength="256" autocomplete="new-password" placeholder="16 caracteres o más">
    <label for="klkBackupPhraseConfirm">Confirmar frase</label>
@@ -5641,13 +5643,13 @@ function loadMessages(retryAttempt=0) {
     // One fresh, membership-checked read after the user's request.
     const fresh=await klkHistoryWithTimeout(doc.ref.get({source:"server"}),12000);
     if(!basicScope()||!fresh.exists||fresh.metadata.fromCache||fresh.metadata.hasPendingWrites)throw Error("No se pudo confirmar el mensaje en el servidor.");
-    const data=fresh.data(),at=data.createdAt?.toMillis?.();
+    const data=fresh.data(),at=klkConfirmedRoomTimestamp(fresh);
     const binding=sourceBinding({owner:readOwner,cid:conversationId,id:doc.id,data,at});
     if(!binding)throw Error("Este mensaje no está disponible para recuperación.");
     const scopeValid=()=>{
      if(!basicScope()||!navigator.onLine||!lastRoomSnapshot||lastRoomSnapshot.metadata.fromCache)return false;
      const live=lastRoomSnapshot.docs.find(d=>d.id===doc.id);
-     return !!live&&!live.metadata.hasPendingWrites&&sourceBinding({owner:readOwner,cid:conversationId,id:doc.id,data:live.data(),at:live.data().createdAt?.toMillis?.()})===binding;
+     return !!live&&!live.metadata.hasPendingWrites&&sourceBinding({owner:readOwner,cid:conversationId,id:doc.id,data:live.data(),at:klkConfirmedRoomTimestamp(live)})===binding;
     };
     if(!scopeValid())throw Error("El mensaje cambió o no se pudo confirmar. Abre de nuevo la conversación.");
     window.klkCloseRecoveredHistory=recovery.closeRecoveredHistory;window.klkValidateRecoveredHistory=recovery.validateRecoveredHistory;
@@ -10667,8 +10669,8 @@ html body #chat.room-open .chatTop .muted,html body #chat.room-open .chatTop .kl
 <script src="./klk-language.js?v=5"></script>
 <script src="./klk-drive-backup.js?v=3"></script>
 <script src="./klk-recovery-backup.js?v=4"></script>
-<script src="./klk-chat-archive.js?v=4"></script>
-<script src="./klk-backup-schedule.js?v=3"></script>
+<script src="./klk-chat-archive.js?v=5"></script>
+<script src="./klk-backup-schedule.js?v=4"></script>
 <style id="klk-development-roadmap-v1">
 #toolsPanel .klkRoadmap{width:100%;display:flex;flex-direction:column;gap:10px}
 #toolsPanel .klkRoadmapIntro,#toolsPanel .klkRoadmapNote{font-size:13px;line-height:1.5;color:var(--klk-muted,#68736f);margin:0}
