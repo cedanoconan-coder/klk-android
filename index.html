@@ -7185,6 +7185,13 @@ let activeStickerMode="sticker",activeStickerCategory="recent",activeStickerPack
   catch(error){if(epoch===favoriteEpoch&&favoriteSession(uid)){favoriteLoadState="error";if(activeStickerCategory==="favorites")updateStickerPicker();}}
  }
  window.klkStickerScope=()=>({uid:auth?.currentUser?.uid||"",chat:activeConversationId||""});
+ window.klkPhotoStickerFavorites=async()=>{
+  const uid=auth?.currentUser?.uid;
+  if(!uid)return null;
+  const valid=()=>favoriteSession(uid);
+  const items=await readFavoriteItems(uid);
+  return valid()?{items:items.filter(entry=>favoriteMime.test(entry.blob?.type||'')),valid}:null;
+ };
  window.klkSoundPackList=async name=>{const uid=auth?.currentUser?.uid;if(!uid)return [];const items=await readFavoriteItems(uid);return favoriteSession(uid)?items.filter(x=>x.soundPack===name):[];};
  window.klkSoundPackSave=async(name,blob,scope)=>{if(!favoriteSession(scope?.uid,scope?.chat)||!scope.chat)throw Error("La sesión o el chat cambió.");await window.klkSoundStickers.unpack(blob);const digest=await crypto.subtle.digest("SHA-256",await blob.arrayBuffer());if(!favoriteSession(scope.uid,scope.chat))throw Error("La sesión cambió.");await writeFavorite(scope.uid,{key:"pack:"+name+":"+Array.from(new Uint8Array(digest),x=>x.toString(16).padStart(2,"0")).join(""),soundPack:name,blob});};
  window.klkSoundPackRemove=async(entry,scope)=>{if(!favoriteSession(scope?.uid,scope?.chat)||!entry.soundPack)throw Error("La sesión cambió.");await writeFavorite(scope.uid,entry,true);};
@@ -10222,12 +10229,36 @@ body.klk-custom-accent #chat header,body.klk-custom-accent #chat .topbar,body.kl
  };
 })();
 </script>
-<template id="klk-status-editor-template"><div class="klkEditTop"><button type="button" id="klkEditClose" aria-label="Volver a Estados" title="Volver">←</button><div class="klkEditControls"><button type="button" data-edit="hd" aria-label="Calidad HD para fotos editadas" aria-pressed="false" title="Calidad HD">HD</button><button type="button" data-edit="rotate" aria-label="Girar 90 grados" title="Girar 90 grados"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10" width="10" height="10" rx="2" transform="rotate(-15 9 15)"/><path d="M10 4h5a5 5 0 0 1 5 5v2m-3-3 3 3 3-3"/></svg></button><button type="button" data-edit="crop" aria-label="Recortar" title="Recortar">⛶</button><button type="button" data-edit="draw" aria-label="Dibujar" aria-pressed="false" title="Dibujar">✐</button><button type="button" data-edit="filter" aria-label="Filtros" aria-pressed="false" title="Filtros">✣</button><button type="button" data-edit="text" aria-label="Añadir texto" title="Texto">Aa</button><button type="button" data-edit="emoji" aria-label="Añadir sticker de emoji" title="Stickers">☺</button><button type="button" data-edit="remove" aria-label="Quitar foto" title="Quitar foto">×</button></div></div><canvas class="klkEditPreview" aria-label="Foto del estado"></canvas><div class="klkEditStrip"></div><div class="klkEditOptions"><label class="klkNativeFilter">Filtro <select id="klkEditFilter"><option value="0">Original</option><option value="1">Blanco y negro</option><option value="2">Sepia</option><option value="3">Contraste</option><option value="4">Cálido</option><option value="5">Vivo</option></select></label><div class="klkFilterChips" role="group" aria-label="Filtros de imagen" hidden></div><div class="klkEmojiChips" role="group" aria-label="Stickers de emoji" hidden></div><label id="klkStickerSizeControl" hidden>Tamaño <input id="klkStickerSize" type="range" min="0.5" max="2.5" step="0.05" value="1" aria-label="Tamaño del sticker"></label><input id="klkEditOverlayText" hidden type="text" maxlength="80" placeholder="Texto sobre la imagen" aria-label="Texto sobre foto o video"><button type="button" id="klkEditReset" title="Restablecer ajustes">↶</button></div><div class="klkEditVideoTools" hidden><button type="button" id="klkEditPlay">Reproducir</button><label>Inicio <input id="klkEditStart" type="range" min="0" step="0.1" value="0"></label><label>Fin <input id="klkEditEnd" type="range" min="0" step="0.1"></label><span id="klkEditDuration" aria-live="polite"></span></div><p id="klkEditExportStatus" role="status" hidden></p><div class="klkEditBottom"><textarea id="klkEditText" rows="1" maxlength="500" placeholder="Añade un comentario..." aria-label="Descripción de la foto"></textarea><span id="klkEditCount" hidden></span><button type="button" id="klkEditDone" aria-label="Continuar a privacidad y publicación" title="Continuar"><svg width="23" height="23" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M2 3l20 9-20 9 3-8 10-1-10-1z"/></svg></button></div></template>
-<script id="klk-multi-status-js">(function(){function init(){const input=document.getElementById('statusPhoto'),publish=document.getElementById('publishStatus');if(!input||!publish)return;const modal=document.createElement('div');modal.id='klkStatusEditor';modal.append(document.getElementById('klk-status-editor-template').content.cloneNode(true));document.body.appendChild(modal);const canvas=modal.querySelector('canvas'),ctx=canvas.getContext('2d'),strip=modal.querySelector('.klkEditStrip');let items=[],active=0,drawing=false,previewFrame=0,selectionEpoch=0,chatSession=null,editorLoading=false;const editorLimit=()=>chatSession?90:60;const filters=['none','grayscale(1)','sepia(1)','contrast(1.3)','sepia(.23) saturate(1.15)','saturate(1.35) contrast(1.08)'];const stickerSize=(sticker,width)=>Math.max(24,width/9)*sticker.scale;const selectedSticker=it=>it?.stickers?.[it.selectedSticker];function paint(it,canvas,img,scale=1,even=false){const ctx=canvas.getContext('2d'),turn=it.turn%4,iw=img.videoWidth||img.naturalWidth||img.width,ih=img.videoHeight||img.naturalHeight||img.height;if(!iw||!ih)return;const w=turn%2?ih:iw,h=turn%2?iw:ih,dim=n=>even?Math.max(2,Math.round(n*scale/2)*2):Math.max(1,Math.round(n*scale));const cw=dim(it.crop?Math.min(w,h):w),ch=dim(it.crop?Math.min(w,h):h);if(canvas.width!==cw)canvas.width=cw;if(canvas.height!==ch)canvas.height=ch;ctx.clearRect(0,0,cw,ch);ctx.save();ctx.translate(canvas.width/2,canvas.height/2);ctx.rotate(turn*Math.PI/2);ctx.filter=filters[it.filter];ctx.translate((it.panX||0)*canvas.width,(it.panY||0)*canvas.height);ctx.scale((it.zoom||1)*scale,(it.zoom||1)*scale);ctx.drawImage(img,-iw/2,-ih/2,iw,ih);ctx.filter='none';ctx.restore();if(it.strokes){ctx.strokeStyle='#ffeb3b';ctx.lineWidth=Math.max(4,canvas.width/180);ctx.lineCap='round';ctx.lineJoin='round';for(const stroke of it.strokes){ctx.beginPath();stroke.forEach((p,i)=>{if(i)ctx.lineTo(p[0]*canvas.width,p[1]*canvas.height);else ctx.moveTo(p[0]*canvas.width,p[1]*canvas.height)});ctx.stroke()}}if(it.text){ctx.font='bold '+Math.max(22,canvas.width/18)+'px sans-serif';ctx.textAlign='center';ctx.lineWidth=5;ctx.strokeStyle='#000';ctx.fillStyle='#fff';ctx.strokeText(it.text,canvas.width*(it.textX??.5),canvas.height*(it.textY??.83),canvas.width*.9);ctx.fillText(it.text,canvas.width*(it.textX??.5),canvas.height*(it.textY??.83),canvas.width*.9)}for(const sticker of it.stickers||[]){ctx.save();ctx.font=stickerSize(sticker,canvas.width)+'px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(sticker.emoji,canvas.width*sticker.x,canvas.height*sticker.y);ctx.restore()}}
+<template id="klk-status-editor-template"><div class="klkEditTop"><button type="button" id="klkEditClose" aria-label="Volver a Estados" title="Volver">←</button><div class="klkEditControls"><button type="button" data-edit="hd" aria-label="Calidad HD para fotos editadas" aria-pressed="false" title="Calidad HD">HD</button><button type="button" data-edit="rotate" aria-label="Girar 90 grados" title="Girar 90 grados"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10" width="10" height="10" rx="2" transform="rotate(-15 9 15)"/><path d="M10 4h5a5 5 0 0 1 5 5v2m-3-3 3 3 3-3"/></svg></button><button type="button" data-edit="crop" aria-label="Recortar" title="Recortar">⛶</button><button type="button" data-edit="draw" aria-label="Dibujar" aria-pressed="false" title="Dibujar">✐</button><button type="button" data-edit="filter" aria-label="Filtros" aria-pressed="false" title="Filtros">✣</button><button type="button" data-edit="text" aria-label="Añadir texto" title="Texto">Aa</button><button type="button" data-edit="emoji" aria-label="Añadir sticker de emoji" title="Stickers">☺</button><button type="button" data-edit="remove" aria-label="Quitar foto" title="Quitar foto">×</button></div></div><canvas class="klkEditPreview" aria-label="Foto del estado"></canvas><div class="klkEditStrip"></div><div class="klkEditOptions"><label class="klkNativeFilter">Filtro <select id="klkEditFilter"><option value="0">Original</option><option value="1">Blanco y negro</option><option value="2">Sepia</option><option value="3">Contraste</option><option value="4">Cálido</option><option value="5">Vivo</option></select></label><div class="klkFilterChips" role="group" aria-label="Filtros de imagen" hidden></div><div class="klkEmojiChips" role="group" aria-label="Stickers y emojis" hidden><input type="search" placeholder="Buscar stickers o emojis" aria-label="Buscar stickers o emojis"><div class="klkEditorStickerGrid"></div><p role="status" hidden></p></div><input id="klkEditOverlayText" hidden type="text" maxlength="80" placeholder="Texto sobre la imagen" aria-label="Texto sobre foto o video"><button type="button" id="klkEditReset" title="Restablecer ajustes">↶</button></div><div class="klkEditVideoTools" hidden><button type="button" id="klkEditPlay">Reproducir</button><label>Inicio <input id="klkEditStart" type="range" min="0" step="0.1" value="0"></label><label>Fin <input id="klkEditEnd" type="range" min="0" step="0.1"></label><span id="klkEditDuration" aria-live="polite"></span></div><p id="klkEditExportStatus" role="status" hidden></p><div class="klkEditBottom"><textarea id="klkEditText" rows="1" maxlength="500" placeholder="Añade un comentario..." aria-label="Descripción de la foto"></textarea><span id="klkEditCount" hidden></span><button type="button" id="klkEditDone" aria-label="Continuar a privacidad y publicación" title="Continuar"><svg width="23" height="23" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M2 3l20 9-20 9 3-8 10-1-10-1z"/></svg></button></div></template>
+<script id="klk-multi-status-js">(function(){function init(){const input=document.getElementById('statusPhoto'),publish=document.getElementById('publishStatus');if(!input||!publish)return;const modal=document.createElement('div');modal.id='klkStatusEditor';modal.append(document.getElementById('klk-status-editor-template').content.cloneNode(true));document.body.appendChild(modal);const canvas=modal.querySelector('canvas'),ctx=canvas.getContext('2d'),strip=modal.querySelector('.klkEditStrip');let items=[],active=0,drawing=false,previewFrame=0,selectionEpoch=0,chatSession=null,editorLoading=false;const editorLimit=()=>chatSession?90:60;const filters=['none','grayscale(1)','sepia(1)','contrast(1.3)','sepia(.23) saturate(1.15)','saturate(1.35) contrast(1.08)'];const stickerSize=(sticker,width)=>Math.max(24,width/9)*sticker.scale;const selectedSticker=it=>it?.stickers?.[it.selectedSticker];function paint(it,canvas,img,scale=1,even=false){const ctx=canvas.getContext('2d'),turn=it.turn%4,iw=img.videoWidth||img.naturalWidth||img.width,ih=img.videoHeight||img.naturalHeight||img.height;if(!iw||!ih)return;const w=turn%2?ih:iw,h=turn%2?iw:ih,dim=n=>even?Math.max(2,Math.round(n*scale/2)*2):Math.max(1,Math.round(n*scale));const cw=dim(it.crop?Math.min(w,h):w),ch=dim(it.crop?Math.min(w,h):h);if(canvas.width!==cw)canvas.width=cw;if(canvas.height!==ch)canvas.height=ch;ctx.clearRect(0,0,cw,ch);ctx.save();ctx.translate(canvas.width/2,canvas.height/2);ctx.rotate(turn*Math.PI/2);ctx.filter=filters[it.filter];ctx.translate((it.panX||0)*canvas.width,(it.panY||0)*canvas.height);ctx.scale((it.zoom||1)*scale,(it.zoom||1)*scale);ctx.drawImage(img,-iw/2,-ih/2,iw,ih);ctx.filter='none';ctx.restore();if(it.strokes){ctx.strokeStyle='#ffeb3b';ctx.lineWidth=Math.max(4,canvas.width/180);ctx.lineCap='round';ctx.lineJoin='round';for(const stroke of it.strokes){ctx.beginPath();stroke.forEach((p,i)=>{if(i)ctx.lineTo(p[0]*canvas.width,p[1]*canvas.height);else ctx.moveTo(p[0]*canvas.width,p[1]*canvas.height)});ctx.stroke()}}if(it.text){ctx.font='bold '+Math.max(22,canvas.width/18)+'px sans-serif';ctx.textAlign='center';ctx.lineWidth=5;ctx.strokeStyle='#000';ctx.fillStyle='#fff';ctx.strokeText(it.text,canvas.width*(it.textX??.5),canvas.height*(it.textY??.83),canvas.width*.9);ctx.fillText(it.text,canvas.width*(it.textX??.5),canvas.height*(it.textY??.83),canvas.width*.9)}for(const sticker of it.stickers||[])paintEditorSticker(ctx,sticker,canvas.width,canvas.height)}
+function paintEditorSticker(ctx,sticker,width,height){
+ const size=stickerSize(sticker,width),x=width*sticker.x,y=height*sticker.y;
+ if(sticker.image){
+  const image=sticker.image,region=sticker.region||[0,0,image.naturalWidth,image.naturalHeight];
+  const ratio=region[2]/region[3],w=size*Math.min(1,ratio),h=size*Math.min(1,1/ratio);
+  ctx.drawImage(image,...region,x-w/2,y-h/2,w,h);
+  return;
+ }
+ ctx.save();
+ ctx.textAlign='center';
+ ctx.textBaseline='middle';
+ if(sticker.badge){
+  const fill=ctx.createRadialGradient(x-size*.18,y-size*.2,0,x,y,size*.55);
+  fill.addColorStop(0,'#fff');fill.addColorStop(.65,sticker.badge);fill.addColorStop(1,'#27163c');
+  ctx.fillStyle=fill;ctx.beginPath();ctx.arc(x,y,size/2,0,Math.PI*2);ctx.fill();
+ }
+ ctx.font=size*(sticker.badge ? .7 : sticker.branded ? .72 : 1)+'px sans-serif';
+ ctx.fillText(sticker.emoji,x,y+(sticker.branded?size*.16:0));
+ if(sticker.branded){
+  ctx.font='bold '+size*.35+'px sans-serif';ctx.fillStyle='#8af736';
+  ctx.strokeStyle='#27163c';ctx.lineWidth=size*.045;
+  ctx.strokeText('KLK',x,y-size*.35);ctx.fillText('KLK',x,y-size*.35);
+ }
+ ctx.restore();
+}
 let drawFrame=0;
 function draw(){const it=items[active];if(!it)return;const w=it.img.videoWidth||it.img.naturalWidth||it.img.width,h=it.img.videoHeight||it.img.naturalHeight||it.img.height;if(w&&h)paint(it,canvas,it.img,Math.min(1,(it.video?960:1280)/Math.max(w,h)))}
 function queueDraw(){if(drawFrame)return;drawFrame=requestAnimationFrame(()=>{drawFrame=0;if(modal.classList.contains('open'))draw()})}
-const stickerSizeControl=modal.querySelector('#klkStickerSizeControl'),stickerSizeInput=modal.querySelector('#klkStickerSize');
 const filterSelect=modal.querySelector('#klkEditFilter'),filterChips=modal.querySelector('.klkFilterChips'),emojiChips=modal.querySelector('.klkEmojiChips'),overlayText=modal.querySelector('#klkEditOverlayText');
 let activeTool='',toolPanel=false,overlayDrag=null,strokePointer=null;
 let removeHold=null,removeTarget=null,suppressToolClick=null;
@@ -10298,40 +10329,127 @@ function setEditorTool(tool='',show=true){
  cancelRemoveHold();hideRemoveMenu();
  activeTool=tool;toolPanel=!!tool&&show;drawing=tool==='draw';
  filterChips.hidden=!(tool==='filter'&&toolPanel);emojiChips.hidden=!(tool==='emoji'&&toolPanel);overlayText.hidden=!(tool==='text'&&toolPanel);
- const sticker=selectedSticker(items[active]);
- stickerSizeControl.hidden=tool!=='emoji'||!sticker;
- if(sticker)stickerSizeInput.value=String(sticker.scale);
  if(overlayText.hidden)overlayText.blur();
+ if(emojiChips.hidden)++stickerPickerEpoch;
  for(const name of ['filter','emoji','text','draw','crop'])modal.querySelector('[data-edit="'+name+'"]').setAttribute('aria-pressed',String(tool===name));
  touches.clear();pinchStart=null;dragStart=null;overlayDrag=null;strokePointer=null;
 }
 modal.addEventListener('klk-editor-close-tools',()=>setEditorTool());
-function selectEditorTool(tool){const same=activeTool===tool&&toolPanel;setEditorTool(same?'':tool);if(activeTool==='text')overlayText.focus();}
+function selectEditorTool(tool){
+ const same=activeTool===tool&&toolPanel;
+ setEditorTool(same?'':tool);
+ if(activeTool==='text')overlayText.focus();
+ if(!emojiChips.hidden)void openStickerPicker();
+}
 
 for(const option of filterSelect.options){const chip=document.createElement('button');chip.type='button';chip.textContent=option.textContent;chip.dataset.value=option.value;chip.onclick=()=>{filterSelect.value=option.value;filterSelect.dispatchEvent(new Event('change'));setEditorTool()};filterChips.append(chip)}
-for(const emoji of ['❤️','😂','😍','🔥','👍','✨']){
- const chip=document.createElement('button');
- chip.type='button';
- chip.textContent=emoji;
- chip.setAttribute('aria-label','Añadir sticker '+emoji);
- chip.onclick=()=>{
-  const it=items[active];
-  if(!it)return;
-  const stickers=it.stickers??=[];
-  const offset=(stickers.length%5)*.12;
-  stickers.push({emoji,x:.8-offset,y:.2+offset,scale:1});
-  it.selectedSticker=stickers.length-1;
-  setEditorTool('emoji',false);
-  queueDraw();
- };
- emojiChips.append(chip);
+const stickerGrid=emojiChips.querySelector('.klkEditorStickerGrid');
+const stickerSearch=emojiChips.querySelector('input');
+const stickerFeedback=emojiChips.querySelector('[role="status"]');
+let stickerPickerEpoch=0;
+
+function stickerPickerMessage(message=''){
+ stickerFeedback.textContent=message;
+ stickerFeedback.hidden=!message;
 }
-stickerSizeInput.oninput=()=>{
- const sticker=selectedSticker(items[active]);
- if(!sticker)return;
- sticker.scale=Number(stickerSizeInput.value);
+function loadEditorStickerImage(source){
+ return new Promise((resolve,reject)=>{
+  const image=new Image();
+  image.onload=()=>resolve(image);
+  image.onerror=reject;
+  image.src=source;
+ });
+}
+function addEditorSticker(item,sticker){
+ const stickers=item.stickers??=[];
+ const offset=(stickers.length%5)*.12;
+ stickers.push({...sticker,x:.8-offset,y:.2+offset,scale:1});
+ item.selectedSticker=stickers.length-1;
+ setEditorTool('emoji',false);
  queueDraw();
-};
+}
+async function openStickerPicker(){
+ const epoch=++stickerPickerEpoch,item=items[active],catalog=document.getElementById('stickersPanel');
+ const current=()=>epoch===stickerPickerEpoch&&item===items[active]&&!emojiChips.hidden;
+ stickerGrid.replaceChildren();
+ stickerSearch.value='';
+ stickerPickerMessage();
+ function addChoice(label,preview,load,valid=()=>true){
+  const button=document.createElement('button');
+  button.type='button';
+  button.title=label;
+  button.setAttribute('aria-label',label);
+  button.append(preview);
+  button.onclick=async()=>{
+   button.disabled=true;
+   try{
+    const sticker=await load();
+    if(current()&&valid())addEditorSticker(item,sticker);
+   }catch{
+    if(current())stickerPickerMessage('No se pudo abrir el sticker.');
+   }finally{button.disabled=false}
+  };
+  stickerGrid.append(button);
+ }
+ stickerSearch.oninput=()=>{
+  const query=stickerSearch.value.trim().toLocaleLowerCase();
+  for(const button of stickerGrid.children)button.hidden=!button.title.toLocaleLowerCase().includes(query);
+ };
+ for(const choice of catalog?.querySelectorAll('.stickersGrid [data-sticker],.emojiGrid [data-emoji]')||[]){
+  const value=choice.dataset.sticker||choice.dataset.emoji;
+  if(/^KLK:A0[1-4]$/.test(value))continue;
+  const picture=choice.querySelector('img'),badge=choice.querySelector('.klk3DSticker');
+  const emoji=badge?.textContent||choice.querySelector('.klkStickerMood')?.textContent||value.replace(/^KLK:/,'');
+  const label=choice.title||choice.getAttribute('aria-label')||emoji;
+  const preview=document.createElement('span');
+  for(const child of choice.childNodes)preview.append(child.cloneNode(true));
+  if(!preview.hasChildNodes())preview.textContent=emoji;
+  addChoice(label,preview,async()=>{
+   if(picture){
+    try{return {image:await loadEditorStickerImage(picture.currentSrc||picture.src)}}
+    catch(error){
+     if(!/^KLK:B0[1-6]$/.test(value))throw error;
+     return {image:await loadEditorStickerImage('assets/klk-familia-original-'+value.slice(-2)+'.png')};
+    }
+   }
+   if(/^KLK:(?:0[1-9]|[12][0-9]|30)$/.test(value)){
+    const image=await loadEditorStickerImage('assets/klk-30-stickers.webp');
+    const index=Number(value.slice(-2))-1,w=image.naturalWidth/5,h=image.naturalHeight/6;
+    return {image,region:[index%5*w,Math.floor(index/5)*h,w,h]};
+   }
+   return {emoji,branded:!!choice.querySelector('.klkStickerLetters'),badge:badge?.style.getPropertyValue('--klk-3d-color')};
+  });
+ }
+ try{
+  const saved=await window.klkPhotoStickerFavorites?.();
+  if(!current()||!saved?.valid())return;
+  for(const entry of saved.items){
+   const preview=document.createElement('span');
+   preview.textContent='★';
+   const label=entry.soundPack||entry.label||'Favorito';
+   addChoice(label,preview,async()=>{
+    const blob=entry.blob.type===window.klkSoundStickers?.MIME?(await window.klkSoundStickers.unpack(entry.blob)).i:entry.blob;
+    const url=URL.createObjectURL(blob);
+    try{return {image:await loadEditorStickerImage(url)}}
+    finally{URL.revokeObjectURL(url)}
+   },saved.valid);
+   stickerGrid.prepend(stickerGrid.lastElementChild);
+   const thumbnail=async()=>{
+    const blob=entry.blob.type===window.klkSoundStickers?.MIME?(await window.klkSoundStickers.unpack(entry.blob)).i:entry.blob;
+    if(!current()||!saved.valid())return;
+    const url=URL.createObjectURL(blob);
+    try{
+     const image=await loadEditorStickerImage(url);
+     if(current()&&saved.valid()){image.alt='';preview.replaceChildren(image)}
+    }finally{URL.revokeObjectURL(url)}
+   };
+   void thumbnail().catch(()=>{});
+  }
+  stickerSearch.oninput();
+ }catch{
+  if(current())stickerPickerMessage('No se pudieron cargar los stickers guardados.');
+ }
+}
 function syncFilters(){for(const chip of filterChips.children)chip.setAttribute('aria-pressed',String(chip.dataset.value===filterSelect.value))}
 function stopPreview(){cancelAnimationFrame(previewFrame);items.forEach(it=>{if(it.video)it.img.pause()});modal.querySelector('#klkEditPlay').textContent='Reproducir'}
 function dispose(it){if(it.video&&it.img){it.img.pause();it.img.removeAttribute('src');it.img.replaceChildren();it.img.load()}URL.revokeObjectURL(it.url)}
@@ -10362,27 +10480,41 @@ for(const key of ['Start','End'])modal.querySelector('#klkEdit'+key).oninput=e=>
 modal.querySelector('#klkEditPlay').onclick=async()=>{const it=items[active];if(!it?.video)return;if(!it.img.paused){stopPreview();return}if(it.img.currentTime<it.start||it.img.currentTime>=it.end-.05)it.img.currentTime=it.start;try{await it.img.play();modal.querySelector('#klkEditPlay').textContent='Pausar';const tick=()=>{if(items[active]!==it||it.img.paused||it.img.ended||it.img.currentTime>=it.end){stopPreview();draw();return}draw();previewFrame=requestAnimationFrame(tick)};tick()}catch(e){stopPreview()}};
 modal.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>{const it=items[active];if(!it)return;const tool=b.dataset.edit;if(tool==='text'||tool==='emoji'||tool==='filter'){selectEditorTool(tool);return}if(tool==='draw'){setEditorTool(activeTool==='draw'?'':'draw',false);return}setEditorTool();if(b.dataset.edit==='rotate'){it.turn=(it.turn+1)%4;queueDraw();return}if(tool==='crop')it.crop=!it.crop;if(tool==='hd'){it.hd=!it.hd;b.setAttribute('aria-pressed',String(it.hd));return}if(tool==='remove'){stopPreview();dispose(it);items.splice(active,1);active=Math.max(0,Math.min(active,items.length-1))}render(tool==='remove')});canvas.style.touchAction='none';modal.addEventListener('klk-photo-cropped',async e=>{const {index,blob}=e.detail||{},it=items[index];if(!it||!blob)return;const url=URL.createObjectURL(blob),img=new Image();try{await new Promise((ok,fail)=>{img.onload=ok;img.onerror=fail;img.src=url});if(items[index]!==it){URL.revokeObjectURL(url);return}URL.revokeObjectURL(it.url);Object.assign(it,{url,img,turn:0,filter:0,crop:false,strokes:[],zoom:1,panX:0,panY:0,text:'',externalCrop:true});active=index;render()}catch(err){URL.revokeObjectURL(url)}});
 const touches=new Map();let pinchStart=null,dragStart=null;
+const pointerDistance=([a,b])=>Math.max(1,Math.hypot(a.x-b.x,a.y-b.y));
 function zoomClamp(v){return Math.max(1,Math.min(5,v))}
 canvas.addEventListener('pointerdown',e=>{
  if(drawing||!items[active])return;
  const current=items[active],p=position(e);
- if(overlayDrag)return;
+ if(touches.size===2 || (overlayDrag&&!overlayDrag.sticker))return;
  const hit=touches.size?null:hitOverlay(current,p);
+ const point={x:e.clientX,y:e.clientY};
  if(hit){
   const sticker=hit==='text'?null:hit;
   const key=sticker?'emoji':'text';
   if(sticker)current.selectedSticker=current.stickers.indexOf(sticker);
   const px=sticker?.x??current.textX??.5,py=sticker?.y??current.textY??.83;
-  setEditorTool(key,false);e.preventDefault();canvas.setPointerCapture(e.pointerId);overlayDrag={id:e.pointerId,item:current,sticker,dx:px-p[0],dy:py-p[1]};startRemoveHold(e,key,current);return;
+  setEditorTool(key,false);e.preventDefault();canvas.setPointerCapture(e.pointerId);touches.set(e.pointerId,point);overlayDrag={id:e.pointerId,item:current,sticker,dx:px-p[0],dy:py-p[1]};startRemoveHold(e,key,current);return;
  }
  if(toolPanel)setEditorTool();
  if(!touches.size){const stroke=hitStroke(current,p);if(stroke)startRemoveHold(e,'draw',current,null,stroke)}
- e.preventDefault();canvas.setPointerCapture(e.pointerId);touches.set(e.pointerId,{x:e.clientX,y:e.clientY});
- const it=items[active];
- if(touches.size===2){const pts=[...touches.values()],dist=Math.hypot(pts[0].x-pts[1].x,pts[0].y-pts[1].y);pinchStart={dist:Math.max(1,dist),zoom:it.zoom||1,panX:it.panX||0,panY:it.panY||0,midX:(pts[0].x+pts[1].x)/2,midY:(pts[0].y+pts[1].y)/2};dragStart=null}
- else if(touches.size===1){dragStart={x:e.clientX,y:e.clientY,panX:it.panX||0,panY:it.panY||0}}
+ e.preventDefault();canvas.setPointerCapture(e.pointerId);touches.set(e.pointerId,point);
+ if(touches.size===2){
+  const pts=[...touches.values()];
+  const midX=(pts[0].x+pts[1].x)/2,midY=(pts[0].y+pts[1].y)/2;
+  const target=overlayDrag?.sticker || hitOverlay(current,p) || hitOverlay(current,position({clientX:midX,clientY:midY}));
+  const sticker=target==='text'?null:target;
+  if(sticker)current.selectedSticker=current.stickers.indexOf(sticker);
+  pinchStart={dist:pointerDistance(pts),sticker,scale:sticker?.scale,zoom:current.zoom||1,panX:current.panX||0,panY:current.panY||0,midX,midY};
+  overlayDrag=null;
+  dragStart=null;
+ }else{
+  dragStart={x:e.clientX,y:e.clientY,panX:current.panX||0,panY:current.panY||0};
+ }
 });
 canvas.addEventListener('pointermove',e=>{
+ if(drawing||!touches.has(e.pointerId)||!items[active])return;
+ e.preventDefault();
+ touches.set(e.pointerId,{x:e.clientX,y:e.clientY});
  if(overlayDrag?.id===e.pointerId){
   if(removeHold?.id===e.pointerId)return;
   const {item,sticker,dx,dy}=overlayDrag;
@@ -10393,14 +10525,17 @@ canvas.addEventListener('pointermove',e=>{
   else{item.textX=x;item.textY=y}
   queueDraw();return;
  }
- if(drawing||!touches.has(e.pointerId)||!items[active])return;
- e.preventDefault();touches.set(e.pointerId,{x:e.clientX,y:e.clientY});
  const it=items[active],pts=[...touches.values()];
+ if(pts.length===2&&pinchStart?.sticker){
+  pinchStart.sticker.scale=Math.max(.5,Math.min(2.5,pinchStart.scale*pointerDistance(pts)/pinchStart.dist));
+  queueDraw();
+  return;
+ }
  if(pts.length===2&&pinchStart){const dist=Math.hypot(pts[0].x-pts[1].x,pts[0].y-pts[1].y),midX=(pts[0].x+pts[1].x)/2,midY=(pts[0].y+pts[1].y)/2;it.zoom=zoomClamp(pinchStart.zoom*dist/pinchStart.dist);it.panX=Math.max(-1,Math.min(1,pinchStart.panX+(midX-pinchStart.midX)/canvas.clientWidth));it.panY=Math.max(-1,Math.min(1,pinchStart.panY+(midY-pinchStart.midY)/canvas.clientHeight));queueDraw()}
  else if(pts.length===1&&dragStart&&(it.zoom||1)>1){it.panX=Math.max(-1,Math.min(1,dragStart.panX+(e.clientX-dragStart.x)/canvas.clientWidth));it.panY=Math.max(-1,Math.min(1,dragStart.panY+(e.clientY-dragStart.y)/canvas.clientHeight));queueDraw()}
 });
-function endZoom(e){if(overlayDrag?.id===e.pointerId)overlayDrag=null;touches.delete(e.pointerId);pinchStart=null;dragStart=null}
-canvas.addEventListener('pointerup',endZoom);canvas.addEventListener('pointercancel',endZoom);
+function endZoom(e){if(!touches.has(e.pointerId))return;if(overlayDrag?.id===e.pointerId)overlayDrag=null;touches.delete(e.pointerId);pinchStart=null;dragStart=null}
+canvas.addEventListener('pointerup',endZoom);canvas.addEventListener('pointercancel',endZoom);canvas.addEventListener('lostpointercapture',endZoom);
 canvas.addEventListener('wheel',e=>{if(!items[active]||drawing)return;e.preventDefault();items[active].zoom=zoomClamp((items[active].zoom||1)*(e.deltaY<0?1.1:.9));draw()},{passive:false});
 function position(e){const r=canvas.getBoundingClientRect(),scale=Math.min(r.width/Math.max(1,canvas.width),r.height/Math.max(1,canvas.height)),w=Math.max(1,canvas.width*scale),h=Math.max(1,canvas.height*scale);return [Math.max(0,Math.min(1,(e.clientX-r.left-(r.width-w)/2)/w)),Math.max(0,Math.min(1,(e.clientY-r.top-(r.height-h)/2)/h))]}
 canvas.addEventListener('pointerdown',e=>{if(!drawing||!items[active]||strokePointer!==null)return;e.preventDefault();canvas.setPointerCapture(e.pointerId);strokePointer=e.pointerId;items[active].strokes.push([position(e)]);queueDraw()});
@@ -11442,9 +11577,14 @@ html body #chat.room-open .chatTop .muted,html body #chat.room-open .chatTop .kl
 #klkStatusEditor .klkEditOptions{margin:0 8px!important;background:transparent!important;padding:2px!important;gap:4px!important}
 #klkStatusEditor .klkNativeFilter{display:none!important}
 #klkStatusEditor .klkFilterChips,#klkStatusEditor .klkEmojiChips{display:flex;flex:1 1 100%;gap:6px;overflow-x:auto;scrollbar-width:none;white-space:nowrap;padding:2px 0}
-#klkStatusEditor #klkStickerSizeControl[hidden]{display:none!important}
-#klkStatusEditor #klkStickerSizeControl{flex:1 0 100%;gap:10px;min-height:44px}
-#klkStatusEditor #klkStickerSize{min-width:0;width:100%;accent-color:#b58bff}
+#klkStatusEditor .klkEmojiChips{display:flex;flex-direction:column;white-space:normal;overflow:visible}
+#klkStatusEditor .klkEmojiChips input{width:100%;min-height:42px;margin:0;padding:8px 12px}
+#klkStatusEditor .klkEditorStickerGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(52px,1fr));gap:6px;max-height:32dvh;overflow:auto;overscroll-behavior:contain;touch-action:pan-y}
+#klkStatusEditor .klkEditorStickerGrid button{display:grid;place-items:center;padding:2px;min-width:0;height:52px;font-size:28px}
+#klkStatusEditor .klkEditorStickerGrid button[hidden]{display:none}
+#klkStatusEditor .klkEditorStickerGrid img{display:block;width:42px;height:42px;object-fit:contain}
+#klkStatusEditor .klkEditorStickerGrid .klk3DSticker{width:38px;height:38px}
+#klkStatusEditor .klkEditorStickerGrid .klk3DSticker>span{font-size:23px}
 #klkStatusEditor .klkFilterChips[hidden],#klkStatusEditor .klkEmojiChips[hidden],#klkStatusEditor #klkEditOverlayText[hidden]{display:none!important}
 #klkStatusEditor .klkFilterChips button,#klkStatusEditor .klkEmojiChips button{flex:none;min-height:40px;margin:0;padding:7px 12px;border:1px solid #c5a7f35e;background:#332645;color:#f8efff;border-radius:20px;touch-action:manipulation;transition:none}
 #klkStatusEditor .klkFilterChips button[aria-pressed=true]{background:#8353ce;border-color:#d8bfff}
@@ -12570,7 +12710,7 @@ html body #chat #stickersPanel .stickerChoice[data-sticker]:not([data-sticker^="
 #klkStatusEditor .klkEditControls button[data-edit=filter]{order:10!important}
 #klkStatusEditor .klkEditControls button[aria-pressed=true]{background:#7950be!important}
 #klkStatusEditor .klkEditOptions{position:absolute;top:calc(60px + env(safe-area-inset-top,0px));right:8px;left:8px;z-index:4;background:#20162ee8!important;border-radius:18px!important;margin:0!important;padding:6px!important}
-#klkStatusEditor .klkEditOptions:not(:has(.klkFilterChips:not([hidden]),.klkEmojiChips:not([hidden]),#klkEditOverlayText:not([hidden]),#klkStickerSizeControl:not([hidden]))){display:none!important}
+#klkStatusEditor .klkEditOptions:not(:has(.klkFilterChips:not([hidden]),.klkEmojiChips:not([hidden]),#klkEditOverlayText:not([hidden]))){display:none!important}
 #klkStatusEditor .klkEditControls button{touch-action:manipulation!important;-webkit-tap-highlight-color:transparent}
 #klkStatusEditor .klkEditControls button:active{transform:scale(.94)}
 #klkStatusEditor .klkEditBottom{position:relative;z-index:2;margin-top:auto!important;padding:8px 10px calc(8px + env(safe-area-inset-bottom,0px))!important;background:linear-gradient(transparent,#100a1de8)!important}
