@@ -10021,6 +10021,27 @@ let showArchivedGroups=false;
 let showHiddenGroups=false;
 function groupHidden(uid,id){try{return localStorage.getItem("klkGroupHidden:"+uid+":"+id)==="1";}catch(_){return false;}}
 function groupArchived(uid,id){try{return localStorage.getItem("klkGroupArchived:"+uid+":"+id)==="1";}catch(_){return false;}}
+function groupSoundKey(uid,id){return "klkGroupSoundMute:v1:"+JSON.stringify([uid,id]);}
+function groupSoundMuteUntil(uid,id){
+ try{const value=Number(localStorage.getItem(groupSoundKey(uid,id)));return value===-1||(Number.isFinite(value)&&value>Date.now())?value:0;}
+ catch(_){return -1;} // If local preference is unavailable, do not play an unexpected sound.
+}
+function groupSoundSnapshot(state,snapshot,uid,clearBefore){
+ if(snapshot.metadata?.fromCache)return false;
+ const first=state.time===null,previous=state.time??0;
+ let newest=previous,ids=new Set(state.ids),incoming=false;
+ for(const doc of snapshot.docs){
+  if(doc.metadata?.hasPendingWrites)continue;
+  const msg=doc.data(),time=msg.createdAt?.toMillis?.();
+  if(!Number.isFinite(time)||time<=0)continue;
+  const unseen=time>previous||(time===previous&&!state.ids.has(doc.id));
+  if(!first&&unseen&&time>clearBefore&&msg.uid!==uid&&typeof msg.text==="string"&&msg.text.length)incoming=true;
+  if(time>newest){newest=time;ids=new Set();}
+  if(time===newest)ids.add(doc.id);
+ }
+ state.time=newest;state.ids=ids;
+ return incoming;
+}
 function showList(){const uid=groupOwner,epoch=++groupEpoch;stopGroupWatch();groupView="list";currentGroup=null;if(stopMessages){stopMessages();stopMessages=null;}title.textContent="Grupos KLK";content.replaceChildren();bottom.replaceChildren();const create=el("button","","＋ Crear nuevo grupo");bottom.append(create);const acceptInvite=el("button","secondary","Aceptar invitación con código");acceptInvite.type="button";bottom.append(acceptInvite);
 acceptInvite.onclick=async()=>{
  if(!groupScopeValid(uid,epoch,"list")||acceptInvite.disabled)return;
@@ -10130,6 +10151,35 @@ if(data.admin===uid&&data.closed!==true&&!Object.prototype.hasOwnProperty.call(d
   finally{if(groupScopeValid(uid,epoch,"chat")&&currentGroup===id)closeGroup.disabled=false;}
  };
 }
+// Local sound only. Groups do not yet have a background push transport.
+const soundPanel=el("div"),soundLabel=el("p","","Sonido de mensajes de este grupo"),soundDuration=el("select"),
+ soundToggle=el("button","secondary"),soundStatus=el("p","hint");
+soundDuration.setAttribute("aria-label","Duración del silencio del grupo");
+for(const [value,label] of [["8h","8 horas"],["7d","7 días"],["always","Siempre"]]){
+ const option=el("option","",label);option.value=value;soundDuration.append(option);
+}
+soundDuration.value="8h";soundToggle.type="button";soundStatus.setAttribute("role","status");
+function updateGroupSoundControls(){
+ const until=groupSoundMuteUntil(uid,id);
+ soundDuration.hidden=!!until;
+ soundToggle.textContent=until?"Activar sonido del grupo":"Silenciar sonido del grupo";
+ soundStatus.textContent=until===-1?"Silenciado en este dispositivo.":until?"Silenciado hasta "+new Date(until).toLocaleString("es-DO")+".":"Sonido activo mientras este grupo está abierto.";
+}
+soundToggle.onclick=()=>{
+ if(!groupScopeValid(uid,epoch,"chat")||currentGroup!==id)return;
+ try{
+  const key=groupSoundKey(uid,id);
+  if(groupSoundMuteUntil(uid,id))localStorage.removeItem(key);
+  else{
+   const duration=soundDuration.value;
+   if(!["8h","7d","always"].includes(duration))return;
+   localStorage.setItem(key,String(duration==="always"?-1:Date.now()+(duration==="8h"?8*60*60*1000:7*24*60*60*1000)));
+  }
+  updateGroupSoundControls();
+ }catch(_){alert("No se pudo guardar el sonido del grupo.");}
+};
+soundPanel.append(soundLabel,soundDuration,soundToggle,soundStatus);
+if(!Object.prototype.hasOwnProperty.call(data,"encryptionVersion")&&data.closed!==true){content.append(soundPanel);updateGroupSoundControls();}
 const archive=el("button","secondary",groupArchived(uid,id)?"Desarchivar grupo":"Archivar grupo");archive.type="button";content.append(archive);
 archive.onclick=()=>{if(!groupScopeValid(uid,epoch,"chat")||currentGroup!==id)return;try{const key="klkGroupArchived:"+uid+":"+id;if(groupArchived(uid,id))localStorage.removeItem(key);else localStorage.setItem(key,"1");showList();}catch(_){alert("No se pudo guardar la preferencia de archivo.");}};
 const hide=el("button","secondary",groupHidden(uid,id)?"Mostrar grupo en mi lista":"Quitar grupo de mi lista");hide.type="button";content.append(hide);
@@ -10174,6 +10224,8 @@ const compose=el("div","klkGroupCompose"),input=el("input");input.placeholder="M
 send.onclick=async()=>{if(!groupScopeValid(uid,epoch,"chat")||currentGroup!==id||send.disabled)return;const value=input.value.trim();if(!value)return;send.disabled=true;try{await db.collection("klkGroups").doc(id).collection("messages").add({uid,text:value,createdAt:firebase.firestore.FieldValue.serverTimestamp()});if(groupScopeValid(uid,epoch,"chat")&&currentGroup===id&&input.value.trim()===value)input.value="";}catch(e){if(groupScopeValid(uid,epoch,"chat")&&currentGroup===id)alert("No se pudo enviar: "+e.message);}finally{if(groupScopeValid(uid,epoch,"chat")&&currentGroup===id)send.disabled=false;}};input.addEventListener("keydown",e=>{if(e.key==="Enter")send.click();});
 // Keep active permissions and closure state synchronized; do not trust the list snapshot indefinitely.
 const groupRef=db.collection("klkGroups").doc(id);
+const groupSoundState={time:null,ids:new Set()};
+let groupAccessConfirmed=false;
 const sameMembers=(a,b)=>Array.isArray(a)&&Array.isArray(b)&&a.length===b.length&&a.every((member,i)=>member===b[i]);
 const hasActiveScope=()=>groupScopeValid(uid,epoch,"chat")&&currentGroup===id;
 const accessLost=()=>{if(!hasActiveScope())return;showList();alert("Ya no se pudo verificar tu acceso a este grupo.");};
@@ -10181,13 +10233,22 @@ stopGroup=groupRef.onSnapshot({includeMetadataChanges:true},snapshot=>{
  if(!hasActiveScope()||snapshot.metadata?.fromCache||snapshot.metadata?.hasPendingWrites)return;
  const fresh=snapshot.exists?snapshot.data():null;
  if(!fresh||!Array.isArray(fresh.members)||!fresh.members.includes(uid)){accessLost();return;}
+ groupAccessConfirmed=true;
  if(fresh.admin!==data.admin||!sameMembers(fresh.members,data.members)||fresh.closed!==data.closed||fresh.encryptionVersion!==data.encryptionVersion){
   showChat(id,fresh,send.disabled?"":input.value);
  }else{
   title.textContent=fresh.name||"Grupo KLK";
  }
 },accessLost);
-stopMessages=groupRef.collection("messages").orderBy("createdAt","desc").limit(100).onSnapshot(snap=>{if(!groupScopeValid(uid,epoch,"chat")||currentGroup!==id)return;const follow=!messages.children.length||content.scrollHeight-content.clientHeight-content.scrollTop<80;const oldTop=content.scrollTop;messages.replaceChildren();snap.docs.slice().reverse().forEach(doc=>{const msg=doc.data(),timestamp=msg.createdAt?.toMillis?.()||0;lastVisibleTimestamp=Math.max(lastVisibleTimestamp,timestamp);if(timestamp&&timestamp<=clearBefore)return;const mine=msg.uid===uid,bubble=el("div","klkGroupMessage"+(mine?" mine":""));const who=peopleCache.get(msg.uid);bubble.append(el("small","",mine?"Tú":(who?.displayName||"Participante")),el("span","",msg.text));messages.append(bubble);});if(follow){content.scrollTop=content.scrollHeight;requestAnimationFrame(()=>{if(groupScopeValid(uid,epoch,"chat")&&currentGroup===id)content.scrollTop=content.scrollHeight;});}else content.scrollTop=oldTop;},error=>{if(!hasActiveScope())return;if(error?.code==="permission-denied"){accessLost();return;}messages.textContent="No se pudieron cargar los mensajes.";});
+stopMessages=groupRef.collection("messages").orderBy("createdAt","desc").limit(100).onSnapshot(snap=>{if(!groupScopeValid(uid,epoch,"chat")||currentGroup!==id)return;const follow=!messages.children.length||content.scrollHeight-content.clientHeight-content.scrollTop<80;const oldTop=content.scrollTop;messages.replaceChildren();snap.docs.slice().reverse().forEach(doc=>{const msg=doc.data(),timestamp=msg.createdAt?.toMillis?.()||0;lastVisibleTimestamp=Math.max(lastVisibleTimestamp,timestamp);if(timestamp&&timestamp<=clearBefore)return;const mine=msg.uid===uid,bubble=el("div","klkGroupMessage"+(mine?" mine":""));const who=peopleCache.get(msg.uid);bubble.append(el("small","",mine?"Tú":(who?.displayName||"Participante")),el("span","",msg.text));messages.append(bubble);});if(follow){content.scrollTop=content.scrollHeight;requestAnimationFrame(()=>{if(groupScopeValid(uid,epoch,"chat")&&currentGroup===id)content.scrollTop=content.scrollHeight;});}else content.scrollTop=oldTop;
+ const incoming=groupSoundSnapshot(groupSoundState,snap,uid,clearBefore);
+ if(!Object.prototype.hasOwnProperty.call(data,"encryptionVersion")&&data.closed!==true){
+  updateGroupSoundControls();
+  if(incoming&&groupAccessConfirmed&&!document.hidden&&!groupSoundMuteUntil(uid,id)){
+   requestAnimationFrame(()=>{if(hasActiveScope()&&groupAccessConfirmed&&!document.hidden&&!groupSoundMuteUntil(uid,id))window.klkPlayNotificationSound?.();});
+  }
+ }
+},error=>{if(!hasActiveScope())return;if(error?.code==="permission-denied"){accessLost();return;}messages.textContent="No se pudieron cargar los mensajes.";});
 }
 const chats=document.getElementById("chatsPanel"),search=document.querySelector(".homeSearch");
 if(chats&&search&&!document.getElementById("klkChatFilters")){
