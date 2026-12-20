@@ -496,6 +496,13 @@ service cloud.firestore {
         && request.resource.data.members is list
         && request.resource.data.members == resource.data.members.removeAll([request.auth.uid])
         && resource.data.admin in request.resource.data.members;
+      // Only the current legacy administrator may transfer to an existing member.
+      allow update: if groupMember()
+        && request.auth.uid == resource.data.admin
+        && !resource.data.keys().hasAny(['encryptionVersion'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['admin'])
+        && request.resource.data.admin is string
+        && request.resource.data.admin in resource.data.members;
       allow delete: if false;
       match /messages/{messageId} {
         function groupData() {
