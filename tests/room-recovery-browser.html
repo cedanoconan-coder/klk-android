@@ -15,6 +15,21 @@ const rejects=async fn=>{let failed=false;try{await fn();}catch{failed=true;}che
 const until=async fn=>{for(let i=0;i<200;i++){if(fn())return;await new Promise(r=>setTimeout(r,40));}throw Error("UI wait timed out");};
 const vault=createRoomRecoveryVault();
 const chatStore=createDurableSendStore();
+const app=await (await fetch("../index.html")).text();
+const start=app.indexOf("let klkRestoredChatOwner");
+const end=app.indexOf("function klkRecoveredRoomNode",start);
+check(start>=0&&end>start,"Production chat restore code missing");
+const owner={uid};
+const auth={currentUser:owner,onAuthStateChanged(fn){this.changed=fn;}};
+let unlocked=true;
+let roomLoads=0;
+const restore=new Function("auth","$","klkDurableUnlocked","klkDurableSupported","klkGetDurableStore",
+ "renderConversations","klkSyncMessageDates","activeConversationId","loadMessages","window",
+ app.slice(start,end)+";return {refresh:klkRefreshStoredRestoredChats,chats:klkRestoredChatsFor};");
+const target={};
+const directCid=[uid,"peer"].sort().join("__");
+const live=restore(auth,id=>document.getElementById(id),()=>unlocked,()=>true,()=>chatStore,
+ ()=>{},()=>{},directCid,()=>{roomLoads++;},target);
 const make=async text=>{
  const items=chatsToFullBackupItems({chats:[
  {conversationId:cid,chat:{chatName:"Fixture",messages:[{sourceId:"m1",at:1700000000000,mine:true,type:"text",text}]}},
@@ -37,14 +52,27 @@ try{
   await rejects(()=>vault.save(uid,prepared.record,()=>false));
   check((await vault.save(uid,prepared.record)).duplicate===false,"First save");
   check((await vault.save(uid,prepared.record)).duplicate===true,"Duplicate not deduplicated");
-  await chatStore.writeRestoredChats(uid,[[cid,prepared.archive.messages]],()=>true);
+  const direct={...prepared.archive,conversationId:directCid};
+  await target.klkRestoreChatsFromBackup(uid,[direct]);
+  await target.klkRestoreChatsFromBackup(uid,[direct]);
+  check(live.chats(uid).get(directCid)?.messages.size===1,"Restoring twice duplicated messages");
   const second=await openRoomRecovery({raw:await make("SECOND_COPY"),uid,cid,password});
   await vault.save(uid,second.record);
   check((await vault.list(uid)).length===2,"Expected two versions");
   check((await vault.list(other)).length===0,"Cross-account metadata exposure");
  }else if(phase==="read"){
-  const restored=await chatStore.readRestoredChats(uid);
-  check(restored[0]?.[1]?.[0]?.text==="LOCAL_RECOVERY_PRIVATE","Chats did not survive restart");
+  auth.changed();
+  await until(()=>live.chats(uid).get(directCid)?.messages.get("m1")?.text==="LOCAL_RECOVERY_PRIVATE");
+  check(roomLoads>0,"Open conversation did not refresh after restart");
+  unlocked=false;
+  live.refresh();
+  check(live.chats(uid).size===0,"Locked session exposed recovered chats");
+  unlocked=true;
+  live.refresh();
+  await until(()=>live.chats(uid).has(directCid));
+  auth.currentUser={uid:other};
+  auth.changed();
+  check(live.chats(other).size===0&&live.chats(uid).size===0,"Account change retained recovered chats");
   check((await chatStore.readRestoredChats(other)).length===0,"Chat exposed to another account");
   await rejects(()=>chatStore.writeRestoredChats(uid,[],()=>false));
   check((await chatStore.readRestoredChats(uid)).length===1,"Invalid session removed history");
@@ -75,3 +103,4 @@ try{
  await fetch("/__result",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({phase,ok:true,message:"cifrado, aislamiento, recuperación y persistencia verificados"})});
 }catch(error){closeRecoveredHistory();await fetch("/__result",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({phase,ok:false,message:String(error.stack||error)})});}
 </script>
+
