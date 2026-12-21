@@ -85,7 +85,7 @@
     if(decoded.eventType==="com.klk.message"&&["text","sticker"].includes(p.type)&&typeof p.text==="string"&&p.text.length<=2000)entry={...meta,type:p.type,text:p.text};
     else if(decoded.eventType==="com.klk.message"&&p.type==="location"&&Number.isFinite(p.latitude)&&Math.abs(p.latitude)<=90&&Number.isFinite(p.longitude)&&Math.abs(p.longitude)<=180)entry={...meta,type:"location",latitude:p.latitude,longitude:p.longitude};
     else if(decoded.eventType==="com.klk.attachment"&&withMedia&&d.attachmentStoragePath){
-     if(!Number.isSafeInteger(p.size)||p.size<=0||Math.ceil(p.size/3)*4>m.MAX-used)throw Object.assign(Error("Límite de 15 MB. Reduce el intervalo o excluye archivos."),{limit:true});
+     if(!Number.isSafeInteger(p.size)||p.size<=0||Math.ceil(p.size/3)*4>m.MAX-used)throw Object.assign(Error(strict?"Los archivos superan el límite de 15 MB. En Qué guardar, elige Claves y chats directos, sin archivos para guardar los mensajes.":"Límite de 15 MB. Reduce el intervalo o excluye archivos."),{limit:true});
      const url=await getMediaUrl(d.attachmentStoragePath,cid);assertCurrent(uid,e);
      const response=await fetch(url,{credentials:"omit",signal:AbortSignal.timeout(30000)});if(!response.ok)throw Error("Archivo no disponible.");
      const ciphertext=await response.blob();assertCurrent(uid,e);
@@ -96,7 +96,7 @@
     if(!latest.exists||latest.metadata.fromCache||latest.metadata.hasPendingWrites||!m.eligible(latest.data(),uid,cid)||sourceBinding({owner:uid,cid,id:doc.id,data:latest.data(),at:backupTimestampMs(latest.data())})!==binding){failed++;continue;}
     const sourceProof=await proofForBinding(binding);assertCurrent(uid,e);check();entry.sourceProof=sourceProof;
    }catch(err){assertCurrent(uid,e);if(err.limit)throw err;failed++;continue;}
-   used+=new TextEncoder().encode(JSON.stringify(entry)).length+1;if(used>m.MAX-4096)throw Error("Límite de 15 MB. Reduce el intervalo.");messages.push(entry);
+   used+=new TextEncoder().encode(JSON.stringify(entry)).length+1;if(used>m.MAX-4096)throw Error(strict?"El contenido supera el límite de 15 MB de una copia.":"Límite de 15 MB. Reduce el intervalo.");messages.push(entry);
   }
   if(!messages.length&&!strict)throw Error("No hay mensajes permanentes recuperables.");
   assertCurrent(uid,e);check();
