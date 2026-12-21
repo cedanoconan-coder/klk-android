@@ -52,3 +52,8 @@ test('front photo bakes in exactly one mirror; rear photo is not mirrored',()=>{
  assert.deepEqual(calls,[['drawImage',src,200,0,800,1600,0,0,800,1600]]);
  assert.ok(source.includes('klkPaintPreviewPhoto(photo,canvas,plan,mirror)'));
 });
+
+test('status capture has no effects controls or face tracker',()=>{
+ assert.doesNotMatch(source,/klkEffectCarousel|klkCameraEffects|data-cam="effects"|FaceLandmarker/);
+ for(const action of ['shutter','flash','flip'])assert.ok(source.includes('data-cam="'+action+'"'));
+});

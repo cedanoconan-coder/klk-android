@@ -42,7 +42,7 @@ test('the offline shell precaches the scripts referenced by the app',()=>{
 });
 
 test('status camera opens target lens before enumerating and does not await mic',()=>{
- const start=status.slice(status.indexOf('async function start(){'),status.indexOf('function resetFaceTracker()'));
+ const start=status.slice(status.indexOf('async function start(){'),status.indexOf('function render()'));
  assert.match(start,/const attempts=\[\{facingMode:\{exact:desired\}\},null\]/);
  assert.ok(start.indexOf('if(!constraint)')<start.indexOf('enumerateDevices()'));
  assert.match(start,/attachCameraAudio\(source\)/);
