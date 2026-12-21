@@ -1,11 +1,19 @@
 <!doctype html><meta charset="utf-8"><title>KLK backup controls real browser</title>
 <script type="module">
+import {createDurableSendStore} from "../durable-sends.mjs";
 const phase=new URLSearchParams(location.search).get("phase"),native=phase==="write",uid="fixture-buttons-"+phase,peer="fixture-peer",cid="fixture-direct",phrase="fixture-long-recovery-phrase",at=1700000000000;
 const check=(c,m)=>{if(!c)throw Error(m);};const pause=ms=>new Promise(r=>setTimeout(r,ms));
 async function wait(fn,message){for(let i=0;i<220;i++){if(fn())return;await pause(40);}throw Error(message);}
 const load=src=>new Promise((resolve,reject)=>{const tag=document.createElement("script");tag.src=src;tag.onload=resolve;tag.onerror=()=>reject(Error("Cannot load "+src));document.head.append(tag);});
 const $=id=>document.getElementById(id);
 const writes=[],exports=[],imports=[],savedFiles=[],driveWrites=[],checked=new Set();
+const chatStore=createDurableSendStore();let restored=0;
+window.klkRestoreChatsFromBackup=async(account,archives)=>{
+ check(account===uid&&archives[0]?.conversationId===cid,"Wrong restored chat or account");
+ await chatStore.writeRestoredChats(uid,archives,()=>window.auth.currentUser===user);
+ restored++;
+ return "Historial guardado en Chats.";
+};
 let uploads=0,tokenRequests=0,verifyWrite=true,incrementalBounds=[],nativeDriveAccount="",nativeDriveWrites=[],nativeDriveFail=false;
 const user={uid};window.auth={currentUser:user,onAuthStateChanged(fn){queueMicrotask(()=>fn(user));}};window.klkShareProfileReady=uid;
 const keyRaw=JSON.stringify({format:"klk-e2ee-recovery-v1",cipher:"AES-256-GCM",kdf:"PBKDF2-SHA-256",iterations:600000,salt:"c3ludGhldGlj",iv:"c3ludGhldGlj",ciphertext:"synthetic"});
@@ -113,9 +121,9 @@ try{
   const download=[...$("klkArchiveView").querySelectorAll("button")].find(x=>x.textContent==="Guardar archivo");check(download,"attachment button missing");download.click();await wait(()=>savedFiles.length===1,"attachment save failed");check(savedFiles[0].name==="fixture.txt"&&savedFiles[0].base64==="YWJj","incorrect recovered bytes");checked.add("archive:save-attachment");
   click("klkArchiveClose");check($("klkArchiveView").hidden&&!$("klkArchiveView").textContent,"private archive not closed");
   password();setFile("klkRecoveryImportFile",keyRaw,"keys.json");click("klkRecoveryRestore");await wait(()=>imports.length===1&&!$("klkRecoveryRestore").disabled,"key restore failed");
-  password();setFile("klkRecoveryImportFile",writes.find(o=>o.name.startsWith("klk-respaldo-")).content,"full.json");click("klkRecoveryRestore");await wait(()=>!$("klkArchiveView").hidden&&imports.length===2&&!$("klkRecoveryRestore").disabled,"full history restore failed");
-  check($("klkArchiveView").textContent.includes("Mensaje fixture"),"full history not visible");
-  click("klkArchiveClose");
+  password();setFile("klkRecoveryImportFile",writes.find(o=>o.name.startsWith("klk-respaldo-")).content,"full.json");click("klkRecoveryRestore");await wait(()=>restored===1&&imports.length===2&&!$("klkRecoveryRestore").disabled,"full history restore failed");
+  const localChats=await chatStore.readRestoredChats(uid);
+  check($("klkArchiveView").hidden&&localChats[0]?.messages.some(m=>m.text==="Mensaje fixture"),"Full history not saved in Chats");
   $( "klkBackupSetup").open=true;
   await wait(()=>!$("klkBackupAuthorizeDrive").disabled,"Drive availability not loaded");
   click("klkBackupAuthorizeDrive");
@@ -131,8 +139,8 @@ try{
   check(cloudFull.backupMode!=="incremental"&&cloudFull.messages===4,"cloud copy must be independently recoverable");
   click("klkNativeDriveFind");await wait(()=>$("klkNativeDriveVersion").options.length===2&&!$("klkNativeDriveFind").disabled,"native Drive list failed");
   $("klkNativeDriveVersion").value="native-backup";$("klkNativeDriveVersion").dispatchEvent(new Event("change"));password();
-  click("klkNativeDriveRestore");await wait(()=>imports.length===3&&!$("klkArchiveView").hidden&&!$("klkNativeDriveRestore").disabled,"native cloud restore failed");
-  click("klkArchiveClose");
+  click("klkNativeDriveRestore");await wait(()=>imports.length===3&&restored===2&&!$("klkNativeDriveRestore").disabled,"native cloud restore failed");
+  check($("klkArchiveView").hidden,"Cloud recovery opened the private viewer");
   $("klkBackupSetup").open=true;click("klkBackupDisconnectDrive");
   await wait(()=>$("klkCloudStatus").dataset.state==="inactive"&&nativeDriveAccount==="","Drive did not disconnect");
   check(nativeDriveWrites.length===1,"disconnect must preserve cloud versions");
