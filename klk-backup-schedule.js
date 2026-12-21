@@ -8,7 +8,18 @@
  $("klkCloudStatus").hidden=$("klkCloudDetail").hidden=!isNative;
  if(!isNative)$("klkBackupScopeNote").textContent="En el navegador, las copias de Drive respaldan solo las claves; no incluyen las conversaciones ni los archivos."
  const owner=()=>window.auth?.currentUser?.uid||"",unlocked=()=>getComputedStyle($("biometricLock")).display==="none";
- const status=s=>{$("klkBackupScheduleStatus").textContent=s;};
+ const scheduleStatus=$("klkBackupScheduleStatus");
+ const saveStatus=document.createElement("p");
+ saveStatus.className="hint";
+ saveStatus.hidden=true;
+ saveStatus.setAttribute("aria-hidden","true");
+ save.after(saveStatus);
+ let showSaveStatus=false;
+ const status=message=>{
+  scheduleStatus.textContent=message;
+  saveStatus.textContent=showSaveStatus?message:"";
+  saveStatus.hidden=!saveStatus.textContent;
+ };
  frequency.addEventListener("change",sync);
  scope.addEventListener("change",()=>{sync();if(scope.value==="single"&&isNative){$("klkBackupRestorePanel").open=true;$("klkBackupAdvanced").open=true;$("klkArchiveSection").open=true;status("Selecciona el chat en Opciones avanzadas antes de guardar.");}});
  const ready=uid=>!!uid&&owner()===uid&&unlocked()&&!document.hidden&&navigator.onLine&&window.klkShareProfileReady===uid;
@@ -124,8 +135,8 @@
   catch(e){if(owner()===uid)status(e.message||"No se pudo desconectar Drive.");}finally{busy=false;sync();}
  };
  save.onclick=async()=>{
-  if(busy)return;const uid=owner(),e=epoch;if(!uid||loadedUid!==uid||!unlocked()){status("Inicia sesión, desbloquea KLK y espera que se cargue la configuración.");return;}
-  busy=true;sync();let create=false;try{
+  if(busy)return;showSaveStatus=true;const uid=owner(),e=epoch;if(!uid||loadedUid!==uid||!unlocked()){status("Inicia sesión, desbloquea KLK y espera que se cargue la configuración.");return;}
+  busy=true;sync();status("Guardando configuración…");let create=false;try{
    const f=frequency.value;
    if(f==="off"){await put(uid,null);if(owner()===uid){active=null;ui();status("Programación desactivada. Frase local eliminada; tus copias anteriores se conservan.");}return;}
    if(!["manual","day","week","month"].includes(f)||!consent.checked)throw Error("Confirma la protección local de la frase para guardar copias.");
@@ -134,13 +145,13 @@
    const selection=isNative?(scope.value==="all"?{mode:"all",withMedia:true,date:""}:scope.value==="single"?{...window.klkScheduledArchive.selection(),mode:"single"}:null):null;
    if(selection?.mode==="single"&&(!selection.cid||!selection.name))throw Error("Selecciona un chat en Archivo cifrado de un chat antes de activar esta opción.");
    let vault=active?.vault;
-   if(secret.value||!vault){const p=secret.value;if(p.length<16||p.length>256||p!==repeat.value)throw Error("Escribe y confirma la frase de recuperación.");vault=await protect(uid,p);}
+   if(secret.value||!vault){const p=secret.value;if(p.length<16||p.length>256)throw Error("Escribe una frase de recuperación de 16 a 256 caracteres.");if(p!==repeat.value)throw Error("Las frases no coinciden. Escribe la misma frase en los dos campos.");vault=await protect(uid,p);}
    if(owner()!==uid||e!==epoch||!unlocked())throw Error("La sesión cambió.");
    const incrementalEnabled=isNative&&!cloudAccount&&selection?.mode==="all"&&incremental.checked;
    const keepCheckpoints=incrementalEnabled&&active?.incremental&&active.folder===AUTO_BACKUP_FOLDER&&active.vault===vault;
    const record={id:crypto.randomUUID(),frequency:f,vault,folder:isNative?AUTO_BACKUP_FOLDER:"",verifiedConfigId:null,lastAttemptFailed:false,chat:selection,incremental:incrementalEnabled,checkpoints:keepCheckpoints?active.checkpoints??null:null,last:active?.last||0,lastOutcome:active?.lastOutcome||null,lastNoOmissions:active?.lastNoOmissions||0,lastCloud:active?.lastCloud||null};
    await put(uid,record);if(owner()===uid&&e===epoch){active=record;retryAfter=0;ui();create=true;status("Configuración guardada. Preparando copia…");}
-  }catch(err){if(owner()===uid)status(err.message);}finally{secret.value=repeat.value="";busy=false;sync();if(create)void tick(true);}
+  }catch(err){if(owner()===uid)status(err?.message||"No se pudo guardar la configuración del respaldo.");}finally{secret.value=repeat.value="";busy=false;sync();if(create){if(ready(uid))void tick(true);else status("Configuración guardada. Abre KLK, desbloquéala y conéctate a internet para crear la copia.");}}
  };
  async function perform(uid,e,record,forceFull=false){
   guard(uid,e);
