@@ -247,7 +247,8 @@
   guard(uid,e);if(document.hidden)throw Error("Archivo privado cerrado por seguridad.");opened=data;
   const archives=Array.isArray(data.chats)?data.chats:[data];
   if(restore&&archives.some(archive=>archive.conversationId&&archive.messages.length)){
-   const result=window.klkRestoreChatsFromBackup(uid,archives);
+   const result=await window.klkRestoreChatsFromBackup(uid,archives);
+   guard(uid,e);
    clear();
    return result+(summary?.partial?" La copia es parcial.":"");
   }

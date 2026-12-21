@@ -2131,7 +2131,7 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
  </section>
  <details id="klkBackupRestorePanel" class="klkBackupDisclosure"><summary><span><strong>Recuperar copia</strong><small>Restaura tus chats desde una copia cifrada</small></span><span aria-hidden="true" class="klkBackupChevron">⌄</span></summary>
  <div class="klkBackupFields">
-  <p class="hint">Elige tu copia y escribe su frase. Los mensajes incluidos se mostrarán en sus chats en este dispositivo mientras KLK permanezca abierto y desbloqueado.</p>
+  <p class="hint">Elige tu copia y escribe su frase. Los mensajes incluidos se guardarán en sus chats en este dispositivo.</p>
   <div id="klkNativeDriveRecovery" hidden>
    <button id="klkNativeDriveFind" type="button" class="secondary">Buscar copias en Google Drive</button>
    <label for="klkNativeDriveVersion">Copia en Google Drive</label>
@@ -4303,7 +4303,7 @@ async function klkClearChatForMe(owner,peer){
    cursor=page.docs[page.docs.length-1];if(page.size<100)break;
   }
   check();klkRoomViews.delete(cid);
-  if(klkRestoredChatOwner===owner&&klkRestoredChats.delete(cid)&&activeConversationId===cid)loadMessages();
+  if(klkDurableSupported())await klkChangeStoredRestoredChats(owner,drafts=>{drafts.delete(cid);});
  }finally{klkClearingChats.delete(key);}
 }
 async function klkConfirmClearChats(peers,status){
@@ -4450,20 +4450,61 @@ function klkRestoredChatsFor(uid){
  return klkRestoredChatOwner===uid&&klkDurableUnlocked()?klkRestoredChats:new Map();
 }
 function klkClearRestoredChats(){
- if(!klkRestoredChats.size)return;
  klkRestoredChatOwner=null;
+ if(!klkRestoredChats.size)return;
  klkRestoredChats=new Map();
  document.querySelectorAll("#messages [data-klk-restored]").forEach(node=>node.remove());
  renderConversations();
  klkSyncMessageDates();
 }
-auth?.onAuthStateChanged(klkClearRestoredChats);
-new MutationObserver(()=>{
- if($("biometricLock").style.display!=="none")klkClearRestoredChats();
-}).observe($("biometricLock"),{attributes:true,attributeFilter:["style","class"]});
-window.klkRestoreChatsFromBackup=(uid,archives)=>{
- if(auth.currentUser?.uid!==uid||!klkDurableUnlocked())throw Error("Sesión cambiada o KLK bloqueado.");
- const drafts=new Map(klkRestoredChatsFor(uid));
+let klkRestoredEpoch=0;
+function klkShowStoredRestoredChats(uid,drafts){
+ const affected=klkRestoredChats.has(activeConversationId)||drafts.has(activeConversationId);
+ klkRestoredChatOwner=uid;
+ klkRestoredChats=drafts;
+ renderConversations();
+ if(affected&&$("chat").classList.contains("room-open"))loadMessages();
+}
+async function klkChangeStoredRestoredChats(uid,change){
+ const epoch=klkRestoredEpoch;
+ const valid=()=>epoch===klkRestoredEpoch&&auth.currentUser?.uid===uid&&klkDurableUnlocked();
+ if(!valid())throw Error("Sesión cambiada o KLK bloqueado.");
+ const store=await klkGetDurableStore();
+ return navigator.locks.request("klk-restored-chats:"+uid,async()=>{
+  if(!valid())throw Error("Sesión cambiada o KLK bloqueado.");
+  const entries=await store.readRestoredChats(uid);
+  if(!valid())throw Error("Sesión cambiada o KLK bloqueado.");
+  const drafts=new Map(entries.map(([cid,chat])=>[cid,{...chat,messages:new Map(chat.messages)}]));
+  const result=change?.(drafts);
+  if(change&&(drafts.size||entries.length)){
+   await store.writeRestoredChats(uid,[...drafts].map(([cid,chat])=>[cid,{...chat,messages:[...chat.messages]}]),valid);
+  }
+  if(valid())klkShowStoredRestoredChats(uid,drafts);
+  return result;
+ });
+}
+function klkRefreshStoredRestoredChats(){
+ const uid=auth.currentUser?.uid;
+ if(!uid||!klkDurableUnlocked()){
+  klkRestoredEpoch++;
+  klkClearRestoredChats();
+  return;
+ }
+ if(uid===klkRestoredChatOwner||!klkDurableSupported())return;
+ void klkChangeStoredRestoredChats(uid).catch(error=>{
+  if(auth.currentUser?.uid===uid&&klkDurableUnlocked())console.warn("KLK: historial local no disponible",error?.name);
+ });
+}
+auth?.onAuthStateChanged(()=>{
+ klkRestoredEpoch++;
+ klkClearRestoredChats();
+ klkRefreshStoredRestoredChats();
+});
+const klkRestoredVisibility=new MutationObserver(klkRefreshStoredRestoredChats);
+klkRestoredVisibility.observe($("biometricLock"),{attributes:true,attributeFilter:["style","class"]});
+klkRestoredVisibility.observe($("chat"),{attributes:true,attributeFilter:["style"]});
+document.addEventListener("visibilitychange",klkRefreshStoredRestoredChats);
+window.klkRestoreChatsFromBackup=(uid,archives)=>klkChangeStoredRestoredChats(uid,drafts=>{
  let chats=0;
  for(const archive of archives){
   const cid=archive.conversationId;
@@ -4484,17 +4525,8 @@ window.klkRestoreChatsFromBackup=(uid,archives)=>{
   chats++;
  }
  if(!chats)throw Error("La copia no identifica conversaciones de esta cuenta.");
- let size=0;
- for(const chat of drafts.values()){
-  size+=JSON.stringify([...chat.messages.values()]).length;
-  if(size>30*1024*1024)throw Error("Se alcanzó el límite de historial recuperado para esta sesión.");
- }
- klkRestoredChatOwner=uid;
- klkRestoredChats=drafts;
- renderConversations();
- if(activeConversationId&&$("chat").classList.contains("room-open"))loadMessages();
- return "Historial recuperado en "+chats+" chat(s). Abre Chats para verlo durante esta sesión.";
-};
+ return "Historial guardado en "+chats+" chat(s). Abre Chats para verlo.";
+});
 function klkRecoveredRoomNode(message,scopeValid){
  const item=document.createElement("div");
  item.className="msg"+(message.mine?" mine":"");
@@ -11858,7 +11890,7 @@ html body #chat.room-open .chatTop .muted,html body #chat.room-open .chatTop .kl
 <script src="./klk-language.js?v=5"></script>
 <script src="./klk-drive-backup.js?v=4"></script>
 <script src="./klk-recovery-backup.js?v=9"></script>
-<script src="./klk-chat-archive.js?v=7"></script>
+<script src="./klk-chat-archive.js?v=8"></script>
 <script src="./klk-backup-schedule.js?v=8"></script>
 <script type="module" src="./klk-storage-center.mjs?v=1"></script>
 <script type="module" src="./klk-media-folders.mjs?v=1"></script>

@@ -6,12 +6,15 @@ import {openRecoveredHistory,closeRecoveredHistory} from "../klk-room-recovery-u
 import {sealFullBackup} from "../klk-full-backup-format.mjs";
 import {chatsToFullBackupItems} from "../klk-full-backup-chat-items.mjs";
 
+import {createDurableSendStore} from "../durable-sends.mjs";
+
 const phase=new URL(location.href).searchParams.get("phase");
 const uid="synthetic-owner",other="another-owner",cid="dm-1",password="synthetic-recovery-phrase-123";
 const check=(ok,msg)=>{if(!ok)throw Error(msg);};
 const rejects=async fn=>{let failed=false;try{await fn();}catch{failed=true;}check(failed,"Expected rejection");};
 const until=async fn=>{for(let i=0;i<200;i++){if(fn())return;await new Promise(r=>setTimeout(r,40));}throw Error("UI wait timed out");};
 const vault=createRoomRecoveryVault();
+const chatStore=createDurableSendStore();
 const make=async text=>{
  const items=chatsToFullBackupItems({chats:[
  {conversationId:cid,chat:{chatName:"Fixture",messages:[{sourceId:"m1",at:1700000000000,mine:true,type:"text",text}]}},
@@ -34,11 +37,19 @@ try{
   await rejects(()=>vault.save(uid,prepared.record,()=>false));
   check((await vault.save(uid,prepared.record)).duplicate===false,"First save");
   check((await vault.save(uid,prepared.record)).duplicate===true,"Duplicate not deduplicated");
+  await chatStore.writeRestoredChats(uid,[[cid,prepared.archive.messages]],()=>true);
   const second=await openRoomRecovery({raw:await make("SECOND_COPY"),uid,cid,password});
   await vault.save(uid,second.record);
   check((await vault.list(uid)).length===2,"Expected two versions");
   check((await vault.list(other)).length===0,"Cross-account metadata exposure");
  }else if(phase==="read"){
+  const restored=await chatStore.readRestoredChats(uid);
+  check(restored[0]?.[1]?.[0]?.text==="LOCAL_RECOVERY_PRIVATE","Chats did not survive restart");
+  check((await chatStore.readRestoredChats(other)).length===0,"Chat exposed to another account");
+  await rejects(()=>chatStore.writeRestoredChats(uid,[],()=>false));
+  check((await chatStore.readRestoredChats(uid)).length===1,"Invalid session removed history");
+  await chatStore.writeRestoredChats(uid,[],()=>true);
+  check((await chatStore.readRestoredChats(uid)).length===0,"Cleared history reappeared");
   const rows=await vault.list(uid);check(rows.length===2,"Copies did not survive browser restart");
   for(const row of rows)check(!("raw" in row)&&!("messages" in row)&&!("chatName" in row),"Metadata leaks plaintext");
   const first=rows[1],raw=await vault.read(uid,first.id);
