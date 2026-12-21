@@ -6,12 +6,7 @@
  const cloud=()=>cap.registerPlugin?cap.registerPlugin("KlkDriveBackup"):cap.Plugins?.KlkDriveBackup,disconnect=$("klkBackupDisconnectDrive");
  $("klkBackupScheduleNative").hidden=!isNative;authorize.hidden=false;scope.disabled=!isNative;$("klkCloudDisclosure").hidden=!isNative;
  $("klkCloudStatus").hidden=$("klkCloudDetail").hidden=!isNative;
- if(isNative){
-  const withoutFiles=document.createElement("option");
-  withoutFiles.value="messages";
-  withoutFiles.textContent="Claves y chats directos, sin archivos";
-  scope.add(withoutFiles,1);
- }
+ if(!isNative)scope.querySelector('option[value="messages"]')?.remove();
  if(isNative)$("klkBackupScopeNote").textContent="Un archivo cifrado con claves y hasta 250 chats directos. Se aplican límites de tamaño y de 10.000 elementos por copia, incluidos mensajes y partes de archivos. No incluye grupos ni mensajes temporales.";
  if(!isNative)$("klkBackupScopeNote").textContent="En el navegador, las copias de Drive respaldan solo las claves; no incluyen las conversaciones ni los archivos."
  const owner=()=>window.auth?.currentUser?.uid||"",unlocked=()=>getComputedStyle($("biometricLock")).display==="none";
