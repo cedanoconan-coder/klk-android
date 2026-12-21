@@ -16,6 +16,26 @@
   for(const el of document.querySelectorAll('[placeholder],[aria-label],[title]')){if(el.closest('#messages,.msg,#chatsList,#statusesFeed,#contactSharedMedia'))continue;for(const attr of ['placeholder','aria-label','title']){if(!el.hasAttribute(attr))continue;const value=el.getAttribute(attr);const cache=el.__klkAttrs||(el.__klkAttrs={});let entry=cache[attr];if(!entry||entry.rendered!==value)entry=cache[attr]={source:value};const next=dict[lang]?.[entry.source]||entry.source;entry.rendered=next;if(value!==next)el.setAttribute(attr,next);}}
   document.title=lang==="en"?"KLK Familia — Private chats":lang==="fr"?"KLK Familia — Discussions privées":"Klk Familia";
  }
- function init(){const select=document.getElementById("settingLanguage");let lang="es";try{lang=JSON.parse(localStorage.getItem("klk-settings")||"{}").language||localStorage.getItem("klk-language")||"es"}catch(_){}if(select){select.value=lang;select.addEventListener("change",()=>apply(select.value))}apply(lang);new MutationObserver(()=>{if(!window.__klkL10nQueued){window.__klkL10nQueued=true;requestAnimationFrame(()=>{window.__klkL10nQueued=false;apply(document.getElementById("settingLanguage")?.value||lang)})}}).observe(document.body,{subtree:true,childList:true});window.KlkLanguage={apply};}
+ function init(){
+  const select=document.getElementById("settingLanguage");
+  let lang="es";
+  try{lang=JSON.parse(localStorage.getItem("klk-settings")||"{}").language||localStorage.getItem("klk-language")||"es"}catch(_){}
+  if(select){select.value=lang;select.addEventListener("change",()=>apply(select.value));}
+  apply(lang);
+  let queued=false;
+  new MutationObserver(records=>{
+   if(queued||!dict[document.documentElement.lang])return;
+   const needsTranslation=records.some(record=>!record.target.closest(excluded)&&
+    Array.from(record.addedNodes).some(node=>node.nodeType===3||node.nodeType===1&&!node.matches(excluded)));
+   if(!needsTranslation)return;
+   queued=true;
+   requestAnimationFrame(()=>{
+    queued=false;
+    const current=document.documentElement.lang;
+    if(dict[current])apply(current);
+   });
+  }).observe(document.body,{subtree:true,childList:true});
+  window.KlkLanguage={apply};
+ }
  if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",init,{once:true});else init();
 })();

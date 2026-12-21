@@ -10151,10 +10151,35 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
 (function(){
 const sprite="assets/klk-30-stickers.webp";
 function pos(n){return ((n%5)*25)+"% "+(Math.floor(n/5)*20)+"%";}
-function paintMessages(){
-document.querySelectorAll(".klkMessageSticker").forEach(el=>{const label=el.getAttribute("aria-label")||"";const m=label.match(/KLK:([0-9]{2})/);if(!m||Number(m[1])<1||Number(m[1])>30)return;el.classList.add("klkOriginalMessage");el.style.backgroundPosition=pos(Number(m[1])-1);el.replaceChildren();});
+function paintSticker(el){
+ const label=el.getAttribute("aria-label")||"",match=label.match(/KLK:([0-9]{2})/);
+ const number=Number(match?.[1]);
+ if(!Number.isInteger(number)||number<1||number>30)return;
+ el.classList.add("klkOriginalMessage");
+ el.style.backgroundPosition=pos(number-1);
+ if(el.hasChildNodes())el.replaceChildren();
 }
-const img=new Image();img.onload=()=>{paintMessages();const root=document.querySelector("#messages")||document.body;new MutationObserver(()=>paintMessages()).observe(root,{childList:true,subtree:true});};img.src=sprite;
+const img=new Image();
+img.onload=()=>{
+ const root=document.getElementById("messages");
+ if(!root)return;
+ root.querySelectorAll(".klkMessageSticker").forEach(paintSticker);
+ new MutationObserver(records=>{
+  const stickers=new Set();
+  for(const record of records){
+   if(!record.addedNodes.length)continue;
+   const changed=record.target.closest(".klkMessageSticker");
+   if(changed)stickers.add(changed);
+   for(const node of record.addedNodes){
+    if(node.nodeType!==1)continue;
+    if(node.matches(".klkMessageSticker"))stickers.add(node);
+    node.querySelectorAll(".klkMessageSticker").forEach(sticker=>stickers.add(sticker));
+   }
+  }
+  for(const sticker of stickers)if(root.contains(sticker))paintSticker(sticker);
+ }).observe(root,{childList:true,subtree:true});
+};
+img.src=sprite;
 })();
 </script><style>
 /* KLK animated stickers: no message bubble; regular text bubbles unchanged */
@@ -11396,7 +11421,16 @@ if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",
  window.addEventListener('focus',foreground);
  if(android){
   window.Capacitor?.Plugins?.App?.addListener?.('appStateChange',state=>{if(state.isActive)foreground();})?.catch?.(()=>{});
-  window.setInterval(()=>{if(!document.hidden)check().then(applyIfSafe);},300000);
+  let updateTimer=null;
+  const syncUpdateTimer=()=>{
+   if(document.hidden){
+    if(updateTimer!==null){clearInterval(updateTimer);updateTimer=null;}
+   }else if(updateTimer===null){
+    updateTimer=window.setInterval(()=>{if(!document.hidden)check().then(applyIfSafe);},300000);
+   }
+  };
+  document.addEventListener('visibilitychange',syncUpdateTimer);
+  syncUpdateTimer();
  }
 })();
 ;

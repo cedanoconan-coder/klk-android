@@ -45,3 +45,23 @@ test("wallpaper pause is visibility-scoped and precache matches HTML",()=>{
  assert.match(html,/classList\.toggle\("klk-document-hidden",document\.hidden\)/);
  assert.match(html,/klk-live-wallpapers\.css\?v=3/);assert.match(sw,/klk-live-wallpapers\.css\?v=3/);
 });
+
+test("Android update polling stops in the background and resumes with one timer",()=>{
+ const {ctx,doc,timers,events}=harness();
+ let checks=0;
+ ctx.window.setInterval=ctx.setInterval;
+ ctx.check=async()=>{checks++;};
+ ctx.applyIfSafe=()=>{};
+ const fragment=html.match(/let updateTimer=null;[\s\S]*?\n  syncUpdateTimer\(\);/)[0];
+ vm.runInNewContext(fragment,ctx);
+ assert.equal(timers.size,1);
+ [...timers.values()][0]();
+ assert.equal(checks,1);
+ doc.hidden=true;
+ events.visibilitychange();
+ assert.equal(timers.size,0);
+ doc.hidden=false;
+ events.visibilitychange();
+ events.visibilitychange();
+ assert.equal(timers.size,1);
+});
