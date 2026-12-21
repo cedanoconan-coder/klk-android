@@ -57,3 +57,38 @@ test('status capture has no effects controls or face tracker',()=>{
  assert.doesNotMatch(source,/klkEffectCarousel|klkCameraEffects|data-cam="effects"|FaceLandmarker/);
  for(const action of ['shutter','flash','flip'])assert.ok(source.includes('data-cam="'+action+'"'));
 });
+
+test('status camera opens, switches lenses, closes, and reopens without effects',async()=>{
+ const requested=[],stopped=[],nodes=new Map(),handlers=new Map();
+ const node=()=>({
+  style:{},classList:{add(){},remove(){}},parentElement:{style:{}},
+  getContext:()=>({}),pause(){},play:async()=>{},load(){},removeAttribute(){},setAttribute(){},
+  appendChild(){},addEventListener(){},querySelector(selector){
+   if(!nodes.has(selector))nodes.set(selector,node());
+   return nodes.get(selector);
+  }
+ });
+ const trigger={addEventListener:(type,handler)=>handlers.set(type,handler)};
+ const document={
+  readyState:'complete',body:node(),head:node(),createElement:node,addEventListener(){},
+  getElementById:id=>id==='statusCameraButton'?trigger:id==='statusPhoto'?node():null
+ };
+ const navigator={mediaDevices:{async getUserMedia({video}){
+  if(!video)return {getAudioTracks:()=>[],getTracks:()=>[]};
+  const facing=video.facingMode.exact;requested.push(facing);
+  const track={getSettings:()=>({facingMode:facing}),stop:()=>stopped.push(facing)};
+  return {getTracks:()=>[track],getVideoTracks:()=>[track],getAudioTracks:()=>[]};
+ }}};
+ vm.runInNewContext(source,{document,navigator,window:{addEventListener(){},removeEventListener(){}},
+  setTimeout,clearTimeout,setInterval:()=>1,clearInterval(){},requestAnimationFrame:()=>1,cancelAnimationFrame(){}});
+ const open=handlers.get('click'),event={preventDefault(){},stopImmediatePropagation(){}};
+ await open(event);
+ assert.deepEqual(requested,['user']);
+ const flip=nodes.get('[data-cam="flip"]'),close=nodes.get('[data-cam="close"]');
+ await flip.onclick({currentTarget:flip});
+ close.onclick();
+ await open(event);
+ close.onclick();
+ assert.deepEqual(requested,['user','environment','environment']);
+ assert.deepEqual(stopped,requested);
+});
