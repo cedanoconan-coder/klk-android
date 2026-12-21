@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: ["main"]
   push:
-    branches: ["build/play-api36-from-3172-20261221", "feature/account-deletion-controls", "build/contactos-bloqueados-apk-prueba-20261217", "build/recepcion-voz-lecturas-20261216", "build/firestore-lecturas-20261216", "main", "market-readiness", "integrar-supabase-storage", "features/notificaciones-ajustes", "build/klk-ajustes-apk", "feature/complete-interface-settings", "feature/invitation-only-registration", "fix/integral-klk-reliability", "fix/remove-klk-puente", "fix/android-back-button", "fix/call-captions-remote-audio", "fix/three-session-presence-chat-adjustments-20261209", "klk/google-auth-no-sms"]
+    branches: ["fix/backup-save-feedback-20261221", "feature/account-deletion-controls", "build/contactos-bloqueados-apk-prueba-20261217", "build/recepcion-voz-lecturas-20261216", "build/firestore-lecturas-20261216", "main", "market-readiness", "integrar-supabase-storage", "features/notificaciones-ajustes", "build/klk-ajustes-apk", "feature/complete-interface-settings", "feature/invitation-only-registration", "fix/integral-klk-reliability", "fix/remove-klk-puente", "fix/android-back-button", "fix/call-captions-remote-audio", "fix/three-session-presence-chat-adjustments-20261209", "klk/google-auth-no-sms"]
   workflow_dispatch:
     inputs:
       publish_update:
@@ -202,7 +202,7 @@ jobs:
         run: npx cap add android
 
       - name: Configurar SDK 36 para candidato Play aislado
-        if: github.event_name == 'push' && github.ref == 'refs/heads/build/play-api36-from-3172-20261221'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/fix/backup-save-feedback-20261221'
         run: |
           set -euo pipefail
           if [ ! -d "$ANDROID_HOME/platforms/android-36" ]; then
@@ -529,12 +529,12 @@ jobs:
           retention-days: 30
 
       - name: Generar AAB firmado de prueba para Play
-        if: github.event_name == 'push' && github.ref == 'refs/heads/build/play-api36-from-3172-20261221'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/fix/backup-save-feedback-20261221'
         working-directory: android
         run: ./gradlew --no-daemon bundleRelease
 
       - name: Comprobar estructura, firma y API del candidato
-        if: github.event_name == 'push' && github.ref == 'refs/heads/build/play-api36-from-3172-20261221'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/fix/backup-save-feedback-20261221'
         run: |
           set -euo pipefail
           bundle=android/app/build/outputs/bundle/release/app-release.aab
@@ -559,7 +559,7 @@ jobs:
           (cd "$(dirname "$bundle")" && sha256sum app-release.aab > SHA256SUMS.txt)
 
       - name: Guardar candidato AAB (no publicar en Play)
-        if: github.event_name == 'push' && github.ref == 'refs/heads/build/play-api36-from-3172-20261221'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/fix/backup-save-feedback-20261221'
         uses: actions/upload-artifact@v4
         with:
           name: klk-familia-play-candidate
