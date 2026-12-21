@@ -138,8 +138,8 @@
   let imported=false;
   if(plan.keys){status("Recuperando claves…");await importKeys(uid,password,plan.keys,check);imported=true;check();}
   if(plan.history){
-   try{await window.klkOpenPrivateBackupArchive(uid,plan.history,password);check();status(imported?"Claves recuperadas e historial abierto. KLK intentará descifrar los mensajes disponibles al abrir los chats. La copia privada no modifica mensajes activos.":"Copia de conversaciones abierta en el visor privado. Los mensajes activos no cambiaron.");}
-   catch(error){check();if(imported)throw Error("Las claves ya se recuperaron, pero el historial privado no se pudo abrir: "+(error.message||"inténtalo de nuevo."));throw error;}
+   try{const outcome=await window.klkOpenPrivateBackupArchive(uid,plan.history,password);check();status((imported?"Claves recuperadas. ":"")+outcome);}
+   catch(error){check();if(imported)throw Error("Las claves ya se recuperaron, pero el historial no se pudo restaurar: "+(error.message||"inténtalo de nuevo."));throw error;}
   }
   file.value="";
  }
