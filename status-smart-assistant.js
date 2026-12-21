@@ -6,11 +6,11 @@ function init(){
  const area=camera.querySelector('.klkCameraEffects');
  if(!area)return;
  const root=document.createElement('section');root.dataset.klkSmart='';root.className='klkSmartTools';
- root.innerHTML='<button type="button" class="klkSmartToggle" aria-expanded="false" aria-controls="klkSmartOptions">🦁 León · Ayuda creativa</button><div id="klkSmartOptions" hidden><p>Elige un estilo. León organiza los efectos disponibles en tu cámara, sin enviar tu imagen a servidores.</p><div class="klkSmartChoices"><button type="button" data-klk-style="natural">Natural</button><button type="button" data-klk-style="portrait">Retrato</button><button type="button" data-klk-style="creative">Creativo</button><button type="button" data-klk-style="beard">Barba</button><button type="button" data-klk-style="eyes">Ojos</button></div><p class="klkSmartFeedback" role="status" aria-live="polite"></p></div>';
+ root.innerHTML='<button type="button" class="klkSmartToggle" aria-expanded="false" aria-controls="klkSmartOptions">🦁 León · Ayuda creativa</button><div id="klkSmartOptions" hidden><p>Elige un estilo. León organiza los efectos disponibles en tu cámara, sin enviar tu imagen a servidores.</p><div class="klkSmartChoices"><button type="button" data-klk-style="natural">Natural</button><button type="button" data-klk-style="portrait">Retrato</button><button type="button" data-klk-style="creative">Creativo</button><button type="button" data-klk-style="eyes">Ojos</button></div><p class="klkSmartFeedback" role="status" aria-live="polite"></p></div>';
  area.prepend(root);
  const toggle=root.querySelector('.klkSmartToggle'),options=root.querySelector('#klkSmartOptions'),feedback=root.querySelector('.klkSmartFeedback');
  toggle.addEventListener('click',()=>{options.hidden=!options.hidden;toggle.setAttribute('aria-expanded',String(!options.hidden))});
- const categories={natural:'filters',portrait:'beauty',creative:'creative',beard:'men',eyes:'eyes'};
+ const categories={natural:'filters',portrait:'beauty',creative:'creative',eyes:'eyes'};
  root.querySelectorAll('[data-klk-style]').forEach(button=>button.addEventListener('click',()=>{
    const style=button.dataset.klkStyle;
    const effectsButton=camera.querySelector('[data-cam="effects"]');
@@ -23,7 +23,6 @@ function init(){
      camera.querySelector('[data-eye-color="none"]')?.click();
      camera.querySelector('[data-selfie-filter="normal"]')?.click();
      camera.querySelector('[data-skin-preset="0"]')?.click();
-     camera.querySelector('[data-man-look="none"]')?.click();
    }
    root.querySelectorAll('[data-klk-style]').forEach(b=>b.setAttribute('aria-pressed',String(b===button)));
    feedback.textContent=style==='natural'?'Efectos naturales seleccionados.':'Categoría abierta. Elige el efecto que prefieras.';
@@ -61,7 +60,7 @@ function init(){
    panel.addEventListener('click',event=>{
      if(event.target.closest('.klkCompactClose'))return;
      if(event.target.closest('[data-effect-tab]'))return;
-     if(event.target.closest('button[data-man-look],button[data-eye-color],button[data-selfie-filter],button[data-skin-preset]')){
+     if(event.target.closest('button[data-eye-color],button[data-selfie-filter],button[data-skin-preset]')){
        setTimeout(()=>{panel.hidden=true},250);
      }
    });
@@ -94,7 +93,7 @@ function init(){
  `;
  document.head.appendChild(carouselCSS);
  // El indicador central permanece fijo y no debe interceptar gestos.
- const symbols={eyes:'👁️',beauty:'✨',filters:'🎨',face:'😊',men:'🧔',creative:'🌈'};
+ const symbols={eyes:'👁️',beauty:'✨',filters:'🎨',face:'😊',creative:'🌈'};
  const entries=[];
  camera.querySelectorAll('[data-effect-category]').forEach(group=>{
    const category=group.dataset.effectCategory;
@@ -103,7 +102,7 @@ function init(){
      tile.setAttribute('aria-label',category+' · '+original.textContent.trim());
      tile.setAttribute('aria-selected','false');
      const symbol=document.createElement('span');symbol.className='klkEffectSymbol';symbol.textContent=symbols[category]||'✨';
-     const label=document.createElement('span');label.textContent=original.matches('[data-man-look="full"]')?'Barba completa':original.textContent.trim();
+     const label=document.createElement('span');label.textContent=original.textContent.trim();
      tile.append(symbol,label);track.appendChild(tile);
      entries.push({tile,original,category});
    });
@@ -113,7 +112,6 @@ function init(){
  function selectEffect(index,scroll=true){
    if(index<0||index>=entries.length||index===selected)return;
    selected=index;
-   window.KLKBeardMask?.setEnabled(false);
    const item=entries[index];
    const tab=camera.querySelector('[data-effect-tab="'+item.category+'"]');
    if(tab && tab.getAttribute('aria-selected')!=='true')tab.click();
@@ -122,23 +120,6 @@ function init(){
    if(scroll)centerTile(index);
  }
  entries.forEach((item,index)=>item.tile.addEventListener('click',()=>{selectEffect(index);centerTile(index)}));
- // Acceso directo: el catálogo horizontal puede ocultar la barba completa en móviles.
- const fullBeardIndex=entries.findIndex(entry=>entry.original.matches('[data-man-look="full"]'));
- if(fullBeardIndex>=0){
-   const fullBeardButton=document.createElement('button');
-   fullBeardButton.type='button';
-   fullBeardButton.className='klkFullBeardShortcut';
-   fullBeardButton.textContent='🧔 Barba completa';
-   fullBeardButton.setAttribute('aria-label','Activar barba completa');
-   fullBeardButton.style.cssText='position:fixed;z-index:22;right:12px;bottom:calc(200px + env(safe-area-inset-bottom));padding:10px 14px;border:1px solid #fff8;border-radius:24px;background:#302044ed;color:#fff;font-size:13px;font-weight:700';
-   camera.appendChild(fullBeardButton);
-   fullBeardButton.addEventListener('click',()=>{
-     selectEffect(fullBeardIndex);
-     centerTile(fullBeardIndex,false);
-     fullBeardButton.setAttribute('aria-pressed','true');
-   });
- }
-
  // Recentrar al rotar el dispositivo o cambiar el tamaño de la cámara.
  window.addEventListener('resize',()=>{if(selected>=0)centerTile(selected,false)},{passive:true});
  track.addEventListener('scroll',()=>{
@@ -155,24 +136,6 @@ function init(){
      centerTile(best,false);
    },110);
  },{passive:true});
- // León AI Effects: preset local editable. Reutiliza los efectos existentes; no afirma generar geometría nueva.
- const beardEntry=entries.findIndex(e=>e.category==='men' && /barba|beard/i.test(e.original.textContent));
- if(beardEntry>=0){
-   const preset=document.createElement('button');
-   preset.type='button';preset.className='klkBeardPreset';
-   preset.textContent='🦁 Barba negra natural';
-   preset.setAttribute('aria-label','Aplicar efecto de barba existente');
-   preset.style.cssText='position:fixed;z-index:21;right:12px;bottom:calc(190px + env(safe-area-inset-bottom));width:auto;max-width:50vw;margin:0;padding:9px 12px;border-radius:22px;background:#24252bdc;color:white;font-size:12px';
-   camera.appendChild(preset);
-   preset.addEventListener('click',async()=>{
-     selectEffect(beardEntry);preset.setAttribute('aria-pressed','true');
-     window.KLKBeardMask?.setEnabled(true);
-     if(!window.KLKMediaPipeFace)return;
-     preset.disabled=true;
-     try{await window.KLKMediaPipeFace.initialize()}catch(error){console.warn('León: seguimiento facial no disponible',error);preset.title='No se pudo iniciar seguimiento facial'}
-     finally{preset.disabled=false}
-   });
- }
  // Mantener el carrusel accesible incluso cuando no haya efectos disponibles.
  if(!entries.length){const msg=document.createElement('span');msg.textContent='No hay efectos disponibles';msg.style.cssText='color:white;margin:auto';track.appendChild(msg)}
  // Empezar sin efecto y mantener el círculo centrado.

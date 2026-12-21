@@ -1,15 +1,20 @@
-import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';import vm from 'node:vm';
-const root=new URL('../',import.meta.url);
-const catalogSource=readFileSync(new URL('leon-ai-effects/beard-styles.js',root),'utf8');
-const camera=readFileSync(new URL('status-camera-effects.js',root),'utf8');
-const sandbox={window:{}};vm.runInNewContext(catalogSource,sandbox);
-const styles=sandbox.window.KLKBeardStyles;
-assert.equal(styles.all.length,12);
-assert.equal(styles.availableForCamera,true);
-new vm.Script(camera);
-assert.match(camera,/beardPresets\.forEach\(style=>choices\.push/);
-assert.match(camera,/manLook=beardFallback\[id\]/);
-assert.match(camera,/if\(manLook!=='none'&&facePoints\)/);
-assert.doesNotMatch(camera,/if\(false&&manLook/);
-for(const style of styles.all)assert.ok(styles.get(style.id));
-console.log('Experimental beard presets enabled: 12 styles; camera syntax PASS');
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import test from 'node:test';
+
+const read=name=>readFileSync(new URL('../'+name,import.meta.url),'utf8');
+
+test('the status camera and creative assistant do not expose beard effects',()=>{
+ const camera=read('status-camera-effects.js');
+ const assistant=read('status-smart-assistant.js');
+ const html=read('index.html');
+ const sw=read('sw.js');
+ assert.doesNotMatch(camera+assistant,/data-man-(?:look|strength)|data-beard-preset|KLKBeardMask|drawManLook|\bbarba\b/i);
+ assert.doesNotMatch(html,/src="[^"]*beard-/i);
+ const cameraScript=html.match(/src="(\.\/status-camera-effects\.js\?v=\d+)"/)?.[1];
+ assert.ok(cameraScript);
+ assert.ok(sw.includes('"'+cameraScript+'"'));
+ for(const selector of ['data-eye-color','data-skin-preset','data-selfie-filter','data-face-look']){
+  assert.ok(camera.includes(selector),selector);
+ }
+});
