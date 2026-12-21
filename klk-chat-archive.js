@@ -35,24 +35,44 @@
   const [m,{sourceBinding,proofForBinding},{backupTimestampMs,alreadyBackedUp,checkpointForScan}]=await Promise.all([mod(),import("./klk-backup-source-proof.mjs"),import("./klk-backup-incremental.mjs")]);guard(uid,e);check();
   let query=db.collection("conversations").doc(cid).collection("messages");if(date)query=query.where("createdAt",">=",firebase.firestore.Timestamp.fromDate(new Date(date+"T00:00:00")));
   if(checkpoint)query=query.where("createdAt",">=",firebase.firestore.Timestamp.fromMillis(checkpoint.ms));
-  const snap=await query.orderBy("createdAt","desc").limit(501).get({source:"server"});guard(uid,e);
-  if(snap.size>500)throw Error("Más de 500 mensajes. Elige una fecha de inicio más reciente.");
+  const docs=[];
+  let verifiedScan=true;
+  const ordered=query.orderBy("createdAt","desc");
+  if(strict){
+   const pageSize=500;
+   const maxDocuments=10000;
+   let cursor=null;
+   while(true){
+    const page=await (cursor?ordered.startAfter(cursor):ordered).limit(pageSize).get({source:"server"});
+    guard(uid,e);check();
+    verifiedScan=verifiedScan&&!page.metadata?.fromCache&&!page.metadata?.hasPendingWrites;
+    if(docs.length+page.size>maxDocuments)throw Error("El chat supera el límite de 10.000 documentos del respaldo. No se guardó una copia parcial.");
+    docs.push(...page.docs);
+    if(page.size<pageSize)break;
+    cursor=page.docs[page.docs.length-1];
+   }
+  }else{
+   const snap=await ordered.limit(501).get({source:"server"});guard(uid,e);check();
+   if(snap.size>500)throw Error("Más de 500 mensajes. Elige una fecha de inicio más reciente.");
+   docs.push(...snap.docs);
+   verifiedScan=!snap.metadata?.fromCache&&!snap.metadata?.hasPendingWrites;
+  }
   let engine=null;
   // Empty chats (or only excluded messages) need no decryption engine.
   const candidate=d=>m.eligible(d,uid,cid)&&backupTimestampMs(d)!==null&&(withMedia||!d.attachmentStoragePath);
-  if(snap.docs.some(doc=>candidate(doc.data())&&!alreadyBackedUp(checkpoint,doc.id,backupTimestampMs(doc.data())))){
+  if(docs.some(doc=>candidate(doc.data())&&!alreadyBackedUp(checkpoint,doc.id,backupTimestampMs(doc.data())))){
    try{({engine}=await klkPrepareDmE2EE(cid,{allowInboxFailure:true}));guard(uid,e);check();}
    catch(err){guard(uid,e);check();if(!strict)throw err;}
   }
   const messages=[];let omitted=0,failed=0,used=0;
-  for(const doc of [...snap.docs].reverse()){
+  for(const doc of [...docs].reverse()){
    guard(uid,e);check();const d=doc.data();
    const at=backupTimestampMs(d);
    if(at===null||doc.metadata.fromCache||doc.metadata.hasPendingWrites){failed++;continue;}
    if(alreadyBackedUp(checkpoint,doc.id,at))continue;
    if(!candidate(d)){omitted++;continue;}
    if(!engine){failed++;continue;}
-   status("Preparando "+(messages.length+omitted+failed+1)+" / "+snap.size);
+   status("Preparando "+(messages.length+omitted+failed+1)+" / "+docs.length);
    const params={scope:{scopeType:"dm",scopeId:cid},senderUid:d.uid,encryptedContent:d.encryptedContent.content,eventId:doc.id,originServerTs:at};
    const binding=sourceBinding({owner:uid,cid,id:doc.id,data:d,at:params.originServerTs});
    if(!binding){failed++;continue;}
@@ -81,7 +101,7 @@
   // Scheduled copies retain recoverable data and the authenticated coverage report.
   if(!strict&&!confirm("Incluidos: "+messages.length+". Omitidos: "+omitted+". No recuperables: "+failed+". Las copias no se borran al eliminar un mensaje después. ¿Guardar?"))return null;
   const raw=strict?null:await m.seal({format:"klk-chat-content-v1",uid,chatName:name,messages},password);guard(uid,e);check();
-  const cursor=checkpointForScan(cid,snap.docs,checkpoint,failed===0&&!snap.metadata?.fromCache&&!snap.metadata?.hasPendingWrites);
+  const cursor=checkpointForScan(cid,docs,checkpoint,failed===0&&verifiedScan);
   return {raw,count:messages.length,omitted,failed,messages,chatName:name,checkpoint:cursor.checkpoint,checkpointReady:cursor.ready};
  }
  $("klkArchiveSave").onclick=run(async(uid,e)=>{
