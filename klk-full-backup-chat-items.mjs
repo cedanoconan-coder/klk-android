@@ -160,7 +160,7 @@ export function fullBackupItemsToChatArchive(items, uid) {
       report.messageCount !== messages.length ||
       report.attachmentCount !== messages.filter(message => message.type === "attachment").length)
     throw new Error("El informe de cobertura no coincide con los mensajes.");
-  return { format: "klk-chat-content-v1", uid, chatName: conversation.data.chatName, messages };
+  return { format: "klk-chat-content-v1", uid, conversationId: cid, chatName: conversation.data.chatName, messages };
 }
 
 export const FULL_BACKUP_CHAT_ITEM_LIMITS = Object.freeze({
