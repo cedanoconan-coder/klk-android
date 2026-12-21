@@ -8587,6 +8587,8 @@ function klkConfirmDeleteStatus(){
    const snap=await statusCollection(item).doc(item.id).collection("views").orderBy("viewedAt","desc").get();
    if(!current())return;
    summary.textContent=snap.size?snap.size+(snap.size===1?" persona vio este estado":" personas vieron este estado"):"Todavía nadie ha visto este estado.";
+   const rows=document.createDocumentFragment();
+   const timeFormat=new Intl.DateTimeFormat(undefined,{hour:"numeric",minute:"2-digit"});
    snap.forEach(doc=>{
     const data=doc.data(),row=document.createElement("div");row.className="klkViewPerson";
     const profile=peopleCache.get(data.uid||doc.id),label=profile?.displayName||data.displayName||"Contacto";
@@ -8599,10 +8601,11 @@ function klkConfirmDeleteStatus(){
     }
     const name=document.createElement("strong");name.textContent=label;
     const time=document.createElement("time"),date=data.viewedAt?.toDate?.();
-    if(date){time.dateTime=date.toISOString();time.textContent=date.toLocaleTimeString([], {hour:"numeric",minute:"2-digit"});time.title=date.toLocaleString();}
+    if(date){time.dateTime=date.toISOString();time.textContent=timeFormat.format(date);time.title=date.toLocaleString();}
     else time.textContent="Hora no disponible";
-    row.append(avatar,name,time);box.append(row);
+    row.append(avatar,name,time);rows.append(row);
    });
+   box.append(rows);
   }catch(error){
    if(!current())return;
    summary.textContent="No se pudieron cargar las vistas.";
@@ -8714,11 +8717,14 @@ function klkConfirmDeleteStatus(){
  async function klkFetchStatusFeed(){const user=window.auth&&window.auth.currentUser,feed=$("statusesFeed");if(!user||!feed)return;const epoch=++klkStatusRefreshEpoch;const current=()=>epoch===klkStatusRefreshEpoch&&window.auth?.currentUser?.uid===user.uid;if(!feed.children.length)feed.innerHTML='<p class="hint">Cargando estados...</p>';try{
   // Firestore rules require each query to target one authorized author.
   const allowedAuthors=new Set([user.uid]);
-  const members=await window.db.collection("qrContacts").doc(user.uid).collection("members").get().catch(error=>{console.warn("No se pudieron consultar contactos para estados",error.code||error.message);return {docs:[]};});
+  const [members,approved]=await Promise.all([
+    window.db.collection("qrContacts").doc(user.uid).collection("members").get()
+      .catch(error=>{console.warn("No se pudieron consultar contactos para estados",error.code||error.message);return {docs:[]};}),
+    window.db.collection("qrContactRequests").where("to","==",user.uid).where("status","==","approved").get()
+      .catch(()=>({docs:[]}))
+  ]);
   if(!current())return;
   members.docs.forEach(doc=>allowedAuthors.add(doc.id));
-  const approved=await window.db.collection("qrContactRequests").where("to","==",user.uid).where("status","==","approved").get().catch(()=>({docs:[]}));
-  if(!current())return;
   approved.docs.forEach(doc=>{if(doc.data().from)allowedAuthors.add(doc.data().from)});
   const allDocs=[];
   const authorIds=[...allowedAuthors].slice(0,80);
