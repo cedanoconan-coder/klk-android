@@ -131,7 +131,7 @@ try{
   check(cloudFull.backupMode!=="incremental"&&cloudFull.messages===4,"cloud copy must be independently recoverable");
   click("klkNativeDriveFind");await wait(()=>$("klkNativeDriveVersion").options.length===2&&!$("klkNativeDriveFind").disabled,"native Drive list failed");
   $("klkNativeDriveVersion").value="native-backup";$("klkNativeDriveVersion").dispatchEvent(new Event("change"));password();
-  click("klkNativeDriveRestore");await wait(()=>imports.length===3&&!$("klkArchiveView").hidden&&!$("klkNativeDriveRestore").disabled,"native cloud restore failed");
+  click("klkRecoveryRestore");await wait(()=>imports.length===3&&!$("klkArchiveView").hidden&&!$("klkRecoveryRestore").disabled,"native cloud restore failed");
   click("klkArchiveClose");
   $("klkBackupSetup").open=true;click("klkBackupDisconnectDrive");
   await wait(()=>$("klkCloudStatus").dataset.state==="inactive"&&nativeDriveAccount==="","Drive did not disconnect");
@@ -139,7 +139,7 @@ try{
  }else{
   password(true);click("klkRecoveryDriveSave");await wait(()=>uploads===3&&!$("klkRecoveryDriveSave").disabled,"Drive save failed");
   click("klkRecoveryDriveList");await wait(()=>$("klkRecoveryDriveVersion").options.length===2&&!$("klkRecoveryDriveList").disabled,"Drive list failed");
-  $("klkRecoveryDriveVersion").value="backup-1";$("klkRecoveryDriveVersion").dispatchEvent(new Event("change"));password();click("klkRecoveryDriveRestore");await wait(()=>imports.length===1&&!$("klkRecoveryDriveRestore").disabled,"Drive restore failed");
+  $("klkRecoveryDriveVersion").value="backup-1";$("klkRecoveryDriveVersion").dispatchEvent(new Event("change"));password();click("klkRecoveryRestore");await wait(()=>imports.length===1&&!$("klkRecoveryRestore").disabled,"Drive restore failed");
   check(driveWrites.every(raw=>raw.includes("appDataFolder")&&raw.includes(keyRaw)&&!raw.includes(phrase)),"Drive package should contain encrypted keys only");
  }
  $("klkBackupSetup").open=true;$("klkBackupFrequency").value="off";$("klkBackupFrequency").dispatchEvent(new Event("change"));click("klkBackupScheduleSave");
