@@ -1,4 +1,4 @@
-const MAX_MESSAGES = 500;
+const MAX_MESSAGES = 10000;
 const MAX_ATTACHMENT_CHARS = 1_300_000;
 function optionalSourceProof(value){if(value===undefined)return {};if(typeof value!=="string"||!/^[a-f0-9]{64}$/.test(value))throw new Error("Huella de origen inválida.");return {sourceProof:value};}
 
