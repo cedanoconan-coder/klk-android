@@ -1757,7 +1757,13 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
  <p id="homeStatus" class="hint" role="status" aria-live="polite" style="padding:0 20px;min-height:18px"></p>
 
  <button id="homeGroup" class="homeGroup" type="button" hidden><span class="homeAvatar">👥</span><span class="homeGroupText"><strong>Chats privados</strong><small>Conversaciones privadas entre miembros de klk</small></span></button>
- <section id="chatsPanel" style="padding:4px 0 12px"><div id="chatsList" aria-label="Conversaciones recientes" class="hint" style="padding:12px 20px">Cargando conversaciones...</div></section>
+ <section id="chatsPanel" style="padding:4px 0 12px">
+  <div id="klkRestoreOffer" class="hint" hidden>
+   <p>¿Cambiaste de teléfono? Recupera tus conversaciones desde tu copia de Google Drive.</p>
+   <button id="klkRestoreOfferOpen" type="button" data-tool-action="settings" data-settings-id="klkRecoverySettings">Restaurar chats</button>
+   <button id="klkRestoreOfferDismiss" type="button" class="secondary">Ahora no</button>
+  </div>
+  <div id="chatsList" aria-label="Conversaciones recientes" class="hint" style="padding:12px 20px">Cargando conversaciones...</div></section>
  <section id="requestsPanel" hidden aria-hidden="true" style="display:none;padding:8px 20px"></section>
  <div id="peopleList" hidden style="display:none" aria-label="Personas registradas">Cargando personas...</div>
 <section id="contactProfilePanel" class="contactProfilePanel" aria-label="Perfil del contacto" hidden>
@@ -2098,7 +2104,7 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
    <p id="klkBackupScheduleLast" class="hint" aria-live="polite">Sin copia registrada en este dispositivo.</p>
    <p id="klkBackupCoverage" class="hint"></p>
   </div>
-  <button id="klkBackupScheduleNow" type="button">Guardar copia ahora</button>
+  <button id="klkBackupScheduleNow" type="button">Guardar copia</button>
   <button id="klkBackupFullNow" type="button" class="secondary" hidden>Guardar copia completa</button>
   <details id="klkBackupSetup" class="klkBackupDisclosure"><summary><span><strong>Ajustes de copia</strong><small id="klkBackupConfigSummary">Sin configurar</small></span><span aria-hidden="true" class="klkBackupChevron">⌄</span></summary>
    <div class="klkBackupFields">
@@ -2129,20 +2135,25 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
   </details>
   <p id="klkBackupScheduleStatus" class="hint" role="status" aria-live="polite"></p>
  </section>
- <details id="klkBackupRestorePanel" class="klkBackupDisclosure"><summary><span><strong>Recuperar copia</strong><small>Abre tu respaldo cifrado</small></span><span aria-hidden="true" class="klkBackupChevron">⌄</span></summary>
+ <details id="klkBackupRestorePanel" class="klkBackupDisclosure"><summary><span><strong>Restaurar chats</strong><small>Recupera tus conversaciones desde una copia</small></span><span aria-hidden="true" class="klkBackupChevron">⌄</span></summary>
  <div class="klkBackupFields">
-  <p class="hint">Elige tu copia y escribe su frase. Se recuperarán las claves disponibles y el historial se abrirá en modo privado, sin modificar los chats activos.</p>
+  <p class="hint">Escribe la frase de la copia para recuperar los mensajes incluidos en tus chats.</p>
   <div id="klkNativeDriveRecovery" hidden>
-   <button id="klkNativeDriveFind" type="button" class="secondary">Buscar copias en Google Drive</button>
+   <button id="klkNativeDriveFind" type="button" class="secondary">Buscar en Google Drive</button>
    <label for="klkNativeDriveVersion">Copia en Google Drive</label>
    <select id="klkNativeDriveVersion" disabled><option value="">Busca tus copias</option></select>
-   <button id="klkNativeDriveRestore" type="button" class="secondary" disabled>Recuperar copia de Drive</button>
   </div>
-  <label for="klkRecoveryImportFile">Archivo de respaldo (hasta dos)</label>
-  <input id="klkRecoveryImportFile" type="file" multiple accept=".json,application/json">
+  <div id="klkRecoveryWebDriveSearch" hidden>
+   <button id="klkRecoveryDriveList" type="button" class="secondary">Buscar copias en Google Drive</button>
+   <label for="klkRecoveryDriveVersion">Copia disponible</label><select id="klkRecoveryDriveVersion" disabled><option value="">Busca tus copias</option></select>
+  </div>
+  <details class="klkBackupDisclosure"><summary>Usar un archivo de respaldo</summary>
+   <label for="klkRecoveryImportFile">Archivos de respaldo (hasta dos)</label>
+   <input id="klkRecoveryImportFile" type="file" multiple accept=".json,application/json">
+  </details>
   <label for="klkRecoverySecret">Frase de recuperación</label>
   <input id="klkRecoverySecret" type="password" minlength="16" maxlength="256" autocomplete="off" placeholder="Frase de la copia">
-  <button id="klkRecoveryRestore" type="button">Recuperar copia</button>
+  <button id="klkRecoveryRestore" type="button">Restaurar chats</button>
   <p id="klkRecoveryFeedback" class="hint" role="status" aria-live="polite"></p>
  <details id="klkBackupAdvanced" class="klkBackupDisclosure"><summary><span><strong>Otras herramientas de recuperación</strong></span><span aria-hidden="true" class="klkBackupChevron">⌄</span></summary>
  <div class="klkBackupFields">
@@ -2153,9 +2164,6 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
    <label for="klkDriveClientId">ID público de OAuth de KLK</label><input id="klkDriveClientId" type="text" autocomplete="off" placeholder="ID público de la aplicación">
    <p class="hint">Drive conserva versiones privadas de claves. Si aún no está configurado, introduce el ID público de OAuth de KLK.</p>
    <button id="klkRecoveryDriveSave" type="button">Guardar claves en Google Drive</button>
-   <button id="klkRecoveryDriveList" type="button" class="secondary">Buscar copias en Google Drive</button>
-   <label for="klkRecoveryDriveVersion">Copia disponible</label><select id="klkRecoveryDriveVersion" disabled><option value="">Busca tus copias</option></select>
-   <button id="klkRecoveryDriveRestore" type="button" class="secondary" disabled>Recuperar copia seleccionada</button>
   </div>
   <p id="klkRecoveryNativeHint" class="hint" hidden>En Android puedes abrir una copia desde Descargas / KLK Respaldos, desde Google Drive con tu cuenta vinculada o desde otro proveedor compatible. Las nuevas copias de chats contienen claves e historial en un archivo cifrado.</p>
   <details id="klkArchiveSection"><summary><strong>Archivo cifrado de un chat</strong></summary>
@@ -3518,7 +3526,7 @@ auth && auth.onAuthStateChanged(async user => {
     console.warn("Perfil KLK ausente para usuario autenticado:",user.uid);
     return;
    }
-   if(auth.currentUser?.uid===user.uid){window.klkShareProfileReady=user.uid;klkScheduleDurableSends();}
+   if(auth.currentUser?.uid===user.uid){window.klkShareProfileReady=user.uid;window.klkOfferChatRestore?.(user.uid);klkScheduleDurableSends();}
     // An unchanged profile must not wake every contact's live profile listener.
     // Re-read private and public data atomically so another device's edit cannot
     // be overwritten by an older login snapshot. No offline writes are queued here.
@@ -4303,6 +4311,7 @@ async function klkClearChatForMe(owner,peer){
    cursor=page.docs[page.docs.length-1];if(page.size<100)break;
   }
   check();klkRoomViews.delete(cid);
+  if(klkDurableSupported())await klkChangeStoredRestoredChats(owner,drafts=>{drafts.delete(cid);});
  }finally{klkClearingChats.delete(key);}
 }
 async function klkConfirmClearChats(peers,status){
@@ -4443,10 +4452,128 @@ function klkRememberLocallyRead(owner,id,messageId){
 }
 let conversationRenderDebounce=null;
 function scheduleConversationRender(){if(conversationRenderDebounce!==null)return;conversationRenderDebounce=setTimeout(()=>{conversationRenderDebounce=null;renderConversations();},50)}
+let klkRestoredChatOwner=null;
+let klkRestoredChats=new Map();
+function klkRestoredChatsFor(uid){
+ return klkRestoredChatOwner===uid&&klkDurableUnlocked()?klkRestoredChats:new Map();
+}
+function klkClearRestoredChats(){
+ klkRestoredChatOwner=null;
+ if(!klkRestoredChats.size)return;
+ klkRestoredChats=new Map();
+ document.querySelectorAll("#messages [data-klk-restored]").forEach(node=>node.remove());
+ renderConversations();
+ klkSyncMessageDates();
+}
+let klkRestoredEpoch=0;
+function klkShowStoredRestoredChats(uid,drafts){
+ const affected=klkRestoredChats.has(activeConversationId)||drafts.has(activeConversationId);
+ klkRestoredChatOwner=uid;
+ klkRestoredChats=drafts;
+ renderConversations();
+ if(affected&&$("chat").classList.contains("room-open"))loadMessages();
+}
+async function klkChangeStoredRestoredChats(uid,change){
+ const epoch=klkRestoredEpoch;
+ const valid=()=>epoch===klkRestoredEpoch&&auth.currentUser?.uid===uid&&klkDurableUnlocked();
+ if(!valid())throw Error("Sesión cambiada o KLK bloqueado.");
+ const store=await klkGetDurableStore();
+ return navigator.locks.request("klk-restored-chats:"+uid,async()=>{
+  if(!valid())throw Error("Sesión cambiada o KLK bloqueado.");
+  const entries=await store.readRestoredChats(uid);
+  if(!valid())throw Error("Sesión cambiada o KLK bloqueado.");
+  const drafts=new Map(entries.map(([cid,chat])=>[cid,{...chat,messages:new Map(chat.messages)}]));
+  const result=change?.(drafts);
+  if(change&&(drafts.size||entries.length)){
+   await store.writeRestoredChats(uid,[...drafts].map(([cid,chat])=>[cid,{...chat,messages:[...chat.messages]}]),valid);
+  }
+  if(valid())klkShowStoredRestoredChats(uid,drafts);
+  return result;
+ });
+}
+function klkRefreshStoredRestoredChats(){
+ const uid=auth.currentUser?.uid;
+ if(!uid||!klkDurableUnlocked()){
+  klkRestoredEpoch++;
+  klkClearRestoredChats();
+  return;
+ }
+ if(uid===klkRestoredChatOwner||!klkDurableSupported())return;
+ void klkChangeStoredRestoredChats(uid).catch(error=>{
+  if(auth.currentUser?.uid===uid&&klkDurableUnlocked())console.warn("KLK: historial local no disponible",error?.name);
+ });
+}
+auth?.onAuthStateChanged(()=>{
+ klkRestoredEpoch++;
+ klkClearRestoredChats();
+ klkRefreshStoredRestoredChats();
+});
+const klkRestoredVisibility=new MutationObserver(klkRefreshStoredRestoredChats);
+klkRestoredVisibility.observe($("biometricLock"),{attributes:true,attributeFilter:["style","class"]});
+klkRestoredVisibility.observe($("chat"),{attributes:true,attributeFilter:["style"]});
+document.addEventListener("visibilitychange",klkRefreshStoredRestoredChats);
+window.klkRestoreChatsFromBackup=(uid,archives)=>klkChangeStoredRestoredChats(uid,drafts=>{
+ let chats=0;
+ for(const archive of archives){
+  const cid=archive.conversationId;
+  if(typeof cid!=="string"||!archive.messages.length)continue;
+  const members=cid.split("__");
+  const peer=members.find(member=>member!==uid);
+  if(members.length!==2||!members.includes(uid)||!peer||members.sort().join("__")!==cid)continue;
+  const messages=new Map(drafts.get(cid)?.messages);
+  const ids=new Set();
+  for(const message of archive.messages){
+   if(typeof message.sourceId!=="string"||!message.sourceId)throw Error("Hay mensajes sin identificador en la copia.");
+   if(ids.has(message.sourceId))throw Error("Hay mensajes duplicados en la copia.");
+   ids.add(message.sourceId);
+   messages.set(message.sourceId,message);
+  }
+  const sortTime=Math.max(...Array.from(messages.values(),message=>message.at));
+  drafts.set(cid,{uid:peer,name:archive.chatName,preview:"Historial recuperado",sortTime,time:new Date(sortTime).toLocaleString("es-DO",{hour:"2-digit",minute:"2-digit",day:"2-digit",month:"short"}),messages});
+  chats++;
+ }
+ if(!chats)throw Error("La copia no identifica conversaciones de esta cuenta.");
+ return "Historial guardado en "+chats+" chat(s). Abre Chats para verlo.";
+});
+function klkRecoveredRoomNode(message,scopeValid){
+ const item=document.createElement("div");
+ item.className="msg"+(message.mine?" mine":"");
+ item.dataset.klkRestored=message.sourceId;
+ klkStampMessageDate(item,message.at);
+ const body=document.createElement("div");
+ body.style.whiteSpace="pre-wrap";
+ if(message.type==="attachment"){
+  const button=document.createElement("button");
+  button.type="button";button.className="klkFileOpen";button.textContent=message.name;
+  button.onclick=async()=>{
+   if(!scopeValid()||!item.isConnected||!confirm("¿Guardar una copia descifrada del archivo?"))return;
+   try{
+    await window.klkSaveRestoredChatAttachment(message,()=>scopeValid()&&item.isConnected);
+   }catch(error){if(scopeValid()&&item.isConnected)$("chatStatus").textContent=error.message;}
+  };
+  body.append(button);
+ }else if(message.type==="location"){
+  body.textContent="Ubicación: "+message.latitude+", "+message.longitude;
+ }else if(message.type==="sticker"){
+  const sprite=document.createElement("span");
+  sprite.className="klkMessageSticker";
+  sprite.setAttribute("aria-label",message.text);
+  sprite.textContent=message.text;
+  body.append(sprite);
+ }else body.textContent=message.text;
+ const meta=document.createElement("div"),time=document.createElement("time");
+ meta.className="messageMeta";
+ klkUpdateRoomMessageTime(time,message.at);
+ meta.append(time);
+ item.append(body,meta);
+ return item;
+}
 function renderConversations() {
  const list=$("chatsList"); if(!list)return;
  list.innerHTML="";
- const prefs=klkChatPrefs();const rows=[...conversationCache.values()].filter(item=>!blockedUsers.has(item.uid)&&!prefs[item.uid]?.hidden&&(klkChatFilter==="Privados"?klkPrivateUnlocked()&&prefs[item.uid]?.private===true:!prefs[item.uid]?.private&&(klkChatFilter==="Favoritos"?!!prefs[item.uid]?.favorite:klkChatFilter==="Archivados"?!!prefs[item.uid]?.archived:!prefs[item.uid]?.archived))).sort((a,b)=>Number(!!prefs[b.uid]?.pinned)-Number(!!prefs[a.uid]?.pinned)||(b.sortTime||0)-(a.sortTime||0));
+ const knownPeers=new Set(Array.from(conversationCache.values(),item=>item.uid));
+ const restored=Array.from(klkRestoredChatsFor(auth.currentUser?.uid).values()).filter(item=>!knownPeers.has(item.uid));
+ const prefs=klkChatPrefs();const rows=[...conversationCache.values(),...restored].filter(item=>!blockedUsers.has(item.uid)&&!prefs[item.uid]?.hidden&&(klkChatFilter==="Privados"?klkPrivateUnlocked()&&prefs[item.uid]?.private===true:!prefs[item.uid]?.private&&(klkChatFilter==="Favoritos"?!!prefs[item.uid]?.favorite:klkChatFilter==="Archivados"?!!prefs[item.uid]?.archived:!prefs[item.uid]?.archived))).sort((a,b)=>Number(!!prefs[b.uid]?.pinned)-Number(!!prefs[a.uid]?.pinned)||(b.sortTime||0)-(a.sortTime||0));
  const available=new Set(rows.map(item=>item.uid));let changed=false;
  for(const uid of klkSelectedChats)if(!available.has(uid)){klkSelectedChats.delete(uid);changed=true;}
  if(changed)klkShowChatActions();
@@ -6066,7 +6193,10 @@ function loadMessages(retryAttempt=0) {
   }
   window.klkNotificationsReady=true;
   const chronologicalDocs=klkSortRoomDocs(snapshot.docs);
-  const renderFingerprint=chronologicalDocs.map(doc=>{const data=doc.data({serverTimestamps:"estimate"});const deleted=Array.isArray(data.deletedFor)&&auth?.currentUser&&data.deletedFor.includes(auth.currentUser.uid);const expired=!!(data.expiresAt?.toMillis?.()<=Date.now());return doc.id+":"+(deleted?"deleted":"visible")+":"+(expired?"expired":"live")+":"+(data.viewOnceOpenedAt?"opened":"")+":"+(data.type==="encrypted"?(klkConfirmedRoomTimestamp(doc)===null?"pending-time":"confirmed-time"):"")}).join("\n");
+  const backupForRoom=klkRestoredChatsFor(readOwner).get(conversationId)?.messages;
+  const restoreVerified=!snapshot.metadata.fromCache&&!blockedUsers.has(activeConversationPeerUid)
+   &&(!klkIsPrivateChat(activeConversationPeerUid)||klkPrivateUnlocked());
+  const renderFingerprint=(backupForRoom?.size&&restoreVerified?"restored\n":"")+chronologicalDocs.map(doc=>{const data=doc.data({serverTimestamps:"estimate"});const deleted=Array.isArray(data.deletedFor)&&auth?.currentUser&&data.deletedFor.includes(auth.currentUser.uid);const expired=!!(data.expiresAt?.toMillis?.()<=Date.now());return doc.id+":"+(deleted?"deleted":"visible")+":"+(expired?"expired":"live")+":"+(data.viewOnceOpenedAt?"opened":"")+":"+(data.type==="encrypted"?(klkConfirmedRoomTimestamp(doc)===null?"pending-time":"confirmed-time"):"")}).join("\n");
   if(!localRetry&&inFlightFingerprint===renderFingerprint){if(!snapshot.metadata.fromCache)lastRoomSnapshot=snapshot;syncRoomMetadata(snapshot);return;}
   if(!localRetry&&inFlightFingerprint===null&&lastRenderedFingerprint===renderFingerprint){syncRoomMetadata(snapshot);return;}
   if(roomRetryTimer){clearTimeout(roomRetryTimer);roomRetryTimer=null;}
@@ -6077,7 +6207,12 @@ function loadMessages(retryAttempt=0) {
   const nextExpiry=snapshot.docs.map(doc=>doc.data().expiresAt).filter(value=>value&&typeof value.toDate==="function").map(value=>value.toDate().getTime()).filter(time=>time>Date.now()).sort((a,b)=>a-b)[0];
   if(nextExpiry)disappearingExpiryTimer=setTimeout(()=>{if(activeConversationId===conversationId&&loadEpoch===klkMessagesLoadEpoch&&lastRoomSnapshot)void renderRoomSnapshot(lastRoomSnapshot,true);},Math.min(nextExpiry-Date.now()+250,2147483000));
   const nextRecords=new Map();
-  if(snapshot.empty){roomHasPending=false;attachmentRetryRequested=false;clearTimeout(messagesLoadingTimeout);messagesLoadingTimeout=null;klkReleaseUnusedRoomMedia();window.klkMessageRecords=nextRecords;renderedMessagesConversationId=conversationId;lastRenderedFingerprint=renderFingerprint;inFlightFingerprint=null;$("messages").textContent="Todavía no hay mensajes. ¡Envía el primero!";klkEnsureChatEncryptionNote(pane);klkRestorePendingMedia(conversationId);return;}
+  const recovered=restoreVerified?backupForRoom:null;
+  const recoveredScope=()=>auth.currentUser===roomOwner&&activeConversationId===conversationId
+   &&loadEpoch===klkMessagesLoadEpoch&&klkRoomVisible(conversationId)&&klkDurableUnlocked()
+   &&klkRestoredChatsFor(readOwner).get(conversationId)?.messages===recovered
+   &&!blockedUsers.has(activeConversationPeerUid)&&(!klkIsPrivateChat(activeConversationPeerUid)||klkPrivateUnlocked());
+  if(snapshot.empty&&!recovered?.size){roomHasPending=false;attachmentRetryRequested=false;clearTimeout(messagesLoadingTimeout);messagesLoadingTimeout=null;klkReleaseUnusedRoomMedia();window.klkMessageRecords=nextRecords;renderedMessagesConversationId=conversationId;lastRenderedFingerprint=renderFingerprint;inFlightFingerprint=null;$("messages").textContent="Todavía no hay mensajes. ¡Envía el primero!";klkEnsureChatEncryptionNote(pane);klkRestorePendingMedia(conversationId);return;}
   const current=()=>auth.currentUser===roomOwner&&activeConversationId===conversationId&&loadEpoch===klkMessagesLoadEpoch&&renderGeneration===messagesRenderGeneration&&(!klkIsPrivateChat(activeConversationPeerUid)||klkPrivateUnlocked());
   // Never retain a local preview after a server deletion or expiry.
   for(const doc of snapshot.docs){const d=doc.data(),entry=klkPendingMedia.get(doc.id);if(entry?.uid===readOwner&&entry.conversationId===conversationId&&(d.deletedFor?.includes(readOwner)||d.expiresAt?.toMillis?.()<=Date.now()))klkDropPendingMedia(doc.id);}
@@ -6108,6 +6243,14 @@ function loadMessages(retryAttempt=0) {
     // Do not display a generic attachment before its encrypted metadata is verified.
     slots.set(doc.id,slot);desiredNodes.push(slot);
    }
+  }
+  if(recovered?.size){
+   const liveIds=new Set(snapshot.docs.map(doc=>doc.id));
+   for(const message of recovered.values()){
+    if(!liveIds.has(message.sourceId))desiredNodes.push(klkRecoveredRoomNode(message,recoveredScope));
+   }
+   desiredNodes.sort((a,b)=>Number(a.dataset.klkDateStamp)-Number(b.dataset.klkDateStamp)
+    ||klkChronologyIdCompare(a.dataset.klkRestored||a.dataset.messageId||a.dataset.klkLoadingMessage,b.dataset.klkRestored||b.dataset.messageId||b.dataset.klkLoadingMessage));
   }
   const pendingNodes=[...klkPendingMedia.values()].filter(entry=>entry.uid===readOwner&&entry.conversationId===conversationId&&entry.node.parentNode===pane).map(entry=>entry.node);
   klkReconcileRoomNodes(pane,desiredNodes,pendingNodes);for(const doc of readReceipts){alertRenderedMessage(doc);acknowledgeRenderedMessage(doc);}klkRestorePendingMedia(conversationId);klkSyncMessageDates();klkKeepLatest();klkScheduleLatest();
@@ -6157,7 +6300,15 @@ function loadMessages(retryAttempt=0) {
    }
    if(data.type==="encrypted"&&!reusedDecrypted){
     const engine=window.klkE2EECryptoEngine;
-    if(!encryptedDeviceSetCurrent||!engine){pendingEncryptedCount++;preserveSlot=!!rawMessageData.attachmentStoragePath;return;}
+    const restoreFromCopy=async()=>{
+     const record=recovered?.get(doc.id);
+     if(!record||doc.metadata.fromCache||doc.metadata.hasPendingWrites||!recoveredScope())return false;
+     const {recoveredRecordMatches}=await import("./klk-backup-source-proof.mjs");
+     if(!await recoveredRecordMatches({record,owner:readOwner,cid:conversationId,id:doc.id,data:rawMessageData,at:klkConfirmedRoomTimestamp(doc)})||!current()||!recoveredScope())return false;
+     renderedMessages.append(klkRecoveredRoomNode(record,recoveredScope));
+     return true;
+    };
+    if(!encryptedDeviceSetCurrent||!engine){if(await restoreFromCopy())return;pendingEncryptedCount++;preserveSlot=!!rawMessageData.attachmentStoragePath;return;}
     try{
      const scope={scopeType:"dm",scopeId:conversationId};
      const rawEncryptedContent=data.encryptedContent?.content;
@@ -6245,6 +6396,7 @@ function loadMessages(retryAttempt=0) {
      }else throw new Error("Tipo de evento cifrado no admitido.");
     }catch(error){
      if(!current())return;
+     if(await restoreFromCopy())return;
      const requestKey=JSON.stringify([auth.currentUser?.uid,conversationId,doc.id]);
       if(klkExplicitMediaRequests.has(requestKey)&&rawMessageData.attachmentStoragePath){
        klkExplicitMediaRequests.delete(requestKey);const failed=document.createElement("div");failed.className="msg"+(rawMessageData.uid===auth.currentUser?.uid?" mine":"");failed.dataset.messageId=doc.id;failed.dataset.klkMediaFailed="true";
@@ -11745,8 +11897,8 @@ html body #chat.room-open .chatTop .muted,html body #chat.room-open .chatTop .kl
 </script>
 <script src="./klk-language.js?v=5"></script>
 <script src="./klk-drive-backup.js?v=4"></script>
-<script src="./klk-recovery-backup.js?v=8"></script>
-<script src="./klk-chat-archive.js?v=6"></script>
+<script src="./klk-recovery-backup.js?v=10"></script>
+<script src="./klk-chat-archive.js?v=8"></script>
 <script src="./klk-backup-schedule.js?v=8"></script>
 <script type="module" src="./klk-storage-center.mjs?v=1"></script>
 <script type="module" src="./klk-media-folders.mjs?v=1"></script>
@@ -12990,7 +13142,10 @@ html[data-density="comfortable"] body #chat.room-open #messages>.msg.klkTextBubb
 #klkRecoverySettings .klkBackupFields [type=file]::-webkit-file-upload-button{max-width:100%;padding:8px 10px;border:0;border-radius:8px;background:var(--kt-tint,#f2e7fc);color:var(--kt-purple,#792eb0);font:inherit}
 #klkRecoverySettings #klkBackupScheduleNow{background:#792eb0!important;color:white!important;min-height:48px;border-radius:14px!important}
 #klkRecoverySettings :is(#klkBackupScheduleStatus,#klkRecoveryFeedback):empty{display:none}
-#klkRecoverySettings [hidden]{display:none!important}
+#klkRecoverySettings [hidden],#klkRestoreOffer[hidden]{display:none!important}
+#klkRestoreOffer{margin:8px 16px;padding:12px;border-radius:12px;background:var(--kt-tint,#f2e7fc)}
+#klkRestoreOffer p{margin:0 0 8px}
+#klkRestoreOffer button{min-height:44px}
 #settingsPanel.klkScopedSettings:has(>#klkRecoverySettings.klkScopedGroup) #settingsStatus{display:none!important}
 #settingsPanel.klkScopedSettings:has(>#klkRecoverySettings.klkScopedGroup) .settingsHeader p{display:none!important}
 </style>

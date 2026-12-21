@@ -80,7 +80,7 @@
   guard(uid,e);check();
   // Scheduled copies retain recoverable data and the authenticated coverage report.
   if(!strict&&!confirm("Incluidos: "+messages.length+". Omitidos: "+omitted+". No recuperables: "+failed+". Las copias no se borran al eliminar un mensaje después. ¿Guardar?"))return null;
-  const raw=strict?null:await m.seal({format:"klk-chat-content-v1",uid,chatName:name,messages},password);guard(uid,e);check();
+  const raw=strict?null:await m.seal({format:"klk-chat-content-v1",uid,conversationId:cid,chatName:name,messages},password);guard(uid,e);check();
   const cursor=checkpointForScan(cid,snap.docs,checkpoint,failed===0&&!snap.metadata?.fromCache&&!snap.metadata?.hasPendingWrites);
   return {raw,count:messages.length,omitted,failed,messages,chatName:name,checkpoint:cursor.checkpoint,checkpointReady:cursor.ready};
  }
@@ -208,7 +208,18 @@
    else{const bytes=m.un64(item.data,m.MAX);browserSave(new Blob([bytes],{type:"application/octet-stream"}),safeName(item.name));bytes.fill(0);}}
   catch(err){if(owner()===uid&&epoch===e)status(err.message||"No se pudo guardar.");}
  }
- async function openRawArchive(uid,e,raw,password){
+ window.klkSaveRestoredChatAttachment=async(item,valid)=>{
+  const m=await mod();
+  if(!valid())return;
+  if(cap?.isNativePlatform?.()){
+   await native().saveArchivedAttachment({name:safeName(item.name),base64:item.data});
+   return;
+  }
+  const bytes=m.un64(item.data,m.MAX);
+  try{browserSave(new Blob([bytes],{type:"application/octet-stream"}),safeName(item.name));}
+  finally{bytes.fill(0);}
+ };
+ async function openRawArchive(uid,e,raw,password,{restore=false}={}){
   if(document.hidden)throw Error("Abre KLK para consultar tu archivo privado.");
   opening=true;
   try{
@@ -235,6 +246,12 @@
   }else data=await m.unseal(raw,password,uid);
   guard(uid,e);if(document.hidden)throw Error("Archivo privado cerrado por seguridad.");opened=data;
   const archives=Array.isArray(data.chats)?data.chats:[data];
+  if(restore&&archives.some(archive=>archive.conversationId&&archive.messages.length)){
+   const result=await window.klkRestoreChatsFromBackup(uid,archives);
+   guard(uid,e);
+   clear();
+   return result+(summary?.partial?" La copia es parcial.":"");
+  }
   for(const archive of archives){
    const title=document.createElement("h3");title.textContent=archive.chatName;view.append(title);
    for(const item of archive.messages){const row=document.createElement("div"),label=document.createElement("small"),p=document.createElement("p");
@@ -244,6 +261,7 @@
     if(item.type==="attachment"){const b=document.createElement("button");b.type="button";b.textContent="Guardar archivo";b.onclick=()=>{if(opened===data&&confirm("El archivo fuera de KLK estará descifrado. ¿Guardar?"))void saveAttachment(item,uid,e);};row.append(b);}view.append(row);}
   }
   view.hidden=false;close.hidden=false;file.value="";status(summary?(summary.backupMode==="incremental"?"Copia incremental: solo los mensajes nuevos de este tramo. Conserva la base y las demás copias. ":"")+(summary.partial?"Copia parcial. ":"Copia verificada del alcance indicado. ")+summary.chats+" chat(s), "+summary.messages+" mensajes, "+summary.attachments+" adjuntos, "+summary.omitted+" omitidos y "+summary.failed+" no recuperables. Solo lectura; no incluye grupos.":"Archivo privado de solo lectura. Cobertura no registrada en este formato. Ciérralo al terminar.");
+  return "Copia abierta. Este archivo no identifica conversaciones con mensajes para restaurar.";
   }finally{opening=false;}
  }
  $("klkArchiveOpen").onclick=run(async(uid,e)=>{
@@ -256,7 +274,7 @@
   if(uid!==owner()||!unlocked()||document.hidden)throw Error("Sesión cambiada o KLK bloqueado.");
   $("klkRecoverySettings").open=true;$("klkBackupRestorePanel").open=true;$("klkBackupAdvanced").open=true;section.open=true;
   busy=true;buttons.forEach(b=>b.disabled=true);const e=epoch;
-  try{await openRawArchive(uid,e,raw,password);guard(uid,e);if(!section.open||!$("klkBackupAdvanced").open||!$("klkBackupRestorePanel").open||!$("klkRecoverySettings").open){clear();throw Error("Abre KLK para consultar tu archivo privado.");}view.scrollIntoView?.({block:"start"});}
+  try{const outcome=await openRawArchive(uid,e,raw,password,{restore:true});guard(uid,e);if(!section.open||!$("klkBackupAdvanced").open||!$("klkBackupRestorePanel").open||!$("klkRecoverySettings").open){clear();throw Error("Abre KLK para consultar tu archivo privado.");}if(!view.hidden)view.scrollIntoView?.({block:"start"});return outcome;}
   finally{busy=false;buttons.forEach(b=>b.disabled=false);}
  };
 })();
