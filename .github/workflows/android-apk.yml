@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: ["main"]
   push:
-    branches: ["feature/account-deletion-controls", "build/contactos-bloqueados-apk-prueba-20261217", "build/recepcion-voz-lecturas-20261216", "build/firestore-lecturas-20261216", "main", "market-readiness", "integrar-supabase-storage", "features/notificaciones-ajustes", "build/klk-ajustes-apk", "feature/complete-interface-settings", "feature/invitation-only-registration", "fix/integral-klk-reliability", "fix/remove-klk-puente", "fix/android-back-button", "fix/call-captions-remote-audio", "fix/three-session-presence-chat-adjustments-20261209", "klk/google-auth-no-sms"]
+    branches: ["build/estados-tigueres-prueba-20261220", "feature/account-deletion-controls", "build/contactos-bloqueados-apk-prueba-20261217", "build/recepcion-voz-lecturas-20261216", "build/firestore-lecturas-20261216", "main", "market-readiness", "integrar-supabase-storage", "features/notificaciones-ajustes", "build/klk-ajustes-apk", "feature/complete-interface-settings", "feature/invitation-only-registration", "fix/integral-klk-reliability", "fix/remove-klk-puente", "fix/android-back-button", "fix/call-captions-remote-audio", "fix/three-session-presence-chat-adjustments-20261209", "klk/google-auth-no-sms"]
   workflow_dispatch:
     inputs:
       publish_update:
@@ -506,7 +506,7 @@ jobs:
             android/app/build/outputs/apk/release/app-release.apk
             android/app/build/outputs/apk/release/SHA256SUMS.txt
           if-no-files-found: error
-          retention-days: 30
+          retention-days: ${{ github.ref == 'refs/heads/build/estados-tigueres-prueba-20261220' && 1 || 30 }}
 
   # Explicit release authorization: manual dispatch or a main commit whose title
   # begins with KLK_RELEASE_OFFICIAL: . Never release ordinary merges or PR builds.
