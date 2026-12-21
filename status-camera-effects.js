@@ -1,4 +1,4 @@
-/* Cámara de estados KLK con efecto de iris y seguimiento facial opcional. */
+/* Cámara de estados KLK. */
 (function(){
  'use strict';
  // Orientation is sampled before recording; keep encoded dimensions stable.
@@ -107,7 +107,7 @@
   }
   function cameraDeadline(promise,ms,onLate=()=>{}){let expired=false,t;return Promise.race([Promise.resolve(promise).then(value=>{if(expired){onLate(value);throw Error('Solicitud vencida')}return value}),new Promise((_,reject)=>{t=setTimeout(()=>{expired=true;reject(Error('La cámara no responde. Intenta de nuevo.'))},ms)})]).finally(()=>clearTimeout(t))}
   function watchCamera(epoch,source){let last=video.currentTime,stalledAt=Date.now();clearInterval(cameraWatch);cameraWatch=setInterval(()=>{if(epoch!==cameraEpoch||closed||stream!==source){clearInterval(cameraWatch);cameraWatch=null;return}if(document.hidden||cameraOpening||reviewFile||pressed||recorder?.state==='recording'){last=video.currentTime;stalledAt=Date.now();return}if(last!==video.currentTime){last=video.currentTime;stalledAt=Date.now();return}if(Date.now()-stalledAt>=4000&&Date.now()-cameraRestartAt>=15000){cameraRestartAt=Date.now();void start().catch(error=>{if(!closed)message.textContent=error.message})}},1000)}
-  function stopStream(keepAudio=false){clearInterval(cameraWatch);cameraWatch=null;cancelAnimationFrame(renderFrame);renderFrame=0;stopOutput();if(stream)stream.getTracks().forEach(track=>{if(keepAudio&&track===cameraAudio)stream.removeTrack(track);else track.stop()});if(!keepAudio)releaseCameraAudio();stream=null;video.pause();video.srcObject=null;facePoints=null}
+  function stopStream(keepAudio=false){clearInterval(cameraWatch);cameraWatch=null;cancelAnimationFrame(renderFrame);renderFrame=0;stopOutput();if(stream)stream.getTracks().forEach(track=>{if(keepAudio&&track===cameraAudio)stream.removeTrack(track);else track.stop()});if(!keepAudio)releaseCameraAudio();stream=null;video.pause();video.srcObject=null}
   function close(){++cameraEpoch;cameraOpening=false;unwatchOrientation();window.klkStatusPauseMusicPreview?.();clearReview();closed=true;clearTimeout(holdTimer);pressed=false;discardRecording=true;if(recorder&&recorder.state==='recording')recorder.stop();clearTimeout(recordTimer);resetElapsed();panel.classList.remove('open');stopStream()}
   async function start(){
    if(cameraOpening||recorder?.state==='recording')return;
