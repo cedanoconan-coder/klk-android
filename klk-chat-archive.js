@@ -6,12 +6,13 @@
  const buttons=["klkArchiveLoad","klkArchiveSave","klkArchiveOpen"].map($);
  const status=s=>{$("klkArchiveStatus").textContent=s;};
  const owner=()=>window.auth?.currentUser?.uid||"",unlocked=()=>getComputedStyle($("biometricLock")).display==="none";
- let epoch=0,busy=false,opening=false,opened=null,contacts=new Map();
+ let epoch=0,sessionEpoch=0,busy=false,opening=false,opened=null,contacts=new Map();
  function clear(){opened=null;view.replaceChildren();view.hidden=true;close.hidden=true;}
  function guard(uid,e){if(!uid||owner()!==uid||epoch!==e||!unlocked())throw Error("Sesión cambiada o KLK bloqueado.");}
- function reset(){epoch++;clear();contacts.clear();select.replaceChildren(new Option("Selecciona un chat",""));file.value="";secret.value=repeat.value="";status("");}
+ function guardScheduled(uid,e){if(!uid||owner()!==uid||sessionEpoch!==e||!unlocked())throw Error("Sesión cambiada o KLK bloqueado.");}
+ function reset(){sessionEpoch++;epoch++;clear();contacts.clear();select.replaceChildren(new Option("Selecciona un chat",""));file.value="";secret.value=repeat.value="";status("");}
  window.auth?.onAuthStateChanged(reset);
- new MutationObserver(()=>{if(!unlocked()){epoch++;clear();secret.value=repeat.value="";}}).observe($("biometricLock"),{attributes:true,attributeFilter:["style","class"]});
+ new MutationObserver(()=>{if(!unlocked()){sessionEpoch++;epoch++;clear();secret.value=repeat.value="";}}).observe($("biometricLock"),{attributes:true,attributeFilter:["style","class"]});
  section.addEventListener("toggle",()=>{if(!section.open){epoch++;clear();}});
  for(const id of ["klkBackupAdvanced","klkBackupRestorePanel","klkRecoverySettings"])$(id)?.addEventListener("toggle",()=>{if(!$(id).open){epoch++;clear();}});
  document.addEventListener("visibilitychange",()=>{if(document.hidden&&(opened||opening)){epoch++;clear();file.value="";secret.value=repeat.value="";status("Archivo privado cerrado por seguridad.");}});
@@ -32,7 +33,8 @@
   status(contacts.size?"Selecciona una conversación.":"No hay chats individuales.");
  },true);
  async function buildArchive(uid,e,{cid,name,password,withMedia,date,strict=false,check=()=>{},checkpoint=null}){
-  const [m,{sourceBinding,proofForBinding},{backupTimestampMs,alreadyBackedUp,checkpointForScan}]=await Promise.all([mod(),import("./klk-backup-source-proof.mjs"),import("./klk-backup-incremental.mjs")]);guard(uid,e);check();
+  const assertCurrent=strict?guardScheduled:guard;
+  const [m,{sourceBinding,proofForBinding},{backupTimestampMs,alreadyBackedUp,checkpointForScan}]=await Promise.all([mod(),import("./klk-backup-source-proof.mjs"),import("./klk-backup-incremental.mjs")]);assertCurrent(uid,e);check();
   let query=db.collection("conversations").doc(cid).collection("messages");if(date)query=query.where("createdAt",">=",firebase.firestore.Timestamp.fromDate(new Date(date+"T00:00:00")));
   if(checkpoint)query=query.where("createdAt",">=",firebase.firestore.Timestamp.fromMillis(checkpoint.ms));
   const docs=[];
@@ -44,7 +46,7 @@
    let cursor=null;
    while(true){
     const page=await (cursor?ordered.startAfter(cursor):ordered).limit(pageSize).get({source:"server"});
-    guard(uid,e);check();
+    assertCurrent(uid,e);check();
     verifiedScan=verifiedScan&&!page.metadata?.fromCache&&!page.metadata?.hasPendingWrites;
     if(docs.length+page.size>maxDocuments)throw Error("El chat supera el límite de 10.000 documentos del respaldo. No se guardó una copia parcial.");
     docs.push(...page.docs);
@@ -52,7 +54,7 @@
     cursor=page.docs[page.docs.length-1];
    }
   }else{
-   const snap=await ordered.limit(501).get({source:"server"});guard(uid,e);check();
+   const snap=await ordered.limit(501).get({source:"server"});assertCurrent(uid,e);check();
    if(snap.size>500)throw Error("Más de 500 mensajes. Elige una fecha de inicio más reciente.");
    docs.push(...snap.docs);
    verifiedScan=!snap.metadata?.fromCache&&!snap.metadata?.hasPendingWrites;
@@ -61,12 +63,12 @@
   // Empty chats (or only excluded messages) need no decryption engine.
   const candidate=d=>m.eligible(d,uid,cid)&&backupTimestampMs(d)!==null&&(withMedia||!d.attachmentStoragePath);
   if(docs.some(doc=>candidate(doc.data())&&!alreadyBackedUp(checkpoint,doc.id,backupTimestampMs(doc.data())))){
-   try{({engine}=await klkPrepareDmE2EE(cid,{allowInboxFailure:true}));guard(uid,e);check();}
-   catch(err){guard(uid,e);check();if(!strict)throw err;}
+   try{({engine}=await klkPrepareDmE2EE(cid,{allowInboxFailure:true}));assertCurrent(uid,e);check();}
+   catch(err){assertCurrent(uid,e);check();if(!strict)throw err;}
   }
   const messages=[];let omitted=0,failed=0,used=0;
   for(const doc of [...docs].reverse()){
-   guard(uid,e);check();const d=doc.data();
+   assertCurrent(uid,e);check();const d=doc.data();
    const at=backupTimestampMs(d);
    if(at===null||doc.metadata.fromCache||doc.metadata.hasPendingWrites){failed++;continue;}
    if(alreadyBackedUp(checkpoint,doc.id,at))continue;
@@ -78,29 +80,29 @@
    if(!binding){failed++;continue;}
    let entry;
    try{
-    const decoded=await engine.decryptRoomContent(params);guard(uid,e);if(String(decoded.senderDevice)!==d.deviceId)throw Error("Identidad no válida.");
+    const decoded=await engine.decryptRoomContent(params);assertCurrent(uid,e);if(String(decoded.senderDevice)!==d.deviceId)throw Error("Identidad no válida.");
     const p=decoded.payload,meta={sourceId:doc.id,mine:d.uid===uid,at:params.originServerTs};
     if(decoded.eventType==="com.klk.message"&&["text","sticker"].includes(p.type)&&typeof p.text==="string"&&p.text.length<=2000)entry={...meta,type:p.type,text:p.text};
     else if(decoded.eventType==="com.klk.message"&&p.type==="location"&&Number.isFinite(p.latitude)&&Math.abs(p.latitude)<=90&&Number.isFinite(p.longitude)&&Math.abs(p.longitude)<=180)entry={...meta,type:"location",latitude:p.latitude,longitude:p.longitude};
     else if(decoded.eventType==="com.klk.attachment"&&withMedia&&d.attachmentStoragePath){
      if(!Number.isSafeInteger(p.size)||p.size<=0||Math.ceil(p.size/3)*4>m.MAX-used)throw Object.assign(Error("Límite de 15 MB. Reduce el intervalo o excluye archivos."),{limit:true});
-     const url=await getMediaUrl(d.attachmentStoragePath,cid);guard(uid,e);
+     const url=await getMediaUrl(d.attachmentStoragePath,cid);assertCurrent(uid,e);
      const response=await fetch(url,{credentials:"omit",signal:AbortSignal.timeout(30000)});if(!response.ok)throw Error("Archivo no disponible.");
-     const ciphertext=await response.blob();guard(uid,e);
-     const a=await engine.decryptAttachment({...params,ciphertext});guard(uid,e);if(String(a.senderDevice)!==d.deviceId)throw Error("Identidad no válida.");
+     const ciphertext=await response.blob();assertCurrent(uid,e);
+     const a=await engine.decryptAttachment({...params,ciphertext});assertCurrent(uid,e);if(String(a.senderDevice)!==d.deviceId)throw Error("Identidad no válida.");
      const bytes=new Uint8Array(await a.blob.arrayBuffer());try{entry={...meta,type:"attachment",name:safeName(a.metadata.name),data:m.b64(bytes)};}finally{bytes.fill(0);}
     }else{omitted++;continue;}
-    const latest=await doc.ref.get({source:"server"});guard(uid,e);
+    const latest=await doc.ref.get({source:"server"});assertCurrent(uid,e);
     if(!latest.exists||latest.metadata.fromCache||latest.metadata.hasPendingWrites||!m.eligible(latest.data(),uid,cid)||sourceBinding({owner:uid,cid,id:doc.id,data:latest.data(),at:backupTimestampMs(latest.data())})!==binding){failed++;continue;}
-    const sourceProof=await proofForBinding(binding);guard(uid,e);check();entry.sourceProof=sourceProof;
-   }catch(err){guard(uid,e);if(err.limit)throw err;failed++;continue;}
+    const sourceProof=await proofForBinding(binding);assertCurrent(uid,e);check();entry.sourceProof=sourceProof;
+   }catch(err){assertCurrent(uid,e);if(err.limit)throw err;failed++;continue;}
    used+=new TextEncoder().encode(JSON.stringify(entry)).length+1;if(used>m.MAX-4096)throw Error("Límite de 15 MB. Reduce el intervalo.");messages.push(entry);
   }
   if(!messages.length&&!strict)throw Error("No hay mensajes permanentes recuperables.");
-  guard(uid,e);check();
+  assertCurrent(uid,e);check();
   // Scheduled copies retain recoverable data and the authenticated coverage report.
   if(!strict&&!confirm("Incluidos: "+messages.length+". Omitidos: "+omitted+". No recuperables: "+failed+". Las copias no se borran al eliminar un mensaje después. ¿Guardar?"))return null;
-  const raw=strict?null:await m.seal({format:"klk-chat-content-v1",uid,chatName:name,messages},password);guard(uid,e);check();
+  const raw=strict?null:await m.seal({format:"klk-chat-content-v1",uid,chatName:name,messages},password);assertCurrent(uid,e);check();
   const cursor=checkpointForScan(cid,docs,checkpoint,failed===0&&verifiedScan);
   return {raw,count:messages.length,omitted,failed,messages,chatName:name,checkpoint:cursor.checkpoint,checkpointReady:cursor.ready};
  }
@@ -175,41 +177,41 @@
   selection:()=>({cid:select.value,name:contacts.get(select.value)||"",withMedia:$("klkArchiveMedia").checked,date:$("klkArchiveDate").value}),
   build:async(uid,password,selection,check)=>{
    if(busy)throw Error("Otro respaldo de chat está en curso.");
-   busy=true;buttons.forEach(b=>b.disabled=true);const e=epoch;
+   busy=true;buttons.forEach(b=>b.disabled=true);const e=sessionEpoch;
    try{return await buildArchive(uid,e,{...selection,password,strict:true,check});}
    finally{busy=false;buttons.forEach(b=>b.disabled=false);}
   },
   buildAll:async(uid,password,selection,check)=>{
    if(busy)throw Error("Otro respaldo de chat está en curso.");
    if(uid!==owner())throw Error("La cuenta del respaldo cambió.");
-   busy=true;buttons.forEach(b=>b.disabled=true);const e=epoch;
+   busy=true;buttons.forEach(b=>b.disabled=true);const e=sessionEpoch;
    try{
-    const {inventoryDirectConversations}=await import("./klk-full-backup-inventory.mjs");guard(uid,e);check();
+    const {inventoryDirectConversations}=await import("./klk-full-backup-inventory.mjs");guardScheduled(uid,e);check();
     let cursorDoc=null;
     const inventory=await inventoryDirectConversations({uid,pageSize:50,maxConversations:250,maxScannedDocuments:5000,
      fetchPage:async({uid:account,afterId,limit})=>{
-      guard(uid,e);check();if(account!==uid)throw Error("Cuenta de inventario incorrecta.");
+      guardScheduled(uid,e);check();if(account!==uid)throw Error("Cuenta de inventario incorrecta.");
       let query=db.collection("conversations").where("members","array-contains",uid).orderBy(firebase.firestore.FieldPath.documentId());
       if(cursorDoc){if(cursorDoc.id!==afterId)throw Error("Cursor de Firestore no coincide.");query=query.startAfter(cursorDoc);}
       else if(afterId!==null)throw Error("Cursor inicial inválido.");
-      const snap=await query.limit(limit).get({source:"server"});guard(uid,e);check();
+      const snap=await query.limit(limit).get({source:"server"});guardScheduled(uid,e);check();
       if(snap.docs.length)cursorDoc=snap.docs[snap.docs.length-1];
       return {docs:snap.docs.map(doc=>({id:doc.id,data:doc.data()})),nextCursor:cursorDoc?.id??null,hasMore:snap.size===limit};
      }
     });
-    guard(uid,e);check();
+    guardScheduled(uid,e);check();
     if(inventory.truncated||!inventory.conversations.length)throw Error(inventory.truncated?"El inventario de chats quedó incompleto; no se creó una copia parcial.":"No hay chats directos para respaldar.");
-    const {checkpointMap}=await import("./klk-backup-incremental.mjs");guard(uid,e);check();
+    const {checkpointMap}=await import("./klk-backup-incremental.mjs");guardScheduled(uid,e);check();
     const previous=checkpointMap(selection.checkpoints),checkpoints=[];
     if(selection.checkpoints!=null&&!previous)throw Error("El registro incremental no es válido. Crea una copia completa.");
     const chats=[];let totalBytes=0,totalItems=1,checkpointReady=true;
     for(let i=0;i<inventory.conversations.length;i++){
-     guard(uid,e);check();const conversation=inventory.conversations[i];
+     guardScheduled(uid,e);check();const conversation=inventory.conversations[i];
      const person=peopleCache.get(conversation.peerUid);
      const name=person?.displayName||person?.name||"Contacto KLK";
      status("Respaldando chat "+(i+1)+" de "+inventory.conversations.length+"…");
      const result=await buildArchive(uid,e,{cid:conversation.id,name,password,withMedia:selection.withMedia!==false,date:selection.date||"",strict:true,check,checkpoint:previous?.get(conversation.id)||null});
-     guard(uid,e);check();
+     guardScheduled(uid,e);check();
      if(!result?.checkpointReady)checkpointReady=false;
      if(result?.checkpoint)checkpoints.push(result.checkpoint);
      if(!result)throw Error("Un chat no pudo completarse; se canceló la copia total.");
