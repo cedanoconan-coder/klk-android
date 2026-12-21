@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: ["main"]
   push:
-    branches: ["feature/account-deletion-controls", "build/contactos-bloqueados-apk-prueba-20261217", "build/recepcion-voz-lecturas-20261216", "build/firestore-lecturas-20261216", "main", "market-readiness", "integrar-supabase-storage", "features/notificaciones-ajustes", "build/klk-ajustes-apk", "feature/complete-interface-settings", "feature/invitation-only-registration", "fix/integral-klk-reliability", "fix/remove-klk-puente", "fix/android-back-button", "fix/call-captions-remote-audio", "fix/three-session-presence-chat-adjustments-20261209", "klk/google-auth-no-sms"]
+    branches: ["build/play-api36-from-3172-20261221", "feature/account-deletion-controls", "build/contactos-bloqueados-apk-prueba-20261217", "build/recepcion-voz-lecturas-20261216", "build/firestore-lecturas-20261216", "main", "market-readiness", "integrar-supabase-storage", "features/notificaciones-ajustes", "build/klk-ajustes-apk", "feature/complete-interface-settings", "feature/invitation-only-registration", "fix/integral-klk-reliability", "fix/remove-klk-puente", "fix/android-back-button", "fix/call-captions-remote-audio", "fix/three-session-presence-chat-adjustments-20261209", "klk/google-auth-no-sms"]
   workflow_dispatch:
     inputs:
       publish_update:
@@ -200,6 +200,26 @@ jobs:
 
       - name: Generar proyecto Android
         run: npx cap add android
+
+      - name: Configurar SDK 36 para candidato Play aislado
+        if: github.event_name == 'push' && github.ref == 'refs/heads/build/play-api36-from-3172-20261221'
+        run: |
+          set -euo pipefail
+          if [ ! -d "$ANDROID_HOME/platforms/android-36" ]; then
+            sdkmanager "platforms;android-36"
+          fi
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p = Path('android/variables.gradle')
+          text = p.read_text()
+          for name in ('compileSdkVersion', 'targetSdkVersion'):
+              text, count = re.subn(r'(\b' + name + r'\s*=\s*)\d+', lambda m: m.group(1) + '36', text)
+              if count != 1:
+                  raise SystemExit('No se encontró variable única: ' + name)
+          p.write_text(text)
+          PY
+
 
       - name: Registrar enlaces de contacto Android
         run: python3 scripts/register-android-contact-links.py
@@ -507,6 +527,48 @@ jobs:
             android/app/build/outputs/apk/release/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 30
+
+      - name: Generar AAB firmado de prueba para Play
+        if: github.event_name == 'push' && github.ref == 'refs/heads/build/play-api36-from-3172-20261221'
+        working-directory: android
+        run: ./gradlew --no-daemon bundleRelease
+
+      - name: Comprobar estructura, firma y API del candidato
+        if: github.event_name == 'push' && github.ref == 'refs/heads/build/play-api36-from-3172-20261221'
+        run: |
+          set -euo pipefail
+          bundle=android/app/build/outputs/bundle/release/app-release.aab
+          test -s "$bundle"
+          jarsigner -verify "$bundle"
+          keytool -printcert -jarfile "$bundle"
+          python3 - <<'PY'
+          from zipfile import ZipFile
+          from pathlib import Path
+          p = Path('android/app/build/outputs/bundle/release/app-release.aab')
+          with ZipFile(p) as z:
+              names = set(z.namelist())
+              assert 'BundleConfig.pb' in names and 'base/manifest/AndroidManifest.xml' in names
+              assert 'base/assets/public/index.html' in names
+              assert any(n.startswith('META-INF/') and n.endswith(('.RSA','.DSA','.EC')) for n in names)
+          PY
+          aapt="$(find "$ANDROID_HOME/build-tools" -type f -name aapt | sort -V | tail -1)"
+          test -x "$aapt"
+          "$aapt" dump badging android/app/build/outputs/apk/release/app-release.apk > /tmp/klk-badging.txt
+          grep -F "package: name='com.klk.familia'" /tmp/klk-badging.txt
+          grep -F "targetSdkVersion:'36'" /tmp/klk-badging.txt
+          (cd "$(dirname "$bundle")" && sha256sum app-release.aab > SHA256SUMS.txt)
+
+      - name: Guardar candidato AAB (no publicar en Play)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/build/play-api36-from-3172-20261221'
+        uses: actions/upload-artifact@v4
+        with:
+          name: klk-familia-play-candidate
+          path: |
+            android/app/build/outputs/bundle/release/app-release.aab
+            android/app/build/outputs/bundle/release/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14
+
 
   # Explicit release authorization: manual dispatch or a main commit whose title
   # begins with KLK_RELEASE_OFFICIAL: . Never release ordinary merges or PR builds.
