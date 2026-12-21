@@ -137,9 +137,12 @@ try{
   check($("klkCloudDetail").textContent.includes("Última sincronización"),"cloud confirmation should include time");
   const cloudFull=(await import("../klk-full-backup-chat-items.mjs")).summarizeChatBackup(await (async()=>{const {history}=await (await import("../klk-recovery-bundle.mjs")).openRecoveryBundle({raw:nativeDriveWrites[0].content,uid,password:phrase});return (await (await import("../klk-full-backup-format.mjs")).openFullBackup({envelope:JSON.parse(history),uid,password:phrase})).items;})(),uid);
   check(cloudFull.backupMode!=="incremental"&&cloudFull.messages===4,"cloud copy must be independently recoverable");
-  click("klkNativeDriveFind");await wait(()=>$("klkNativeDriveVersion").options.length===2&&!$("klkNativeDriveFind").disabled,"native Drive list failed");
-  $("klkNativeDriveVersion").value="native-backup";$("klkNativeDriveVersion").dispatchEvent(new Event("change"));password();
-  click("klkNativeDriveRestore");await wait(()=>imports.length===3&&restored===2&&!$("klkNativeDriveRestore").disabled,"native cloud restore failed");
+  $("klkBackupRestorePanel").open=false;
+  await pause(50);
+  $("klkBackupRestorePanel").open=true;
+  await wait(()=>$("klkNativeDriveVersion").value==="native-backup"&&!$("klkRecoveryRestore").disabled,"linked Drive copy was not found and selected automatically");
+  password();click("klkRecoveryRestore");
+  await wait(()=>imports.length===3&&restored===2&&!$("klkRecoveryRestore").disabled,"native cloud restore failed");
   check($("klkArchiveView").hidden,"Cloud recovery opened the private viewer");
   $("klkBackupSetup").open=true;click("klkBackupDisconnectDrive");
   await wait(()=>$("klkCloudStatus").dataset.state==="inactive"&&nativeDriveAccount==="","Drive did not disconnect");
@@ -147,7 +150,7 @@ try{
  }else{
   password(true);click("klkRecoveryDriveSave");await wait(()=>uploads===3&&!$("klkRecoveryDriveSave").disabled,"Drive save failed");
   click("klkRecoveryDriveList");await wait(()=>$("klkRecoveryDriveVersion").options.length===2&&!$("klkRecoveryDriveList").disabled,"Drive list failed");
-  $("klkRecoveryDriveVersion").value="backup-1";$("klkRecoveryDriveVersion").dispatchEvent(new Event("change"));password();click("klkRecoveryDriveRestore");await wait(()=>imports.length===1&&!$("klkRecoveryDriveRestore").disabled,"Drive restore failed");
+  $("klkRecoveryDriveVersion").value="backup-1";$("klkRecoveryDriveVersion").dispatchEvent(new Event("change"));password();click("klkRecoveryRestore");await wait(()=>imports.length===1&&!$("klkRecoveryRestore").disabled,"Drive restore failed");
   check(driveWrites.every(raw=>raw.includes("appDataFolder")&&raw.includes(keyRaw)&&!raw.includes(phrase)),"Drive package should contain encrypted keys only");
  }
  $("klkBackupSetup").open=true;$("klkBackupFrequency").value="off";$("klkBackupFrequency").dispatchEvent(new Event("change"));click("klkBackupScheduleSave");
