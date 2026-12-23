@@ -98,16 +98,17 @@ export async function sealFullBackup({ uid, password, items, blockBytes = DEFAUL
     if (serialized === undefined) throw new Error("Elemento no serializable.");
     const bytes = encoder.encode(serialized);
     if (bytes.length > MAX_ITEM_BYTES) throw new Error("Un elemento supera el máximo de 2 MiB.");
-    totalPlainBytes += bytes.length + (current.length || groups.length ? 1 : 0);
-    if (totalPlainBytes > MAX_TOTAL_PLAIN_BYTES) throw new Error("El respaldo supera el máximo total de 16 MiB.");
+    if (bytes.length + 2 > MAX_BLOCK_BYTES) throw new Error("Un elemento no cabe en un bloque cifrado.");
     const addition = bytes.length + (current.length ? 1 : 0);
     if (current.length && currentSize + addition > blockBytes) {
+      totalPlainBytes += currentSize;
       groups.push(current); current = []; currentSize = 2;
     }
     current.push(item);
     currentSize += bytes.length + (current.length > 1 ? 1 : 0);
   }
-  if (current.length) groups.push(current);
+  if (current.length) { totalPlainBytes += currentSize; groups.push(current); }
+  if (totalPlainBytes > MAX_TOTAL_PLAIN_BYTES) throw new Error("El respaldo supera el máximo total de 16 MiB.");
   if (groups.length > MAX_BLOCKS) throw new Error("El respaldo supera el máximo de 256 bloques.");
 
   const api = cryptoApi();
@@ -167,6 +168,8 @@ export async function openFullBackup({ envelope, uid, password }) {
   const key = await deriveKey(password, salt);
   const seen = new Set(), items = [], verifiedBlocks = [];
   let manifest = null;
+  const itemIds = new Set();
+  let openedPlainBytes = 0;
 
   for (let position = 0; position < envelope.blocks.length; position++) {
     const block = envelope.blocks[position];
@@ -180,9 +183,12 @@ export async function openFullBackup({ envelope, uid, password }) {
       if (!Array.isArray(parsed)) { plain.fill(0); throw new Error("Bloque de mensajes inválido."); }
       const descriptorBytes = plain;
       const digest = await sha256(descriptorBytes);
-      const ids = new Set(items.map(item => item.id));
+      openedPlainBytes += plain.length;
+      if (openedPlainBytes > MAX_TOTAL_PLAIN_BYTES || items.length + parsed.length > MAX_ITEMS) {
+        plain.fill(0); throw new Error("El respaldo supera los límites de recuperación.");
+      }
       for (const item of parsed) {
-        assertItem(item, ids);
+        assertItem(item, itemIds);
         items.push(item);
       }
       verifiedBlocks.push({ index: position, itemCount: parsed.length, plainBytes: descriptorBytes.length, sha256: digest });
