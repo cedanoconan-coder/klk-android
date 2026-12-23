@@ -128,9 +128,6 @@
  }
  save.onclick=run(async uid=>{const password=pass(true);status("Protegiendo las claves de tus conversaciones…");const raw=await exportKeys(uid,password);const saved=await saveLocal(raw);guard(uid);status(saved?"Copia cifrada preparada. Conserva el archivo y la frase en lugares separados.":"Guardado cancelado.");});
  
- // ==========================================================
- // ✅ FUNCIÓN restoreSelection CORREGIDA
- // ==========================================================
  async function restoreSelection(uid,password,selected,e){
   const valid=()=>owner()===uid&&unlocked()&&recoveryEpoch===e&&!document.hidden;
   const check=()=>{if(!valid())throw Error("La sesión de recuperación cambió o KLK está bloqueado.");};
@@ -156,7 +153,6 @@
 
   if(plan.history){
     try{
-      // 1️⃣ Obtener mensajes ya existentes para NO duplicar
       const mensajesActuales=await db.collection("chat").where("uid","==",uid).get();
       const yaExiste=new Set();
       
@@ -165,7 +161,6 @@
         yaExiste.add(`${d.nombre}||${d.texto}||${d.hora.toDate().toISOString()}`);
       });
 
-      // 2️⃣ Recorrer mensajes del backup
       let nuevos=0;
       for(const msg of plan.history){
         const clave=`${msg.nombre}||${msg.texto}||${msg.hora}`;
@@ -174,13 +169,12 @@
             uid:uid,
             nombre:msg.nombre,
             texto:msg.texto,
-            hora:new Date(msg.hora) // ✅ Conserva la fecha ORIGINAL
+            hora:new Date(msg.hora)
           });
           nuevos++;
         }
       }
 
-      // 3️⃣ También abrir en el visor privado
       await window.klkOpenPrivateBackupArchive(uid,plan.history,password);
       check();
 
@@ -203,7 +197,6 @@
   }
   file.value="";
  }
- // ==========================================================
  
  restore.onclick=run(async uid=>{await restoreSelection(uid,pass(false),Array.from(file.files||[]),recoveryEpoch);});
  nativeFind.onclick=run(async uid=>{
@@ -228,4 +221,7 @@
   status(nativeVersions.disabled?"No se encontraron copias de esta cuenta de KLK en Drive.":"Selecciona una copia de "+link.account+" y escribe su frase."+(result.more?" Se muestran las 100 más recientes.":""));
  },{clear:false});
  nativeRestore.onclick=run(async uid=>{
-  if(!isNative||!native
+  if(!isNative||!nativeListAccount||!nativeVersions.value)throw Error("Selecciona una copia de Drive.");
+  const password=pass(false),e=recoveryEpoch,account=nativeListAccount;
+  const check=()=>{guard(uid);if(e!==recoveryEpoch||document.hidden||nativeListAccount!==account)throw Error("La sesión de recuperación cambió.");};
+  check();status("
