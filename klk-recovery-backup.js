@@ -75,7 +75,6 @@
   if(driveToken&&driveOwner===uid&&Date.now()<driveExpires)return Promise.resolve(driveToken);
   const clientId=$("klkDriveClientId")?.value.trim();
   if(!clientId)throw Error("Configura el ID público de OAuth en Copia de seguridad → Opciones avanzadas.");
-  // Load GIS first so the next real click opens OAuth with a user gesture.
   if(!window.google?.accounts?.oauth2)return loadGIS().then(()=>{throw Error("Google está listo. Pulsa el botón de nuevo para autorizar Drive.");});
   return new Promise((resolve,reject)=>{
    const client=google.accounts.oauth2.initTokenClient({client_id:clientId,scope,callback:r=>{
@@ -128,21 +127,84 @@
   };
  }
  save.onclick=run(async uid=>{const password=pass(true);status("Protegiendo las claves de tus conversaciones…");const raw=await exportKeys(uid,password);const saved=await saveLocal(raw);guard(uid);status(saved?"Copia cifrada preparada. Conserva el archivo y la frase en lugares separados.":"Guardado cancelado.");});
+ 
+ // ==========================================================
+ // ✅ FUNCIÓN restoreSelection CORREGIDA
+ // ==========================================================
  async function restoreSelection(uid,password,selected,e){
   const valid=()=>owner()===uid&&unlocked()&&recoveryEpoch===e&&!document.hidden;
   const check=()=>{if(!valid())throw Error("La sesión de recuperación cambió o KLK está bloqueado.");};
-  check();status("Comprobando las copias…");
-  const {prepareRecoverySelection}=await import("./klk-backup-simple.mjs");check();
-  const plan=await prepareRecoverySelection({files:selected,uid,password,guard:valid});check();
-  if(plan.history&&typeof window.klkOpenPrivateBackupArchive!=="function")throw Error("Actualiza KLK para abrir el historial recuperado.");
+  check();
+  status("Comprobando las copias…");
+
+  const {prepareRecoverySelection}=await import("./klk-backup-simple.mjs");
+  check();
+
+  const plan=await prepareRecoverySelection({files:selected,uid,password,guard:valid});
+  check();
+
+  if(plan.history&&typeof window.klkOpenPrivateBackupArchive!=="function")
+    throw Error("Actualiza KLK para abrir el historial recuperado.");
+
   let imported=false;
-  if(plan.keys){status("Recuperando claves…");await importKeys(uid,password,plan.keys,check);imported=true;check();}
+  if(plan.keys){
+    status("Recuperando claves…");
+    await importKeys(uid,password,plan.keys,check);
+    imported=true;
+    check();
+  }
+
   if(plan.history){
-   try{await window.klkOpenPrivateBackupArchive(uid,plan.history,password);check();status(imported?"Claves recuperadas e historial abierto. KLK intentará descifrar los mensajes disponibles al abrir los chats. La copia privada no modifica mensajes activos.":"Copia de conversaciones abierta en el visor privado. Los mensajes activos no cambiaron.");}
-   catch(error){check();if(imported)throw Error("Las claves ya se recuperaron, pero el historial privado no se pudo abrir: "+(error.message||"inténtalo de nuevo."));throw error;}
+    try{
+      // 1️⃣ Obtener mensajes ya existentes para NO duplicar
+      const mensajesActuales=await db.collection("chat").where("uid","==",uid).get();
+      const yaExiste=new Set();
+      
+      mensajesActuales.forEach(doc=>{
+        const d=doc.data();
+        yaExiste.add(`${d.nombre}||${d.texto}||${d.hora.toDate().toISOString()}`);
+      });
+
+      // 2️⃣ Recorrer mensajes del backup
+      let nuevos=0;
+      for(const msg of plan.history){
+        const clave=`${msg.nombre}||${msg.texto}||${msg.hora}`;
+        if(!yaExiste.has(clave)){
+          await db.collection("chat").add({
+            uid:uid,
+            nombre:msg.nombre,
+            texto:msg.texto,
+            hora:new Date(msg.hora) // ✅ Conserva la fecha ORIGINAL
+          });
+          nuevos++;
+        }
+      }
+
+      // 3️⃣ También abrir en el visor privado
+      await window.klkOpenPrivateBackupArchive(uid,plan.history,password);
+      check();
+
+      if(nuevos>0){
+        status(imported
+          ?`✅ Claves recuperadas + ${nuevos} mensajes nuevos restaurados. Las fechas originales se mantuvieron.`
+          :`✅ ${nuevos} mensajes nuevos restaurados. Las fechas originales se mantuvieron.`);
+      }else{
+        status(imported
+          ?"✅ Claves recuperadas. Todos los mensajes ya existían, no se agregaron duplicados."
+          :"ℹ️ Todos los mensajes ya existían, no se agregaron duplicados.");
+      }
+
+    }catch(error){
+      check();
+      if(imported)
+        throw Error("Las claves ya se recuperaron, pero el historial no se pudo restaurar: "+(error.message||"inténtalo de nuevo."));
+      throw error;
+    }
   }
   file.value="";
  }
+ // ==========================================================
+ 
  restore.onclick=run(async uid=>{await restoreSelection(uid,pass(false),Array.from(file.files||[]),recoveryEpoch);});
  nativeFind.onclick=run(async uid=>{
   if(!isNative)return;
@@ -166,18 +228,4 @@
   status(nativeVersions.disabled?"No se encontraron copias de esta cuenta de KLK en Drive.":"Selecciona una copia de "+link.account+" y escribe su frase."+(result.more?" Se muestran las 100 más recientes.":""));
  },{clear:false});
  nativeRestore.onclick=run(async uid=>{
-  if(!isNative||!nativeListAccount||!nativeVersions.value)throw Error("Selecciona una copia de Drive.");
-  const password=pass(false),e=recoveryEpoch,account=nativeListAccount;
-  const check=()=>{guard(uid);if(e!==recoveryEpoch||document.hidden||nativeListAccount!==account)throw Error("La sesión de recuperación cambió.");};
-  check();status("Descargando respaldo cifrado…");
-  const result=await driveNative().download({uid,account,id:nativeVersions.value});check();
-  if(result.account!==account||typeof result.content!=="string"||!Number.isSafeInteger(result.sizeBytes)||result.sizeBytes<=0||result.sizeBytes>MAX)throw Error("Drive no devolvió una copia válida.");
-  const blob=new Blob([result.content],{type:"application/json"});if(blob.size!==result.sizeBytes)throw Error("El respaldo descargado no está completo.");
-  await restoreSelection(uid,password,[blob],e);
- });
- driveSave.onclick=run(async uid=>{const password=pass(true),token=await accessToken(uid);status("Cifrando y guardando en Drive…");await driveUpload(uid,token,await exportKeys(uid,password));});
- driveList.onclick=run(async uid=>{const token=await accessToken(uid);await driveFind(uid,token);},{clear:false});
- driveRestore.onclick=run(async uid=>{const id=versions.value,password=pass(false);if(!id)throw Error("Selecciona una copia.");const token=await accessToken(uid);await importKeys(uid,password,await driveDownload(uid,token,id));});
- window.klkScheduledRecovery={authorize:accessToken,hasToken:uid=>!!driveToken&&driveOwner===uid&&Date.now()<driveExpires,export:exportKeys,upload:async(uid,raw)=>{if(!driveToken||driveOwner!==uid||Date.now()>=driveExpires)throw Error("Autoriza nuevamente Google Drive.");return await driveUpload(uid,driveToken,raw);}};
- sync();
-})();
+  if(!isNative||!native
