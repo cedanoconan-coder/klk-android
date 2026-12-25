@@ -202,7 +202,25 @@
   guard(uid,e);
   const updated=await markSuccess(uid,record,Date.now(),outcome,nextCheckpoints);guard(uid,e);
   if(!updated){active=await get(uid);guard(uid,e);ui();status("La programación cambió; la copia creada se conserva.");return;}
-  active=updated;showLast();guard(uid,e);status((outcome.partial?"Copia parcial guardada y verificada.":"Copia guardada y verificada.")+(outcome.cloud?.state==="verified"?" Google Drive sincronizado.":outcome.cloud?.state==="failed"?" Copia local segura; Google Drive no confirmó la sincronización. Vuelve a conectar o pulsa Guardar copia ahora.":"")+(record.incremental&&!driveAccount&&!driveUnavailable&&nextCheckpoints===undefined?" No se avanzó el respaldo incremental; se reintentará desde la base anterior.":"")+" Se conservaron las copias anteriores.");
+  active=updated;
+  showLast();
+  guard(uid,e);
+  const coverage=outcome.scope==="keys-only"
+   ?"Copia de claves guardada. No incluye chats ni archivos."
+   :outcome.partial?"Copia parcial de chats guardada. Revisa qué quedó fuera."
+   :"Copia de chats guardada y verificada.";
+  let destination="";
+  if(outcome.cloud?.state==="verified"||outcome.destination==="drive"){
+   destination=" Guardada en Google Drive.";
+  }else if(outcome.cloud?.state==="failed"){
+   destination=" Guardada en este teléfono. Drive no confirmó la subida. Revisa la conexión con Drive y vuelve a guardar.";
+  }else if(outcome.destination==="folder"){
+   destination=" Guardada solo en este teléfono. Conecta Google Drive para recuperarla en otro dispositivo.";
+  }
+  const incrementalRetry=record.incremental&&!driveAccount&&!driveUnavailable&&nextCheckpoints===undefined
+   ?" No se avanzó el respaldo incremental; se reintentará desde la base anterior."
+   :"";
+  status(coverage+destination+incrementalRetry+" Se conservaron las copias anteriores.");
  }
  async function tick(force=false,forceFull=false){
   const uid=owner(),e=epoch,record=active;if(busy||!record||loadedUid!==uid||!ready(uid)||(!force&&Date.now()<retryAfter))return;
