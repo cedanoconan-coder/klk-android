@@ -30,11 +30,19 @@ test('captions use encrypted attachment payload and safe DOM text, not public fi
  assert.match(html,/mimeType,duration:durationSeconds,caption/);
  assert.match(html,/caption:decrypted\.metadata\.caption\|\|""/);
  assert.match(html,/caption\.textContent=data\.caption/);
- assert.match(sw,/klk-shell-immersive-camera-v2/);
+
+});
+
+test('the offline shell precaches the scripts referenced by the app',()=>{
+ for(const file of ['klk-language','bible']){
+  const url=html.match(new RegExp('src="\\./('+file+'\\.js\\?v=[^"]+)"'))?.[1];
+  assert.ok(url);
+  assert.ok(sw.includes('"./'+url+'"'));
+ }
 });
 
 test('status camera opens target lens before enumerating and does not await mic',()=>{
- const start=status.slice(status.indexOf('async function start(){'),status.indexOf('function resetFaceTracker()'));
+ const start=status.slice(status.indexOf('async function start(){'),status.indexOf('function render()'));
  assert.match(start,/const attempts=\[\{facingMode:\{exact:desired\}\},null\]/);
  assert.ok(start.indexOf('if(!constraint)')<start.indexOf('enumerateDevices()'));
  assert.match(start,/attachCameraAudio\(source\)/);
@@ -60,13 +68,13 @@ test('status lens flip reuses audio and closes late microphone requests',async()
 
 test('editor opens exactly one tool and clears touch state on switching',()=>{
  const source=html.slice(html.indexOf('let activeTool='),html.indexOf('for(const option of filterSelect.options)'));
- const run=new Function(`const filterChips={},emojiChips={},overlayText={blur(){},focus(){}},touches=new Map(),buttons=new Map();let drawing=false,pinchStart=null,dragStart=null;const modal={addEventListener(){},querySelector(name){if(!buttons.has(name))buttons.set(name,{setAttribute(k,v){this[k]=v}});return buttons.get(name)}};`+source+`;return {setEditorTool,selectEditorTool,state:()=>({activeTool,drawing,filter:!filterChips.hidden,emoji:!emojiChips.hidden,text:!overlayText.hidden})};`)();
+ const run=new Function(`const filterChips={},emojiChips={},overlayText={blur(){},focus(){}},touches=new Map(),buttons=new Map();let drawing=false,pinchStart=null,dragStart=null,stickerPickerEpoch=0;const openStickerPicker=async()=>{};const document={createElement:()=>({style:{},setAttribute(){},append(){}})};const modal={append(){},addEventListener(){},querySelector(name){if(!buttons.has(name))buttons.set(name,{setAttribute(k,v){this[k]=v}});return buttons.get(name)}};`+source+`;return {setEditorTool,selectEditorTool,state:()=>({activeTool,drawing,filter:!filterChips.hidden,emoji:!emojiChips.hidden,text:!overlayText.hidden})};`)();
  run.setEditorTool('filter');assert.deepEqual(run.state(),{activeTool:'filter',drawing:false,filter:true,emoji:false,text:false});
  run.selectEditorTool('emoji');assert.deepEqual(run.state(),{activeTool:'emoji',drawing:false,filter:false,emoji:true,text:false});
  run.selectEditorTool('text');assert.deepEqual(run.state(),{activeTool:'text',drawing:false,filter:false,emoji:false,text:true});
  run.setEditorTool('draw',false);assert.deepEqual(run.state(),{activeTool:'draw',drawing:true,filter:false,emoji:false,text:false});
  run.setEditorTool();assert.deepEqual(run.state(),{activeTool:'',drawing:false,filter:false,emoji:false,text:false});
- assert.match(html,/item\[key\+'X'\]=Math\.max/);
+ assert.match(html,/if\(sticker\)\{sticker\.x=x;sticker\.y=y\}/);
  assert.match(html,/it\.textX\?\?\.5/);
- assert.match(html,/it\.emojiX\?\?\.8/);
+ assert.match(html,/stickers\.push\(\{\.\.\.sticker,x:\.8-offset,y:\.2\+offset,scale:1\}\)/);
 });

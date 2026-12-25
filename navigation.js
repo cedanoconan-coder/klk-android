@@ -304,7 +304,7 @@
         <button type="button" data-explorer-tab="chats"><span>💬</span>Chats</button>
         <button type="button" data-explorer-tab="contacts"><span>👥</span>Contactos</button>
         <button type="button" data-explorer-tab="calls"><span>☎️</span>Llamadas</button>
-        <button type="button" data-explorer-tab="updates"><span>◉</span>Novedades</button>
+        <button type="button" data-explorer-tab="updates"><span>◉</span>Actividades</button>
         <button type="button" data-explorer-tab="tools"><span>☷</span>Herramientas</button>
         <button type="button" data-explorer-target="assistant"><span>🤖</span>Asistente IA</button>
         <button type="button" data-explorer-target="profile"><span>🖼️</span>Mi perfil</button>
@@ -331,7 +331,7 @@
       ["Lista de contactos", "peopleList"],
       ["Solicitudes", "requestsList"],
       ["Panel de llamadas", "callsPanel"],
-      ["Novedades", "updatesPanel"],
+      ["Actividades", "updatesPanel"],
       ["Herramientas", "toolsPanel"],
       ["Asistente IA", "assistantPanel"],
       ["Mi perfil", "homeProfilePanel"],

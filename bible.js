@@ -121,14 +121,14 @@
       <div id="klkBibleEditionField" class="klkBibleField"><label for="klkBibleEdition">Idioma y versión</label><select id="klkBibleEdition"><option value="rv1909">Español · Reina-Valera 1909</option><option value="kjv">English · King James Version</option></select></div>
       <div id="klkBibleChapterFields" class="klkBibleFields"><div class="klkBibleField"><label for="klkBibleBook">Libro</label><select id="klkBibleBook"></select></div><div class="klkBibleField"><label for="klkBibleChapter">Capítulo</label><select id="klkBibleChapter"></select></div></div>
       <div id="klkBiblePlayback" class="klkBibleControls"><button class="klkBibleBtn" id="klkBibleListen" type="button">▶ Escuchar</button><button class="klkBibleBtn secondary" id="klkBiblePause" type="button" disabled>⏸ Pausar</button><button class="klkBibleBtn secondary" id="klkBibleStop" type="button" disabled>■ Detener</button></div><div id="klkBibleQuickControls" class="klkBibleQuick"><label class="klkBibleSpeedField" for="klkBibleSpeed">Velocidad <select id="klkBibleSpeed"><option value="0.75">0,75× · Lenta</option><option value="0.95" selected>Normal</option><option value="1.25">1,25×</option><option value="1.5">1,5×</option></select></label><button class="klkBibleBtn secondary" id="klkBiblePrev" type="button">‹ Anterior</button><button class="klkBibleBtn secondary" id="klkBibleNext" type="button">Siguiente ›</button></div><div id="klkBibleFontControls" class="klkBibleFont"><span>Tamaño de letra</span><button id="klkBibleSmaller" type="button" aria-label="Reducir letra">A−</button><button id="klkBibleLarger" type="button" aria-label="Aumentar letra">A＋</button></div>
-      <button class="klkBibleBtn secondary" id="klkBibleMakeCard" type="button" disabled>Compartir versículo en Novedades</button>
+      <button class="klkBibleBtn secondary" id="klkBibleMakeCard" type="button" disabled>Compartir versículo en Actividades</button>
       <article class="klkBiblePage" id="klkBiblePage"><h3 class="klkBibleTitle" id="klkBiblePageTitle">Elige un capítulo</h3><div id="klkBibleVerses"></div></article>
       <p class="klkBibleHint">La consulta de textos requiere Internet. Los pasajes se solicitan a bible-api.com; tus mensajes personales no se envían con esa consulta.</p></main></div>`;
     document.body.append(reader);
 
     const dialog = document.createElement("section");
     dialog.id = "klkBibleCardDialog"; dialog.hidden = true; dialog.setAttribute("role", "dialog"); dialog.setAttribute("aria-modal", "true"); dialog.setAttribute("aria-labelledby", "klkBibleCardHeading");
-    dialog.innerHTML = `<div class="klkBibleDialog"><div class="klkBibleDialogHead"><h3 id="klkBibleCardHeading">Tarjeta para Novedades</h3><button id="klkBibleCardClose" class="klkBibleBack" type="button" aria-label="Cerrar">×</button></div><canvas id="klkBibleCanvas" class="klkBibleCardCanvas" width="1080" height="1920"></canvas><textarea id="klkBibleCaption" class="klkBibleCaption" maxlength="500" aria-label="Texto para el estado"></textarea><p class="klkBibleHint">La tarjeta se prepara en el editor de estados; revisa el borrador y pulsa Publicar cuando esté listo.</p><div class="klkBibleDialogActions"><button class="klkBibleBtn secondary" id="klkBibleCopy" type="button">Copiar texto</button><button class="klkBibleBtn secondary" id="klkBibleDownload" type="button">Descargar tarjeta</button><button class="klkBibleBtn" id="klkBibleUseStatus" type="button">Usar tarjeta en Novedades</button></div></div>`;
+    dialog.innerHTML = `<div class="klkBibleDialog"><div class="klkBibleDialogHead"><h3 id="klkBibleCardHeading">Tarjeta para Actividades</h3><button id="klkBibleCardClose" class="klkBibleBack" type="button" aria-label="Cerrar">×</button></div><canvas id="klkBibleCanvas" class="klkBibleCardCanvas" width="1080" height="1920"></canvas><textarea id="klkBibleCaption" class="klkBibleCaption" maxlength="500" aria-label="Texto para el estado"></textarea><p class="klkBibleHint">La tarjeta se prepara en el editor de estados; revisa el borrador y pulsa Publicar cuando esté listo.</p><div class="klkBibleDialogActions"><button class="klkBibleBtn secondary" id="klkBibleCopy" type="button">Copiar texto</button><button class="klkBibleBtn secondary" id="klkBibleDownload" type="button">Descargar tarjeta</button><button class="klkBibleBtn" id="klkBibleUseStatus" type="button">Usar tarjeta en Actividades</button></div></div>`;
     document.body.append(dialog);
 
     const edition = $("klkBibleEdition"), bibleBook = $("klkBibleBook"), bibleChapter = $("klkBibleChapter"), list = $("klkBibleVerses"), page = $("klkBiblePage"), status = $("klkBibleStatus"), makeCard = $("klkBibleMakeCard");
@@ -412,7 +412,7 @@
     $("klkBibleUseStatus").addEventListener("click", async () => {
       const input = $("statusPhoto"), caption = $("statusText"), button = $("klkBibleUseStatus"), draft = statusDraft;
       if (button.disabled || !draft) return;
-      if (!input || !caption || typeof DataTransfer === "undefined") { status.textContent = "No encontré el editor de Novedades disponible."; return; }
+      if (!input || !caption || typeof DataTransfer === "undefined") { status.textContent = "No encontré el editor de Actividades disponible."; return; }
       button.disabled = true;
       try {
         let file = await draft.file;
@@ -425,7 +425,7 @@
         // The media change listener opens the composer without focusing text.
         input.dispatchEvent(new Event("change", { bubbles: true }));
         const feedback = $("statusFeedback"); if (feedback) feedback.textContent = "";
-      } catch (error) { status.textContent = "No se pudo pasar la tarjeta al editor de Novedades."; }
+      } catch (error) { status.textContent = "No se pudo pasar la tarjeta al editor de Actividades."; }
       finally { button.disabled = false; }
     });
     fillChapters(false); updateNav(); $("klkBibleListen").disabled=true;
