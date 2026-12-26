@@ -173,7 +173,7 @@
   let imported=false;
   if(plan.keys){status("Recuperando claves…");await importKeys(uid,password,plan.keys,check);imported=true;check();}
   if(plan.history){
-   try{const outcome=await window.klkOpenPrivateBackupArchive(uid,plan.history,password);check();status((imported?"Claves recuperadas. ":"")+outcome);}
+   try{const outcome=await window.klkOpenPrivateBackupArchive(uid,plan.history,password,valid);check();status((imported?"Claves recuperadas. ":"")+outcome);}
    catch(error){check();if(imported)throw Error("Las claves ya se recuperaron, pero el historial no se pudo restaurar: "+(error.message||"inténtalo de nuevo."));throw error;}
   }
   file.value="";

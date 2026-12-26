@@ -29,7 +29,7 @@ test("unified picker delegates account-bound recovery or read-only archive, neve
  const s=readFileSync(new URL("../klk-recovery-backup.js",import.meta.url),"utf8");
  assert.match(s,/await prepareRecoverySelection\(\{files:selected,uid,password,guard:valid\}\)/);
  assert.match(s,/if\(plan.keys\).*await importKeys\(uid,password,plan.keys,check\)/);
- assert.match(s,/await window\.klkOpenPrivateBackupArchive\(uid,plan.history,password\)/);
+ assert.match(s,/await window\.klkOpenPrivateBackupArchive\(uid,plan.history,password,valid\)/);
  const a=readFileSync(new URL("../klk-chat-archive.js",import.meta.url),"utf8");
  const route=a.slice(a.indexOf("window.klkOpenPrivateBackupArchive="));
  assert.match(route,/uid!==owner\(\)\|\|!unlocked\(\)\|\|document.hidden/);

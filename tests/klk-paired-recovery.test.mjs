@@ -37,7 +37,7 @@ test("scope loss and oversized selection fail closed",async()=>{
 test("key import refreshes only an authorized visible active room; paired restore never writes history",()=>{
  const code=readFileSync(new URL("../klk-recovery-backup.js",import.meta.url),"utf8");
  assert.ok(code.indexOf("await prepareRecoverySelection")<code.indexOf("await importKeys(uid,password,plan.keys,check)"));
- assert.ok(code.indexOf("await importKeys(uid,password,plan.keys,check)")<code.indexOf("await window.klkOpenPrivateBackupArchive(uid,plan.history,password)"));
+ assert.ok(code.indexOf("await importKeys(uid,password,plan.keys,check)")<code.indexOf("await window.klkOpenPrivateBackupArchive(uid,plan.history,password,valid)"));
  const html=readFileSync(new URL("../index.html",import.meta.url),"utf8");
  assert.match(html,/id="klkRecoveryImportFile" type="file" multiple/);
  const refresh=html.slice(html.indexOf("window.klkRefreshRecoveredRoomKeys=uid=>"),html.indexOf("// Solicitar solo ubicación en primer plano",html.indexOf("window.klkRefreshRecoveredRoomKeys=uid=>")));

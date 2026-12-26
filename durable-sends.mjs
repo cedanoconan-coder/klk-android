@@ -20,6 +20,7 @@ export function createDurableSendStore({indexedDB=globalThis.indexedDB,crypto=gl
  const open=()=>opening||(opening=new Promise((ok,no)=>{
   if(!indexedDB||!crypto?.subtle){no(Error("Almacenamiento protegido no disponible."));return;}
   const r=indexedDB.open(DB,2);
+  let blocked=false;
   r.onupgradeneeded=event=>{
    const db=r.result;
    if(event.oldVersion<1){
@@ -28,8 +29,14 @@ export function createDurableSendStore({indexedDB=globalThis.indexedDB,crypto=gl
    }
    db.createObjectStore(RESTORED);
   };
-  r.onsuccess=()=>{r.result.onversionchange=()=>{r.result.close();opening=null;};ok(r.result);};
-  r.onerror=()=>{opening=null;no(r.error);};r.onblocked=()=>{opening=null;no(Error("Cierra otra pestaña de KLK."));};
+  r.onsuccess=()=>{
+   const db=r.result;
+   if(blocked){db.close();return;}
+   db.onversionchange=()=>{db.close();opening=null;};
+   ok(db);
+  };
+  r.onerror=()=>{if(!blocked)opening=null;no(r.error);};
+  r.onblocked=()=>{blocked=true;opening=null;no(Error("Cierra otra pestaña de KLK."));};
  }));
  async function tx(name,mode,fn){
   const db=await open(),t=db.transaction(name,mode),end=done(t);end.catch(()=>{});
@@ -67,9 +74,10 @@ export function createDurableSendStore({indexedDB=globalThis.indexedDB,crypto=gl
    if(bytes.byteLength>30*1024*1024)throw Error("Se alcanzó el límite de historial recuperado (30 MB).");
    const key=await getKey("restored:"+uid,true);
    const row=await seal(crypto,key,{uid},"restored-chats-v1",bytes);
-   await tx(RESTORED,"readwrite",s=>{
+   await tx(RESTORED,"readwrite",async s=>{
     if(!valid())throw Error("La sesión cambió.");
-    return req(chats.length?s.put(row,uid):s.delete(uid));
+    await req(chats.length?s.put(row,uid):s.delete(uid));
+    if(!valid())throw Error("La sesión cambió.");
    });
   },
   async enqueue({uid,cid,mid,meta,file=null}){

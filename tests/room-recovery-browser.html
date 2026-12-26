@@ -39,6 +39,26 @@ const make=async text=>{
 };
 try{
  if(phase==="write"){
+  // An older KLK tab can leave the version 1 database open during an update.
+  const legacyDb=await new Promise((resolve,reject)=>{
+   const request=indexedDB.open("klk-durable-sends-v1",1);
+   request.onupgradeneeded=()=>{
+    request.result.createObjectStore("pending",{keyPath:"key"}).createIndex("uid","uid");
+    request.result.createObjectStore("keys");
+   };
+   request.onsuccess=()=>resolve(request.result);
+   request.onerror=()=>reject(request.error);
+  });
+  const legacyDraft={key:JSON.stringify([uid,directCid,"old-draft"]),uid,cid:directCid,mid:"old-draft",at:1};
+  await new Promise((resolve,reject)=>{
+   const tx=legacyDb.transaction("pending","readwrite");
+   tx.objectStore("pending").add(legacyDraft);
+   tx.oncomplete=resolve;
+   tx.onabort=()=>reject(tx.error);
+  });
+  try{await rejects(()=>chatStore.readRestoredChats(uid));}
+  finally{legacyDb.close();}
+  check((await chatStore.list(uid))[0]?.mid==="old-draft","The upgrade lost an existing draft");
   const raw=await make("LOCAL_RECOVERY_PRIVATE");
   const obj=JSON.parse(raw);obj.extra="UNAUTHENTICATED_PLAINTEXT";
   const prepared=await openRoomRecovery({raw:JSON.stringify(obj),uid,cid,password});
@@ -53,7 +73,16 @@ try{
   check((await vault.save(uid,prepared.record)).duplicate===false,"First save");
   check((await vault.save(uid,prepared.record)).duplicate===true,"Duplicate not deduplicated");
   const direct={...prepared.archive,conversationId:directCid};
-  await target.klkRestoreChatsFromBackup(uid,[direct]);
+  let canceled;
+  let restoreActive=true;
+  await navigator.locks.request("klk-restored-chats:"+uid,()=>{
+   canceled=rejects(()=>target.klkRestoreChatsFromBackup(uid,[direct],()=>restoreActive));
+   restoreActive=false;
+  });
+  await canceled;
+  check((await chatStore.readRestoredChats(uid)).length===0,"A canceled recovery wrote history");
+  const outcome=await target.klkRestoreChatsFromBackup(uid,[direct]);
+  check(outcome.includes("Mensajes: 1."),"Restore count was missing");
   await target.klkRestoreChatsFromBackup(uid,[direct]);
   check(live.chats(uid).get(directCid)?.messages.size===1,"Restoring twice duplicated messages");
   const second=await openRoomRecovery({raw:await make("SECOND_COPY"),uid,cid,password});
