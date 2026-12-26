@@ -8761,6 +8761,11 @@ function klkConfirmDeleteStatus(){
   klkClearStoryWarm(); // No speculative download; swipe previews still work on demand.
   const viewer=window.auth&&window.auth.currentUser;if(viewer&&viewer.uid!==item.uid){try{const profile=peopleCache.get(viewer.uid)||{};await statusCollection(item).doc(item.id).collection("views").doc(viewer.uid).set({uid:viewer.uid,displayName:profile.displayName||viewer.displayName||(viewer.email||"Contacto").split("@")[0],viewedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true});}catch(error){console.warn("No se pudo registrar la vista del estado:",error);}}
  }
+ const myStatusViewCounts=new Map(),myStatusVideoFrames=new Map();
+ function rememberMyStatus(cache,key,value){
+  cache.delete(key);cache.set(key,value);
+  if(cache.size>64)cache.delete(cache.keys().next().value);
+ }
  async function paintMyStatusThumbnail(item,container,current,signal){
   if(item.type==="text"){
    container.textContent=item.text?.trim()||"Aa";
@@ -8768,6 +8773,13 @@ function klkConfirmDeleteStatus(){
    return;
   }
   if(!["image","video"].includes(item.type))return;
+  const key=klkSeenKey(item),cachedFrame=myStatusVideoFrames.get(key);
+  if(item.type==="video"&&cachedFrame&&current(item)&&!signal.aborted){
+   const copy=document.createElement("canvas");copy.width=cachedFrame.width;copy.height=cachedFrame.height;
+   copy.getContext("2d").drawImage(cachedFrame,0,0);
+   container.replaceChildren(copy);
+   return;
+  }
   const loadUrl=force=>item.storagePath?getMediaUrl(item.storagePath,null,item.id,force):item.url;
   const url=await loadUrl(false);
   if(!url||!current(item)||signal.aborted)return;
@@ -8806,6 +8818,7 @@ function klkConfirmDeleteStatus(){
      try{
       frame.getContext("2d").drawImage(video,(video.videoWidth-side)/2,(video.videoHeight-side)/2,side,side,0,0,104,104);
       container.replaceChildren(frame);
+      rememberMyStatus(myStatusVideoFrames,key,frame);
      }catch(_){}
     }
     finish();
@@ -8862,18 +8875,48 @@ function klkConfirmDeleteStatus(){
    const detail=document.createElement("small");detail.textContent=age(item.createdAt)+" · "+(privacyLabels[item.audienceMode]||privacyLabels.all);
    const options=document.createElement("button");options.type="button";options.className="klkMyStatusOptions";options.textContent="⋮";options.setAttribute("aria-label","Opciones del estado");options.onclick=()=>void open(item,true);
    copy.append(headline,detail);button.append(media,copy);row.append(button,options);list.append(row);
-   return {item,media,headline};
+   return {item,media,headline,row};
   });
-  void klkBoundedMap(entries,4,async({item,media,headline})=>{
-   const views=statusCollection(item).doc(item.id).collection("views");
+  async function loadEntry({item,media,headline}){
+   if(!current(item)||request.signal.aborted)return;
    await Promise.allSettled([
     (async()=>{
+     const key=klkSeenKey(item),cached=myStatusViewCounts.get(key);
+     if(cached&&cached.until>Date.now()){
+      headline.textContent="Visto por "+cached.total;return;
+     }
+     const views=statusCollection(item).doc(item.id).collection("views");
      const result=typeof views.count==="function"?(await views.count().get()).data().count:(await views.get()).size;
-     if(current(item)&&Number.isSafeInteger(result)&&result>=0)headline.textContent="Visto por "+result;
+     if(current(item)&&Number.isSafeInteger(result)&&result>=0){
+      rememberMyStatus(myStatusViewCounts,key,{total:result,until:Date.now()+20000});
+      headline.textContent="Visto por "+result;
+     }
     })(),
     paintMyStatusThumbnail(item,media,current,request.signal)
    ]);
-  });
+  }
+  if(typeof IntersectionObserver!=="function"){
+   void klkBoundedMap(entries,3,loadEntry);return;
+  }
+  const waiting=[],byRow=new Map(entries.map(entry=>[entry.row,entry]));
+  let active=0;
+  function loadVisible(){
+   while(active<3&&waiting.length&&!request.signal.aborted){
+    active++;
+    void loadEntry(waiting.shift()).finally(()=>{active--;loadVisible();});
+   }
+  }
+  const observer=new IntersectionObserver(changes=>{
+   for(const change of changes){
+    if(!change.isIntersecting)continue;
+    const entry=byRow.get(change.target);
+    if(!entry)continue;
+    observer.unobserve(change.target);byRow.delete(change.target);waiting.push(entry);
+   }
+   loadVisible();
+  },{root:list,rootMargin:"100px 0px"});
+  request.signal.addEventListener("abort",()=>{observer.disconnect();waiting.length=0;byRow.clear();},{once:true});
+  for(const {row} of entries)observer.observe(row);
  }
  async function view(item){if(!klkStatusLive(item)){klkPruneExpiredStatuses();return;}currentStatuses=klkStatusFeedItems.filter(klkStatusLive);const index=currentStatuses.findIndex(x=>klkSeenKey(x)===klkSeenKey(item));if(index>=0)await renderViewerAt(index);}
  let quoteRequest=0;
@@ -8929,6 +8972,7 @@ function klkConfirmDeleteStatus(){
   try{
    const snap=await statusCollection(item).doc(item.id).collection("views").orderBy("viewedAt","desc").get();
    if(!current())return;
+   rememberMyStatus(myStatusViewCounts,klkSeenKey(item),{total:snap.size,until:Date.now()+20000});
    heading.textContent="Visto por "+snap.size;trigger.textContent=heading.textContent;
    if(snap.size)summary.remove();else summary.textContent="Todavía nadie ha visto este estado.";
    snap.forEach(doc=>{
@@ -9200,7 +9244,7 @@ function klkConfirmDeleteStatus(){
    $("statusText").value="";$("statusPhoto").value="";window.klkStatusEditedFiles=[];window.klkStatusPhotoCaptions=null;document.dispatchEvent(new Event("klk-status-published"));resetPrivacy();$("statusFeedback").textContent="";closeStatusComposer();void refresh(true).catch(error=>console.warn("No se pudo actualizar Novedades",error));
   }catch(e){console.error(e);$("statusFeedback").textContent="No se pudo publicar: "+(e.message||"revisa las reglas y el servicio de archivos.");}finally{btn.disabled=false;$("statusPrivacyButton").disabled=false;}
  }
- $("publishStatus").addEventListener("click",()=>{if(!$("statusText").value.trim()&&!$("statusPhoto").files?.length&&!window.klkStatusEditedFiles?.length){$("statusFeedback").textContent="Escribe algo o selecciona una foto o video.";return;}const files=window.klkStatusEditedFiles?.length?window.klkStatusEditedFiles:Array.from($("statusPhoto").files||[]);if(files.length){openFinalReview(files);return;}if(statusReplacement){publishReplacement();return;}void openPrivacy(true);});if(window.auth)window.auth.onAuthStateChanged(user=>{closeMyStatuses();if(statusReplacement)closeStatusComposer();resetPrivacy();clearTimeout(klkFeedExpiryTimer);klkFeedExpiryTimer=null;++klkStatusRefreshEpoch;++klkStatusRefreshSession;klkStatusRefreshFlight=null;currentStatuses=[];klkStatusFeedItems=[];klkSeenCards.clear();klkSeenFor(user?.uid||null);$("statusesFeed").replaceChildren();$("closeStatusViewer").click();if(user)refresh();else $("statusesFeed").innerHTML='<p class="hint">Inicia sesión para ver estados.</p>';});window.klkRenderStatuses=refresh;
+ $("publishStatus").addEventListener("click",()=>{if(!$("statusText").value.trim()&&!$("statusPhoto").files?.length&&!window.klkStatusEditedFiles?.length){$("statusFeedback").textContent="Escribe algo o selecciona una foto o video.";return;}const files=window.klkStatusEditedFiles?.length?window.klkStatusEditedFiles:Array.from($("statusPhoto").files||[]);if(files.length){openFinalReview(files);return;}if(statusReplacement){publishReplacement();return;}void openPrivacy(true);});if(window.auth)window.auth.onAuthStateChanged(user=>{closeMyStatuses();myStatusViewCounts.clear();myStatusVideoFrames.clear();if(statusReplacement)closeStatusComposer();resetPrivacy();clearTimeout(klkFeedExpiryTimer);klkFeedExpiryTimer=null;++klkStatusRefreshEpoch;++klkStatusRefreshSession;klkStatusRefreshFlight=null;currentStatuses=[];klkStatusFeedItems=[];klkSeenCards.clear();klkSeenFor(user?.uid||null);$("statusesFeed").replaceChildren();$("closeStatusViewer").click();if(user)refresh();else $("statusesFeed").innerHTML='<p class="hint">Inicia sesión para ver estados.</p>';});window.klkRenderStatuses=refresh;
 })();
 </script>
 
