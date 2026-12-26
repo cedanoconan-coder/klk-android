@@ -444,7 +444,16 @@ body:has(#chat.room-open) main{padding:0!important;margin:0!important;max-width:
 
 /* Contador de duración de notas de voz, estilo WhatsApp */
 .voiceTimer{flex:0 0 auto;min-width:48px;padding:0 5px;color:#d93025;font-size:14px;font-weight:700;font-variant-numeric:tabular-nums;text-align:center;white-space:nowrap}
-.voiceTimer[hidden]{display:none!important}
+#voiceTimer[hidden],#klkVoiceTrash[hidden]{display:none!important}
+#klkVoiceTrash{position:absolute;right:70px;bottom:100%;width:44px;height:44px;border-radius:50%;display:grid;place-items:center;background:#f4e8ff;color:#742eaa;pointer-events:none;z-index:2}
+#klkVoiceTrash svg{width:27px;height:27px;overflow:visible}
+#klkVoiceTrash .trashLid{transform-origin:5px 8px;animation:klkTrashLid .55s ease both}
+#klkVoiceTrash .trashNote{animation:klkTrashNote .55s ease both}
+@keyframes klkTrashLid{0%,100%{transform:rotate(0)}25%,65%{transform:rotate(-32deg)}}
+@keyframes klkTrashNote{0%{transform:translate(22px,13px);opacity:0}20%{opacity:1}45%{transform:translate(0,-8px)}70%,100%{transform:translate(0,8px) scale(.35);opacity:0}}
+@media(prefers-reduced-motion:reduce){#klkVoiceTrash .trashLid,#klkVoiceTrash .trashNote{animation:none}#klkVoiceTrash .trashNote{display:none}}
+#chat.room-open .composer:has(#voiceTimer:not([hidden])) .messageInputShell{visibility:hidden}
+#chat.room-open #recordStatus:empty{display:none!important}
 #recordAudio.recording{background:#d93025!important;color:#fff!important;animation:klkMicPulse 1.1s ease-in-out infinite}
 @keyframes klkMicPulse{0%,100%{box-shadow:0 0 0 0 #d9302530}50%{box-shadow:0 0 0 7px #d9302520}}
 \n/* Icono de envío nítido y botón accesible */\n#send{display:grid;place-items:center;transition:opacity .15s ease,transform .15s ease}\n#send .sendGlyph{width:22px;height:22px;display:block}\n#send:disabled{opacity:.42;cursor:not-allowed}\n#chat.room-open .composer #send .sendGlyph{width:21px;height:21px}\n#chat.room-open .composer #send:active:not(:disabled){transform:scale(.94)}\n
@@ -1999,9 +2008,16 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
   </button>
  </div>
  <button id="send" type="button" aria-label="Enviar mensaje" title="Enviar"><svg class="sendGlyph" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3.4 20.1 21 12 3.4 3.9l.1 6.3 11.1 1.8-11.1 1.8-.1 6.3Z" fill="currentColor" stroke="currentColor" stroke-linejoin="round" stroke-width="1.1"/></svg></button>
+ <span id="klkVoiceTrash" aria-hidden="true" hidden>
+  <svg viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+   <path class="trashLid" d="M5 8h18m-12 0V5h6v3"/>
+   <path class="trashNote" d="M14 12V8l4 1m-4 3a2 1.5 0 1 1-2-1.5A2 1.5 0 0 1 14 12Z"/>
+   <path d="m7 11 1 13h12l1-13M12 15v5m4-5v5"/>
+  </svg>
+ </span>
  <span id="voiceTimer" class="voiceTimer" aria-live="off" hidden>00:00</span>
  <button id="recordAudio" type="button" aria-label="Mantén presionado para grabar una nota de voz" title="Mantén presionado para grabar">🎙</button>
-</div><div id="klkVoiceLockControls" hidden><span id="klkVoiceLockLabel">🔴 Grabando nota de voz…</span><button id="klkVoiceCancel" type="button">Cancelar</button><button id="klkVoiceSend" type="button">Enviar audio ➤</button></div>
+</div><div id="klkVoiceLockControls" hidden><span id="klkVoiceLockLabel">🔴 Grabando nota de voz…</span><button id="klkVoiceCancel" type="button" aria-label="Descartar nota de voz">🗑</button><button id="klkVoiceSend" type="button" aria-label="Enviar nota de voz">➤</button></div>
 <section id="stickersPanel" aria-label="Emojis, GIF y stickers" aria-hidden="true">
  <div class="stickerSheetHandle" aria-hidden="true"><span></span></div>
  <div class="stickerSearchBar"><button type="button" class="stickerSearchIcon" aria-label="Buscar">⌕</button><input id="stickerSearch" type="search" placeholder="Buscar emojis y stickers" autocomplete="off" aria-label="Buscar emojis y stickers"></div>
@@ -5844,17 +5860,15 @@ function klkCreateVoicePlayer(url,uid,conversationId,durationHint,fileName=""){
       const play=document.createElement("button");play.type="button";play.className="voicePlayButton";play.textContent="▶";play.setAttribute("aria-label","Reproducir nota de voz");
       const main=document.createElement("div");main.className="voicePlayerMain";
       const waveform=document.createElement("div");waveform.className="voiceWaveform";waveform.setAttribute("role","slider");waveform.setAttribute("tabindex","0");waveform.setAttribute("aria-label","Progreso de la nota de voz");waveform.setAttribute("aria-valuemin","0");waveform.setAttribute("aria-valuemax","100");waveform.setAttribute("aria-valuenow","0");
-      const scale=document.createElement("span");scale.className="voiceTubeScale";scale.setAttribute("aria-hidden","true");
-      const marks=[0,1,2,3].map(()=>document.createElement("span"));scale.append(...marks);
       const tube=document.createElement("span");tube.className="voiceTubeTrack";tube.setAttribute("aria-hidden","true");
       const fill=document.createElement("span");fill.className="voiceTubeFill";
-      const thumb=document.createElement("span");thumb.className="voiceTubeThumb";tube.append(fill,thumb);waveform.append(scale,tube);
+      const thumb=document.createElement("span");thumb.className="voiceTubeThumb";tube.append(fill,thumb);waveform.append(tube);
       const meta=document.createElement("div");meta.className="voicePlayerMeta";
       const elapsed=document.createElement("span");elapsed.textContent="00:00";
       const total=document.createElement("span");total.textContent=formatVoiceTime(Number(durationHint)||0);
       meta.append(elapsed,total);main.append(waveform,meta);
       const speed=document.createElement("button");speed.type="button";speed.className="voiceSpeedButton";speed.textContent="1×";speed.setAttribute("aria-label","Velocidad de reproducción: normal");
-      const updateProgress=()=>{const duration=Number.isFinite(audio.duration)&&audio.duration>0?audio.duration:Number(durationHint)||0;const ratio=duration>0?Math.max(0,Math.min(1,(audio.currentTime||0)/duration)):0;waveform.style.setProperty("--voice-progress",(ratio*100)+"%");waveform.style.setProperty("--voice-heat-hue",String(klkVoiceHeatHue(ratio)));marks.forEach((mark,index)=>{mark.textContent=duration>0?String(Math.round(duration*index/3)):"–";});elapsed.textContent=formatVoiceTime(audio.currentTime||0);if(Number.isFinite(audio.duration)){total.textContent=formatVoiceTime(audio.duration);}waveform.setAttribute("aria-valuenow",String(Math.round(ratio*100)));};
+      const updateProgress=()=>{const duration=Number.isFinite(audio.duration)&&audio.duration>0?audio.duration:Number(durationHint)||0;const ratio=duration>0?Math.max(0,Math.min(1,(audio.currentTime||0)/duration)):0;waveform.style.setProperty("--voice-progress",(ratio*100)+"%");waveform.style.setProperty("--voice-heat-hue",String(klkVoiceHeatHue(ratio)));elapsed.textContent=formatVoiceTime(audio.currentTime||0);if(Number.isFinite(audio.duration)){total.textContent=formatVoiceTime(audio.duration);}waveform.setAttribute("aria-valuenow",String(Math.round(ratio*100)));};
       play.addEventListener("click",async()=>{if(audio.paused){try{if(audio.ended){audio.currentTime=0;updateProgress();}await audio.play();}catch(error){$("chatStatus").textContent="No se pudo reproducir la nota de voz: "+(error.message||"error");}}else audio.pause();});
       audio.addEventListener("play",()=>{play.textContent="Ⅱ";play.setAttribute("aria-label","Pausar audio");klkStartChatAudio(audio,avatar,uid,durationHint,fileName);});
       audio.addEventListener("pause",()=>{play.textContent="▶";play.setAttribute("aria-label","Reproducir audio");if(klkChatAudioActive?.audio===audio)klkSyncChatAudio(klkChatAudioActive,true);});
@@ -7985,7 +7999,9 @@ async function klkSendVoiceDraft(draft){
  }finally{draft.busy=false;klkRefreshVoiceRetry();}
 }
 let voiceHoldActive = false;
-let klkVoiceLocked=false,klkVoiceDiscard=false,klkVoiceStartY=0;
+let klkVoiceLocked=false,klkVoiceDiscard=false;
+let klkVoicePointer=null,klkVoiceStartX=0,klkVoiceStartY=0;
+let klkVoiceTrashTimeout;
 let voiceStartPending = false;
 let voiceTimerInterval = null;
 let voiceFeedbackAudioContext=null;
@@ -8075,49 +8091,74 @@ async function startVoiceHold(scope) {
   recorder.start(250);
   klkStartRecordingPresence(scope,recorder);
   $("recordAudio").classList.add("recording");
-  $("recordStatus").textContent=klkVoiceLocked?"🔒 Grabando sin mantener presionado. Pulsa Enviar o Cancelar.":"🔴 Grabando… Desliza hacia arriba para bloquear o suelta para enviar.";
+
   if(!voiceHoldActive&&!klkVoiceLocked&&recorder.state==="recording")recorder.stop();
  }catch(error){
   $("recordStatus").textContent=error.name==="NotAllowedError"?"Permite el acceso al micrófono en los ajustes del navegador.":"No se pudo iniciar la grabación: "+(error.message||"error de micrófono");
-  voiceHoldActive=false;stopVoiceTimer();
+  voiceHoldActive=false;klkVoiceLocked=false;$("klkVoiceLockControls").hidden=true;stopVoiceTimer();
   if(audioStream)audioStream.getTracks().forEach(track=>track.stop());
   audioStream=null;$("recordAudio").disabled=false;
  }finally{voiceStartPending=false;}
 }
 function beginVoiceHold(event){
  if(event.cancelable)event.preventDefault();
- if(event.button!==undefined&&event.button!==0)return;
+ if(event.isPrimary===false||event.button!==0)return;
  if(voiceHoldActive||mediaRecorder||voiceStartPending||sending)return;
  if(klkCurrentVoiceDraft()){$("recordStatus").textContent="Reintenta o descarta primero la nota pendiente de este chat.";return;}
  const uid=auth?.currentUser?.uid,conversationId=activeConversationId;if(!uid||!conversationId)return;
  const scope={uid,conversationId,epoch:klkVoiceSessionEpoch,startedAt:Date.now(),viewOnce:klkViewOnceForConversation===conversationId};
  if(scope.viewOnce)klkSetViewOnce(false);
- voiceHoldActive=true;klkVoiceLocked=false;klkVoiceDiscard=false;klkVoiceStartY=event.clientY||0;audioStartedAt=scope.startedAt;
+ voiceHoldActive=true;klkVoiceLocked=false;klkVoiceDiscard=false;
+ klkVoicePointer=event.pointerId;klkVoiceStartX=event.clientX;klkVoiceStartY=event.clientY;
+ voiceButton.setPointerCapture(event.pointerId);
+ clearTimeout(klkVoiceTrashTimeout);$("klkVoiceTrash").hidden=true;
+ audioStartedAt=scope.startedAt;
  void playVoiceFeedbackSound("press");
  $("voiceTimer").hidden=false;updateVoiceTimer();
  voiceTimerInterval=setInterval(updateVoiceTimer,250);
- $("recordStatus").textContent="Solicitando micrófono… mantén presionado.";
+ $("recordStatus").textContent="";
  startVoiceHold(scope);
 }
+function discardVoiceHold(animate=false){
+ klkVoiceDiscard=true;klkVoiceLocked=false;voiceHoldActive=false;klkVoicePointer=null;
+ $("klkVoiceLockControls").hidden=true;
+ $("recordAudio").classList.remove("recording");
+ stopVoiceTimer();
+ void klkPublishActivity("idle");
+ if(animate){
+  $("recordStatus").textContent="Nota de voz cancelada.";
+  $("klkVoiceTrash").hidden=false;
+  clearTimeout(klkVoiceTrashTimeout);
+  klkVoiceTrashTimeout=setTimeout(()=>{$("klkVoiceTrash").hidden=true;},650);
+ }
+ if(mediaRecorder?.state==="recording")mediaRecorder.stop();
+}
+function updateVoiceGesture(event){
+ if(event.pointerId!==klkVoicePointer||!voiceHoldActive)return;
+ const left=klkVoiceStartX-event.clientX,up=klkVoiceStartY-event.clientY;
+ if(left>=75&&left>=Math.abs(up)){
+  discardVoiceHold(true);
+ }else if(up>=65&&up>Math.abs(left)){
+  klkVoiceLocked=true;voiceHoldActive=false;klkVoicePointer=null;
+  $("klkVoiceLockControls").hidden=false;
+  voiceButton.classList.add("recording");
+ }
+}
 function stopVoiceHold(event){
- if(event?.cancelable)event.preventDefault();
- if(klkVoiceLocked)return;
- if(!voiceHoldActive&&!voiceStartPending)return;
- voiceHoldActive=false;void klkPublishActivity("idle");$("recordAudio").classList.remove("recording");
- if(mediaRecorder&&mediaRecorder.state==="recording")klkStopVoiceForSend(mediaRecorder,event?.type==="pointerup");
- else if(!voiceStartPending)stopVoiceTimer();
+ if(event.pointerId!==klkVoicePointer)return;
+ if(event.cancelable)event.preventDefault();
+ if(event.type!=="pointerup"){discardVoiceHold();return;}
+ updateVoiceGesture(event);
+ if(!voiceHoldActive)return;
+ klkVoicePointer=null;voiceHoldActive=false;
+ void klkPublishActivity("idle");
+ voiceButton.classList.remove("recording");
+ if(mediaRecorder?.state==="recording")klkStopVoiceForSend(mediaRecorder);
+ else stopVoiceTimer();
 }
 const voiceButton=$("recordAudio");
 voiceButton.addEventListener("pointerdown",beginVoiceHold);
-voiceButton.addEventListener("pointermove",event=>{
- if(!voiceHoldActive||klkVoiceLocked||!klkVoiceStartY)return;
- if(klkVoiceStartY-event.clientY>65){
-  klkVoiceLocked=true;voiceHoldActive=false;
-  $("klkVoiceLockControls").hidden=false;
-  $("recordStatus").textContent="🔒 Grabación bloqueada. Pulsa Enviar o Cancelar.";
-  voiceButton.classList.add("recording");
- }
-});
+voiceButton.addEventListener("pointermove",updateVoiceGesture);
 voiceButton.addEventListener("pointerup",stopVoiceHold);
 $("klkVoiceSend").addEventListener("click",()=>{
  if(!klkVoiceLocked)return;
@@ -8126,12 +8167,7 @@ $("klkVoiceSend").addEventListener("click",()=>{
  if(mediaRecorder?.state==="recording")klkStopVoiceForSend(mediaRecorder);
  else if(!voiceStartPending)$("klkVoiceLockControls").hidden=true;
 });
-$("klkVoiceCancel").addEventListener("click",()=>{
- klkVoiceDiscard=true;klkVoiceLocked=false;voiceHoldActive=false;
- void klkPublishActivity("online");
- if(mediaRecorder?.state==="recording")mediaRecorder.stop();
- else if(!voiceStartPending){$("klkVoiceLockControls").hidden=true;stopVoiceTimer()}
-});
+$("klkVoiceCancel").addEventListener("click",()=>{if(klkVoiceLocked)discardVoiceHold(true);});
 voiceButton.addEventListener("pointercancel",stopVoiceHold);
 voiceButton.addEventListener("lostpointercapture",stopVoiceHold);
 voiceButton.addEventListener("contextmenu",event=>event.preventDefault());
@@ -8146,8 +8182,7 @@ klkVoiceSessionOwner=auth?.currentUser?.uid||null;
 auth?.onAuthStateChanged(user=>{
  const uid=user?.uid||null;if(uid===klkVoiceSessionOwner)return;
  klkVoiceSessionOwner=uid;++klkVoiceSessionEpoch;klkVoiceDrafts.clear();
- klkVoiceDiscard=true;voiceHoldActive=false;klkVoiceLocked=false;
- if(mediaRecorder?.state==="recording")mediaRecorder.stop();
+ if(voiceHoldActive||klkVoiceLocked||mediaRecorder?.state==="recording")discardVoiceHold();
  klkRefreshVoiceRetry(true);
 });
 window.addEventListener("online",()=>{
@@ -11263,8 +11298,7 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
 #chat.room-open #messages .msg .voicePlayButton{position:relative;width:34px!important;height:34px!important;min-width:34px!important;border-radius:50%!important;margin:0!important;padding:0!important;border:2px solid var(--tube-edge)!important;background:radial-gradient(ellipse at 29% 17%,#ffffffb5 0%,transparent 35%),linear-gradient(155deg,var(--tube-bright),var(--tube-accent) 50%,var(--tube-deep))!important;color:#fff!important;font-size:15px!important;box-shadow:inset 0 0 0 1px #ffffffb0,0 1px 3px #0003!important;transition:transform .15s ease}
 #chat.room-open #messages .msg .voicePlayButton:active{transform:scale(.94)}
 #chat.room-open #messages .msg .voicePlayerMain{gap:2px!important;min-width:0}
-#chat.room-open #messages .msg .voiceWaveform{height:23px!important;min-height:23px!important;display:flex!important;flex-direction:column!important;align-items:stretch!important;justify-content:flex-end!important;gap:1px!important;position:relative;--voice-progress:0%;--voice-heat-hue:205}
-#chat.room-open #messages .msg .voiceTubeScale{height:11px;display:flex;justify-content:space-between;align-items:flex-start;position:relative;padding:0 1px 3px;color:var(--tube-ink);font:7px/1 system-ui;background:repeating-linear-gradient(90deg,var(--tube-edge) 0 1px,transparent 1px 4px) bottom/100% 3px no-repeat;white-space:nowrap;overflow:hidden}
+#chat.room-open #messages .msg .voiceWaveform{height:23px!important;min-height:23px!important;display:flex!important;flex-direction:column!important;align-items:stretch!important;justify-content:center!important;gap:1px!important;position:relative;--voice-progress:0%;--voice-heat-hue:205}
 #chat.room-open #messages .msg .voiceTubeTrack{height:8px;flex:0 0 8px;position:relative;display:block;border:1px solid var(--tube-edge);border-radius:8px;background:linear-gradient(#b8c4cc,#fbffff 46%,#dce1e9 70%,#a7b2c0);box-shadow:inset 0 1px 2px #0002}
 #chat.room-open #messages .msg .voiceTubeFill{position:absolute;inset:0 auto 0 0;width:var(--voice-progress);border-radius:7px;background-image:linear-gradient(180deg,#ffffffa0,transparent 45%,#00000020);background-color:hsl(var(--voice-heat-hue),86%,43%);transition:background-color .24s linear}
 #chat.room-open #messages .msg .voiceTubeThumb{position:absolute;left:clamp(2px,var(--voice-progress),calc(100% - 2px));top:50%;transform:translate(-50%,-50%);width:6px;height:13px;border:1px solid hsl(var(--voice-heat-hue),80%,32%);border-radius:5px;background-image:linear-gradient(#ffffffbd,transparent 60%,#00000015);background-color:hsl(var(--voice-heat-hue),90%,52%);box-shadow:0 1px 2px #0003;transition:background-color .24s linear,border-color .24s linear}
