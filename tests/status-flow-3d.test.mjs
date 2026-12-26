@@ -189,7 +189,7 @@ test("final status preview is local and allows returning to the editor before pu
  assert.ok(review.includes('reviewPublish.disabled=true'));
  assert.ok(review.includes('void openPrivacy(true)'));
  assert.ok(!review.includes('void publish('));
- assert.ok(html.includes('if(files.length){openFinalReview(files);return;}void openPrivacy(true)'));
+ assert.ok(html.includes('if(files.length){openFinalReview(files);return;}if(statusReplacement){publishReplacement();return;}void openPrivacy(true)'));
  assert.ok(html.includes('if(now){dismissFinalReview();void publish({mode,audience});}'));
  assert.ok(html.includes("window.klkReopenStatusEditor=()=>{if(chatSession||!items.length)return;"));
  const back=readFileSync(new URL("../android-back-navigation.js",import.meta.url),"utf8");
@@ -215,4 +215,31 @@ test("video preview and editor reject foreign or executable URLs and preserve lo
   assert.equal(v.src,undefined);assert.equal(e.src,undefined);assert.equal(feedback.hidden,false);
  }
  assert.equal(failures,3);
+});
+
+test("replacing a status photo commits the new photo and removes the old one together",async()=>{
+ const start=html.indexOf("     await window.db.runTransaction(async transaction=>{");
+ const end=html.indexOf("    }else if(restricted){",start);
+ assert.ok(start>=0&&end>start);
+ const data={uid:"owner",type:"image",storagePath:"new-photo"};
+ const previous={uid:"owner",type:"image",audienceMode:"only",audienceUids:["contact"],musicName:"Original"};
+ const replacement={id:"old-photo"};
+ const mutations=[];
+ const transaction={
+  get:async()=>({data:()=>previous}),
+  set:(ref,payload)=>mutations.push([ref,{...payload}]),
+  delete:ref=>mutations.push([ref])
+ };
+ const scope={
+  window:{db:{runTransaction:callback=>callback(transaction)},auth:{currentUser:{uid:"owner"}}},
+  user:{uid:"owner"},replacement,statusReplacement:replacement,klkStatusLive:()=>true,
+  data,restricted:true,music:null,original:"old-photo",next:"new-photo"
+ };
+ const run=()=>vm.runInNewContext("(async()=>{"+html.slice(start,end)+"})()",scope);
+ await run();
+ assert.deepEqual(mutations,[["new-photo",{...data,audienceMode:"only",audienceUids:["contact"],musicName:"Original"}],["old-photo"]]);
+ mutations.length=0;
+ scope.statusReplacement=null;
+ await assert.rejects(run(),/estado original/);
+ assert.equal(mutations.length,0);
 });
