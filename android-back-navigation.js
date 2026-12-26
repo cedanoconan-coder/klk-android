@@ -34,6 +34,7 @@
     if(clickVisible("#klkFinalStatusReview:not([hidden]) #klkFinalStatusBack"))return true;
     if(clickVisible("#klkStatusEditor.open #klkEditClose"))return true;
     if(clickVisible("#roomMediaGallery:not([hidden]) #closeRoomMedia"))return true;
+    if(clickVisible("#klkStatusViewsSheet[open] #klkStatusViewsClose"))return true;
     if(clickVisible('#statusViewer .klkStoryMenuToggle[aria-expanded="true"]'))return true;
     if(visible("statusViewer")){document.getElementById("closeStatusViewer")?.click();return true;}
     if(clickVisible("#klkGroupModal:not([hidden]) #klkGroupBack"))return true;
