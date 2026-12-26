@@ -151,6 +151,7 @@
   const password=await reveal(uid,record.vault);guard(uid,e);
   let chat=null,fullBackup=null,outcome={scope:"keys-only",partial:false},nextCheckpoints;
   if(record.chat){
+   status("Reuniendo conversaciones y archivos para la copia…");
    const [{chatArchiveToFullBackupItems,chatsToFullBackupItems,summarizeChatBackup},{sealFullBackup,openFullBackup}]=await Promise.all([
     import("./klk-full-backup-chat-items.mjs"),
     import("./klk-full-backup-format.mjs")
@@ -167,17 +168,20 @@
     chat=await window.klkScheduledArchive.build(uid,password,record.chat,()=>guard(uid,e));guard(uid,e);
     items=chatArchiveToFullBackupItems({conversationId:record.chat.cid,chat,omitted:chat.omitted,failed:chat.failed});
    }
+   status("Cifrando y comprobando las conversaciones…");
    const envelope=await sealFullBackup({uid,password,items});guard(uid,e);
    fullBackup=JSON.stringify(envelope);
    const opened=await openFullBackup({envelope,uid,password});guard(uid,e);
    outcome=summarizeChatBackup(opened.items,uid);guard(uid,e);
   }
   // Capture keys after decrypting the archive, in case preparation imported additional keys.
+  status("Preparando las claves de recuperación…");
   const raw=await window.klkScheduledRecovery.export(uid,password);guard(uid,e);
   const stamp=new Date().toISOString().replace(/[:.]/g,"-")+"-"+crypto.randomUUID();
   if(isNative){
    const writeVerified=async(name,content)=>{
     guard(uid,e);
+    status("Guardando y verificando en Descargas / KLK Respaldos…");
     const result=await native().writeScheduledBackup({uid,folder:AUTO_BACKUP_FOLDER,name,content});
     guard(uid,e);
     if(result?.saved!==true||result.verified!==true||result.folder!==AUTO_BACKUP_FOLDER)throw Error("No se pudo comprobar la copia en KLK Respaldos. Revisa la versión y el espacio del teléfono.");
@@ -203,7 +207,7 @@
   guard(uid,e);
   const updated=await markSuccess(uid,record,Date.now(),outcome,nextCheckpoints);guard(uid,e);
   if(!updated){active=await get(uid);guard(uid,e);ui();status("La programación cambió; la copia creada se conserva.");return;}
-  active=updated;showLast();guard(uid,e);status((outcome.partial?"Copia parcial guardada y verificada.":"Copia guardada y verificada.")+(outcome.cloud?.state==="verified"?" Google Drive sincronizado.":outcome.cloud?.state==="failed"?" Copia local segura; Google Drive no confirmó la sincronización. Vuelve a conectar o pulsa Guardar copia ahora.":"")+(record.incremental&&!driveAccount&&!driveUnavailable&&nextCheckpoints===undefined?" No se avanzó el respaldo incremental; se reintentará desde la base anterior.":"")+" Se conservaron las copias anteriores.");
+  active=updated;showLast();guard(uid,e);status((outcome.scope==="keys-only"?"Copia de claves guardada y verificada.":outcome.partial?"Copia parcial de chats guardada y verificada.":"Copia de chats guardada y verificada.")+(outcome.cloud?.state==="verified"?" Google Drive sincronizado.":outcome.cloud?.state==="failed"?" Copia local segura; Google Drive no confirmó la sincronización. Vuelve a conectar o pulsa Guardar copia ahora.":"")+(record.incremental&&!driveAccount&&!driveUnavailable&&nextCheckpoints===undefined?" No se avanzó el respaldo incremental; se reintentará desde la base anterior.":"")+" Se conservaron las copias anteriores.");
  }
  async function tick(force=false,forceFull=false){
   const uid=owner(),e=epoch,record=active;if(busy||!record||loadedUid!==uid||!ready(uid)||(!force&&Date.now()<retryAfter))return;
