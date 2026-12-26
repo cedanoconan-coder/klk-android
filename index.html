@@ -4499,6 +4499,7 @@ async function klkChangeStoredRestoredChats(uid,change,restoreActive=()=>true){
   return result;
  });
 }
+let klkRestoredRefresh=null;
 function klkRefreshStoredRestoredChats(){
  const uid=auth.currentUser?.uid;
  if(!uid||!klkDurableUnlocked()){
@@ -4507,8 +4508,14 @@ function klkRefreshStoredRestoredChats(){
   return;
  }
  if(uid===klkRestoredChatOwner||!klkDurableSupported())return;
+ const epoch=klkRestoredEpoch;
+ if(klkRestoredRefresh?.uid===uid&&klkRestoredRefresh.epoch===epoch)return;
+ const refresh={uid,epoch};
+ klkRestoredRefresh=refresh;
  void klkChangeStoredRestoredChats(uid).catch(error=>{
-  if(auth.currentUser?.uid===uid&&klkDurableUnlocked())console.warn("KLK: historial local no disponible",error?.name);
+  if(epoch===klkRestoredEpoch&&auth.currentUser?.uid===uid&&klkDurableUnlocked())console.warn("KLK: historial local no disponible",error?.name);
+ }).finally(()=>{
+  if(klkRestoredRefresh===refresh)klkRestoredRefresh=null;
  });
 }
 auth?.onAuthStateChanged(()=>{
