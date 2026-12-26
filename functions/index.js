@@ -169,3 +169,67 @@ exports.listKlkAccounts = onCall({region: "us-central1", timeoutSeconds: 60}, as
     };
   })};
 });
+
+exports.klkPhoneContacts = onCall({region: "us-central1"}, async request => {
+  const uid = request.auth?.uid;
+  if (!uid) throw new HttpsError("unauthenticated", "Inicia sesión para continuar.");
+  const db = getFirestore();
+  const profile = db.collection("users").doc(uid);
+  const preferences = profile.collection("privateData").doc("phoneDiscovery");
+  const [member, identity] = await Promise.all([profile.get(), getAuth().getUser(uid)]);
+  if (!member.exists || identity.disabled) {
+    throw new HttpsError("permission-denied", "La cuenta de KLK no está activa.");
+  }
+
+  const {action, enabled, numbers} = request.data || {};
+  if (action === "status" || action === "configure") {
+    if (action === "configure") {
+      if (typeof enabled !== "boolean") throw new HttpsError("invalid-argument", "Preferencia inválida.");
+      if (enabled && !identity.phoneNumber) {
+        throw new HttpsError("failed-precondition", "Vincula y verifica tu número primero.");
+      }
+      if (enabled) await preferences.set({number: identity.phoneNumber});
+      else await preferences.delete();
+    }
+    const setting = await preferences.get();
+    return {enabled: Boolean(identity.phoneNumber && setting.data()?.number === identity.phoneNumber)};
+  }
+
+  if (action !== "lookup" || !Array.isArray(numbers) || !numbers.length || numbers.length > 100 ||
+      numbers.some(number => typeof number !== "string" || !/^\+[1-9]\d{7,14}$/.test(number))) {
+    throw new HttpsError("invalid-argument", "Envía hasta 100 números internacionales válidos.");
+  }
+  if (!identity.phoneNumber) {
+    throw new HttpsError("failed-precondition", "Verifica tu número para buscar contactos.");
+  }
+
+  const unique = [...new Set(numbers)];
+  const today = new Date().toISOString().slice(0, 10);
+  const limit = profile.collection("privateData").doc("phoneDiscoveryQuota");
+  await db.runTransaction(async transaction => {
+    const previous = (await transaction.get(limit)).data();
+    const count = (previous?.day === today ? previous.count : 0) + unique.length;
+    if (count > 1500) throw new HttpsError("resource-exhausted", "Llegaste al límite diario de búsquedas.");
+    transaction.set(limit, {day: today, count});
+  });
+
+  const {users} = await getAuth().getUsers(unique.map(phoneNumber => ({phoneNumber})));
+  const candidates = users.filter(user => !user.disabled && user.uid !== uid && unique.includes(user.phoneNumber));
+  if (!candidates.length) return {matches: []};
+
+  const refs = candidates.flatMap(user => [
+    db.doc(`users/${user.uid}`),
+    db.doc(`users/${user.uid}/privateData/phoneDiscovery`),
+    db.doc(`publicProfiles/${user.uid}`),
+    db.doc(`userBlocks/${uid}/blocked/${user.uid}`),
+    db.doc(`userBlocks/${user.uid}/blocked/${uid}`)
+  ]);
+  const documents = await db.getAll(...refs);
+  const matches = candidates.flatMap((user, index) => {
+    const offset = index * 5;
+    const [profile, setting, publicProfile, outgoingBlock, incomingBlock] = documents.slice(offset, offset + 5);
+    if (!profile.exists || publicProfile.data()?.directoryVisible !== true || setting.data()?.number !== user.phoneNumber || outgoingBlock.exists || incomingBlock.exists) return [];
+    return [{uid: user.uid, number: user.phoneNumber}];
+  });
+  return {matches};
+});
