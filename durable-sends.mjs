@@ -1,6 +1,6 @@
 // Device-local encrypted drafts. This is distinct from the E2EE wire envelope:
  // the latter is generated only after checking the current conversation and devices.
-const DB="klk-durable-sends-v1",ROWS="pending",KEYS="keys";
+const DB="klk-durable-sends-v1",ROWS="pending",KEYS="keys",RESTORED="restored";
 const LIMIT=100*1024*1024,COUNT=100;
 const req=r=>new Promise((ok,no)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error);});
 const walk=(source,visit,query)=>new Promise((ok,no)=>{const r=source.openCursor(query);r.onerror=()=>no(r.error);r.onsuccess=()=>{const cursor=r.result;if(!cursor){ok();return;}try{visit(cursor.value);cursor.continue();}catch(e){no(e);}};});
@@ -19,8 +19,15 @@ export function createDurableSendStore({indexedDB=globalThis.indexedDB,crypto=gl
  let opening;
  const open=()=>opening||(opening=new Promise((ok,no)=>{
   if(!indexedDB||!crypto?.subtle){no(Error("Almacenamiento protegido no disponible."));return;}
-  const r=indexedDB.open(DB,1);
-  r.onupgradeneeded=()=>{const db=r.result;db.createObjectStore(ROWS,{keyPath:"key"}).createIndex("uid","uid");db.createObjectStore(KEYS);};
+  const r=indexedDB.open(DB,2);
+  r.onupgradeneeded=event=>{
+   const db=r.result;
+   if(event.oldVersion<1){
+    db.createObjectStore(ROWS,{keyPath:"key"}).createIndex("uid","uid");
+    db.createObjectStore(KEYS);
+   }
+   db.createObjectStore(RESTORED);
+  };
   r.onsuccess=()=>{r.result.onversionchange=()=>{r.result.close();opening=null;};ok(r.result);};
   r.onerror=()=>{opening=null;no(r.error);};r.onblocked=()=>{opening=null;no(Error("Cierra otra pestaña de KLK."));};
  }));
@@ -45,6 +52,26 @@ export function createDurableSendStore({indexedDB=globalThis.indexedDB,crypto=gl
   return {uid:r.uid,cid:r.cid,mid:r.mid,at:r.at,meta,bytes};
  }
  return {
+  async readRestoredChats(uid){
+   if(!id(uid))return [];
+   const row=await tx(RESTORED,"readonly",s=>req(s.get(uid)));
+   if(!row)return [];
+   const key=await getKey("restored:"+uid);
+   if(!key)throw Error("Falta la clave local del historial recuperado.");
+   const bytes=await unseal(crypto,key,{uid},"restored-chats-v1",row);
+   return JSON.parse(new TextDecoder().decode(bytes));
+  },
+  async writeRestoredChats(uid,chats,valid){
+   if(!id(uid)||!valid())throw Error("La sesión cambió.");
+   const bytes=new TextEncoder().encode(JSON.stringify(chats));
+   if(bytes.byteLength>30*1024*1024)throw Error("Se alcanzó el límite de historial recuperado (30 MB).");
+   const key=await getKey("restored:"+uid,true);
+   const row=await seal(crypto,key,{uid},"restored-chats-v1",bytes);
+   await tx(RESTORED,"readwrite",s=>{
+    if(!valid())throw Error("La sesión cambió.");
+    return req(chats.length?s.put(row,uid):s.delete(uid));
+   });
+  },
   async enqueue({uid,cid,mid,meta,file=null}){
    if(!id(uid)||!id(mid)||typeof cid!=="string"||cid.length>512||!cid.split("__").includes(uid)||!meta||!["text","media"].includes(meta.kind))throw Error("Envío no válido.");
    if(![0,24,168,2160].includes(meta.hours))throw Error("Privacidad no válida.");

@@ -184,14 +184,20 @@ public class KlkDriveBackupPlugin extends Plugin {
                 long length=0;for(byte[] chunk:chunks)length+=chunk.length;
                 connection.setDoOutput(true);connection.setRequestProperty("Content-Type",contentType);connection.setFixedLengthStreamingMode(length);
                 try(OutputStream output=connection.getOutputStream()){
-                    for(byte[] chunk:chunks){check(uid,email,linking);output.write(chunk);}
+                    for(byte[] chunk:chunks){
+                        for(int offset=0;offset<chunk.length;){
+                            check(uid,email,linking);
+                            int count=Math.min(32768,chunk.length-offset);
+                            output.write(chunk,offset,count);offset+=count;
+                        }
+                    }
                 }
             }
             int code=connection.getResponseCode();
             if(code<200||code>=300){
                 if(code==401||code==403)throw new DriveFailure("Drive rechazó el permiso o la API no está habilitada. Revisa la cuenta y vuelve a conectar.");
-                if(code==429||code>=500)throw new DriveFailure("Drive no está disponible temporalmente. Intenta más tarde.");
                 if(code==507)throw new DriveFailure("No hay espacio suficiente en Google Drive.");
+                if(code==429||code>=500)throw new DriveFailure("Drive no está disponible temporalmente. Intenta más tarde.");
                 throw new DriveFailure("Drive no confirmó la operación (HTTP "+code+").");
             }
             try(InputStream input=connection.getInputStream();ByteArrayOutputStream output=new ByteArrayOutputStream()){

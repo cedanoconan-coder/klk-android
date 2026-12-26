@@ -29,7 +29,7 @@ try{
   await durable.enqueue({uid:"a",cid:"a__b",mid:"draftvoice",meta:{kind:"media",hours:0,type:"audio",name:"nota.webm",mime:"audio/webm"},file:new Blob([new Uint8Array([1,2,3,4])],{type:"audio/webm"})});
   await durable.enqueue({uid:"b",cid:"b__c",mid:"draftother",meta:{kind:"text",hours:0,payload:{type:"text",text:"Otra cuenta"}}});
   await reject(()=>durable.enqueue({uid:"a",cid:"a__b",mid:"drafttext",meta:{kind:"text",hours:0,payload:{text:"duplicado"}}}),"Se sustituyó un borrador");
-  const rawDb=await new Promise((resolve,reject)=>{const request=indexedDB.open("klk-durable-sends-v1",1);request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);});
+  const rawDb=await new Promise((resolve,reject)=>{const request=indexedDB.open("klk-durable-sends-v1");request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);});
   const raw=await new Promise((resolve,reject)=>{const request=rawDb.transaction("pending").objectStore("pending").get(JSON.stringify(["a","a__b","drafttext"]));request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);});
   assert(raw.meta.cipher instanceof ArrayBuffer&&!JSON.stringify(raw).includes("Mensaje offline privado"),"El texto quedó sin cifrar");
   rawDb.close();

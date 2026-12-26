@@ -83,7 +83,10 @@ test("fresh durable drafts avoid an unnecessary server lookup and reuse verified
 test("open chat notifications are deferred until the incoming bubble is painted",()=>{
  const list=html.slice(html.indexOf("function syncConversationListeners"),html.indexOf("function renderRequests"));
  assert.match(list,/!klkRoomVisible\(id\)&&!klkIsPrivateChat\(uid\)/);
- const room=html.slice(html.indexOf("function loadMessages"),html.indexOf("function loadMessages")+50000);
+ const start=html.indexOf("function loadMessages");
+ const end=html.indexOf("async function klkGetShareLocation",start);
+ assert.ok(start>=0&&end>start);
+ const room=html.slice(start,end);
  assert.match(room,/pendingRoomAlerts\.add\(change\.doc\.id\)/);
  assert.match(room,/slot\.replaceWith\(renderedMessages\);if\(receiptReady\)\{alertRenderedMessage\(doc\)/);
  const alert=room.slice(room.indexOf("function alertRenderedMessage"),room.indexOf("function acknowledgeRenderedMessage"));

@@ -434,3 +434,18 @@ test("la programación automática permite respaldar todos los chats directos de
   assert.match(archive, /maxConversations:250,maxScannedDocuments:5000/);
   assert.match(archive, /totalBytes>15\*1024\*1024/);
 });
+
+
+test("rechaza un registro que cabe solo sin los delimitadores JSON", async () => {
+  const item = { id: "boundary", kind: "attachment", data: "" };
+  item.data = "x".repeat(2 * 1024 * 1024 - Buffer.byteLength(JSON.stringify(item)));
+  await assert.rejects(sealFullBackup({ uid, password, items: [item] }), /bloque cifrado/);
+});
+
+test("un registro en el límite real del bloque se recupera íntegro", async () => {
+  const item = { id: "boundary-ok", kind: "attachment", data: "" };
+  item.data = "x".repeat(2 * 1024 * 1024 - 2 - Buffer.byteLength(JSON.stringify(item)));
+  const envelope = await sealFullBackup({ uid, password, items: [item] });
+  const opened = await openFullBackup({ envelope, uid, password });
+  assert.deepEqual(opened.items, [item]);
+});

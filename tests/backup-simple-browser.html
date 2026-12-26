@@ -15,7 +15,7 @@ window.Capacitor={isNativePlatform:()=>true,registerPlugin:()=>({
 })};
 window.klkEnsureE2EEEngine=async()=>({exportEncryptedRoomKeyBackup:async password=>{check(password===phrase,"wrong phrase");return keyRaw;},importEncryptedRoomKeyBackup:async(password,raw)=>{check(password===phrase&&raw===keyRaw,"wrong recovery keys");imports.push(raw);}});
 window.klkScheduledArchive={buildAll:async(account,password,selection)=>{check(account===uid&&password===phrase&&selection.mode==="all","wrong archive scope");return {chats:[{conversationId:"c1",chat:{chatName:"fixture",messages:[{sourceId:"message1",mine:true,at:1700000000000,type:"text",text:"test"}]},omitted:0,failed:0}]};}};
-window.klkOpenPrivateBackupArchive=async(account,raw,password)=>{check(account===uid&&password===phrase,"wrong archive recovery");archives.push(raw);};
+window.klkOpenPrivateBackupArchive=async(account,raw,password)=>{check(account===uid&&password===phrase,"wrong archive recovery");archives.push(raw);return "Historial guardado en Chats.";};
 try{
  const markup=await (await fetch("../index.html")).text(),parsed=new DOMParser().parseFromString(markup,"text/html");
  const panel=parsed.getElementById("klkRecoverySettings");check(panel,"settings not found");document.body.append(document.importNode(panel,true));
@@ -60,7 +60,7 @@ try{
  selectPair(JSON.stringify(damaged));await waitFor(()=>!$("klkRecoveryRestore").disabled&&$("klkRecoveryFeedback").textContent!=="Comprobando las copias…","damaged pair not rejected");
  check(imports.length===1&&archives.length===1&&refreshes.length===1,"damaged history applied keys");
  selectPair(history);await waitFor(()=>imports.length===2&&archives.length===2&&refreshes.length===2&&!$("klkRecoveryRestore").disabled,"verified paired recovery failed");
- check($("klkRecoveryFeedback").textContent.includes("Claves recuperadas e historial abierto"),"pair success feedback missing");
+ check($("klkRecoveryFeedback").textContent.includes("Historial guardado en Chats."),"pair success feedback missing");
  select(writes[0].content,"klk-respaldo.json");await waitFor(()=>imports.length===3&&archives.length===3&&refreshes.length===3&&!$("klkRecoveryRestore").disabled,"single bundle recovery failed");
  const tampered={...bundle,keys:keyRaw.replace("synthetic","changed")};select(JSON.stringify(tampered),"bundle-bad.json");await waitFor(()=>!$("klkRecoveryRestore").disabled,"tampered bundle not rejected");check(imports.length===3&&archives.length===3,"tampered bundle imported keys");
  await fetch("/__result",{method:"POST",body:JSON.stringify({phase,ok:true,message:"Primera copia, copia de un clic, recuperación unificada, conjunta y archivo único verificados"})});
