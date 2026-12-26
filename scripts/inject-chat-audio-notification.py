@@ -52,6 +52,9 @@ import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.os.Build;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+import android.os.VibratorManager;
 import android.util.Base64;
 import android.widget.RemoteViews;
 import com.getcapacitor.JSObject;
@@ -154,11 +157,28 @@ public class ChatAudioNotificationPlugin extends Plugin {
         });
     }
     @PluginMethod public void voicePress(PluginCall call){
-        getActivity().runOnUiThread(() -> {
-            getBridge().getWebView().performHapticFeedback(
-                android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+        Context context = getContext();
+        Vibrator vibrator;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            VibratorManager manager = context.getSystemService(VibratorManager.class);
+            vibrator = manager == null ? null : manager.getDefaultVibrator();
+        } else {
+            vibrator = context.getSystemService(Vibrator.class);
+        }
+        if (vibrator == null || !vibrator.hasVibrator()) {
             call.resolve();
-        });
+            return;
+        }
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                vibrator.vibrate(VibrationEffect.createOneShot(35, VibrationEffect.DEFAULT_AMPLITUDE));
+            } else {
+                vibrator.vibrate(35);
+            }
+            call.resolve();
+        } catch (SecurityException error) {
+            call.reject("No se pudo vibrar al iniciar la nota de voz", error);
+        }
     }
 
     @PluginMethod public void clear(PluginCall call){
