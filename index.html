@@ -8761,11 +8761,67 @@ function klkConfirmDeleteStatus(){
   klkClearStoryWarm(); // No speculative download; swipe previews still work on demand.
   const viewer=window.auth&&window.auth.currentUser;if(viewer&&viewer.uid!==item.uid){try{const profile=peopleCache.get(viewer.uid)||{};await statusCollection(item).doc(item.id).collection("views").doc(viewer.uid).set({uid:viewer.uid,displayName:profile.displayName||viewer.displayName||(viewer.email||"Contacto").split("@")[0],viewedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true});}catch(error){console.warn("No se pudo registrar la vista del estado:",error);}}
  }
+ async function paintMyStatusThumbnail(item,container,current,signal){
+  if(item.type==="text"){
+   container.textContent=item.text?.trim()||"Aa";
+   container.classList.add("klkMyStatusThumbText");
+   return;
+  }
+  if(!["image","video"].includes(item.type))return;
+  const loadUrl=force=>item.storagePath?getMediaUrl(item.storagePath,null,item.id,force):item.url;
+  const url=await loadUrl(false);
+  if(!url||!current(item)||signal.aborted)return;
+  if(item.type==="image"){
+   const image=document.createElement("img");
+   image.alt="";image.decoding="async";image.hidden=true;
+   let retried=false;
+   image.onload=()=>{if(current(item)&&!signal.aborted){image.hidden=false;container.replaceChildren(image);}};
+   image.onerror=async()=>{
+    if(!retried&&item.storagePath&&current(item)&&!signal.aborted){
+     retried=true;
+     try{
+      const fresh=await loadUrl(true);
+      if(fresh&&current(item)&&!signal.aborted){image.src=fresh;return;}
+     }catch(_){}
+    }
+    image.remove();
+   };
+   container.append(image);
+   image.src=url;
+   return;
+  }
+  await new Promise(resolve=>{
+   const video=document.createElement("video");
+   video.muted=true;video.playsInline=true;video.preload="auto";
+   const timeout=setTimeout(finish,8000);
+   function finish(){
+    clearTimeout(timeout);
+    signal.removeEventListener("abort",finish);
+    video.removeAttribute("src");video.load();resolve();
+   }
+   video.addEventListener("loadeddata",()=>{
+    if(current(item)&&!signal.aborted&&video.videoWidth&&video.videoHeight){
+     const frame=document.createElement("canvas"),side=Math.min(video.videoWidth,video.videoHeight);
+     frame.width=frame.height=104;
+     try{
+      frame.getContext("2d").drawImage(video,(video.videoWidth-side)/2,(video.videoHeight-side)/2,side,side,0,0,104,104);
+      container.replaceChildren(frame);
+     }catch(_){}
+    }
+    finish();
+   },{once:true});
+   video.addEventListener("error",finish,{once:true});
+   signal.addEventListener("abort",finish,{once:true});
+   video.src=url;
+  });
+ }
+ let myStatusesThumbnailRequest=null;
  let myStatusesDialog=null;
  function closeMyStatuses(){
   if(!myStatusesDialog)return;
   const dialog=myStatusesDialog;
   myStatusesDialog=null;
+  myStatusesThumbnailRequest?.abort();myStatusesThumbnailRequest=null;
   dialog.close();dialog.remove();
  }
  function showMyStatuses(source){
@@ -8788,6 +8844,7 @@ function klkConfirmDeleteStatus(){
   header.append(back,title);dialog.append(header,list,note,actions);document.body.append(dialog);myStatusesDialog=dialog;
   dialog.addEventListener("cancel",event=>{event.preventDefault();closeMyStatuses();});
   dialog.showModal();
+  const request=new AbortController();myStatusesThumbnailRequest=request;
   const current=item=>myStatusesDialog===dialog&&window.auth?.currentUser?.uid===uid&&klkStatusLive(item);
   const open=async(item,options)=>{
    if(!current(item))return;
@@ -8814,12 +8871,7 @@ function klkConfirmDeleteStatus(){
      const result=typeof views.count==="function"?(await views.count().get()).data().count:(await views.get()).size;
      if(current(item)&&Number.isSafeInteger(result)&&result>=0)headline.textContent="Visto por "+result;
     })(),
-    (async()=>{
-     if(item.type!=="image")return;
-     const url=item.storagePath?await getMediaUrl(item.storagePath,null,item.id):item.url;
-     if(!url||!current(item))return;
-     const image=document.createElement("img");image.alt="";image.loading="lazy";image.onload=()=>{if(current(item))media.replaceChildren(image);};image.src=url;
-    })()
+    paintMyStatusThumbnail(item,media,current,request.signal)
    ]);
   });
  }
@@ -12961,7 +13013,9 @@ render();check();
 #klkMyStatuses .klkMyStatusEntry{display:flex;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid var(--klk-line,#ecdff6)}
 #klkMyStatuses .klkMyStatusOpen{display:flex;align-items:center;gap:12px;flex:1;min-width:0;padding:3px;border:0;background:transparent;color:inherit;text-align:left}
 #klkMyStatuses .klkMyStatusThumb{display:grid;place-items:center;flex:none;width:52px;height:52px;overflow:hidden;border-radius:15px;background:#ead8f8;color:#603c83}
-#klkMyStatuses .klkMyStatusThumb img{width:100%;height:100%;object-fit:cover}
+#klkMyStatuses .klkMyStatusThumb img,#klkMyStatuses .klkMyStatusThumb canvas{width:100%;height:100%;object-fit:cover}
+#klkMyStatuses .klkMyStatusThumb img[hidden]{display:none!important}
+#klkMyStatuses .klkMyStatusThumbText{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;padding:6px;font-size:11px;line-height:13px;text-align:center;overflow-wrap:anywhere;box-sizing:border-box}
 #klkMyStatuses .klkMyStatusCopy{display:grid;gap:3px;min-width:0}
 #klkMyStatuses .klkMyStatusCopy small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--klk-muted,#675776)}
 #klkMyStatuses .klkMyStatusOptions{min-width:44px;padding:0;border:0;border-radius:12px;background:#eee1fa;color:#50277a;font-size:24px}
@@ -13242,11 +13296,11 @@ html body #chat.room-open #messages>.msg.klkTextBubble:not(:has(.klkSharedContac
  box-shadow:0 2px 4px #34274318!important;overflow-wrap:anywhere!important
 }
 html body #chat.room-open #messages>.msg.klkTextBubble.mine:not(:has(.klkSharedContactAvatar)){
- margin-left:auto!important;margin-right:0!important;border-radius:19px 19px 6px 19px!important;background:linear-gradient(145deg,#e3efff,#d5e5fa)!important;border-color:#eaf2ff!important
+ margin-left:auto!important;margin-right:0!important;border-radius:19px 19px 6px 19px!important;background:var(--klk-outgoing-bg,#d9fdd3)!important;border-color:color-mix(in srgb,var(--klk-outgoing-bg,#d9fdd3) 80%,white)!important
 }
 html body #chat.room-open #messages>.msg.klkTextBubble>p{
  flex:1 1 auto!important;min-width:0!important;max-width:100%!important;margin:0!important;
- font-size:16px!important;line-height:1.35!important;white-space:pre-wrap!important;overflow-wrap:anywhere!important;word-break:normal!important;color:inherit!important
+ font-size:var(--klk-chat-text-size,15px)!important;line-height:1.35!important;white-space:pre-wrap!important;overflow-wrap:anywhere!important;word-break:normal!important;color:inherit!important
 }
 html body #chat.room-open #messages>.msg.klkTextBubble>.messageMeta{
  flex:0 0 auto!important;position:static!important;display:flex!important;align-items:center!important;justify-content:flex-end!important;
@@ -13258,7 +13312,7 @@ html body #chat.room-open #messages>.msg.klkTextBubble>.klkQuotedMessage{flex:0 
 html[data-bubbles="square"] body #chat.room-open #messages>.msg.klkTextBubble:not(:has(.klkSharedContactAvatar)){border-radius:5px!important}
 html[data-bubbles="rounded"] body #chat.room-open #messages>.msg.klkTextBubble:not(:has(.klkSharedContactAvatar)){border-radius:20px!important}
 html[data-theme="dark"] body #chat.room-open #messages>.msg.klkTextBubble:not(:has(.klkSharedContactAvatar)){background:#302a39!important;color:#f7f3ff!important;border-color:#4a4058!important}
-html[data-theme="dark"] body #chat.room-open #messages>.msg.klkTextBubble.mine:not(:has(.klkSharedContactAvatar)){background:#283d58!important;border-color:#3e5874!important}
+html[data-theme="dark"] body #chat.room-open #messages>.msg.klkTextBubble.mine:not(:has(.klkSharedContactAvatar)){background:var(--klk-outgoing-bg,#245c4b)!important;border-color:color-mix(in srgb,var(--klk-outgoing-bg,#245c4b) 80%,white)!important}
 html[data-theme="dark"] body #chat.room-open #messages>.msg.klkTextBubble>.messageMeta{color:#c3cbd9!important}
 html[data-theme="dark"] body #chat.room-open #messages>.msg.klkTextBubble .messageTick.read{color:#d0a2ff!important}
 html body #chat.room-open #messages>.msg:has(>.voiceMessageLayout){
