@@ -153,6 +153,14 @@ public class ChatAudioNotificationPlugin extends Plugin {
             }catch(Exception error){call.reject("No se pudo mostrar el audio",error);}
         });
     }
+    @PluginMethod public void voicePress(PluginCall call){
+        getActivity().runOnUiThread(() -> {
+            getBridge().getWebView().performHapticFeedback(
+                android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+            call.resolve();
+        });
+    }
+
     @PluginMethod public void clear(PluginCall call){
         getActivity().runOnUiThread(()->{
             String session=call.getString("session","");
