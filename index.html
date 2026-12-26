@@ -8790,22 +8790,37 @@ function klkConfirmDeleteStatus(){
   const url=await loadUrl(false);
   if(!url||!current(item)||signal.aborted)return;
   if(item.type==="image"){
-   const image=document.createElement("img");
-   image.alt="";image.decoding="async";image.hidden=true;
-   let retried=false;
-   image.onload=()=>{if(current(item)&&!signal.aborted){image.hidden=false;container.replaceChildren(image);}};
-   image.onerror=async()=>{
-    if(!retried&&item.storagePath&&current(item)&&!signal.aborted){
-     retried=true;
-     try{
-      const fresh=await loadUrl(true);
-      if(fresh&&current(item)&&!signal.aborted){image.src=fresh;return;}
-     }catch(_){}
+   await new Promise(resolve=>{
+    const image=document.createElement("img");
+    image.alt="";image.decoding="async";
+    let retried=false,settled=false;
+    const timeout=setTimeout(finish,8000);
+    function finish(){
+     if(settled)return;
+     settled=true;
+     clearTimeout(timeout);
+     signal.removeEventListener("abort",finish);
+     image.onload=image.onerror=null;
+     if(image.parentNode!==container)image.removeAttribute("src");
+     resolve();
     }
-    image.remove();
-   };
-   container.append(image);
-   image.src=url;
+    image.onload=()=>{
+     if(current(item)&&!signal.aborted)container.replaceChildren(image);
+     finish();
+    };
+    image.onerror=async()=>{
+     if(!retried&&item.storagePath&&current(item)&&!signal.aborted){
+      retried=true;
+      try{
+       const fresh=await loadUrl(true);
+       if(!settled&&fresh&&current(item)&&!signal.aborted){image.src=fresh;return;}
+      }catch(_){}
+     }
+     finish();
+    };
+    signal.addEventListener("abort",finish,{once:true});
+    image.src=url;
+   });
    return;
   }
   await new Promise(resolve=>{
@@ -8883,45 +8898,50 @@ function klkConfirmDeleteStatus(){
    copy.append(headline,detail);button.append(media,copy);row.append(button,options);list.append(row);
    return {item,media,headline,row};
   });
-  async function loadEntry({item,media,headline}){
+  async function loadCount({item,headline}){
    if(!current(item)||request.signal.aborted)return;
-   await Promise.allSettled([
-    (async()=>{
-     const key=klkSeenKey(item),cached=myStatusViewCounts.get(key);
-     if(cached&&cached.until>Date.now()){
-      headline.textContent="Visto por "+cached.total;return;
-     }
-     const views=statusCollection(item).doc(item.id).collection("views");
-     const result=typeof views.count==="function"?(await views.count().get()).data().count:(await views.get()).size;
-     if(current(item)&&Number.isSafeInteger(result)&&result>=0){
-      rememberMyStatus(myStatusViewCounts,key,{total:result,until:Date.now()+20000});
-      headline.textContent="Visto por "+result;
-     }
-    })(),
-    paintMyStatusThumbnail(item,media,current,request.signal)
-   ]);
-  }
-  if(typeof IntersectionObserver!=="function"){
-   void klkBoundedMap(entries,3,loadEntry);return;
-  }
-  const waiting=[],byRow=new Map(entries.map(entry=>[entry.row,entry]));
-  let active=0;
-  function loadVisible(){
-   while(active<3&&waiting.length&&!request.signal.aborted){
-    active++;
-    void loadEntry(waiting.shift()).finally(()=>{active--;loadVisible();});
+   const key=klkSeenKey(item),cached=myStatusViewCounts.get(key);
+   if(cached&&cached.until>Date.now()){
+    headline.textContent="Visto por "+cached.total;return;
+   }
+   const views=statusCollection(item).doc(item.id).collection("views");
+   const result=typeof views.count==="function"?(await views.count().get()).data().count:(await views.get()).size;
+   if(current(item)&&Number.isSafeInteger(result)&&result>=0){
+    rememberMyStatus(myStatusViewCounts,key,{total:result,until:Date.now()+20000});
+    headline.textContent="Visto por "+result;
    }
   }
+  async function loadThumbnail({item,media}){
+   if(!current(item)||request.signal.aborted)return;
+   await paintMyStatusThumbnail(item,media,current,request.signal);
+  }
+  function visibleQueue(load){
+   const waiting=[];
+   let active=0;
+   function drain(){
+    while(active<3&&waiting.length&&!request.signal.aborted){
+     active++;
+     void load(waiting.shift()).catch(()=>{}).finally(()=>{active--;drain();});
+    }
+   }
+   request.signal.addEventListener("abort",()=>{waiting.length=0;},{once:true});
+   return entry=>{waiting.push(entry);drain();};
+  }
+  const queueThumbnail=visibleQueue(loadThumbnail),queueCount=visibleQueue(loadCount);
+  const queueEntry=entry=>{queueThumbnail(entry);queueCount(entry);};
+  if(typeof IntersectionObserver!=="function"){
+   entries.forEach(queueEntry);return;
+  }
+  const byRow=new Map(entries.map(entry=>[entry.row,entry]));
   const observer=new IntersectionObserver(changes=>{
    for(const change of changes){
     if(!change.isIntersecting)continue;
     const entry=byRow.get(change.target);
     if(!entry)continue;
-    observer.unobserve(change.target);byRow.delete(change.target);waiting.push(entry);
+    observer.unobserve(change.target);byRow.delete(change.target);queueEntry(entry);
    }
-   loadVisible();
   },{root:list,rootMargin:"100px 0px"});
-  request.signal.addEventListener("abort",()=>{observer.disconnect();waiting.length=0;byRow.clear();},{once:true});
+  request.signal.addEventListener("abort",()=>{observer.disconnect();byRow.clear();},{once:true});
   for(const {row} of entries)observer.observe(row);
  }
  async function view(item){if(!klkStatusLive(item)){klkPruneExpiredStatuses();return;}currentStatuses=klkStatusFeedItems.filter(klkStatusLive);const index=currentStatuses.findIndex(x=>klkSeenKey(x)===klkSeenKey(item));if(index>=0)await renderViewerAt(index);}
