@@ -8187,9 +8187,9 @@ async function startVoiceHold(scope) {
  }finally{voiceStartPending=false;}
 }
 function vibrateVoicePress(){
- const nativeFeedback=window.Capacitor?.Plugins?.KlkChatAudioNotification;
- const fallback=()=>navigator.vibrate?.(18);
- if(window.Capacitor?.isNativePlatform?.()&&nativeFeedback?.voicePress){
+ const nativeFeedback=klkChatAudioNative();
+ const fallback=()=>navigator.vibrate?.(70);
+ if(nativeFeedback?.voicePress){
   void nativeFeedback.voicePress().catch(fallback);
  }else fallback();
 }
@@ -9407,7 +9407,7 @@ function klkConfirmDeleteStatus(){
 })();
 </script>
 
-<script src="./chat-camera.js?v=251"></script>
+<script src="./chat-camera.js?v=252"></script>
 <script src="./calls.js?v=245"></script>
 <script src="./group-calls.js?v=198" defer></script>
 <script>
