@@ -1810,7 +1810,6 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
     <button id="statusPrivacyButton" type="button" class="klkStatusPrivacyButton" aria-label="Privacidad del estado">🔒 Mis contactos</button><button id="publishStatus" type="button" style="width:auto;margin:0">Publicar</button>
    </div><p id="statusFeedback" class="hint" role="status" aria-live="polite"></p><style>#statusFeedback:empty{display:none!important}</style>
   </div>
-  <h3 class="statusSectionTitle">Recientes</h3>
   <div id="statusesFeed" aria-live="polite" class="statusesFeed"><p class="hint">Cargando estados...</p></div>
   <button type="button" id="statusTextFab" class="statusFab statusTextFab" aria-label="Crear estado de texto" title="Crear estado">✎</button>
   <button type="button" id="statusPhotoFab" class="statusFab statusPhotoFab" aria-label="Crear estado con foto" title="Crear estado con foto">▣<span>＋</span></button>
@@ -8269,6 +8268,7 @@ klkInstallJumpLatest();
  function dismissFinalReview(){reviewPrivacyPending=false;finalReview.hidden=true;releaseReviewMedia();reviewFiles=[];reviewOwner="";}
  function renderFinalReview(){
   releaseReviewMedia();const file=reviewFiles[reviewIndex];if(!file)return;
+  reviewPublish.textContent=statusReplacement?"Confirmar cambio":"Continuar a privacidad";
   reviewCount.textContent=(reviewIndex+1)+" / "+reviewFiles.length;
   previousReview.disabled=reviewIndex===0;nextReview.disabled=reviewIndex===reviewFiles.length-1;reviewNav.hidden=reviewFiles.length<2;
   reviewCaption.textContent=window.klkStatusPhotoCaptions?.get(file)??$("statusText").value.trim();reviewCaption.hidden=!reviewCaption.textContent;
