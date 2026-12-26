@@ -52,5 +52,5 @@ test("voice release cue follows microphone shutdown and valid audio checks",()=>
  assert.ok(cue>block.indexOf("if(discarded)"));
  assert.ok(cue>block.indexOf("if(!blob.size)"));
  assert.ok(block.indexOf("if(releaseFeedback&&klkVoiceScopeValid(scope,true))")>=0);
- assert.ok(cue<block.indexOf("await klkSendVoiceDraft(draft)"));
+ assert.ok(cue<block.indexOf("await submitVoiceNote(draft)"));
 });
