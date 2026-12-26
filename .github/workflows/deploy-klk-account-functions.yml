@@ -2,6 +2,14 @@ name: Desplegar funciones de cuentas KLK
 
 on:
   workflow_dispatch:
+    inputs:
+      target:
+        description: Funciones que se van a desplegar
+        type: choice
+        default: accounts
+        options:
+          - accounts
+          - contacts
 
 permissions:
   contents: read
@@ -35,7 +43,11 @@ jobs:
           service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
       - name: Instalar Firebase CLI
         run: npm install --global firebase-tools
+      - name: Desplegar función de contactos
+        if: inputs.target == 'contacts'
+        run: firebase deploy --only functions:klkPhoneContacts --project klk-familia --non-interactive
       - name: Desplegar funciones de cuentas
+        if: inputs.target == 'accounts'
         run: |
           firebase deploy \
             --only functions:deleteOwnKlkAccount,functions:manageKlkAccount,functions:listKlkAccounts \
