@@ -186,6 +186,9 @@
   file.value="";
  }
  localFind.onclick=run(async uid=>{
+  selectLocal(null);
+  file.value="";
+  driveSelection.value="";
   const epoch=recoveryEpoch;
   const plugin=cap.registerPlugin?cap.registerPlugin("KlkScreenProtection"):cap.Plugins?.KlkScreenProtection;
   const result=await plugin.readLatestScheduledBackup({uid});
@@ -194,8 +197,6 @@
   if(!result.found){status("Abre Elegir archivo de Descargas y busca la copia en KLK Respaldos.");return;}
   if(typeof result.content!=="string"||!result.content||result.content.length>MAX)throw Error("La copia del teléfono no es válida.");
   selectLocal(new Blob([result.content],{type:"application/json"}));
-  file.value="";
-  driveSelection.value="";
   status("Copia del teléfono seleccionada. Escribe tu frase y pulsa Restaurar chats.");
  },{clear:false});
  restore.onclick=run(async uid=>{
