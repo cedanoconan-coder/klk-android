@@ -1657,7 +1657,14 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
  // A slow restoration is not a signed-out session. Wait for Firebase's
  // first auth observer result; never show the login form based on a timer.
  const loading=document.getElementById("klkSessionLoading");
- if(loading){loading.style.display="block";loading.textContent="Recuperando tu sesión…";}
+ if(loading){
+  loading.textContent="KLK está tardando en recuperar tu sesión. ";
+  const retry=document.createElement("button");
+  retry.type="button";
+  retry.textContent="Reintentar";
+  retry.onclick=()=>window.location.reload();
+  loading.appendChild(retry);
+ }
 },8000);
 </script>
 <section id="login" class="card" style="display:none">
@@ -3508,8 +3515,7 @@ auth && auth.onAuthStateChanged(async user => {
   $("chat").classList.remove("room-open");
   $("chatTitle").textContent = "👨‍👩‍👧‍👦 Familia klk"; $("dmPanel").style.display = "none"; $("messages").style.display = "block";
   try {
-   await authPersistenceReady;
-   if(!stillCurrent())return;
+   // Firebase ya confirmó la cuenta en el observador.
    // La sincronización de mensajes no debe esperar a escrituras de perfil ni a la caché offline.
    syncConversationListeners(); loadPeople(); loadContactRequests(); loadMyProfile(); setHomeTab("chats");
    firestorePersistenceReady.then(enabled=>{if(!enabled)console.warn("Caché offline de Firestore no disponible.");}).catch(console.warn);
