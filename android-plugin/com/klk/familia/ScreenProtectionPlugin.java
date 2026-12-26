@@ -345,6 +345,51 @@ public class ScreenProtectionPlugin extends Plugin {
     }
 
     private static final String AUTO_BACKUP_FOLDER = "klk-auto-downloads-v1";
+    private static final int LOCAL_BACKUP_MAX = 30 * 1024 * 1024;
+
+    @PluginMethod
+    public void readLatestScheduledBackup(PluginCall call) {
+        String uid = call.getString("uid", "");
+        if (!mediaOwnerCurrent(uid)) {
+            call.reject("La cuenta de KLK cambió.");
+            return;
+        }
+        String savedUri = getContext().getSharedPreferences("klk_local_chat_backups", 0).getString(uid, "");
+        JSObject response = new JSObject();
+        if (savedUri.isEmpty()) {
+            response.put("found", false);
+            call.resolve(response);
+            return;
+        }
+        android.net.Uri uri = android.net.Uri.parse(savedUri);
+        try (java.io.InputStream input = getContext().getContentResolver().openInputStream(uri);
+             java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream()) {
+            if (input == null) throw new java.io.FileNotFoundException();
+            byte[] buffer = new byte[8192];
+            int count;
+            while ((count = input.read(buffer)) != -1) {
+                if (count == 0 || bytes.size() + count > LOCAL_BACKUP_MAX) {
+                    throw new java.io.IOException("Tamaño de respaldo no válido");
+                }
+                bytes.write(buffer, 0, count);
+            }
+            String raw = bytes.toString("UTF-8");
+            org.json.JSONObject envelope = new org.json.JSONObject(raw);
+            if (!"klk-recovery-bundle-v1".equals(envelope.optString("format")) ||
+                !isEncryptedBackupEnvelope(envelope)) throw new IllegalArgumentException();
+            synchronized (KlkIncomingCallService.class) {
+                if (!mediaOwnerCurrent(uid)) throw new SecurityException("La cuenta de KLK cambió.");
+                response.put("found", true);
+                response.put("content", raw);
+                call.resolve(response);
+            }
+        } catch (java.io.FileNotFoundException error) {
+            response.put("found", false);
+            call.resolve(response);
+        } catch (Exception error) {
+            call.reject("No se pudo abrir la copia de este teléfono. Busca el archivo en Descargas / KLK Respaldos.");
+        }
+    }
     private static final String AUTO_BACKUP_PATH =
         android.os.Environment.DIRECTORY_DOWNLOADS + "/KLK Respaldos/";
 
@@ -417,6 +462,12 @@ public class ScreenProtectionPlugin extends Plugin {
                     android.content.ContentValues publish = new android.content.ContentValues();
                     publish.put(android.provider.MediaStore.MediaColumns.IS_PENDING, 0);
                     if (resolver.update(created, publish, null, null) != 1) throw new java.io.IOException("No se pudo publicar el respaldo.");
+                    if ("klk-recovery-bundle-v1".equals(e.optString("format")) &&
+                        !name.startsWith("klk-respaldo-incremental-") &&
+                        !name.startsWith("klk-respaldo-partial-incremental-")) {
+                        getContext().getSharedPreferences("klk_local_chat_backups", 0)
+                            .edit().putString(uid, created.toString()).apply();
+                    }
                 }
                 JSObject response = new JSObject(); response.put("saved", true); response.put("verified", true); response.put("sizeBytes", total);
                 if (automatic) response.put("folder", AUTO_BACKUP_FOLDER);

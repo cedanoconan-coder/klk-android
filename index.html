@@ -1759,7 +1759,7 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
  <button id="homeGroup" class="homeGroup" type="button" hidden><span class="homeAvatar">👥</span><span class="homeGroupText"><strong>Chats privados</strong><small>Conversaciones privadas entre miembros de klk</small></span></button>
  <section id="chatsPanel" style="padding:4px 0 12px">
   <div id="klkRestoreOffer" class="hint" hidden>
-   <p>¿Cambiaste de teléfono? Recupera tus conversaciones desde tu copia de Google Drive.</p>
+   <p>¿Cambiaste de teléfono? Recupera tus conversaciones desde tu copia del teléfono o Google Drive.</p>
    <button id="klkRestoreOfferOpen" type="button" data-tool-action="settings" data-settings-id="klkRecoverySettings">Restaurar chats</button>
    <button id="klkRestoreOfferDismiss" type="button" class="secondary">Ahora no</button>
   </div>
@@ -2137,6 +2137,13 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
  <details id="klkBackupRestorePanel" class="klkBackupDisclosure"><summary><span><strong>Restaurar chats</strong><small>Recupera tus conversaciones desde una copia</small></span><span aria-hidden="true" class="klkBackupChevron">⌄</span></summary>
  <div class="klkBackupFields">
   <p class="hint">Escribe la frase de la copia para recuperar los mensajes incluidos en tus chats.</p>
+  <div id="klkNativeLocalRecovery" hidden>
+   <button id="klkNativeLocalFind" type="button" class="secondary" aria-pressed="false">Usar última copia del teléfono</button>
+  </div>
+  <details class="klkBackupDisclosure"><summary>Elegir archivo de Descargas</summary>
+   <label for="klkRecoveryImportFile">Archivos de respaldo (hasta dos)</label>
+   <input id="klkRecoveryImportFile" type="file" multiple accept=".json,application/json">
+  </details>
   <div id="klkNativeDriveRecovery" hidden>
    <button id="klkNativeDriveFind" type="button" class="secondary">Buscar en Google Drive</button>
    <label for="klkNativeDriveVersion">Copia en Google Drive</label>
@@ -2146,10 +2153,6 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
    <button id="klkRecoveryDriveList" type="button" class="secondary">Buscar copias en Google Drive</button>
    <label for="klkRecoveryDriveVersion">Copia disponible</label><select id="klkRecoveryDriveVersion" disabled><option value="">Busca tus copias</option></select>
   </div>
-  <details class="klkBackupDisclosure"><summary>Usar un archivo de respaldo</summary>
-   <label for="klkRecoveryImportFile">Archivos de respaldo (hasta dos)</label>
-   <input id="klkRecoveryImportFile" type="file" multiple accept=".json,application/json">
-  </details>
   <label for="klkRecoverySecret">Frase de recuperación</label>
   <input id="klkRecoverySecret" type="password" minlength="16" maxlength="256" autocomplete="off" placeholder="Frase de la copia">
   <button id="klkRecoveryRestore" type="button">Restaurar chats</button>
@@ -12003,7 +12006,7 @@ html body #chat.room-open .chatTop .muted,html body #chat.room-open .chatTop .kl
 </script>
 <script src="./klk-language.js?v=5"></script>
 <script src="./klk-drive-backup.js?v=4"></script>
-<script src="./klk-recovery-backup.js?v=11"></script>
+<script src="./klk-recovery-backup.js?v=12"></script>
 <script src="./klk-chat-archive.js?v=10"></script>
 <script src="./klk-backup-schedule.js?v=9"></script>
 <script type="module" src="./klk-storage-center.mjs?v=1"></script>

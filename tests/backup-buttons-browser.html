@@ -41,6 +41,11 @@ window.Capacitor={isNativePlatform:()=>native,registerPlugin:()=>({
  download:async o=>{check(o.uid===uid&&o.id==="native-backup"&&o.account===nativeDriveAccount&&nativeDriveAccount,"Drive download account scope");return {account:nativeDriveAccount,content:nativeDriveWrites[0].content,sizeBytes:new Blob([nativeDriveWrites[0].content]).size};},
  chooseBackupFolder:async()=>{throw Error("manual Android folder picker should never be called");},
  writeScheduledBackup:async o=>{check(o.folder==="klk-auto-downloads-v1"&&o.uid===uid,"wrong automatic destination or account");writes.push(o);return {saved:true,verified:verifyWrite,folder:o.folder,sizeBytes:o.content.length};},
+ readLatestScheduledBackup:async o=>{
+  check(o.uid===uid,"local restore account scope");
+  const copy=writes.find(w=>w.name.startsWith("klk-respaldo-"));
+  return copy?{found:true,content:copy.content}:{found:false};
+ },
  saveRecoveryBackup:async o=>{exports.push(o);return {saved:true};},
  saveArchivedAttachment:async o=>{savedFiles.push(o);return {saved:true};}
 })};
@@ -121,7 +126,9 @@ try{
   const download=[...$("klkArchiveView").querySelectorAll("button")].find(x=>x.textContent==="Guardar archivo");check(download,"attachment button missing");download.click();await wait(()=>savedFiles.length===1,"attachment save failed");check(savedFiles[0].name==="fixture.txt"&&savedFiles[0].base64==="YWJj","incorrect recovered bytes");checked.add("archive:save-attachment");
   click("klkArchiveClose");check($("klkArchiveView").hidden&&!$("klkArchiveView").textContent,"private archive not closed");
   password();setFile("klkRecoveryImportFile",keyRaw,"keys.json");click("klkRecoveryRestore");await wait(()=>imports.length===1&&!$("klkRecoveryRestore").disabled,"key restore failed");
-  password();setFile("klkRecoveryImportFile",writes.find(o=>o.name.startsWith("klk-respaldo-")).content,"full.json");click("klkRecoveryRestore");await wait(()=>restored===1&&imports.length===2&&!$("klkRecoveryRestore").disabled,"full history restore failed");
+  click("klkNativeLocalFind");
+  await wait(()=>$("klkNativeLocalFind").getAttribute("aria-pressed")==="true"&&!$("klkRecoveryRestore").disabled,"local copy was not selectable without Drive");
+  password();click("klkRecoveryRestore");await wait(()=>restored===1&&imports.length===2&&!$("klkRecoveryRestore").disabled,"full history restore failed");
   const localChats=await chatStore.readRestoredChats(uid);
   check($("klkArchiveView").hidden&&localChats[0]?.messages.some(m=>m.text==="Mensaje fixture"),"Full history not saved in Chats");
   $( "klkBackupSetup").open=true;
