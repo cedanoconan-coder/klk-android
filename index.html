@@ -2265,7 +2265,7 @@ window.__klkBootFallbackTimer=setTimeout(()=>{
 <dialog id="biometricLock" role="dialog" aria-modal="true" aria-label="Desbloquear Klk" style="display:none;position:fixed;z-index:2147483647;inset:0;width:100%;height:100%;max-width:none;max-height:none;box-sizing:border-box;margin:0;border:0;background:#f7faf8;color:#15211d;align-items:center;justify-content:center;padding:24px;text-align:center"><div style="width:min(100%,360px);padding:26px;background:#fff;border-radius:22px;box-shadow:0 12px 40px #0002"><div style="font-size:48px">🔐</div><h2>Klk está bloqueado</h2><p class="hint">Confirma tu identidad con la huella, rostro o método seguro configurado en tu teléfono.</p><button id="unlockBiometric" type="button">Desbloquear Klk</button><p id="biometricLockStatus" class="hint" role="status" aria-live="polite"></p></div></dialog>
 <div id="statusViewer" class="statusViewer" role="dialog" aria-modal="true" aria-label="Ver estado"><div class="klkCubeFace" data-klk-live-face><div id="statusViewerMeta"></div><div id="statusViewerContent"></div><button id="closeStatusViewer" type="button">Cerrar</button></div></div>
 <script src="./navigation.js"></script>
-<script src="./android-back-navigation.js?v=12"></script>
+<script src="./android-back-navigation.js?v=13"></script>
 
 <script>
 /* Diagnóstico temporal visible: identifica errores que detienen los controles de KLK. */
@@ -8761,6 +8761,68 @@ function klkConfirmDeleteStatus(){
   klkClearStoryWarm(); // No speculative download; swipe previews still work on demand.
   const viewer=window.auth&&window.auth.currentUser;if(viewer&&viewer.uid!==item.uid){try{const profile=peopleCache.get(viewer.uid)||{};await statusCollection(item).doc(item.id).collection("views").doc(viewer.uid).set({uid:viewer.uid,displayName:profile.displayName||viewer.displayName||(viewer.email||"Contacto").split("@")[0],viewedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true});}catch(error){console.warn("No se pudo registrar la vista del estado:",error);}}
  }
+ let myStatusesDialog=null;
+ function closeMyStatuses(){
+  if(!myStatusesDialog)return;
+  const dialog=myStatusesDialog;
+  myStatusesDialog=null;
+  dialog.close();dialog.remove();
+ }
+ function showMyStatuses(source){
+  const uid=window.auth?.currentUser?.uid;
+  if(!uid||myStatusesDialog)return;
+  const items=source.filter(item=>item.uid===uid&&klkStatusLive(item)).slice().reverse();
+  if(!items.length){klkPruneExpiredStatuses();return;}
+  const dialog=document.createElement("dialog");dialog.id="klkMyStatuses";dialog.setAttribute("aria-labelledby","klkMyStatusesTitle");
+  const header=document.createElement("div");header.className="klkMyStatusesHeader";
+  const back=document.createElement("button");back.type="button";back.id="klkMyStatusesBack";back.textContent="Volver";back.onclick=closeMyStatuses;
+  const title=document.createElement("h2");title.id="klkMyStatusesTitle";title.textContent="Mi estado";
+  const list=document.createElement("div");list.className="klkMyStatusesList";
+  const note=document.createElement("p");note.className="klkMyStatusesNote";note.textContent="Tus estados desaparecen en 24 horas.";
+  const actions=document.createElement("div");actions.className="klkMyStatusActions";
+  for(const [label,target] of [["Crear texto","statusTextFab"],["Añadir foto","statusPhotoFab"]]){
+   const action=document.createElement("button");action.type="button";action.textContent=label;
+   action.onclick=()=>{closeMyStatuses();$(target).click();};
+   actions.append(action);
+  }
+  header.append(back,title);dialog.append(header,list,note,actions);document.body.append(dialog);myStatusesDialog=dialog;
+  dialog.addEventListener("cancel",event=>{event.preventDefault();closeMyStatuses();});
+  dialog.showModal();
+  const current=item=>myStatusesDialog===dialog&&window.auth?.currentUser?.uid===uid&&klkStatusLive(item);
+  const open=async(item,options)=>{
+   if(!current(item))return;
+   closeMyStatuses();await view(item);
+   if(options&&window.auth?.currentUser?.uid===uid&&currentStatuses[klkViewerIndex]&&klkSeenKey(currentStatuses[klkViewerIndex])===klkSeenKey(item)){
+    $("statusViewerMeta").querySelector('.klkStoryMenuToggle[aria-expanded="false"]')?.click();
+   }
+  };
+  const entries=items.map(item=>{
+   const row=document.createElement("article");row.className="klkMyStatusEntry";
+   const button=document.createElement("button");button.type="button";button.className="klkMyStatusOpen";button.onclick=()=>void open(item,false);
+   const media=document.createElement("span");media.className="klkMyStatusThumb";media.textContent=item.type==="video"?"▶":item.type==="text"?"Aa":"▧";media.setAttribute("aria-hidden","true");
+   const copy=document.createElement("span");copy.className="klkMyStatusCopy";
+   const headline=document.createElement("strong");headline.textContent="Ver estado";
+   const detail=document.createElement("small");detail.textContent=age(item.createdAt)+" · "+(privacyLabels[item.audienceMode]||privacyLabels.all);
+   const options=document.createElement("button");options.type="button";options.className="klkMyStatusOptions";options.textContent="⋮";options.setAttribute("aria-label","Opciones del estado");options.onclick=()=>void open(item,true);
+   copy.append(headline,detail);button.append(media,copy);row.append(button,options);list.append(row);
+   return {item,media,headline};
+  });
+  void klkBoundedMap(entries,4,async({item,media,headline})=>{
+   const views=statusCollection(item).doc(item.id).collection("views");
+   await Promise.allSettled([
+    (async()=>{
+     const result=typeof views.count==="function"?(await views.count().get()).data().count:(await views.get()).size;
+     if(current(item)&&Number.isSafeInteger(result)&&result>=0)headline.textContent="Visto por "+result;
+    })(),
+    (async()=>{
+     if(item.type!=="image")return;
+     const url=item.storagePath?await getMediaUrl(item.storagePath,null,item.id):item.url;
+     if(!url||!current(item))return;
+     const image=document.createElement("img");image.alt="";image.loading="lazy";image.onload=()=>{if(current(item))media.replaceChildren(image);};image.src=url;
+    })()
+   ]);
+  });
+ }
  async function view(item){if(!klkStatusLive(item)){klkPruneExpiredStatuses();return;}currentStatuses=klkStatusFeedItems.filter(klkStatusLive);const index=currentStatuses.findIndex(x=>klkSeenKey(x)===klkSeenKey(item));if(index>=0)await renderViewerAt(index);}
  let quoteRequest=0;
   window.klkOpenQuotedStatus=async quote=>{
@@ -8986,7 +9048,7 @@ function klkConfirmDeleteStatus(){
    else void (async()=>{try{let profile=cachedProfile;if(item.uid===user.uid&&!profile)profile=await klkReadContactProfile(user.uid,user.uid);if(!current())return;const url=profile&&(profile.photoURL||profile.photoUrl||profile.avatarUrl)||(profile?.photoPath?await klkGetProfileImage(profile.photoPath):"");paintAvatar(url);}catch(e){console.debug("Foto de perfil de estado no disponible",e);}})();
    const body=document.createElement("div");body.className="statusCardBody";const title=document.createElement("strong");title.textContent=(item.uid===user.uid?"Mi estado":item.displayName||"Contacto");
    const desc=document.createElement("p");desc.textContent=age(preview.createdAt)+(group.length>1?" · "+group.length+" estados":"");body.append(title,desc);card.append(avatar,body);
-   card.setAttribute("role","button");card.tabIndex=0;card.setAttribute("aria-label","Ver estados de "+title.textContent);const firstToView=()=>{const live=group.filter(klkStatusLive);return item.uid===user.uid?live[0]:live.find(s=>!klkSeenFor(user.uid).has(klkSeenKey(s)))||live[0];};card.onclick=()=>view(firstToView());card.onkeydown=e=>{if(e.target===card&&(e.key==="Enter"||e.key===" ")){e.preventDefault();view(firstToView());}};const entry={group,avatar,desc,card,title,baseDesc:desc.textContent};nextCards.set(item.uid,entry);klkPaintSeenCard(entry,user.uid);
+   card.setAttribute("role","button");card.tabIndex=0;card.setAttribute("aria-label","Ver estados de "+title.textContent);const firstToView=()=>{const live=group.filter(klkStatusLive);return item.uid===user.uid?live[0]:live.find(s=>!klkSeenFor(user.uid).has(klkSeenKey(s)))||live[0];};const openCard=()=>item.uid===user.uid?showMyStatuses(group):void view(firstToView());card.onclick=openCard;card.onkeydown=e=>{if(e.target===card&&(e.key==="Enter"||e.key===" ")){e.preventDefault();openCard();}};const entry={group,avatar,desc,card,title,baseDesc:desc.textContent};nextCards.set(item.uid,entry);klkPaintSeenCard(entry,user.uid);
    nextFeed.append(card);
   }
   if(!current())return;
@@ -9086,7 +9148,7 @@ function klkConfirmDeleteStatus(){
    $("statusText").value="";$("statusPhoto").value="";window.klkStatusEditedFiles=[];window.klkStatusPhotoCaptions=null;document.dispatchEvent(new Event("klk-status-published"));resetPrivacy();$("statusFeedback").textContent="";closeStatusComposer();void refresh(true).catch(error=>console.warn("No se pudo actualizar Novedades",error));
   }catch(e){console.error(e);$("statusFeedback").textContent="No se pudo publicar: "+(e.message||"revisa las reglas y el servicio de archivos.");}finally{btn.disabled=false;$("statusPrivacyButton").disabled=false;}
  }
- $("publishStatus").addEventListener("click",()=>{if(!$("statusText").value.trim()&&!$("statusPhoto").files?.length&&!window.klkStatusEditedFiles?.length){$("statusFeedback").textContent="Escribe algo o selecciona una foto o video.";return;}const files=window.klkStatusEditedFiles?.length?window.klkStatusEditedFiles:Array.from($("statusPhoto").files||[]);if(files.length){openFinalReview(files);return;}if(statusReplacement){publishReplacement();return;}void openPrivacy(true);});if(window.auth)window.auth.onAuthStateChanged(user=>{if(statusReplacement)closeStatusComposer();resetPrivacy();clearTimeout(klkFeedExpiryTimer);klkFeedExpiryTimer=null;++klkStatusRefreshEpoch;++klkStatusRefreshSession;klkStatusRefreshFlight=null;currentStatuses=[];klkStatusFeedItems=[];klkSeenCards.clear();klkSeenFor(user?.uid||null);$("statusesFeed").replaceChildren();$("closeStatusViewer").click();if(user)refresh();else $("statusesFeed").innerHTML='<p class="hint">Inicia sesión para ver estados.</p>';});window.klkRenderStatuses=refresh;
+ $("publishStatus").addEventListener("click",()=>{if(!$("statusText").value.trim()&&!$("statusPhoto").files?.length&&!window.klkStatusEditedFiles?.length){$("statusFeedback").textContent="Escribe algo o selecciona una foto o video.";return;}const files=window.klkStatusEditedFiles?.length?window.klkStatusEditedFiles:Array.from($("statusPhoto").files||[]);if(files.length){openFinalReview(files);return;}if(statusReplacement){publishReplacement();return;}void openPrivacy(true);});if(window.auth)window.auth.onAuthStateChanged(user=>{closeMyStatuses();if(statusReplacement)closeStatusComposer();resetPrivacy();clearTimeout(klkFeedExpiryTimer);klkFeedExpiryTimer=null;++klkStatusRefreshEpoch;++klkStatusRefreshSession;klkStatusRefreshFlight=null;currentStatuses=[];klkStatusFeedItems=[];klkSeenCards.clear();klkSeenFor(user?.uid||null);$("statusesFeed").replaceChildren();$("closeStatusViewer").click();if(user)refresh();else $("statusesFeed").innerHTML='<p class="hint">Inicia sesión para ver estados.</p>';});window.klkRenderStatuses=refresh;
 })();
 </script>
 
@@ -12889,6 +12951,24 @@ render();check();
 #statusViewer .klkCubeFace .klkStoryStage{touch-action:pan-y}
 </style>
 <style id="klk-own-status-display">
+#klkMyStatuses{position:fixed;inset:0;box-sizing:border-box;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px);border:0;background:var(--klk-bg,#fff);color:var(--klk-text,#271638)}
+#klkMyStatuses[open]{display:flex;flex-direction:column}
+#klkMyStatuses .klkMyStatusesHeader{display:flex;align-items:center;gap:14px;padding:12px 18px;border-bottom:1px solid var(--klk-line,#ecdff6)}
+#klkMyStatusesTitle{margin:0;font-size:22px}
+#klkMyStatuses button{box-sizing:border-box;width:auto;margin:0;min-height:44px;box-shadow:none}
+#klkMyStatusesBack{padding:7px 12px;border:0;border-radius:12px;background:#eee1fa;color:#50277a}
+#klkMyStatuses .klkMyStatusesList{overflow:auto;overscroll-behavior:contain;padding:0 16px}
+#klkMyStatuses .klkMyStatusEntry{display:flex;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid var(--klk-line,#ecdff6)}
+#klkMyStatuses .klkMyStatusOpen{display:flex;align-items:center;gap:12px;flex:1;min-width:0;padding:3px;border:0;background:transparent;color:inherit;text-align:left}
+#klkMyStatuses .klkMyStatusThumb{display:grid;place-items:center;flex:none;width:52px;height:52px;overflow:hidden;border-radius:15px;background:#ead8f8;color:#603c83}
+#klkMyStatuses .klkMyStatusThumb img{width:100%;height:100%;object-fit:cover}
+#klkMyStatuses .klkMyStatusCopy{display:grid;gap:3px;min-width:0}
+#klkMyStatuses .klkMyStatusCopy small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--klk-muted,#675776)}
+#klkMyStatuses .klkMyStatusOptions{min-width:44px;padding:0;border:0;border-radius:12px;background:#eee1fa;color:#50277a;font-size:24px}
+#klkMyStatuses .klkMyStatusActions{display:flex;justify-content:flex-end;gap:8px;margin-top:auto;padding:12px 18px}
+#klkMyStatuses .klkMyStatusActions button{background:#6c3c99;color:white;border:0;border-radius:12px;padding:8px 12px}
+#klkMyStatuses .klkMyStatusesNote{margin:14px 18px;color:var(--klk-muted,#675776);font-size:13px}
+
 #chat:not(.room-open) #homeView #updatesPanel #addStatusButton{background:transparent!important;border-color:transparent!important;box-shadow:none!important}
 #chat:not(.room-open) #homeView #updatesPanel #statusesFeed .klkOwnStatusCard{cursor:pointer;border-bottom:1px solid var(--klk-line)!important}
 #statusComposer.klkReplaceStatus #statusPrivacyButton,#statusComposer.klkReplaceStatus #statusCameraButton{display:none!important}
