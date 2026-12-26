@@ -9,7 +9,21 @@
   const results = get("klkPhoneContactsResults");
   const status = get("klkPhoneContactsStatus");
   const plugin = window.Capacitor?.Plugins?.KlkPhoneContacts;
-  if (!panel || !plugin || !window.auth) return;
+  if (!panel || !window.auth) return;
+
+  const profilePhone = document.createElement("small");
+  profilePhone.className = "hint";
+  profilePhone.hidden = true;
+  get("profilePanelName")?.after(profilePhone);
+
+  const contactList = get("usersOverlayPeopleMount");
+  contactList?.after(panel);
+  const overlay = get("usersOverlay");
+  if (overlay) {
+    new MutationObserver(() => {
+      if (overlay.getAttribute("aria-hidden") === "true") panel.open = false;
+    }).observe(overlay, {attributeFilter: ["aria-hidden"]});
+  }
 
   function normalize(value) {
     const compact = String(value || "").trim().replace(/[\s().-]/g, "");
@@ -24,6 +38,8 @@
       method: "POST",
       headers: {"Content-Type": "application/json", Authorization: "Bearer " + token},
       body: JSON.stringify({data})
+    }).catch(() => {
+      throw new Error("No se pudo conectar con el servicio de contactos. Inténtalo de nuevo.");
     });
     const payload = await response.json().catch(() => null);
     if (!response.ok || !payload?.result) {
@@ -62,7 +78,11 @@
   window.auth.onAuthStateChanged(user => {
     clear();
     panel.open = false;
-    panel.hidden = !user;
+    panel.hidden = !user || !plugin;
+    profilePhone.hidden = !user;
+    profilePhone.textContent = user?.phoneNumber
+      ? "Número verificado: " + user.phoneNumber
+      : "Sin número verificado";
   });
   panel.addEventListener("toggle", () => {
     if (panel.open) refreshPreference();
@@ -97,6 +117,12 @@
     results.replaceChildren();
     status.textContent = "Buscando contactos…";
     try {
+      if (!user.phoneNumber) {
+        await user.reload();
+        if (!active()) return;
+        if (!user.phoneNumber) throw new Error("Tu cuenta necesita un número verificado para buscar contactos.");
+        profilePhone.textContent = "Número verificado: " + user.phoneNumber;
+      }
       const contacts = await read();
       if (!active()) return;
       const phones = new Map();
@@ -113,20 +139,36 @@
         for (const match of result.matches) matches.set(match.number, match.uid);
       }
       status.textContent = matches.size ? matches.size + " números encontrados en KLK." : "No encontramos coincidencias en KLK.";
-      for (const [number, name] of phones) {
-        const uid = matches.get(number);
-        const row = document.createElement("li");
-        row.append(name + " ");
-        const button = document.createElement("button");
-        button.type = "button";
-        button.textContent = uid ? "Abrir chat" : "Invitar";
-        button.addEventListener("click", () => {
-          if (!active()) return;
-          if (uid) openPrivateConversation(uid, name, active);
-          else get("inviteMember").click();
-        });
-        row.append(button);
-        results.append(row);
+      for (const [title, found] of [["Contactos en KLK", true], ["Invitar a KLK", false]]) {
+        const group = document.createElement("li");
+        const heading = document.createElement("h3");
+        heading.textContent = title;
+        const list = document.createElement("ul");
+        for (const [number, name] of phones) {
+          const uid = matches.get(number);
+          if (Boolean(uid) !== found) continue;
+          const row = document.createElement("li");
+          row.append(name + " ");
+          const button = document.createElement("button");
+          button.type = "button";
+          button.textContent = uid ? "Abrir chat" : "Invitar";
+          button.setAttribute("aria-label", button.textContent + " · " + name);
+          button.addEventListener("click", () => {
+            if (!active()) return;
+            if (uid) {
+              get("closeUsersOverlay")?.click();
+              openPrivateConversation(uid, name, () => user.uid === window.auth.currentUser?.uid);
+            } else {
+              get("usersOverlayInvite")?.click();
+            }
+          });
+          row.append(button);
+          list.append(row);
+        }
+        if (list.childElementCount) {
+          group.append(heading, list);
+          results.append(group);
+        }
       }
     } catch (error) {
       if (active()) status.textContent = error.message || "No se pudo leer la agenda.";
