@@ -9193,6 +9193,9 @@ function klkConfirmDeleteStatus(){
    if(!current(item)||request.signal.aborted)return;
    await paintMyStatusThumbnail(item,media,current,request.signal);
   }
+  queueVisibleStatusRows(list,entries,request,loadThumbnail,loadCount);
+ }
+ function queueVisibleStatusRows(list,entries,request,...loaders){
   function visibleQueue(load){
    const waiting=[];
    let active=0;
@@ -9205,8 +9208,8 @@ function klkConfirmDeleteStatus(){
    request.signal.addEventListener("abort",()=>{waiting.length=0;},{once:true});
    return entry=>{waiting.push(entry);drain();};
   }
-  const queueThumbnail=visibleQueue(loadThumbnail),queueCount=visibleQueue(loadCount);
-  const queueEntry=entry=>{queueThumbnail(entry);queueCount(entry);};
+  const queues=loaders.map(visibleQueue);
+  const queueEntry=entry=>queues.forEach(enqueue=>enqueue(entry));
   if(typeof IntersectionObserver!=="function"){
    entries.forEach(queueEntry);return;
   }
@@ -9242,11 +9245,45 @@ function klkConfirmDeleteStatus(){
     currentStatuses=[item];await renderViewerAt(0);
    }catch(_){if(same())alert("Este estado ya no está disponible.");}
   };
+ // View records contain a user ID, display name and time, never a photo.
+ // Resolve only visible rows using the same authorized avatar source as chats.
+ async function loadStatusViewAvatar({avatar,uid},owner,current){
+  const active=()=>current()&&avatar.isConnected&&!blockedUsers.has(uid);
+  if(!uid||uid===owner||!active())return;
+  const live=()=>conversationListenersOwnerUid===owner
+   ?conversationSubscriptions.get([owner,uid].sort().join("__"))?.profile:undefined;
+  // null means the server denied or removed this profile. Do not fall back
+  // to a former address-book photo in that case.
+  const known=live();
+  const profile=known===undefined?await klkReadContactProfile(uid,owner):known;
+  if(!active()||profile?.directoryVisible!==true||(profile.uid&&profile.uid!==uid))return;
+  const path=profile.photoPath;
+  if(path&&(typeof path!=="string"||!path.startsWith("avatars/"+uid+"/")||path.split("/").length!==3))return;
+  const valid=()=>{
+   const latest=live();
+   if(latest!==undefined&&latest!==profile&&!(path&&latest?.directoryVisible===true&&latest.photoPath===path))return false;
+   return active()&&(navigator.onLine||klkProfileGrant(owner,uid,profile));
+  };
+  if(!valid())return;
+  // Keep the initial until decoding succeeds. Retry a broken signed URL
+  // once, but never fall through to a legacy URL after access is denied.
+  for(let attempt=0;attempt<2;attempt++){
+   const url=path?await klkGetProfileImage(path,attempt===1):await resolveContactPhoto(profile);
+   if(!valid()||!url||(!url.startsWith("https://")&&!(path&&url.startsWith("blob:"))))return;
+   const image=document.createElement("img");
+   image.alt="";image.decoding="async";image.referrerPolicy="no-referrer";
+   image.src=url;
+   try{await image.decode();}
+   catch{if(!path||!navigator.onLine||!valid())return;continue;}
+   if(valid())avatar.replaceChildren(image);
+   return;
+  }
+ }
  let statusViews=null;
  function closeStatusViews(resume=true){
   if(!statusViews)return;
-  const {sheet,trigger,paused,epoch}=statusViews;
-  statusViews=null;
+  const {sheet,trigger,paused,epoch,request}=statusViews;
+  statusViews=null;request.abort();
   sheet.close();sheet.remove();
   if(resume&&epoch===klkViewerEpoch&&$("statusViewer").classList.contains("visible")){
    trigger.focus({preventScroll:true});
@@ -9266,7 +9303,8 @@ function klkConfirmDeleteStatus(){
   const summary=document.createElement("p");summary.setAttribute("role","status");summary.textContent="Cargando vistas…";
   header.append(heading,close);list.append(summary);sheet.append(header,list);$("statusViewer").append(sheet);
   const paused=[...$("statusViewerContent").querySelectorAll("audio,video")].filter(media=>!media.paused);
-  statusViews={sheet,trigger,paused,epoch};
+  const request=new AbortController();
+  statusViews={sheet,trigger,paused,epoch,request};
   klkPauseViewer();paused.forEach(media=>media.pause());
   close.onclick=()=>closeStatusViews();
   sheet.addEventListener("cancel",event=>{event.preventDefault();closeStatusViews();});
@@ -9279,16 +9317,13 @@ function klkConfirmDeleteStatus(){
    rememberMyStatus(myStatusViewCounts,klkSeenKey(item),{total:snap.size,until:Date.now()+20000});
    heading.textContent="Visto por "+snap.size;trigger.textContent=heading.textContent;
    if(snap.size)summary.remove();else summary.textContent="Todavía nadie ha visto este estado.";
+   const entries=[];
    snap.forEach(doc=>{
     const data=doc.data(),row=document.createElement("div");row.className="klkViewPerson";
-    const profile=peopleCache.get(data.uid||doc.id),label=profile?.displayName||data.displayName||"Contacto";
+    const uid=doc.id,profile=peopleCache.get(uid),label=profile?.displayName||data.displayName||"Contacto";
     const avatar=document.createElement("span");avatar.className="klkViewAvatar";
     avatar.setAttribute("aria-hidden","true");avatar.textContent=label.trim().slice(0,1).toUpperCase();
-    const photo=profile?.photoURL||profile?.photoUrl||profile?.avatarUrl;
-    if(photo){
-     const image=document.createElement("img");image.alt="";image.loading="lazy";
-     image.onerror=()=>image.remove();image.src=photo;avatar.append(image);
-    }
+    if(!data.uid||data.uid===uid)entries.push({row,avatar,uid});
     const name=document.createElement("strong");name.textContent=label;
     const time=document.createElement("time"),date=data.viewedAt?.toDate?.();
     if(date){time.dateTime=date.toISOString();time.textContent=date.toLocaleTimeString([], {hour:"numeric",minute:"2-digit"});time.title=date.toLocaleString();}
@@ -9296,6 +9331,7 @@ function klkConfirmDeleteStatus(){
     const identity=document.createElement("div");identity.className="klkViewIdentity";identity.append(name,time);
     row.append(avatar,identity);list.append(row);
    });
+   if(entries.length)queueVisibleStatusRows(list,entries,request,entry=>loadStatusViewAvatar(entry,owner,current));
   }catch(error){
    if(!current())return;
    summary.textContent="No se pudieron cargar las vistas.";

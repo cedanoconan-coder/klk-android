@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="es"><meta charset="utf-8"><title>Vistas de estado</title>
+<body><div id="statusViewer" class="visible"><div id="statusViewerContent"></div><button id="trigger">Vistas</button></div>
+<script type="module">
+const phase=new URLSearchParams(location.search).get("phase");
+const finish=(ok,message)=>fetch("/__result",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({phase,ok,message})});
+const check=(condition,message)=>{if(!condition)throw Error(message);};
+try{
+ const html=await (await fetch("../index.html")).text();
+ const queue=html.slice(html.indexOf(" function queueVisibleStatusRows("),html.indexOf(" async function view(item)"));
+ const panel=html.slice(html.indexOf(" async function loadStatusViewAvatar("),html.indexOf(" const klkStatusContent="));
+ const style=document.createElement("style");
+ style.textContent=html.split("\n").filter(line=>/^#(?:klkStatusViewsSheet|statusViewer \.klkView)/.test(line)).join("\n");
+ document.head.append(style);
+ const canvas=document.createElement("canvas");canvas.width=80;canvas.height=100;
+ canvas.getContext("2d").fillRect(0,0,80,100);
+ const url=URL.createObjectURL(await new Promise(done=>canvas.toBlob(done)));
+ const item={uid:"owner",id:"story",restricted:phase==="read"};
+ const calls=[],owner="owner",peer="peer";
+ const profile={uid:peer,directoryVisible:true,photoPath:"avatars/peer/test.jpg"};
+ const profiles=new Map([["owner__peer",{profile}],["hidden__owner",{profile:null}]]);
+ const docs=[peer,"hidden","blocked","missing"].map(uid=>({id:uid,data:()=>({uid,displayName:uid,viewedAt:{toDate:()=>new Date(1000)}})}));
+ const snapshot={size:docs.length,forEach:fn=>docs.forEach(fn)};
+ const collection={doc:()=>collection,collection:()=>collection,orderBy:()=>collection,get:async()=>snapshot};
+ const context={window:{auth:{currentUser:{uid:owner}}},$:id=>document.getElementById(id),
+  conversationListenersOwnerUid:owner,conversationSubscriptions:profiles,blockedUsers:new Set(["blocked"]),
+  peopleCache:new Map([["hidden",{photoURL:"https://invalid.example/old"}]]),
+  klkStatusLive:()=>true,klkViewerEpoch:1,klkPauseViewer(){},klkResumeViewer(){},
+  statusCollection:()=>collection,rememberMyStatus(){},myStatusViewCounts:new Map(),klkSeenKey:s=>s.id,
+  klkReadContactProfile:async()=>({directoryVisible:true}),resolveContactPhoto:async()=>"",
+  klkGetProfileImage:async path=>{calls.push(path);return url;}};
+ const panelApi=new Function(...Object.keys(context),queue+panel+";return {show:showStatusViews,close:closeStatusViews};")(...Object.values(context));
+ const trigger=document.getElementById("trigger");
+ await panelApi.show(item,trigger);
+ for(let i=0;i<100&&!document.querySelector(".klkViewAvatar img");i++)await new Promise(done=>setTimeout(done,30));
+ const rows=document.querySelectorAll(".klkViewAvatar");
+ check(rows.length===4&&trigger.textContent==="Visto por 4","Cambió el total de vistas");
+ const img=rows[0].querySelector("img");
+ check(img?.naturalWidth===80&&img.naturalHeight===100&&getComputedStyle(img).objectFit==="cover","Foto ausente o deformada");
+ check(rows[0].offsetWidth===40&&rows[0].offsetHeight===40,"Tamaño de miniatura incorrecto");
+ check(calls.length===1&&calls[0]===profile.photoPath,"Consulta de fotos inesperada");
+ check([...rows].slice(1).every(el=>!el.querySelector("img")&&el.textContent.length===1),"Inicial ausente");
+ panelApi.close(false);
+ check(!document.querySelector("#klkStatusViewsSheet"),"El panel no se cerró");
+ URL.revokeObjectURL(url);
+ await finish(true,"Miniatura, iniciales, privacidad y cierre correctos");
+}catch(e){await finish(false,e.stack||String(e));}
+</script></body></html>

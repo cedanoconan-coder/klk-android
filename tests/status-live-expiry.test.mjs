@@ -39,3 +39,63 @@ test("closing a viewer cancels its expiry timer",()=>{
  assert.equal(s.timers.size,0);
  s.advance(2000);s.handlers.pageshow();assert.equal(s.closed(),0);
 });
+
+const avatarSrc=html.slice(html.indexOf(" async function loadStatusViewAvatar("),html.indexOf(" let statusViews=null;"));
+function avatarScenario(){
+ const profile={uid:"peer",directoryVisible:true,photoPath:"avatars/peer/picture.jpg"};
+ const avatar={isConnected:true,textContent:"P",replaceChildren(img){this.photo=img.src;}};
+ const entry={uid:"peer",avatar};
+ let active=true;
+ const reads=[],requests=[];
+ const ctx={conversationListenersOwnerUid:"owner",conversationSubscriptions:new Map(),blockedUsers:new Set(),navigator:{onLine:true},
+  klkProfileGrant:()=>false,klkReadContactProfile:async uid=>{reads.push(uid);return profile;},
+  klkGetProfileImage:async(path,force)=>{requests.push([path,force]);return "blob:photo";},
+  resolveContactPhoto:async p=>p.photoURL,document:{createElement:()=>({decode:async()=>{}})}};
+ const load=vm.runInNewContext(avatarSrc+";loadStatusViewAvatar",ctx);
+ return {profile,avatar,ctx,reads,requests,load:()=>load(entry,"owner",()=>active),close(){active=false;}};
+}
+test("Visto por resolves photoPath from the current profile, without fetching it twice",async()=>{
+ const f=avatarScenario();
+ f.ctx.conversationSubscriptions.set("owner__peer",{profile:f.profile});
+ await f.load();
+ assert.deepEqual(f.reads,[]);assert.equal(f.avatar.photo,"blob:photo");
+ assert.deepEqual(f.requests,[[f.profile.photoPath,false]]);
+ const other=avatarScenario();await other.load();
+ assert.deepEqual(other.reads,["peer"]);assert.equal(other.avatar.photo,"blob:photo");
+});
+test("revoked, private, blocked, unauthorized offline and mismatched viewers retain initials",async()=>{
+ for(const setup of [f=>f.ctx.conversationSubscriptions.set("owner__peer",{profile:null}),
+  f=>f.ctx.blockedUsers.add("peer"),f=>f.profile.directoryVisible=false,f=>f.ctx.navigator.onLine=false,
+  f=>f.profile.uid="other",f=>f.profile.photoPath="avatars/other/photo.jpg",f=>f.close()]){
+  const f=avatarScenario();setup(f);await f.load();
+  assert.equal(f.avatar.photo,undefined);assert.equal(f.requests.length,0);
+ }
+});
+test("a denied avatar never uses an old URL and a broken image retries exactly once",async()=>{
+ const f=avatarScenario();f.profile.photoURL="https://example.test/old";
+ f.ctx.klkGetProfileImage=async()=>{throw Error("403");};
+ await assert.rejects(f.load(),/403/);assert.equal(f.avatar.photo,undefined);
+ const retry=avatarScenario();let decodes=0;
+ retry.ctx.document.createElement=()=>({decode:async()=>{if(++decodes===1)throw Error("expired");}});
+ await retry.load();assert.deepEqual(retry.requests.map(x=>x[1]),[false,true]);assert.equal(retry.avatar.photo,"blob:photo");
+});
+test("a late decode cannot update a closed, blocked or revoked viewer",async()=>{
+ for(const stop of [f=>f.close(),f=>f.ctx.blockedUsers.add("peer"),f=>f.ctx.conversationSubscriptions.set("owner__peer",{profile:null})]){
+  const f=avatarScenario();f.ctx.document.createElement=()=>({decode:async()=>stop(f)});
+  await f.load();assert.equal(f.avatar.photo,undefined);
+ }
+});
+test("view photos queue only visible rows and abort outstanding work on close",async()=>{
+ const start=html.indexOf(" function queueVisibleStatusRows("),end=html.indexOf(" async function view(item)",start);
+ let notify,disconnected=false;
+ const entries=Array.from({length:8},(_,row)=>({row})),calls=[],request=new AbortController();
+ class Observer{constructor(cb){notify=cb;}observe(){}unobserve(){}disconnect(){disconnected=true;}}
+ const queue=vm.runInNewContext(html.slice(start,end)+";queueVisibleStatusRows",{IntersectionObserver:Observer});
+ let release;const hold=new Promise(resolve=>{release=resolve;});
+ queue({},entries,request,async ({row})=>{calls.push(row);await hold;});
+ assert.deepEqual(calls,[]);
+ notify(entries.map(({row})=>({target:row,isIntersecting:row>1})));
+ assert.deepEqual(calls,[2,3,4]);
+ request.abort();release();await new Promise(resolve=>setImmediate(resolve));
+ assert.ok(disconnected);assert.deepEqual(calls,[2,3,4]);
+});
