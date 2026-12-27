@@ -7085,12 +7085,15 @@ async function klkPublishDurableDraft(draft,valid,store){
    klkHistoryWithTimeout(conversation.get({source:"server"}),12000),
    klkHistoryWithTimeout(blockedUsersRef(uid).doc(peer).get({source:"server"}),12000),
    import("./encrypted-media-expiry.mjs"),
-   klkHistoryWithTimeout(settingsRef.get({source:"server"}),12000)
+   // Attachments need a privacy check before upload. Text checks it at publication.
+   meta.kind==="media"?klkHistoryWithTimeout(settingsRef.get({source:"server"}),12000):null
   ]);check();
   if(!membership.exists||membership.data().members?.length!==2||!membership.data().members.includes(uid)||!membership.data().members.includes(peer))throw Error("Conversación no autorizada.");
   if(blocked.exists)throw Error("Contacto bloqueado.");
-  const hours=expiry.mediaDisappearingDuration(currentSettings);
-  if(meta.hours>0&&(hours===0||hours>meta.hours))throw Error("La duración de mensajes cambió; revisa la privacidad.");
+  if(currentSettings){
+   const hours=expiry.mediaDisappearingDuration(currentSettings);
+   if(meta.hours>0&&(hours===0||hours>meta.hours))throw Error("La duración de mensajes cambió; revisa la privacidad.");
+  }
   return {membership,expiry};
  };
  // Warm the local engine while the server checks run. Inbox processing still
