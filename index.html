@@ -1667,6 +1667,12 @@ html body #chat.room-open #klkRoomMorePanel button:is([data-room-action="clear"]
 #contactProfilePanel .contactProfileTop{padding-top:calc(8px + env(safe-area-inset-top));background:var(--klk-soft);border:0}
 #contactProfilePanel .contactProfileHero{padding:14px 16px 18px;background:linear-gradient(var(--klk-soft) 0 72px,var(--klk-surface) 72px)}
 #contactProfilePanel .contactProfileActions,#contactProfilePanel .contactProfileSection{max-width:560px;margin-inline:auto}
+#contactProfilePanel .contactProfileHero img{width:clamp(76px,22vw,96px);height:clamp(76px,22vw,96px)}
+#contactProfilePanel .contactProfileHero h2,#contactProfilePanel .contactOption strong,#contactProfilePanel .contactOption small{overflow-wrap:anywhere}
+@media(min-width:760px){
+ #contactProfilePanel .contactProfileSection{grid-template-columns:repeat(2,minmax(0,1fr));max-width:760px}
+ #contactProfilePanel .contactProfileSection > :not(.contactOption){grid-column:1/-1}
+}
 #contactProfilePanel .contactProfileSection{display:grid;gap:7px;margin-top:0;padding:6px 12px 12px}
 #contactProfilePanel .contactOption{display:grid;grid-template-columns:26px minmax(0,1fr) auto;align-items:center;gap:10px;min-height:52px;width:100%;margin:0;padding:10px 12px;border:0;border-radius:12px;background:var(--klk-soft)!important;color:var(--klk-text);text-align:start}
 #contactProfilePanel .contactOption strong,#contactProfilePanel .contactOption small{display:block}
@@ -4055,20 +4061,25 @@ async function openContactProfile(uid,person,returnTo="people",refresh=false){
  panel.style.display="block";
  if(!refresh)panel.scrollTop=0;
  if(!refresh)$("contactProfileHeading").textContent="Info. del contacto";
- const openRoomOption=async(id)=>{
-  if(!current())return;
-  if(!room()||!klkRoomVisible(activeConversationId))await openPrivateConversation(uid,displayName,current);
+ let openingRoom=false;
+ const openRoomOption=async(action)=>{
+  if(!current()||openingRoom)return;
+  openingRoom=true;
+  try{
+   if(!room()||!klkRoomVisible(activeConversationId))await openPrivateConversation(uid,displayName,current);
+  }finally{
+   openingRoom=false;
+  }
   if(!current())return;
   if(!room()||!klkRoomVisible(activeConversationId)){
    status.textContent=$("chatStatus").textContent||"No se pudo abrir la conversación.";
    return;
   }
   closeContactProfile();
-  if(typeof id==="function")id();
-  else $(id).click();
+  action?.();
  };
- $("contactChatEncryption").onclick=()=>void openRoomOption("e2eeSecurityToggle");
- $("contactTemporary").onclick=()=>void openRoomOption("settingsDisappearingToggle");
+ $("contactChatEncryption").onclick=()=>void openRoomOption(()=>$("e2eeSecurityToggle").click());
+ $("contactTemporary").onclick=()=>void openRoomOption(()=>$("settingsDisappearingToggle").click());
  $("contactTranslate").onclick=()=>void openRoomOption(openContactMessageTranslation);
  $("contactClearChat").onclick=()=>{if(current())void klkConfirmClearChats([uid],status);};
  const paintPreferences=()=>{
@@ -4129,13 +4140,7 @@ async function openContactProfile(uid,person,returnTo="people",refresh=false){
  $("contactProfileShare").disabled=!accepted;
  $("contactReportButton").disabled=uid===owner;
  status.textContent=blockedEither?"La comunicación con este contacto está bloqueada.":"";
- $("contactProfileMessage").onclick=async()=>{
-  if(!current())return;
-  if(!room()||!klkRoomVisible(activeConversationId))await openPrivateConversation(uid,displayName,current);
-  if(!current())return;
-  if(room()&&klkRoomVisible(activeConversationId))closeContactProfile();
-  else status.textContent=$("chatStatus").textContent||"No se pudo abrir la conversación.";
- };
+ $("contactProfileMessage").onclick=()=>void openRoomOption();
  for(const [id,mode] of [["contactProfileVoice","audio"],["contactProfileVideo","video"]]){
   $(id).onclick=()=>{
    if(!current())return;
