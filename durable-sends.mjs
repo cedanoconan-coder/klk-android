@@ -107,24 +107,44 @@ export function createDurableSendStore({indexedDB=globalThis.indexedDB,crypto=gl
   async remove(uid,cid,mid){await tx(ROWS,"readwrite",s=>req(s.delete(keyOf(uid,cid,mid))));}
  };
 }
-// Use one cross-tab lock per account. Keep pending data on every ambiguous error.
-export async function drainDurableSends({store,uid,locks,valid,eligible=()=>true,send,onSettled=()=>{}}){
- if(!locks?.request||!valid())return false;
- return locks.request("klk-durable-sends:"+uid,{mode:"exclusive",ifAvailable:true},async lock=>{
+// Legacy clients take an exclusive account lock. New clients can coexist
+// under a shared account lock, but only one context may own a given draft.
+function withAccount({locks,uid,valid},work){
+ if(!locks?.request||!valid())return Promise.resolve(false);
+ return locks.request("klk-durable-sends:"+uid,{mode:"shared",ifAvailable:true},
+  lock=>lock&&valid()?work():false);
+}
+async function dispatchRow({store,uid,locks,valid,eligible=()=>true,send,onSettled=()=>{}},row){
+ const allowed=()=>row.uid===uid&&valid()&&eligible(row);
+ if(!allowed())return false;
+ const key="klk-durable-row:"+keyOf(uid,row.cid,row.mid);
+ return locks.request(key,{mode:"exclusive",ifAvailable:true},async lock=>{
+  if(!lock||!allowed())return false;
+  // Read inside the lock: a prior attempt may have staged or removed this ID.
+  const draft=await store.read(uid,row.cid,row.mid);
+  if(!draft)return true;
+  if(!allowed()||draft.uid!==uid||draft.cid!==row.cid||draft.mid!==row.mid)return false;
+  const result=await send(draft,allowed);
+  if(result!=="confirmed"&&result!=="expired")return false;
+  await store.remove(uid,row.cid,row.mid);
+  await onSettled(row,result);
+  return true;
+ });
+}
+// A newly persisted text goes directly to its row, even during recovery.
+export function dispatchDurableText(options,row){
+ return withAccount(options,()=>dispatchRow(options,row));
+}
+// Only one recovery sweep per account. Keep pending data on ambiguous errors.
+export function drainDurableSends(options){
+ const {store,uid,locks,valid}=options;
+ return withAccount(options,()=>locks.request("klk-durable-sweep:"+uid,{mode:"exclusive",ifAvailable:true},async lock=>{
   if(!lock||!valid())return false;
   for(const row of await store.list(uid)){
    if(!valid())break;
-   if(!eligible(row))continue;
-   try{
-    const draft=await store.read(uid,row.cid,row.mid);
-    if(!draft||!valid()||!eligible(row))continue;
-    const result=await send(draft,valid);
-    if(result==="confirmed"||result==="expired"){
-     await store.remove(uid,row.cid,row.mid);
-     await onSettled(row,result);
-    }
-   }catch(error){if(!valid())break;console.warn("KLK: envío conservado para reintentar",error?.code||error?.name||"error");}
+   try{await dispatchRow(options,row);}
+   catch(error){if(!valid())break;console.warn("KLK: envío conservado para reintentar",error?.code||error?.name||"error");}
   }
   return true;
- });
+ }));
 }

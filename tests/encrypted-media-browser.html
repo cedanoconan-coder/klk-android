@@ -2,7 +2,7 @@
 <html lang="es"><head><meta charset="utf-8"><title>KLK — prueba de persistencia cifrada</title></head>
 <body><pre id="result">Ejecutando…</pre><script type="module">
 import {createEncryptedMediaOutbox} from "../encrypted-media-outbox.mjs";
-import {createDurableSendStore,drainDurableSends} from "../durable-sends.mjs";
+import {createDurableSendStore,drainDurableSends,dispatchDurableText} from "../durable-sends.mjs";
 const durable=createDurableSendStore();
 import {createMediaRecoveryController} from "../encrypted-media-recovery-controller.mjs";
 const phase=new URLSearchParams(location.search).get("phase");
@@ -104,6 +104,26 @@ try{
   await drainDurableSends(args);
   assert(sendCount===4&&delivered.size===2&&(await durable.list("a")).length===0,"Recuperación no idempotente");
   assert((await durable.list("b")).length===1,"Se alteró la otra cuenta");
+  // Use real IndexedDB and Web Locks to overlap a stalled upload and a text.
+  const row={uid:"a",cid:"a__b",mid:"fasttext"};
+  await durable.enqueue({...row,mid:"old",meta:{kind:"media",hours:0},file:new Blob(["pending"])});
+  let start,release;
+  const busy=new Promise(resolve=>{start=resolve;}),gate=new Promise(resolve=>{release=resolve;});
+  const sent=[];
+  const live={...args,send:async draft=>{
+   sent.push(draft.mid);
+   if(draft.mid==="old"){start();await gate;}
+   return "confirmed";
+  }};
+  const sweep=drainDurableSends(live);
+  await busy;
+  try{
+   await durable.enqueue({...row,meta:{kind:"text",hours:0,payload:{text:"prueba"}}});
+   await Promise.all([dispatchDurableText(live,row),dispatchDurableText(live,row)]);
+   assert(sent.join(",")==="old,fasttext","El texto esperó al archivo o se duplicó");
+   assert((await durable.list("a")).length===1,"Se eliminó el adjunto sin confirmar");
+  }finally{release();await sweep;}
+  assert((await durable.list("a")).length===0,"La cola no se vació");
   await finish(true,"Reapertura real, reconexión simulada con IndexedDB/Web Locks reales, borradores cifrados, publicación única y aislamiento verificados.");
  }else throw Error("Fase desconocida");
 }catch(error){await finish(false,error.stack||String(error));}
