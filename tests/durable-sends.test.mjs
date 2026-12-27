@@ -55,9 +55,7 @@ test("independent server-side privacy checks run together and remain mandatory",
 });
 test("optimistic online text does not pretend to be delivered",()=>{
  const src=html.slice(html.indexOf("function klkShowOptimisticText"),html.indexOf("const klkPendingMedia="));
- assert.match(src,/aria-label","Pendiente"/);
- assert.match(src,/if\(!navigator\.onLine\)klkSetMessageReceipt\(tick,true\)/);
- assert.match(src,/setTimeout\([\s\S]*?,500\)/);
+ assert.match(src,/klkSetMessageReceipt\(tick,true\)/);
  assert.doesNotMatch(src,/✓|klkSetMessageReceipt\(tick,false\)/);
  const a=html.indexOf("function klkSetMessageReceipt("),b=html.indexOf("function klkShowOptimisticText(",a);
  assert.ok(a>=0&&b>a);
@@ -69,8 +67,7 @@ test("optimistic online text does not pretend to be delivered",()=>{
  return {tick,timers};
  `);
  const offline=exercise(false);assert.equal(offline.tick.textContent,"◷");assert.equal(offline.timers.length,0);
- const online=exercise(true);assert.equal(online.tick.textContent,"");assert.equal(online.timers[0].ms,500);
- online.timers[0].fn();assert.equal(online.tick.textContent,"◷");assert.equal(online.tick["aria-label"],"Pendiente");
+ const online=exercise(true);assert.equal(online.tick.textContent,"◷");assert.equal(online.tick["aria-label"],"Pendiente");assert.equal(online.timers.length,0);
 });
 
 test("fresh durable drafts avoid an unnecessary server lookup and reuse verified membership",()=>{

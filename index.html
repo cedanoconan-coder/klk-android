@@ -5718,10 +5718,7 @@ function klkShowOptimisticText(conversationId,text,sentAt=Date.now()) {
  const body=document.createElement("p");body.textContent=text;item.appendChild(body);
  const meta=document.createElement("div");meta.className="messageMeta";
  const time=document.createElement("time");const now=new Date(sentAt);time.dateTime=now.toISOString();time.textContent=formatMessageTime(now);klkStampMessageDate(item,now);
- const tick=document.createElement("span");tick.className="messageTick";tick.setAttribute("aria-label","Pendiente");
- // Avoid flashing a clock on fast online sends; never show a false sent receipt.
- if(!navigator.onLine)klkSetMessageReceipt(tick,true);
- else setTimeout(()=>{if(tick.isConnected&&tick.getAttribute("aria-label")==="Pendiente"&&!tick.textContent)klkSetMessageReceipt(tick,true);},500);
+ const tick=document.createElement("span");tick.className="messageTick";klkSetMessageReceipt(tick,true);
  meta.append(time,tick);item.appendChild(meta);
  const pane=$("messages");pane.appendChild(item);klkSyncMessageDates();klkKeepLatest(true);klkScheduleLatest();
  return item;
@@ -7077,17 +7074,27 @@ async function klkPublishDurableDraft(draft,valid,store){
  if(existing?.exists){if(!matches(existing.data()))throw Error("Conflicto de identificador. No se sobrescribió el mensaje.");return "confirmed";}
  if(meta.hours&&Date.now()>=at+meta.hours*3600000)return "expired";
  // Independent authoritative checks can run concurrently, without skipping any.
- const [membership,blocked,expiry,currentSettings]=await Promise.all([
-  klkHistoryWithTimeout(conversation.get({source:"server"}),12000),
-  klkHistoryWithTimeout(blockedUsersRef(uid).doc(peer).get({source:"server"}),12000),
-  import("./encrypted-media-expiry.mjs"),
-  klkHistoryWithTimeout(settingsRef.get({source:"server"}),12000)
+ const verifySend = async () => {
+  const [membership,blocked,expiry,currentSettings]=await Promise.all([
+   klkHistoryWithTimeout(conversation.get({source:"server"}),12000),
+   klkHistoryWithTimeout(blockedUsersRef(uid).doc(peer).get({source:"server"}),12000),
+   import("./encrypted-media-expiry.mjs"),
+   klkHistoryWithTimeout(settingsRef.get({source:"server"}),12000)
+  ]);check();
+  if(!membership.exists||membership.data().members?.length!==2||!membership.data().members.includes(uid)||!membership.data().members.includes(peer))throw Error("Conversación no autorizada.");
+  if(blocked.exists)throw Error("Contacto bloqueado.");
+  const hours=expiry.mediaDisappearingDuration(currentSettings);
+  if(meta.hours>0&&(hours===0||hours>meta.hours))throw Error("La duración de mensajes cambió; revisa la privacidad.");
+  return {membership,expiry};
+ };
+ // Warm the local engine while the server checks run. Inbox processing still
+ // waits for membership, block and disappearing-message checks to complete.
+ const verified = verifySend();
+ const membership = verified.then(result=>result.membership);
+ const [{expiry},{engine,security}]=await Promise.all([
+  verified,
+  klkHistoryWithTimeout(klkPrepareDmE2EE(cid,{serverMembership:membership}),42000)
  ]);check();
- if(!membership.exists||membership.data().members?.length!==2||!membership.data().members.includes(uid)||!membership.data().members.includes(peer))throw Error("Conversación no autorizada.");
- if(blocked.exists)throw Error("Contacto bloqueado.");
- const hours=expiry.mediaDisappearingDuration(currentSettings);
- if(meta.hours>0&&(hours===0||hours>meta.hours))throw Error("La duración de mensajes cambió; revisa la privacidad.");
- const {engine,security}=await klkHistoryWithTimeout(klkPrepareDmE2EE(cid,{serverMembership:membership}),30000);check();
  const expectedUser="@klk_"+Array.from(new TextEncoder().encode(uid),b=>b.toString(16).padStart(2,"0")).join("")+":klk.local";
  if(engine.userId!==expectedUser||(meta.stage&&meta.stage.deviceId!==engine.deviceId))throw Error("El dispositivo de cifrado cambió; revisa el envío.");
  if(!meta.stage){
@@ -7194,8 +7201,9 @@ async function klkSendTextWithoutDurableStore(){
   if(result===null){
    void confirmation.then(outcome=>{
     if(!sameSession())return;
-    if(outcome.ok){void sendKlkPushForMessage(conversationId,messageRef.id);if(sameChat()&&$("chatStatus").textContent==="Mensaje pendiente: esperando Firebase")$("chatStatus").textContent="";}
+    if(outcome.ok){klkSetMessageReceipt(optimisticMessage?.querySelector(".messageTick"),false);void sendKlkPushForMessage(conversationId,messageRef.id);if(sameChat()&&$("chatStatus").textContent==="Mensaje pendiente: esperando Firebase")$("chatStatus").textContent="";}
     else if(sameChat()){
+     optimisticMessage?.remove();
      if(!input.value.trim())input.value=text;
      showError("chatStatus",outcome.error);syncComposerMode();
     }else console.error("Envío pendiente rechazado",outcome.error);
@@ -7207,6 +7215,7 @@ async function klkSendTextWithoutDurableStore(){
   if(!result.ok)throw result.error;
   if(!sameSession())return;
   if(sameChat()&&reply&&klkReplyTarget&&klkReplyTarget.conversationId===conversationId&&klkReplyTarget.id===reply.id)klkClearReply();
+  klkSetMessageReceipt(optimisticMessage?.querySelector(".messageTick"),false);
   void sendKlkPushForMessage(conversationId,messageRef.id);
   if(sameChat()){const notice="🔒 Mensaje cifrado. Verificación de identidad opcional.";const status=$("chatStatus");status.textContent=notice;setTimeout(()=>{if(sameChat()&&status.textContent===notice)status.textContent="";},6000);}
  } catch(error) {
