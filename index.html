@@ -7096,13 +7096,14 @@ async function klkPublishDurableDraft(draft,valid,store){
   }
   return {membership,expiry};
  };
- // Warm the local engine while the server checks run. Inbox processing still
- // waits for membership, block and disappearing-message checks to complete.
+ // Warm the local engine while the server authorization checks run.
  const verified = verifySend();
  const membership = verified.then(result=>result.membership);
  const [{expiry},{engine,security}]=await Promise.all([
   verified,
-  klkHistoryWithTimeout(klkPrepareDmE2EE(cid,{serverMembership:membership}),42000)
+  // Incoming key processing is independent of publishing a text message.
+  // encryptRoomContent still prepares the outbound room and shares its key.
+  klkHistoryWithTimeout(klkPrepareDmE2EE(cid,{serverMembership:membership,syncInbox:meta.kind!=="text"}),42000)
  ]);check();
  const expectedUser="@klk_"+Array.from(new TextEncoder().encode(uid),b=>b.toString(16).padStart(2,"0")).join("")+":klk.local";
  if(engine.userId!==expectedUser||(meta.stage&&meta.stage.deviceId!==engine.deviceId))throw Error("El dispositivo de cifrado cambió; revisa el envío.");
