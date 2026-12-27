@@ -287,7 +287,11 @@ html[data-density="comfortable"] .chatRow,html[data-density="comfortable"] #peop
 .contactProfileActions button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;min-height:76px;margin:0;padding:9px 3px;border:1px solid var(--klk-line);border-radius:13px;background:var(--klk-surface)!important;color:var(--klk-accent);font-size:12px;font-weight:600}
 .contactProfileActions button span:first-child{font-size:23px}
 .contactProfileActions button:disabled{opacity:.42}
-.contactProfileSection{margin-top:9px;padding:18px 16px;background:var(--klk-surface);border:0}
+.contactProfileSection{margin:10px 12px 0;padding:14px 14px 8px;background:var(--klk-surface);border:1px solid var(--klk-line);border-radius:16px}
+.contactProfilePanel .hint:empty{display:none}
+.contactProfilePanel .profileAction[hidden]{display:none}
+.contactProfilePanel .profileAction{min-height:48px}
+.contactProfilePanel #contactClearChat strong,.contactProfilePanel #contactReportButton strong{color:var(--klk-danger,#b3263c)}
 .contactProfileSection h3{font-size:16px;font-weight:650;margin:0 0 14px}
 .contactMediaTabs{display:flex;gap:8px;border-bottom:1px solid var(--klk-line)}
 .contactMediaTabs button{margin:0;padding:10px 8px;flex:1;border-radius:10px 10px 0 0;background:transparent!important;color:var(--klk-muted);font-size:13px}
@@ -1794,10 +1798,10 @@ html body #chat.room-open #klkRoomMorePanel button:is([data-room-action="clear"]
 <button id="contactProfileVideo" type="button"><span><svg viewBox="0 0 24 24" width="29" height="29" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="13" height="14" rx="2"/><path d="m16 10 5-3v10l-5-3"/></svg></span><span>Video</span></button>
 <button id="contactProfileShare" type="button"><span><svg viewBox="0 0 24 24" width="29" height="29" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.7 10.7 6.6-4.4M8.7 13.3l6.6 4.4"/></svg></span><span>Compartir</span></button>
 </div>
-<div class="contactProfileSection" id="contactSafetySection"><h3>Privacidad y seguridad</h3><button id="contactChatEncryption" class="profileAction" type="button" hidden style="display:none"><span><strong>Cifrado de la conversación</strong><small>Consultar seguridad y verificar identidad.</small></span><span>›</span></button><button id="contactBlockButton" class="profileAction" type="button"><span><strong>🚫 Bloquear contacto</strong><small>Esta persona no podrá enviarte mensajes ni llamarte.</small></span><span>›</span></button><p id="contactBlockStatus" class="hint" role="status" aria-live="polite"></p><button id="contactReportButton" class="profileAction" type="button"><span><strong>🚩 Reportar cuenta</strong><small>Enviar una denuncia privada al equipo de KLK.</small></span><span>›</span></button><p id="contactReportStatus" class="hint" role="status" aria-live="polite"></p></div>
 <div class="contactProfileSection"><h3>Archivos compartidos</h3><button id="roomMediaToggle" type="button" hidden></button><button id="contactMediaGalleryButton" class="contactMediaGalleryButton" type="button">Abrir galería</button><div class="contactMediaTabs"><button type="button" data-media-tab="image">Fotos</button><button type="button" data-media-tab="document">Documentos</button><button type="button" data-media-tab="all">Todo</button></div><p id="contactSharedMedia" class="hint" role="status"></p></div>
-<div class="contactProfileSection"><h3>Conversación</h3><button id="contactClearChat" class="profileAction" type="button" hidden><span><strong>🗑 Vaciar chat</strong><small>Eliminar todos los mensajes solo para mí, sin quitar el contacto.</small></span><span>›</span></button></div><div class="contactProfileSection"><h3>Información</h3><div class="contactInfoRow"><span class="contactInfoIcon">ℹ</span><div class="contactInfoText"><small>Info. / Acerca de</small><strong id="contactProfileAboutDetail">Miembro de klk</strong></div></div></div>
-<p class="contactProfileInfo">Este es el perfil de contacto de klk. Aquí puedes iniciar una conversación, llamar y consultar el contenido compartido.</p><p id="contactProfileStatus" class="hint" role="status" aria-live="polite"></p></section>
+<div class="contactProfileSection" id="contactSafetySection"><h3>Privacidad y seguridad</h3><button id="contactChatEncryption" class="profileAction" type="button" hidden style="display:none"><span><strong>Cifrado de la conversación</strong><small>Consultar seguridad y verificar identidad.</small></span><span>›</span></button></div>
+<div class="contactProfileSection"><h3>Gestionar contacto</h3><button id="contactClearChat" class="profileAction" type="button" hidden><span><strong>🗑 Vaciar chat</strong><small>Eliminar todos los mensajes solo para mí, sin quitar el contacto.</small></span><span>›</span></button><button id="contactBlockButton" class="profileAction" type="button"><span><strong>🚫 Bloquear contacto</strong><small>Esta persona no podrá enviarte mensajes ni llamarte.</small></span><span>›</span></button><p id="contactBlockStatus" class="hint" role="status" aria-live="polite"></p><button id="contactReportButton" class="profileAction" type="button"><span><strong>🚩 Reportar cuenta</strong><small>Enviar una denuncia privada al equipo de KLK.</small></span><span>›</span></button><p id="contactReportStatus" class="hint" role="status" aria-live="polite"></p></div>
+<p id="contactProfileStatus" class="hint" role="status" aria-live="polite"></p></section>
  <section id="callsPanel" aria-label="Historial de llamadas"><div class="klkCallsHeading"><h2>Llamadas</h2><h3>Recientes</h3></div><div id="callContacts" class="hint">Cargando historial...</div><div class="callDiagnosticsBox"><button id="callDiagnostics" class="secondary" type="button">Comprobar cámara, micrófono y conexión</button><pre id="callDiagnosticsStatus" class="hint" role="status" aria-live="polite" style="white-space:pre-line;margin:8px 0"></pre></div><p id="callsStatus" class="hint" role="status" aria-live="polite"></p></section>
  <section id="updatesPanel" class="homeUtilityPanel klkUpdates" aria-label="Novedades" hidden>
   <div class="updatesTopbar"><h1>Novedades</h1><div class="updatesTopActions"><button type="button" id="statusSearchToggle" aria-label="Buscar estados" title="Buscar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4.5 4.5"/></svg></button><button type="button" id="klkSocialToggle" aria-label="Redes sociales" title="Redes sociales" aria-controls="klkSocialPanel" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></svg></button></div></div>
@@ -2883,12 +2887,13 @@ async function renderContactBlockButton(uid){
  button.disabled=true;
  try{
   const mine=await blockedUsersRef().doc(uid).get();
+  if(activeContactProfileUid!==uid||$("contactProfilePanel").hidden)return;
   const isMine=mine.exists;
   button.innerHTML=isMine?'<span><strong>✓ Desbloquear contacto</strong><small>Permitir nuevamente el contacto</small></span><span>›</span>':'<span><strong>🚫 Bloquear contacto</strong><small>Esta persona no podrá enviarte mensajes ni llamarte.</small></span><span>›</span>';
   button.onclick=()=>setContactBlocked(uid,!isMine);
+  button.disabled=false;
 
- }catch(error){showError("contactBlockStatus",error);}
- finally{button.disabled=false;}
+ }catch(error){if(activeContactProfileUid===uid&&!$("contactProfilePanel").hidden)showError("contactBlockStatus",error);}
 }
 
 /* Contactos bloqueados: dos accesos, una sola escucha por cuenta. */
@@ -4018,6 +4023,7 @@ async function openContactProfile(uid,person,returnTo="people"){
  if(window.klkNavigateTab)window.klkNavigateTab(returnTo==="chat"?"chats":"contacts");
  else $("homeView").dataset.klkTab=returnTo==="chat"?"chats":"contacts";
  klkPushView("contact-profile");activeContactProfileUid=uid;contactProfileReturnTo=returnTo;const encryptionShortcut=$("contactChatEncryption");const canInspectEncryption=returnTo==="chat"&&!!activeConversationId&&activeConversationPeerUid===uid;if(encryptionShortcut){encryptionShortcut.hidden=!canInspectEncryption;encryptionShortcut.style.display=canInspectEncryption?"":"none";encryptionShortcut.onclick=()=>{if(activeContactProfileUid!==uid||activeConversationPeerUid!==uid||!activeConversationId)return;$("e2eeSecurityToggle").click();};}$("contactSharedMedia").textContent="";const clearShortcut=$("contactClearChat");clearShortcut.hidden=!canInspectEncryption;clearShortcut.onclick=()=>{if(activeContactProfileUid===uid&&activeConversationPeerUid===uid&&activeConversationId)void klkConfirmClearChats([uid],$("contactProfileStatus"));};
+ $("contactSafetySection").hidden=!canInspectEncryption;
  $("homeProfilePanel").style.display="none";$("peopleList").style.display="none";
  document.querySelectorAll(".homeFilters").forEach(el=>el.style.display="none");
  $("contactProfilePanel").hidden=false;$("contactProfilePanel").style.display="block";
@@ -4025,17 +4031,24 @@ async function openContactProfile(uid,person,returnTo="people"){
  const about=person.about||"Miembro de klk";
  $("contactProfileName").textContent=displayName;
  $("contactProfileAbout").textContent=about;
- $("contactProfileAboutDetail").textContent=about;
  const mood=person.mood||"";const moodEl=$("contactProfileMood");moodEl.textContent=mood;moodEl.hidden=!mood;
  $("contactProfilePhoto").src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ctext x='32' y='45' text-anchor='middle' font-size='44'%3E%F0%9F%91%A4%3C/text%3E%3C/svg%3E";
- if(person.photoPath)try{$("contactProfilePhoto").src=await klkGetProfileImage(person.photoPath);}catch(e){}
+ const currentProfile=()=>activeContactProfileUid===uid&&!$("contactProfilePanel").hidden;
+ for(const id of ["contactProfileMessage","contactProfileVoice","contactProfileVideo","contactProfileShare","contactBlockButton","contactReportButton"])$(id).disabled=true;
+ for(const id of ["contactProfileStatus","contactBlockStatus","contactReportStatus"])$(id).textContent="";
+ if(person.photoPath)void (async()=>{try{const photo=await klkGetProfileImage(person.photoPath);if(currentProfile())$("contactProfilePhoto").src=photo;}catch(e){}})();
  const canWrite=isInvitedContact(uid), accepted=isAcceptedContact(uid);
  await renderContactBlockButton(uid);
+ if(!currentProfile())return;
+ $("contactReportButton").disabled=false;
  $("contactReportButton").onclick=()=>reportContactAccount(uid,displayName);
  const blockedEither=await isUserBlockedEitherWay(uid);
+ if(!currentProfile())return;
 
  $("contactProfileMessage").disabled=!canWrite||blockedEither;
- ["contactProfileVoice","contactProfileVideo","contactProfileShare"].forEach(id=>$(id).disabled=!accepted);
+ ["contactProfileVoice","contactProfileVideo"].forEach(id=>$(id).disabled=!accepted||blockedEither);
+ $("contactProfileShare").disabled=!accepted;
+
  $("contactProfileStatus").textContent=blockedEither?"La comunicación con este contacto está bloqueada.":canWrite?"Puedes iniciar una conversación y llamar a este miembro.":"Este perfil no está disponible para iniciar conversaciones.";
  $("contactProfileMessage").onclick=()=>{closeContactProfile();openPrivateConversation(uid,displayName||"Conversación");};
  $("contactProfileVoice").onclick=()=>window.klkStartCall&&window.klkStartCall(uid,displayName,"audio");
