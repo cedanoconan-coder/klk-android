@@ -1678,23 +1678,7 @@ html body #chat.room-open #klkRoomMorePanel button:is([data-room-action="clear"]
 <main>
 <button id="installApp" class="secondary" type="button" hidden>Instalar klk en este teléfono</button>
 <div id="klkSessionLoading" role="status" aria-live="polite" style="text-align:center;padding:48px 16px;color:#66548c">Abriendo KLK…</div>
-<script>
-window.__klkBootComplete=false;
-window.__klkBootFallbackTimer=setTimeout(()=>{
- if(window.__klkBootComplete)return;
- // A slow restoration is not a signed-out session. Wait for Firebase's
- // first auth observer result; never show the login form based on a timer.
- const loading=document.getElementById("klkSessionLoading");
- if(loading){
-  loading.textContent="KLK está tardando en recuperar tu sesión. ";
-  const retry=document.createElement("button");
-  retry.type="button";
-  retry.textContent="Reintentar";
-  retry.onclick=()=>window.location.reload();
-  loading.appendChild(retry);
- }
-},8000);
-</script>
+<script>window.__klkBootComplete=false;</script>
 <section id="login" class="card" style="display:none">
 <div class="loginBrand"><img onerror="this.onerror=null;this.src='./icon.svg'" src="./assets/animaci%C3%B3n_ne%C3%B3n_del_logo_klk.png?v=137" alt="Personajes animados de KLK" decoding="async"><span>klk</span><p>Conecta. Comparte. Dale 👍.</p></div>
 <h2>Bienvenido a KLK Familia</h2>
@@ -3040,7 +3024,7 @@ try {
   console.warn("No se pudo activar el almacenamiento sin conexión de Firestore:", error);
   return false;
  });
-} catch (error) { firebaseInitError = error; window.__klkBootComplete=true;clearTimeout(window.__klkBootFallbackTimer);const loading=$("klkSessionLoading");loading.style.display="block";loading.textContent="No se pudo recuperar la sesión. Comprueba tu conexión.";const retry=document.createElement("button");retry.type="button";retry.textContent="Reintentar";retry.onclick=()=>window.location.reload();loading.appendChild(retry);console.warn("Inicio de Firebase:",error); }
+} catch (error) { firebaseInitError = error; window.__klkBootComplete=true;const loading=$("klkSessionLoading");loading.style.display="block";loading.textContent="No se pudo recuperar la sesión. Comprueba tu conexión.";const retry=document.createElement("button");retry.type="button";retry.textContent="Reintentar";retry.onclick=()=>window.location.reload();loading.appendChild(retry);console.warn("Inicio de Firebase:",error); }
 // Compartir Firebase con los módulos externos de KLK.
 window.auth = auth || null;
 // Local simulation pilot: existing registered accounts only; never grants admin privileges.
@@ -3521,7 +3505,10 @@ document.addEventListener("visibilitychange",()=>{if(document.hidden)klkBiometri
 window.Capacitor?.Plugins?.App?.addListener?.("appStateChange",state=>{if(typeof state?.isActive!=="boolean")return;klkBiometricNativeActive=state.isActive;if(!state.isActive)klkBiometricBackground();})?.catch?.(()=>{});
 function klkProfileFieldsChanged(existing,desired){return Object.keys(desired).some(key=>existing?.[key]!==desired[key]);}
 let klkAuthViewGeneration=0;
-auth && auth.onAuthStateChanged(async user => {
+let klkAuthViewUser;
+async function klkApplyAuthView(user) {
+ if(klkAuthViewUser===user)return;
+ klkAuthViewUser=user;
  const generation=++klkAuthViewGeneration;
  klkSyncBiometricSession(user);
  const stillCurrent=()=>generation===klkAuthViewGeneration&&(auth.currentUser?.uid||null)===(user?.uid||null);
@@ -3536,19 +3523,19 @@ auth && auth.onAuthStateChanged(async user => {
  window.klkShareProfileReady=null;
  klkMediaRecoveryScopeChanged();
  window.__klkBootComplete=true;
- clearTimeout(window.__klkBootFallbackTimer);
  $("klkSessionLoading").style.display="none";
  // Mostrar la vista de destino enseguida; la validación del perfil continúa después.
  $("login").style.display = user ? "none" : "block";
  $("chat").style.display = user ? "block" : "none";
- if (user && !invitationActivationInProgress) {
+ if (user && navigator.onLine && !invitationActivationInProgress) {
   const activated = await klkAutoActivateVerifiedInvite(user);
   if(!stillCurrent())return;
   if (activated) { $("login").style.display="block"; $("chat").style.display="none"; return; }
  }
  if(user&&!invitationActivationInProgress&&!user.emailVerified){
   try{
-   const existingProfile=await db.collection("users").doc(user.uid).get();
+   const accountRef=db.collection("users").doc(user.uid);
+   const existingProfile=navigator.onLine?await accountRef.get():await accountRef.get({source:"cache"});
    if(!stillCurrent())return;
    if(!existingProfile.exists){
     $("login").style.display="block";$("chat").style.display="none";
@@ -3577,7 +3564,10 @@ auth && auth.onAuthStateChanged(async user => {
    syncConversationListeners(); loadPeople(); loadContactRequests(); loadMyProfile(); setHomeTab("chats");
    firestorePersistenceReady.then(enabled=>{if(!enabled)console.warn("Caché offline de Firestore no disponible.");}).catch(console.warn);
    const profileRef = db.collection("users").doc(user.uid);
-   const profileSnapshot = await profileRef.get();
+   const profileSnapshot = navigator.onLine
+    ? await profileRef.get()
+    : await profileRef.get({source:"cache"}).catch(()=>null);
+   if (!profileSnapshot) return;
    if(!stillCurrent())return;
    if (!profileSnapshot.exists && profileSnapshot.metadata?.fromCache) {
     // A cache miss cannot establish that an activated account lost its profile.
@@ -3591,7 +3581,7 @@ auth && auth.onAuthStateChanged(async user => {
     console.warn("Perfil KLK ausente para usuario autenticado:",user.uid);
     return;
    }
-   if(auth.currentUser?.uid===user.uid){window.klkShareProfileReady=user.uid;window.klkOfferChatRestore?.(user.uid);klkScheduleDurableSends();}
+   klkMarkStartupProfileReady(user);
     // An unchanged profile must not wake every contact's live profile listener.
     // Re-read private and public data atomically so another device's edit cannot
     // be overwritten by an older login snapshot. No offline writes are queued here.
@@ -3625,7 +3615,15 @@ auth && auth.onAuthStateChanged(async user => {
   klkRoomViews.clear();klkClearEncryptedMediaObjectUrls();window.klkDecryptedMessageCache?.clear();++klkMessagesLoadEpoch;++messagesRenderGeneration;renderedMessagesConversationId=null;
   activeConversationId = null; $("messages").innerHTML = "";
  }
-});
+}
+if(auth){
+ auth.onAuthStateChanged(klkApplyAuthView);
+ // The persistence promise resolves after Auth restores its local identity.
+ // Accept that identity if the observer has not painted the initial view yet.
+ authPersistenceReady.then(()=>{
+  if(klkAuthViewGeneration===0&&auth.currentUser)return klkApplyAuthView(auth.currentUser);
+ }).catch(error=>console.warn("Persistencia de sesión:",error));
+}
 function messagesCollection() {
  if (!activeConversationId) return null;
  return db.collection("conversations").doc(activeConversationId).collection("messages");
@@ -3894,11 +3892,19 @@ $("e2eeVerifyAndConsent").addEventListener("click",async()=>{
 function isAcceptedContact(uid) { return Boolean(peopleCache.has(uid)); }
 function isInvitedContact(uid) { return Boolean(peopleCache.has(uid)); }
 let myProfileUnsubscribe = null;
+function klkMarkStartupProfileReady(user){
+ if(auth?.currentUser!==user||window.klkShareProfileReady===user.uid)return;
+ window.klkShareProfileReady=user.uid;
+ window.klkOfferChatRestore?.(user.uid);
+ klkScheduleDurableSends();
+}
 function loadMyProfile() {
  if (myProfileUnsubscribe) myProfileUnsubscribe();
  const user = auth && auth.currentUser;
  if (!user) return;
  myProfileUnsubscribe = db.collection("users").doc(user.uid).onSnapshot(async snapshot => {
+  if(auth?.currentUser!==user)return;
+  if(snapshot.exists&&!snapshot.metadata.hasPendingWrites)klkMarkStartupProfileReady(user);
   const profileData = snapshot.exists ? snapshot.data() : {};
   const path = profileData.photoPath || "";
   const profileName = profileData.displayName || user.displayName || "Miembro de klk";
