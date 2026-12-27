@@ -52,6 +52,9 @@ import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.os.Build;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+import android.os.VibratorManager;
 import android.util.Base64;
 import android.widget.RemoteViews;
 import com.getcapacitor.JSObject;
@@ -155,10 +158,36 @@ public class ChatAudioNotificationPlugin extends Plugin {
     }
     @PluginMethod public void voicePress(PluginCall call){
         getActivity().runOnUiThread(() -> {
-            getBridge().getWebView().performHapticFeedback(
-                android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+            if (!vibrateVoicePress()) {
+                getBridge().getWebView().performHapticFeedback(
+                    android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+            }
             call.resolve();
         });
+    }
+
+    @SuppressWarnings("deprecation")
+    private boolean vibrateVoicePress() {
+        Context context = getContext();
+        if (context.checkSelfPermission(Manifest.permission.VIBRATE) != PackageManager.PERMISSION_GRANTED) {
+            return false;
+        }
+        Vibrator vibrator;
+        if (Build.VERSION.SDK_INT >= 31) {
+            VibratorManager manager = context.getSystemService(VibratorManager.class);
+            vibrator = manager == null ? null : manager.getDefaultVibrator();
+        } else {
+            vibrator = context.getSystemService(Vibrator.class);
+        }
+        if (vibrator == null || !vibrator.hasVibrator()) {
+            return false;
+        }
+        if (Build.VERSION.SDK_INT >= 26) {
+            vibrator.vibrate(VibrationEffect.createOneShot(30, VibrationEffect.DEFAULT_AMPLITUDE));
+        } else {
+            vibrator.vibrate(30);
+        }
+        return true;
     }
 
     @PluginMethod public void clear(PluginCall call){
