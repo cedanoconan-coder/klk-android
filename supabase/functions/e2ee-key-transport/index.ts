@@ -1,3 +1,4 @@
+import { readJsonObject, firebaseJwtOptions, validFirebaseUid } from "../_shared/request-security.mjs";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { createRemoteJWKSet, jwtVerify } from "npm:jose@5";
 
@@ -59,14 +60,11 @@ function validScope(scopeType: unknown, scopeId: unknown): scopeType is "dm" | "
 async function verifyFirebaseUser(request: Request): Promise<AuthenticatedUser | null> {
   const header = request.headers.get("Authorization") ?? "";
   const token = header.startsWith("Bearer ") ? header.slice(7) : "";
-  if (!token || !PROJECT_ID) return null;
+  if (!token || token.length > 16384 || !PROJECT_ID) return null;
 
   try {
-    const { payload } = await jwtVerify(token, firebaseKeys, {
-      issuer: `https://securetoken.google.com/${PROJECT_ID}`,
-      audience: PROJECT_ID,
-    });
-    if (typeof payload.sub !== "string" || !validUid(payload.sub)) return null;
+    const { payload } = await jwtVerify(token, firebaseKeys, firebaseJwtOptions(PROJECT_ID));
+    if (!validFirebaseUid(payload.sub) || !validUid(payload.sub)) return null;
     return { uid: payload.sub, token };
   } catch {
     return null;
@@ -74,14 +72,8 @@ async function verifyFirebaseUser(request: Request): Promise<AuthenticatedUser |
 }
 
 async function readBody(request: Request): Promise<JsonRecord | null> {
-  const raw = await request.text();
-  if (new TextEncoder().encode(raw).byteLength > MAX_BODY_BYTES) return null;
-  try {
-    const parsed = JSON.parse(raw);
-    return isRecord(parsed) ? parsed : null;
-  } catch {
-    return null;
-  }
+  try { return await readJsonObject(request, MAX_BODY_BYTES); }
+  catch { return null; }
 }
 
 function createAdmin() {

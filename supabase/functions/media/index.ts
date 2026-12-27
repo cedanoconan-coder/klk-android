@@ -1,3 +1,4 @@
+import { readJsonObject, firebaseJwtOptions, validFirebaseUid, createRateGuard, recentFirebaseAuth } from "../_shared/request-security.mjs";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { createRemoteJWKSet, jwtVerify } from "npm:jose@5";
 
@@ -19,6 +20,7 @@ try {
   // Older projects may expose only the legacy service-role environment variable.
 }
 const BUCKET = "Chat-media";
+const allowUploadTicket = createRateGuard({limit:120, windowMs:60000});
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 const MAX_STATUS_VIDEO_BYTES = 50 * 1024 * 1024;
 const MAX_AUDIO_BYTES = 20 * 1024 * 1024;
@@ -33,18 +35,15 @@ function reply(status: number, body: Record<string, unknown>) {
   return new Response(JSON.stringify(body), { status, headers: corsHeaders });
 }
 
-async function verifyFirebaseUser(request: Request): Promise<string | null> {
+async function verifyFirebaseUser(request: Request): Promise<{uid:string;authTime:unknown} | null> {
   const header = request.headers.get("Authorization") ?? "";
   const token = header.startsWith("Bearer ") ? header.slice(7) : "";
-  if (!token || !PROJECT_ID) return null;
+  if (!token || token.length > 16384 || !PROJECT_ID) return null;
 
   try {
-    const { payload } = await jwtVerify(token, firebaseKeys, {
-      issuer: `https://securetoken.google.com/${PROJECT_ID}`,
-      audience: PROJECT_ID,
-    });
-    if (typeof payload.sub !== "string" || !payload.sub) return null;
-    return payload.sub;
+    const { payload } = await jwtVerify(token, firebaseKeys, firebaseJwtOptions(PROJECT_ID));
+    if (!validFirebaseUid(payload.sub)) return null;
+    return {uid:payload.sub as string,authTime:payload.auth_time};
   } catch {
     return null;
   }
@@ -148,14 +147,15 @@ Deno.serve(async (request) => {
     return reply(500, { error: "Faltan secretos de configuración del servicio." });
   }
 
-  const uid = await verifyFirebaseUser(request);
-  if (!uid) return reply(401, { error: "Sesión de Firebase no válida." });
+  const identity = await verifyFirebaseUser(request);
+  if (!identity) return reply(401, { error: "Sesión de Firebase no válida." });
+  const uid = identity.uid;
   const authHeader = request.headers.get("Authorization") ?? "";
   const firebaseToken = authHeader.startsWith("Bearer ") ? authHeader.slice(7) : "";
 
-  let body: { action?: string; type?: string; size?: number; mimeType?: string; path?: string; conversationId?: string; statusId?: string; encrypted?: boolean; viewOnce?: boolean; messageId?: string };
+  let body: { action?: string; type?: string; size?: number; mimeType?: string; path?: string; conversationId?: string; statusId?: string; encrypted?: boolean; viewOnce?: boolean; messageId?: string; targetUid?: string };
   try {
-    body = await request.json();
+    body = await readJsonObject(request, 16 * 1024);
   } catch {
     return reply(400, { error: "Solicitud inválida." });
   }
@@ -165,6 +165,7 @@ Deno.serve(async (request) => {
   });
 
   if (body.action === "delete-own-account-media" || body.action === "delete-account-media-admin") {
+    if (!recentFirebaseAuth(identity.authTime)) return reply(403, { error: "Confirma tu identidad de nuevo antes de eliminar archivos." });
     // Admin deletion is limited to the fixed primary admin identity. Never touch shared dm/ or once/ objects.
     const targetUid = body.action === "delete-own-account-media" ? uid : (typeof body.targetUid === "string" ? body.targetUid : "");
     const primaryAdminUid = "BMJ63X7P9oSvv9NuxtNogZ20FIH2";
@@ -188,6 +189,7 @@ Deno.serve(async (request) => {
 
   try {
   if (body.action === "create-upload") {
+    if (!allowUploadTicket(uid)) return reply(429, { error: "Demasiadas solicitudes de carga. Inténtalo en un minuto." });
     const type = body.type;
     const size = Number(body.size);
     const mimeType = typeof body.mimeType === "string" ? body.mimeType.toLowerCase() : "";

@@ -1,3 +1,4 @@
+import { readJsonObject, firebaseJwtOptions, validFirebaseUid } from "../_shared/request-security.mjs";
 import { createRemoteJWKSet, jwtVerify, importPKCS8, SignJWT } from "npm:jose@5";
 import {validGroupPushIds,groupPushMembers,groupPushPreferenceActive,groupPushDevice,groupPushEnvelope} from "./group-push.mjs";
 
@@ -21,13 +22,10 @@ function reply(status: number, body: Record<string, unknown>, origin: string | n
 async function verifyUser(request: Request): Promise<string | null> {
   const header = request.headers.get("Authorization") ?? "";
   const token = header.startsWith("Bearer ") ? header.slice(7) : "";
-  if (!token) return null;
+  if (!token || token.length > 16384) return null;
   try {
-    const { payload } = await jwtVerify(token, FIREBASE_KEYS, {
-      issuer: `https://securetoken.google.com/${PROJECT_ID}`,
-      audience: PROJECT_ID,
-    });
-    return typeof payload.sub === "string" && payload.sub ? payload.sub : null;
+    const { payload } = await jwtVerify(token, FIREBASE_KEYS, firebaseJwtOptions(PROJECT_ID));
+    return validFirebaseUid(payload.sub) ? payload.sub as string : null;
   } catch {
     return null;
   }
@@ -145,7 +143,7 @@ Deno.serve(async (request: Request) => {
   if (!senderUid) return reply(401, { error: "La sesión de Firebase no es válida." }, origin);
 
   let body: { conversationId?: string; messageId?: string; groupId?: string };
-  try { body = await request.json(); } catch { return reply(400, { error: "Solicitud no válida." }, origin); }
+  try { body = await readJsonObject(request, 16 * 1024); } catch { return reply(400, { error: "Solicitud no válida." }, origin); }
   if (!body || typeof body !== "object" || Array.isArray(body)) return reply(400,{error:"Solicitud no válida."},origin);
   if ("groupId" in body) return dispatchGroupPush(senderUid,body.groupId??"",body.messageId??"",origin);
   const callId = typeof (body as any).callId === "string" ? (body as any).callId : "";

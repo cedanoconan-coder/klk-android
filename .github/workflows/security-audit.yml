@@ -1,0 +1,27 @@
+name: Auditoría de seguridad KLK
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'package*.json'
+      - 'functions/**'
+      - 'e2ee-prototype/package*.json'
+      - 'supabase/functions/**'
+      - 'index.html'
+      - 'scripts/audit-dependencies.sh'
+      - 'tests/security-hardening.test.mjs'
+      - '.github/workflows/security-audit.yml'
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Pruebas de seguridad y regresión de archivos
+        run: node --test tests/security-hardening.test.mjs tests/room-media-controls.test.mjs
+      - name: Comprobar dependencias sin ejecutar scripts
+        run: bash scripts/audit-dependencies.sh

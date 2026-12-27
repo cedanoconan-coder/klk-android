@@ -66,6 +66,9 @@ jobs:
       - name: Instalar dependencias
         run: npm install --no-audit --no-fund
 
+      - name: Probar defensas de seguridad KLK
+        run: node --test tests/security-hardening.test.mjs tests/room-media-controls.test.mjs
+
       - name: Preparar motor E2EE aislado
         run: bash scripts/prepare-e2ee-prototype.sh
       - name: Empaquetar SDK locales para arranque offline
