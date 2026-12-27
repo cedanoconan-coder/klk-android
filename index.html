@@ -5695,11 +5695,12 @@ async function getMediaUrl(path, conversationId = null, statusId = null, forceRe
  mediaUrlPending.set(key,pending);
  try { return await pending; } finally { if(mediaUrlPending.get(key)===pending)mediaUrlPending.delete(key); }
 }
+const klkMessageTimeFormat=new Intl.DateTimeFormat("es-DO",{hour:"2-digit",minute:"2-digit"});
 function formatMessageTime(value) {
  if (!value) return "";
  const date = typeof value.toDate === "function" ? value.toDate() : new Date(value);
  if (Number.isNaN(date.getTime())) return "";
- return new Intl.DateTimeFormat("es-DO",{hour:"2-digit",minute:"2-digit"}).format(date);
+ return klkMessageTimeFormat.format(date);
 }
 function klkSetMessageReceipt(tick,pending,read=false){
  if(!tick)return;
@@ -5707,7 +5708,7 @@ function klkSetMessageReceipt(tick,pending,read=false){
  // A confirmed local receipt must never regress to pending on a stale snapshot.
  const rank={pending:0,sent:1,read:2};
  const previous=tick.dataset.klkReceipt;
- if(previous&&rank[previous]>rank[state])return;
+ if(previous===state||(previous&&rank[previous]>rank[state]))return;
  tick.dataset.klkReceipt=state;
  tick.classList.toggle("read",state==="read");
  tick.classList.toggle("klkReceiptPending",state==="pending");
@@ -5726,7 +5727,9 @@ function klkShowOptimisticText(conversationId,text,sentAt=Date.now()) {
  const time=document.createElement("time");const now=new Date(sentAt);time.dateTime=now.toISOString();time.textContent=formatMessageTime(now);klkStampMessageDate(item,now);
  const tick=document.createElement("span");tick.className="messageTick";klkSetMessageReceipt(tick,true);
  meta.append(time,tick);item.appendChild(meta);
- const pane=$("messages");pane.appendChild(item);klkSyncMessageDates();klkKeepLatest(true);klkScheduleLatest();
+ const pane=$("messages");pane.appendChild(item);
+ klkLatestPinned=true;klkLatestUserUntil=0;
+ klkQueueMessageDates();
  return item;
 }
 const klkPendingMedia=new Map();
@@ -6947,7 +6950,10 @@ function syncComposerMode(){
  klkRefreshVoiceRetry();
 }
 $("message").addEventListener("input",syncComposerMode);
-$("message").addEventListener("focus",klkScheduleComposerResize);
+$("message").addEventListener("focus",()=>{
+ klkScheduleComposerResize();
+ klkWarmTextSender();
+});
 window.addEventListener("resize",klkScheduleComposerResize,{passive:true});
 window.visualViewport?.addEventListener("resize",klkScheduleComposerResize,{passive:true});
 if(typeof ResizeObserver==="function"){
@@ -6964,6 +6970,7 @@ $("message").addEventListener("input",()=>{
  if(!activeConversationId)return;
  if(klkActivityTimeout)clearTimeout(klkActivityTimeout);
  if(!$("message").value.trim()){void klkPublishActivity("online");return}
+ klkWarmTextSender();
  if(Date.now()-klkLastActivitySent>2500){klkLastActivitySent=Date.now();void klkPublishActivity("typing")}
  klkActivityTimeout=setTimeout(()=>{klkLastActivitySent=0;void klkPublishActivity("online")},3500);
 });
@@ -7033,6 +7040,17 @@ function klkDurableAllowed(uid,cid){
  const peer=klkDurablePeer(cid,uid);
  return !!peer&&auth?.currentUser?.uid===uid&&klkDurableUnlocked()&&!blockedUsers.has(peer)&&(!klkIsPrivateChat(peer)||(activeConversationId===cid&&klkPrivateUnlocked()));
 }
+// Load the queue module and initialize the account engine before the first tap.
+let klkTextSenderWarm=null;
+function klkWarmTextSender(){
+ const user=auth?.currentUser,cid=activeConversationId;
+ if(!user||!cid||!klkDurableSupported()||!klkDurableAllowed(user.uid,cid))return;
+ if(klkTextSenderWarm?.user===user&&klkTextSenderWarm.cid===cid&&klkTextSenderWarm.until>Date.now())return;
+ const warm={user,cid,until:Date.now()+30000};
+ klkTextSenderWarm=warm;
+ void klkGetDurableStore().catch(()=>{if(klkTextSenderWarm===warm)klkTextSenderWarm=null;});
+ if(navigator.onLine)void window.klkEnsureE2EEEngine({localHistory:false}).catch(()=>{if(klkTextSenderWarm===warm)klkTextSenderWarm=null;});
+}
 async function klkDurableQueue(uid,cid,mid,meta,file=null){
  if(!klkDurableAllowed(uid,cid)||activeConversationId!==cid)throw Error("El chat o la sesión cambió.");
  const store=await klkGetDurableStore();
@@ -7085,21 +7103,25 @@ async function klkPublishDurableDraft(draft,valid,store){
    klkHistoryWithTimeout(conversation.get({source:"server"}),12000),
    klkHistoryWithTimeout(blockedUsersRef(uid).doc(peer).get({source:"server"}),12000),
    import("./encrypted-media-expiry.mjs"),
-   klkHistoryWithTimeout(settingsRef.get({source:"server"}),12000)
+   // Attachments need a privacy check before upload. Text checks it at publication.
+   meta.kind==="media"?klkHistoryWithTimeout(settingsRef.get({source:"server"}),12000):null
   ]);check();
   if(!membership.exists||membership.data().members?.length!==2||!membership.data().members.includes(uid)||!membership.data().members.includes(peer))throw Error("Conversación no autorizada.");
   if(blocked.exists)throw Error("Contacto bloqueado.");
-  const hours=expiry.mediaDisappearingDuration(currentSettings);
-  if(meta.hours>0&&(hours===0||hours>meta.hours))throw Error("La duración de mensajes cambió; revisa la privacidad.");
+  if(currentSettings){
+   const hours=expiry.mediaDisappearingDuration(currentSettings);
+   if(meta.hours>0&&(hours===0||hours>meta.hours))throw Error("La duración de mensajes cambió; revisa la privacidad.");
+  }
   return {membership,expiry};
  };
- // Warm the local engine while the server checks run. Inbox processing still
- // waits for membership, block and disappearing-message checks to complete.
+ // Warm the local engine while the server authorization checks run.
  const verified = verifySend();
  const membership = verified.then(result=>result.membership);
  const [{expiry},{engine,security}]=await Promise.all([
   verified,
-  klkHistoryWithTimeout(klkPrepareDmE2EE(cid,{serverMembership:membership}),42000)
+  // Incoming key processing is independent of publishing a text message.
+  // encryptRoomContent still prepares the outbound room and shares its key.
+  klkHistoryWithTimeout(klkPrepareDmE2EE(cid,{serverMembership:membership,syncInbox:meta.kind!=="text"}),42000)
  ]);check();
  const expectedUser="@klk_"+Array.from(new TextEncoder().encode(uid),b=>b.toString(16).padStart(2,"0")).join("")+":klk.local";
  if(engine.userId!==expectedUser||(meta.stage&&meta.stage.deviceId!==engine.deviceId))throw Error("El dispositivo de cifrado cambió; revisa el envío.");
@@ -9174,16 +9196,14 @@ function klkConfirmDeleteStatus(){
    rememberMyStatus(myStatusViewCounts,klkSeenKey(item),{total:snap.size,until:Date.now()+20000});
    heading.textContent="Visto por "+snap.size;trigger.textContent=heading.textContent;
    if(snap.size)summary.remove();else summary.textContent="Todavía nadie ha visto este estado.";
+   const photos=[];
    snap.forEach(doc=>{
     const data=doc.data(),row=document.createElement("div");row.className="klkViewPerson";
-    const profile=peopleCache.get(data.uid||doc.id),label=profile?.displayName||data.displayName||"Contacto";
+    const uid=data.uid||doc.id;
+    const profile=peopleCache.get(uid),label=profile?.displayName||data.displayName||"Contacto";
     const avatar=document.createElement("span");avatar.className="klkViewAvatar";
     avatar.setAttribute("aria-hidden","true");avatar.textContent=label.trim().slice(0,1).toUpperCase();
-    const photo=profile?.photoURL||profile?.photoUrl||profile?.avatarUrl;
-    if(photo){
-     const image=document.createElement("img");image.alt="";image.loading="lazy";
-     image.onerror=()=>image.remove();image.src=photo;avatar.append(image);
-    }
+    photos.push({uid,profile,avatar});
     const name=document.createElement("strong");name.textContent=label;
     const time=document.createElement("time"),date=data.viewedAt?.toDate?.();
     if(date){time.dateTime=date.toISOString();time.textContent=date.toLocaleTimeString([], {hour:"numeric",minute:"2-digit"});time.title=date.toLocaleString();}
@@ -9191,6 +9211,23 @@ function klkConfirmDeleteStatus(){
     const identity=document.createElement("div");identity.className="klkViewIdentity";identity.append(name,time);
     row.append(avatar,identity);list.append(row);
    });
+   // Keep the list responsive while resolving signed profile photos.
+   let nextPhoto=0;
+   async function loadViewerPhotos(){
+    while(current()&&nextPhoto<photos.length){
+     const {uid,profile,avatar}=photos[nextPhoto++];
+     try{
+      const photoProfile=profile||await klkReadContactProfile(uid,owner);
+      if(!current())return;
+      const url=await resolveContactPhoto(photoProfile);
+      if(!current()||!url)continue;
+      const image=document.createElement("img");image.alt="";image.loading="lazy";image.decoding="async";
+      image.onerror=()=>image.remove();
+      image.src=url;avatar.append(image);
+     }catch(error){/* Keep the viewer's initial when their photo is unavailable. */}
+    }
+   }
+   for(let i=0;i<Math.min(4,photos.length);i++)void loadViewerPhotos();
   }catch(error){
    if(!current())return;
    summary.textContent="No se pudieron cargar las vistas.";
@@ -13289,6 +13326,7 @@ render();check();
 #klkStatusViewsSheet button{width:auto;min-height:44px;padding:7px 12px;margin:0;border:0;border-radius:12px;background:#6c3c99;color:#fff;box-shadow:none}
 #klkStatusViewsSheet .klkViewsSheetList{overflow:auto;overscroll-behavior:contain;padding:4px 20px calc(10px + env(safe-area-inset-bottom,0px))}
 #klkStatusViewsSheet .klkViewPerson{min-height:56px;border-bottom:1px solid #eadcf1}
+#klkStatusViewsSheet .klkViewAvatar{flex-basis:44px;height:44px}
 #klkStatusViewsSheet .klkViewIdentity{display:grid;gap:3px;min-width:0}
 #klkStatusViewsSheet .klkViewIdentity time{color:#634e72}
 </style>

@@ -62,18 +62,19 @@ test("optimistic online text does not pretend to be delivered",()=>{
  const exercise=new Function("online",html.slice(a,b)+src+`
  const make=()=>({dataset:{},classList:{toggle(){}},children:[],isConnected:true,textContent:"",appendChild(n){this.children.push(n)},append(...n){this.children.push(...n)},setAttribute(k,v){this[k]=v},getAttribute(k){return this[k]}});
  const pane=make(),timers=[];
- const document={createElement:make},navigator={onLine:online},activeConversationId="room",formatMessageTime=()=>"",klkStampMessageDate=()=>{},$=()=>pane,klkSyncMessageDates=()=>{},klkKeepLatest=()=>{},klkScheduleLatest=()=>{},setTimeout=(fn,ms)=>timers.push({fn,ms});
+ let klkLatestPinned=false,klkLatestUserUntil=1,dateUpdates=0;
+ const document={createElement:make},navigator={onLine:online},activeConversationId="room",formatMessageTime=()=>"",klkStampMessageDate=()=>{},$=()=>pane,klkQueueMessageDates=()=>{dateUpdates++},setTimeout=(fn,ms)=>timers.push({fn,ms});
  const item=klkShowOptimisticText("room","hello",123),tick=item.children[1].children[1];
- return {tick,timers};
+ return {tick,timers,dateUpdates,pinned:klkLatestPinned};
  `);
  const offline=exercise(false);assert.equal(offline.tick.textContent,"◷");assert.equal(offline.timers.length,0);
- const online=exercise(true);assert.equal(online.tick.textContent,"◷");assert.equal(online.tick["aria-label"],"Pendiente");assert.equal(online.timers.length,0);
+ const online=exercise(true);assert.equal(online.tick.textContent,"◷");assert.equal(online.tick["aria-label"],"Pendiente");assert.equal(online.timers.length,0);assert.equal(online.dateUpdates,1);assert.equal(online.pinned,true);
 });
 
 test("fresh durable drafts avoid an unnecessary server lookup and reuse verified membership",()=>{
  const src=html.slice(html.indexOf("async function klkPublishDurableDraft"),html.indexOf("function klkScheduleDurableSends"));
  assert.match(src,/const existing=meta\.stage\?await/);
- assert.match(src,/klkPrepareDmE2EE\(cid,\{serverMembership:membership\}\)/);
+ assert.match(src,/klkPrepareDmE2EE\(cid,\{serverMembership:membership,syncInbox:meta\.kind!=="text"\}\)/);
  assert.ok(src.indexOf("await store.stage")<src.indexOf("await expiry.publishEncryptedMedia"));
 });
 
