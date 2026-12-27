@@ -2422,11 +2422,29 @@ let klkRecoveryEpoch=0,klkRecoveryControllerPromise=null,klkRecoveryRunning=fals
 const SUPABASE_URL = "https://nrnqzzhhvjramxkahkqs.supabase.co";
 const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_mV8KjGyjKOd6rDLTtNUBnQ_dvUIHItV";
 let supabaseClient = null;
+async function klkSupabaseFetch(input, init) {
+ const url = new URL(typeof input === "string" ? input : input.url || input.href);
+ if (url.origin !== SUPABASE_URL || !url.pathname.startsWith("/storage/v1/object/upload/sign/")) {
+  return fetch(input, init);
+ }
+ const controller = new AbortController();
+ const signal = init?.signal || input.signal;
+ const abort = () => controller.abort(signal.reason);
+ if (signal?.aborted) abort();
+ else signal?.addEventListener("abort", abort, {once:true});
+ const timeout = setTimeout(() => controller.abort(), 180000);
+ try {
+  return await fetch(input, {...init, signal:controller.signal});
+ } finally {
+  clearTimeout(timeout);
+  signal?.removeEventListener("abort", abort);
+ }
+}
 function getSupabaseClient() {
  if (!window.supabase || typeof window.supabase.createClient !== "function") {
   throw new Error("No se pudo cargar el servicio de archivos. Revisa tu conexión e inténtalo de nuevo.");
  }
- if (!supabaseClient) supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
+ if (!supabaseClient) supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {global:{fetch:klkSupabaseFetch}});
  return supabaseClient;
 }
 // Cliente compartido de transporte E2EE para web y Capacitor.
@@ -7084,10 +7102,11 @@ async function klkPublishDurableDraft(draft,valid,store){
    check();
    if(file.size>(meta.type==="image"?10:20)*1024*1024)throw Error("El archivo supera el límite.");
    const name=meta.sticker&&!/^sticker-klk[.-]/i.test(file.name)?"sticker-klk-"+file.name:file.name;
-   const attachment=await engine.encryptAttachment({scope,memberUids:security.members,file,metadata:{name,mimeType:file.type,duration:meta.duration,caption:meta.caption}});
-   check();
+   const [attachment,token]=await Promise.all([
+    engine.encryptAttachment({scope,memberUids:security.members,file,metadata:{name,mimeType:file.type,duration:meta.duration,caption:meta.caption}}),
+    klkHistoryWithTimeout(auth.currentUser.getIdToken(),12000)
+   ]);check();
    if(attachment.blob.size>20*1024*1024)throw Error("El archivo cifrado supera el límite.");
-   const token=await auth.currentUser.getIdToken();check();
    const response=await fetch(SUPABASE_URL+"/functions/v1/media",{method:"POST",headers:{"Content-Type":"application/json","apikey":SUPABASE_PUBLISHABLE_KEY,"Authorization":"Bearer "+token},body:JSON.stringify({action:"create-upload",type:"file",size:attachment.blob.size,mimeType:"application/octet-stream",conversationId:cid,encrypted:true}),signal:AbortSignal.timeout(15000)});
    const signed=await response.json().catch(()=>({}));check();
    if(!response.ok||typeof signed.token!=="string"||typeof signed.path!=="string"||!signed.path.startsWith("dm/"+cid+"/"+uid+"/")||signed.path.split("/").length!==4)throw Error("Ruta de archivo no autorizada.");
@@ -7111,6 +7130,11 @@ function klkScheduleDurableSends(delay=0){
  if(klkDurableTimer!==null){if(klkDurableDue<=due)return;clearTimeout(klkDurableTimer);}
  klkDurableDue=due;klkDurableTimer=setTimeout(()=>{klkDurableTimer=null;void klkDrainDurableSends();},delay);
 }
+let klkDurableRetryDelay=5000;
+function klkScheduleDurableRetry(){
+ klkScheduleDurableSends(klkDurableRetryDelay);
+ klkDurableRetryDelay=Math.min(30000,klkDurableRetryDelay*2);
+}
 async function klkDrainDurableSends(){
  const user=auth?.currentUser,uid=user?.uid;
  const valid=()=>!!uid&&auth?.currentUser===user&&navigator.onLine&&klkDurableUnlocked()&&window.klkShareProfileReady===uid;
@@ -7123,8 +7147,9 @@ async function klkDrainDurableSends(){
    if(result==="confirmed")klkConfirmPendingMedia(row.mid);else klkDropPendingMedia(row.mid);
    if(result==="expired"&&activeConversationId===row.cid)$("chatStatus").textContent="Un envío temporal venció antes de conectarse.";
   }});
-  if(valid()&&(await store.list(uid)).some(row=>klkDurableAllowed(uid,row.cid)))klkScheduleDurableSends(30000);
- }catch(error){if(valid())klkScheduleDurableSends(30000);}
+  if(valid()&&(await store.list(uid)).some(row=>klkDurableAllowed(uid,row.cid)))klkScheduleDurableRetry();
+  else klkDurableRetryDelay=5000;
+ }catch(error){if(valid())klkScheduleDurableRetry();}
  finally{
   klkDurableRunning=false;
   if(klkDurableWake){klkDurableWake=false;klkScheduleDurableSends();}
