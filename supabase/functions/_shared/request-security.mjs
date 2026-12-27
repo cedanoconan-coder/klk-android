@@ -65,3 +65,27 @@ export function createRateGuard({limit, windowMs, capacity=10000, now=Date.now})
     return true;
   };
 }
+
+// Only raster images may be rendered in profiles/statuses. Never accept SVG
+// or other active web documents as an image; encrypted chat files stay opaque.
+export function isRasterImageMime(value) {
+  return typeof value === "string" &&
+    /^image\/(?:jpeg|jpg|png|webp|gif|avif|heic|heif|bmp|x-ms-bmp|tiff|x-icon|vnd\.microsoft\.icon)$/i.test(value);
+}
+export function isActiveWebMime(value) {
+  const mime = typeof value === "string" ? value.split(";")[0].trim().toLowerCase() : "";
+  return mime === "image/svg+xml" || mime === "text/html" ||
+    mime === "application/xhtml+xml" || mime === "text/xml" ||
+    mime === "application/xml" || /(?:javascript|ecmascript)$/.test(mime);
+}
+
+// The switch is server-side only. When enabled, an unavailable database must
+// not silently fall back to a per-instance limit.
+export async function distributedUploadBudget({enabled,uid,rpc}) {
+  if (!enabled) return "allowed";
+  if (!validFirebaseUid(uid)) return "denied";
+  try {
+    const {data,error}=await rpc("klk_consume_request_budget",{p_uid:uid,p_operation:"media-upload"});
+    return error || typeof data !== "boolean" ? "unavailable" : data ? "allowed" : "denied";
+  } catch { return "unavailable"; }
+}

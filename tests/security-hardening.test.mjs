@@ -57,3 +57,22 @@ test('destructive requests require recent authentication rather than a refreshed
  for(const t of [null,undefined,"950",0,699,1061])assert.equal(recentFirebaseAuth(t,1000),false);
  assert.equal(recentFirebaseAuth(700,1000),true);assert.equal(recentFirebaseAuth(1000,1000),true);
 });
+
+test('raster MIME policy rejects active web images and preserves common photo formats',async()=>{
+ const {isRasterImageMime,isActiveWebMime}=await import('../supabase/functions/_shared/request-security.mjs');
+ for(const mime of ['image/jpeg','image/png','image/webp','image/gif','image/heic','image/avif']) assert.equal(isRasterImageMime(mime),true);
+ for(const mime of ['image/svg+xml','image/unknown','text/html','application/octet-stream',null]) assert.equal(isRasterImageMime(mime),false);
+ for(const mime of ['image/svg+xml','text/html; charset=utf-8','application/xhtml+xml','application/javascript','text/xml']) assert.equal(isActiveWebMime(mime),true);
+ assert.equal(isActiveWebMime('application/octet-stream'),false);
+});
+test('distributed budget uses server UID, distinguishes denial and outage, and cannot bypass failures',async()=>{
+ const {distributedUploadBudget}=await import('../supabase/functions/_shared/request-security.mjs');
+ let calls=0;
+ const rpc=async(name,args)=>{calls++;assert.equal(name,'klk_consume_request_budget');assert.deepEqual(args,{p_uid:'uid_A',p_operation:'media-upload'});return {data:true,error:null};};
+ assert.equal(await distributedUploadBudget({enabled:false,uid:'uid_A',rpc}), 'allowed');assert.equal(calls,0);
+ assert.equal(await distributedUploadBudget({enabled:true,uid:'uid_A',rpc}), 'allowed');assert.equal(calls,1);
+ assert.equal(await distributedUploadBudget({enabled:true,uid:'../bad',rpc}), 'denied');assert.equal(calls,1);
+ assert.equal(await distributedUploadBudget({enabled:true,uid:'uid_A',rpc:async()=>({data:false})}), 'denied');
+ assert.equal(await distributedUploadBudget({enabled:true,uid:'uid_A',rpc:async()=>({data:null,error:{message:'unavailable'}})}), 'unavailable');
+ assert.equal(await distributedUploadBudget({enabled:true,uid:'uid_A',rpc:async()=>{throw Error('network')}}), 'unavailable');
+});

@@ -1,4 +1,4 @@
-import { readJsonObject, firebaseJwtOptions, validFirebaseUid, createRateGuard, recentFirebaseAuth } from "../_shared/request-security.mjs";
+import { readJsonObject, firebaseJwtOptions, validFirebaseUid, createRateGuard, recentFirebaseAuth, isRasterImageMime, isActiveWebMime, distributedUploadBudget } from "../_shared/request-security.mjs";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { createRemoteJWKSet, jwtVerify } from "npm:jose@5";
 
@@ -20,6 +20,7 @@ try {
   // Older projects may expose only the legacy service-role environment variable.
 }
 const BUCKET = "Chat-media";
+const DISTRIBUTED_UPLOAD_BUDGET = Deno.env.get("KLK_DISTRIBUTED_UPLOAD_BUDGET") === "true";
 const allowUploadTicket = createRateGuard({limit:120, windowMs:60000});
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 const MAX_STATUS_VIDEO_BYTES = 50 * 1024 * 1024;
@@ -193,12 +194,12 @@ Deno.serve(async (request) => {
     const type = body.type;
     const size = Number(body.size);
     const mimeType = typeof body.mimeType === "string" ? body.mimeType.toLowerCase() : "";
-    const isImage = type === "image" && mimeType.startsWith("image/");
+    const isImage = type === "image" && isRasterImageMime(mimeType);
     const isAudio = type === "audio" && mimeType.startsWith("audio/");
-    const isFile = type === "file" && mimeType.length > 0 && mimeType.length <= 128;
-    const isAvatar = type === "avatar" && mimeType.startsWith("image/");
-    const isCover = type === "cover" && mimeType.startsWith("image/");
-    const isStatus = type === "status" && mimeType.startsWith("image/");
+    const isFile = type === "file" && mimeType.length > 0 && mimeType.length <= 128 && !isActiveWebMime(mimeType);
+    const isAvatar = type === "avatar" && isRasterImageMime(mimeType);
+    const isCover = type === "cover" && isRasterImageMime(mimeType);
+    const isStatus = type === "status" && isRasterImageMime(mimeType);
     const isStatusVideo = type === "status" && mimeType.startsWith("video/");
     const isStatusAudio = type === "status-audio" && mimeType.startsWith("audio/");
     if ((!isImage && !isAudio && !isAvatar && !isCover && !isStatus && !isStatusVideo && !isStatusAudio && !isFile) || !Number.isSafeInteger(size) || size <= 0) {
@@ -235,6 +236,9 @@ Deno.serve(async (request) => {
     } else {
       path = `${uid}/${crypto.randomUUID()}.${extension}`;
     }
+    const budget = await distributedUploadBudget({enabled:DISTRIBUTED_UPLOAD_BUDGET,uid,rpc:(name:string,args:Record<string,string>)=>admin.rpc(name,args)});
+    if (budget === "denied") return reply(429, {error:"Demasiadas solicitudes de carga. Inténtalo en un minuto."});
+    if (budget === "unavailable") return reply(503, {error:"Protección de cargas temporalmente no disponible."});
     const { data, error } = await admin.storage.from(BUCKET).createSignedUploadUrl(path);
     if (error || !data) {
       console.error("No se pudo crear la carga firmada:", error);

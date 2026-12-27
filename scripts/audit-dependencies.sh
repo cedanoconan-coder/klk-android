@@ -12,7 +12,7 @@ for part in . functions e2ee-prototype; do
   cp "$part/package.json" "$temp/$label/"
   if [[ -f "$part/package-lock.json" ]]; then cp "$part/package-lock.json" "$temp/$label/"; fi
   echo "=== Dependency audit: $part ==="
-  if ! (cd "$temp/$label" && npm install --package-lock-only --ignore-scripts --no-fund --no-audit && npm audit --audit-level=high --ignore-scripts); then
+  if ! (cd "$temp/$label" && { test -f package-lock.json || npm install --package-lock-only --ignore-scripts --no-fund --no-audit; } && npm audit --audit-level=high --ignore-scripts); then
     status=1
   fi
 done
