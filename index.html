@@ -7153,13 +7153,13 @@ async function klkPublishDurableDraft(draft,valid,store){
   if(meta.hours>0&&(hours===0||hours>meta.hours))throw Error("La duración de mensajes cambió; revisa la privacidad.");
   return {membership,expiry,hours};
  };
- // Incoming key processing belongs to history, while outbound text encryption
- // prepares and shares its own room keys as needed.
+ // Outgoing encryption prepares and shares its own room keys. Incoming
+ // key synchronization can continue independently with message history.
  const verified = verifySend();
  const membership = verified.then(result=>result.membership);
  const [{expiry,hours},{engine,security}]=await Promise.all([
   verified,
-  klkHistoryWithTimeout(klkPrepareDmE2EE(cid,{serverMembership:membership,syncInbox:meta.kind!=="text"}),42000)
+  klkHistoryWithTimeout(klkPrepareDmE2EE(cid,{serverMembership:membership,syncInbox:false}),42000)
  ]);check();
  const prepared=performance.now();
  const expectedUser="@klk_"+Array.from(new TextEncoder().encode(uid),b=>b.toString(16).padStart(2,"0")).join("")+":klk.local";
@@ -7240,16 +7240,21 @@ function klkDurableOptions(user,store){
   }
  };
 }
-async function klkDispatchNewText(user,cid,mid){
+let klkDirectMediaUploading=false;
+async function klkDispatchNewDurableSend(user,cid,mid,isMedia=false){
  // Enqueue already opened the store. Reconnect, unlock and profile-ready
  // events resume recovery when publishing is not yet permitted.
  if(!klkDurableSessionValid(user))return;
+ if(isMedia&&klkDirectMediaUploading){klkScheduleDurableSends();return;}
+ if(isMedia)klkDirectMediaUploading=true;
  try{
   const module=await klkDurableModule;
   const sent=await module.dispatchDurableText(klkDurableOptions(user,klkDurableStore),{uid:user.uid,cid,mid});
   if(sent)return;
  }catch(error){
-  console.warn("KLK: texto guardado para reintento",error?.code||error?.name||"error");
+  console.warn("KLK: envío guardado para reintento",error?.code||error?.name||"error");
+ }finally{
+  if(isMedia)klkDirectMediaUploading=false;
  }
  if(klkDurableSessionValid(user))klkScheduleDurableSends(1000);
 }
@@ -7355,7 +7360,7 @@ $("send").onclick = async () => {
   if(auth?.currentUser===user){
    if(klkTextAttempts.size>=100)klkTextAttempts.delete(klkTextAttempts.keys().next().value);
    klkTextAttempts.set(mid,{saved:Math.max(0,Date.now()-sentAt),attempts:0});
-   void klkDispatchNewText(user,cid,mid);
+   void klkDispatchNewDurableSend(user,cid,mid);
   }
   if(sameChat()){
    klkMarkQueuedText(user.uid,cid,mid,text,optimistic);
@@ -7966,7 +7971,7 @@ async function uploadMedia(file, type, durationSeconds = null, options = {}) {
    const localFile=type==="image"&&!sticker&&!options.documentScan?await compressImage(normalizedFile):normalizedFile;
    if(!sameChat())throw Error("El chat cambió.");
    await klkDurableQueue(user.uid,conversationId,messageRef.id,{kind:"media",sentAtMs:sentAt,hours,type,name:localFile.name||"archivo",mime:localFile.type||detectedMime,duration:durationSeconds,caption,sticker,documentScan:true},localFile);
-   klkScheduleDurableSends();
+   void klkDispatchNewDurableSend(user,conversationId,messageRef.id,true);
    return messageRef.id;
   }
   if(!navigator.onLine)throw Error(viewOnce?"La vista única requiere conexión.":"Este dispositivo no permite guardar archivos pendientes sin conexión.");

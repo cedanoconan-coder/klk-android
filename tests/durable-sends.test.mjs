@@ -37,7 +37,7 @@ test("normal sends persist before clearing the text or acknowledging a voice dra
  assert.ok(text.indexOf("await klkDurableQueue")<text.indexOf('input.value=""'));
  const media=html.slice(html.indexOf("async function uploadMedia("),html.indexOf('$("pickPhoto").onclick'));
  assert.match(media,/if\(!viewOnce&&klkDurableSupported\(\)\)/);
- assert.match(media,/await klkDurableQueue\([\s\S]*?klkScheduleDurableSends\(\);\s*return messageRef.id/);
+ assert.match(media,/await klkDurableQueue\([\s\S]*?void klkDispatchNewDurableSend\(user,conversationId,messageRef.id,true\);\s*return messageRef.id/);
 });
 test("replay reserves the exact encrypted envelope before transactional publication",()=>{
  const src=html.slice(html.indexOf("async function klkPublishDurableDraft"),html.indexOf("function klkScheduleDurableSends"));
@@ -80,7 +80,7 @@ test("optimistic online text does not pretend to be delivered",()=>{
 test("fresh durable drafts avoid an unnecessary server lookup and reuse verified membership",()=>{
  const src=html.slice(html.indexOf("async function klkPublishDurableDraft"),html.indexOf("function klkScheduleDurableSends"));
  assert.match(src,/const existing=meta\.stage\?await/);
- assert.match(src,/klkPrepareDmE2EE\(cid,\{serverMembership:membership,syncInbox:meta\.kind!=="text"\}\)/);
+ assert.match(src,/klkPrepareDmE2EE\(cid,\{serverMembership:membership,syncInbox:false\}\)/);
  assert.ok(src.indexOf("await store.stage")<src.indexOf("await expiry.publishEncryptedMedia"));
 });
 
@@ -160,7 +160,7 @@ test("direct text respects account, privacy, offline mode and failed acknowledge
 });
 test("the composer targets the persisted ID even during a recovery sweep",()=>{
  const src=html.slice(html.indexOf('$("send").onclick = async () => {'),html.indexOf("// Fondos guardados por conversación"));
- assert.match(src,/await klkDurableQueue[\s\S]+void klkDispatchNewText\(user,cid,mid\)/);
+ assert.match(src,/await klkDurableQueue[\s\S]+void klkDispatchNewDurableSend\(user,cid,mid\)/);
  assert.doesNotMatch(src,/klkDurableRunning|klkScheduleDurableSends/);
 });
 
