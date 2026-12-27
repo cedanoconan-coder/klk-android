@@ -5760,10 +5760,7 @@ function klkDropPendingMedia(id){
 function klkConfirmPendingMedia(id){
  const entry=klkPendingMedia.get(id);
  // Keep every outgoing attachment visible until the confirmed history node replaces it.
- if(entry){
-  if(entry.progress)entry.progress.hidden=true;
-  klkSetMessageReceipt(entry.tick,false);
- }
+ if(entry)klkSetMessageReceipt(entry.tick,false);
 }
 function klkRestorePendingMedia(conversationId){
  if(activeConversationId!==conversationId)return;
