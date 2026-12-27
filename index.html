@@ -8300,8 +8300,9 @@ async function startVoiceHold(scope) {
   const mimeType=["audio/webm;codecs=opus","audio/webm","audio/mp4"].find(type=>MediaRecorder.isTypeSupported(type))||"";
   try{mediaRecorder=new MediaRecorder(stream,{...(mimeType?{mimeType}:{}),audioBitsPerSecond:96000});}catch(error){mediaRecorder=new MediaRecorder(stream,mimeType?{mimeType}:undefined);}
   const recorder=mediaRecorder,chunks=[];
+  let recordingError="";
   recorder.ondataavailable=event=>{if(event.data&&event.data.size)chunks.push(event.data);};
-  recorder.onerror=event=>{$("recordStatus").textContent="Error al grabar: "+(event.error?.message||"grabación interrumpida");};
+  recorder.onerror=event=>{recordingError=event.error?.message||"grabación interrumpida";};
   recorder.onstop=async()=>{
    klkStopRecordingPresence();if(klkVoiceScopeValid(scope,true))void klkPublishActivity("idle");
    const type=recorder.mimeType||"audio/webm";
@@ -8312,10 +8313,12 @@ async function startVoiceHold(scope) {
    if(audioStream)audioStream.getTracks().forEach(track=>track.stop());
    stopVoiceTimer();audioStream=null;mediaRecorder=null;$("recordAudio").disabled=false;
    $("klkVoiceLockControls").hidden=true;klkVoiceLocked=false;
+   voiceHoldActive=false;klkVoicePointer=null;
    const discarded=klkVoiceDiscard;klkVoiceDiscard=false;
    const releaseFeedback=klkVoiceReleaseFeedback.delete(recorder);
    if(!klkVoiceScopeValid(scope,false)){klkRefreshVoiceRetry();return;}
    if(discarded){if(klkVoiceScopeValid(scope,true))$("recordStatus").textContent="Nota de voz cancelada.";return;}
+   if(recordingError){if(klkVoiceScopeValid(scope,true))$("recordStatus").textContent="Error al grabar: "+recordingError;return;}
    if(!blob.size){if(klkVoiceScopeValid(scope,true))$("recordStatus").textContent="No se capturó audio. Mantén presionado un poco más.";return;}
    // Local cue only after the recorder is stopped and its microphone tracks released.
    // It means recording accepted for sending, not server delivery.
