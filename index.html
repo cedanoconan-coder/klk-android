@@ -5695,11 +5695,12 @@ async function getMediaUrl(path, conversationId = null, statusId = null, forceRe
  mediaUrlPending.set(key,pending);
  try { return await pending; } finally { if(mediaUrlPending.get(key)===pending)mediaUrlPending.delete(key); }
 }
+const klkMessageTimeFormat=new Intl.DateTimeFormat("es-DO",{hour:"2-digit",minute:"2-digit"});
 function formatMessageTime(value) {
  if (!value) return "";
  const date = typeof value.toDate === "function" ? value.toDate() : new Date(value);
  if (Number.isNaN(date.getTime())) return "";
- return new Intl.DateTimeFormat("es-DO",{hour:"2-digit",minute:"2-digit"}).format(date);
+ return klkMessageTimeFormat.format(date);
 }
 function klkSetMessageReceipt(tick,pending,read=false){
  if(!tick)return;
@@ -5707,7 +5708,7 @@ function klkSetMessageReceipt(tick,pending,read=false){
  // A confirmed local receipt must never regress to pending on a stale snapshot.
  const rank={pending:0,sent:1,read:2};
  const previous=tick.dataset.klkReceipt;
- if(previous&&rank[previous]>rank[state])return;
+ if(previous===state||(previous&&rank[previous]>rank[state]))return;
  tick.dataset.klkReceipt=state;
  tick.classList.toggle("read",state==="read");
  tick.classList.toggle("klkReceiptPending",state==="pending");
@@ -5726,7 +5727,9 @@ function klkShowOptimisticText(conversationId,text,sentAt=Date.now()) {
  const time=document.createElement("time");const now=new Date(sentAt);time.dateTime=now.toISOString();time.textContent=formatMessageTime(now);klkStampMessageDate(item,now);
  const tick=document.createElement("span");tick.className="messageTick";klkSetMessageReceipt(tick,true);
  meta.append(time,tick);item.appendChild(meta);
- const pane=$("messages");pane.appendChild(item);klkSyncMessageDates();klkKeepLatest(true);klkScheduleLatest();
+ const pane=$("messages");pane.appendChild(item);
+ klkLatestPinned=true;klkLatestUserUntil=0;
+ klkQueueMessageDates();
  return item;
 }
 const klkPendingMedia=new Map();
@@ -6947,7 +6950,10 @@ function syncComposerMode(){
  klkRefreshVoiceRetry();
 }
 $("message").addEventListener("input",syncComposerMode);
-$("message").addEventListener("focus",klkScheduleComposerResize);
+$("message").addEventListener("focus",()=>{
+ klkScheduleComposerResize();
+ klkWarmTextSender();
+});
 window.addEventListener("resize",klkScheduleComposerResize,{passive:true});
 window.visualViewport?.addEventListener("resize",klkScheduleComposerResize,{passive:true});
 if(typeof ResizeObserver==="function"){
@@ -6964,6 +6970,7 @@ $("message").addEventListener("input",()=>{
  if(!activeConversationId)return;
  if(klkActivityTimeout)clearTimeout(klkActivityTimeout);
  if(!$("message").value.trim()){void klkPublishActivity("online");return}
+ klkWarmTextSender();
  if(Date.now()-klkLastActivitySent>2500){klkLastActivitySent=Date.now();void klkPublishActivity("typing")}
  klkActivityTimeout=setTimeout(()=>{klkLastActivitySent=0;void klkPublishActivity("online")},3500);
 });
@@ -7032,6 +7039,17 @@ function klkDurablePeer(cid,uid){return cid.split("__").find(id=>id!==uid)||"";}
 function klkDurableAllowed(uid,cid){
  const peer=klkDurablePeer(cid,uid);
  return !!peer&&auth?.currentUser?.uid===uid&&klkDurableUnlocked()&&!blockedUsers.has(peer)&&(!klkIsPrivateChat(peer)||(activeConversationId===cid&&klkPrivateUnlocked()));
+}
+// Load the queue module and initialize the account engine before the first tap.
+let klkTextSenderWarm=null;
+function klkWarmTextSender(){
+ const user=auth?.currentUser,cid=activeConversationId;
+ if(!user||!cid||!klkDurableSupported()||!klkDurableAllowed(user.uid,cid))return;
+ if(klkTextSenderWarm?.user===user&&klkTextSenderWarm.cid===cid&&klkTextSenderWarm.until>Date.now())return;
+ const warm={user,cid,until:Date.now()+30000};
+ klkTextSenderWarm=warm;
+ void klkGetDurableStore().catch(()=>{if(klkTextSenderWarm===warm)klkTextSenderWarm=null;});
+ if(navigator.onLine)void window.klkEnsureE2EEEngine({localHistory:false}).catch(()=>{if(klkTextSenderWarm===warm)klkTextSenderWarm=null;});
 }
 async function klkDurableQueue(uid,cid,mid,meta,file=null){
  if(!klkDurableAllowed(uid,cid)||activeConversationId!==cid)throw Error("El chat o la sesión cambió.");
