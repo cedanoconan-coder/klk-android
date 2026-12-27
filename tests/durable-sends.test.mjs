@@ -1,14 +1,21 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
-import {drainDurableSends} from "../durable-sends.mjs";
+import {drainDurableSends,dispatchDurableText} from "../durable-sends.mjs";
 const html=readFileSync(new URL("../index.html",import.meta.url),"utf8");
 const fixture=()=>{
- let held=false,valid=true;
+ const held=new Set();let valid=true;
  const rows=new Map([["m1",{uid:"owner",cid:"owner__peer",mid:"m1"}],["m2",{uid:"owner",cid:"owner__private",mid:"m2"}]]);
  const reads=[],sent=[],removed=[];
  const store={list:async uid=>Array.from(rows.values()).filter(x=>x.uid===uid),read:async(uid,cid,mid)=>{reads.push(mid);return rows.get(mid)},remove:async(uid,cid,mid)=>{removed.push(mid);rows.delete(mid);}};
- const locks={async request(name,opts,fn){assert.equal(name,"klk-durable-sends:owner");assert.equal(opts.ifAvailable,true);if(held)return fn(null);held=true;try{return await fn({});}finally{held=false;}}};
+ const locks={async request(name,opts,fn){
+  assert.equal(opts.ifAvailable,true);
+  if(name==="klk-durable-sends:owner"){assert.equal(opts.mode,"shared");return fn({});}
+  assert.ok(name==="klk-durable-sweep:owner"||name.startsWith('klk-durable-row:["owner",'));
+  assert.equal(opts.mode,"exclusive");
+  if(held.has(name))return fn(null);
+  held.add(name);try{return await fn({});}finally{held.delete(name);}
+ }};
  const args={store,uid:"owner",locks,valid:()=>valid,eligible:r=>r.mid!=="m2",send:async d=>{sent.push(d.mid);return "confirmed";}};
  return {rows,reads,sent,removed,args,setValid:v=>{valid=v;}};
 };
@@ -73,8 +80,17 @@ test("optimistic online text does not pretend to be delivered",()=>{
 test("fresh durable drafts avoid an unnecessary server lookup and reuse verified membership",()=>{
  const src=html.slice(html.indexOf("async function klkPublishDurableDraft"),html.indexOf("function klkScheduleDurableSends"));
  assert.match(src,/const existing=meta\.stage\?await/);
- assert.match(src,/klkPrepareDmE2EE\(cid,\{serverMembership:membership\}\)/);
+ assert.match(src,/klkPrepareDmE2EE\(cid,\{serverMembership:membership,syncInbox:meta\.kind!=="text"\}\)/);
  assert.ok(src.indexOf("await store.stage")<src.indexOf("await expiry.publishEncryptedMedia"));
+});
+
+test("fresh permanent text waits for Firebase before showing the first check",()=>{
+ const src=html.slice(html.indexOf("async function klkPublishDurableDraft"),html.indexOf("function klkScheduleDurableSends"));
+ const fast=src.indexOf('if(fresh&&meta.kind==="text"&&meta.hours===0&&hours===0)');
+ assert.ok(fast>src.indexOf("await store.stage"));
+ const path=src.slice(fast,src.indexOf("const created=await expiry.publishEncryptedMedia"));
+ assert.match(path,/await klkHistoryWithTimeout\(ref\.set[\s\S]*?check\(\);[\s\S]*?klkConfirmPendingMedia\(mid\)/);
+ assert.match(src,/if\(existing\?\.metadata\.hasPendingWrites\)throw Error/);
 });
 
 test("open chat notifications are deferred until the incoming bubble is painted",()=>{
@@ -103,4 +119,60 @@ test("room reconciliation keeps pending local bubbles attached",()=>{
  assert.ok(src.indexOf("const keep=")<src.indexOf("node.remove()"));
  assert.match(html,/const pendingNodes=\[\.\.\.klkPendingMedia\.values\(\)\]\.filter/);
  assert.match(html,/klkReconcileRoomNodes\(pane,desiredNodes,pendingNodes\)/);
+});
+
+test("a new text skips an older stalled upload, without a second list or duplicate",async()=>{
+ const f=fixture(),events=[];let resume;
+ const gate=new Promise(resolve=>{resume=resolve;});
+ f.args.send=async d=>{events.push(d.mid);if(d.mid==="m1")await gate;return "confirmed";};
+ const sweep=drainDurableSends(f.args);
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.deepEqual(events,["m1"]);
+ f.args.store.list=()=>{throw Error("direct dispatch should never scan the backlog");};
+ const row={uid:"owner",cid:"owner__peer",mid:"m3"};f.rows.set(row.mid,row);
+ await Promise.all([dispatchDurableText(f.args,row),dispatchDurableText(f.args,row)]);
+ assert.deepEqual(events,["m1","m3"]);assert.deepEqual(f.removed,["m3"]);
+ resume();await sweep;assert.deepEqual(f.removed,["m3","m1"]);
+});
+test("a retry sweep cannot republish a new text waiting for confirmation",async()=>{
+ const f=fixture(),row=f.rows.get("m1");let release;
+ const waiting=new Promise(resolve=>{release=resolve;});
+ f.args.send=async d=>{f.sent.push(d.mid);await waiting;return "confirmed";};
+ const first=dispatchDurableText(f.args,row);
+ await drainDurableSends(f.args);
+ assert.deepEqual(f.sent,["m1"]);assert.deepEqual(f.removed,[]);
+ release();await first;assert.deepEqual(f.removed,["m1"]);
+ await dispatchDurableText(f.args,row);assert.deepEqual(f.sent,["m1"]);
+});
+test("direct text respects account, privacy, offline mode and failed acknowledgements",async()=>{
+ const f=fixture(),row=f.rows.get("m1");
+ f.setValid(false);await dispatchDurableText(f.args,row);f.setValid(true);
+ await dispatchDurableText(f.args,{...row,uid:"other"});
+ await dispatchDurableText(f.args,f.rows.get("m2"));
+ assert.deepEqual(f.reads,[]);
+ f.args.send=async()=>{throw Error("timeout");};
+ await assert.rejects(dispatchDurableText(f.args,row),/timeout/);
+ assert.ok(f.rows.has(row.mid));assert.deepEqual(f.removed,[]);
+ const read=f.args.store.read;
+ f.args.store.read=async(...args)=>{f.setValid(false);return read(...args);};
+ assert.equal(await dispatchDurableText(f.args,row),false);
+ assert.ok(f.rows.has(row.mid));
+});
+test("the composer targets the persisted ID even during a recovery sweep",()=>{
+ const src=html.slice(html.indexOf('$("send").onclick = async () => {'),html.indexOf("// Fondos guardados por conversación"));
+ assert.match(src,/await klkDurableQueue[\s\S]+void klkDispatchNewText\(user,cid,mid\)/);
+ assert.doesNotMatch(src,/klkDurableRunning|klkScheduleDurableSends/);
+});
+
+test("layout notices are counted separately and application errors retain a safe reference",()=>{
+ const start=html.indexOf("  function technicalReference("),end=html.indexOf("  window.addEventListener(\"unhandledrejection\"",start);
+ let handle;
+ const window={addEventListener:(name,handler)=>{if(name==="error")handle=handler;}};
+ const source=html.slice(start,end);
+ const ref=new Function("window","location","document",source+";return technicalReference;")(window,new URL("https://localhost/"),{getElementById:()=>null});
+ handle({message:"ResizeObserver loop completed with undelivered notifications."});
+ assert.equal(window.klkLayoutWarnings(),1);
+ const trace={name:"TypeError",stack:"at foo (https://localhost/index.html?secret=foo:14:8)"};
+ assert.equal(ref("Ejecución",trace,"https://other.example/test.js",9,12),"Ejecución · TypeError · index.html:14:8");
+ assert.equal(ref("Ejecución",null),"Ejecución · Error · Aplicación · evento del navegador");
 });

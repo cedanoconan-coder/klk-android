@@ -2305,17 +2305,25 @@ html body #chat.room-open #klkRoomMorePanel button:is([data-room-action="clear"]
     const allowed=["TypeError","ReferenceError","SyntaxError","RangeError","NetworkError","NotAllowedError","AbortError","InvalidStateError","QuotaExceededError","SecurityError","DataError","NotSupportedError","OperationError"];
     const name=allowed.includes(error?.name)?error.name:"Error";
     let file="origen no identificado",position="";
-    const candidates=source?[source]:String(error?.stack||"").match(/(?:https?:\/\/|capacitor:\/\/|file:\/\/)[^\s()]+/g)||[];
+    const frames=String(error?.stack||"").match(/(?:https?:\/\/|capacitor:\/\/|file:\/\/)[^\s()]+/g)||[];
+    const candidates=source?[source,...frames]:frames;
     for(const candidate of candidates){
       try{
         const match=String(candidate).match(/:(\d+):(\d+)$/),url=new URL(match?candidate.slice(0,-match[0].length):candidate,location.href);
         if(url.origin!==location.origin||url.protocol!==location.protocol)continue;
         const basename=url.pathname.split("/").pop()||"index.html";
         if(!/^[a-zA-Z0-9_-]{1,80}\.(?:js|mjs|html|css)$/.test(basename))continue;
-        file=basename;const row=Number(line||match?.[1]),col=Number(column||match?.[2]);
+        file=basename;
+        const direct=candidate===source;
+        const row=Number((direct&&line)||match?.[1]),col=Number((direct&&column)||match?.[2]);
         if(Number.isSafeInteger(row)&&row>0&&row<1000000)position=":"+row+(Number.isSafeInteger(col)&&col>0&&col<1000000?":"+col:"");
         break;
       }catch{}
+    }
+    if(file==="origen no identificado"){
+      const view=document.getElementById("assistantPanel")?.hidden===false?"Soporte":
+       document.getElementById("chat")?.classList.contains("room-open")?"Chat":"Aplicación";
+      file=view+" · "+(error?"sin ubicación":"evento del navegador");
     }
     return kind+" · "+name+" · "+file+position;
   }
@@ -2336,7 +2344,17 @@ html body #chat.room-open #klkRoomMorePanel button:is([data-room-action="clear"]
     close.addEventListener("click",()=>panel.remove());
     panel.appendChild(close);
   }
+  let layoutWarnings=0;
+  window.klkLayoutWarnings=()=>layoutWarnings;
   window.addEventListener("error",function(event){
+    // WebView can defer resize notifications to the next frame. Record only
+    // these two browser notices, never dismiss an application exception.
+    if(!event.error&&!event.filename&&!event.lineno&&
+       (event.message==="ResizeObserver loop completed with undelivered notifications."||
+        event.message==="ResizeObserver loop limit exceeded")){
+      layoutWarnings++;
+      return;
+    }
     // Una imagen con alternativa visual no debe bloquear la interfaz ni mostrar un aviso crítico.
     if(event.target instanceof HTMLImageElement){
       const img=event.target;
@@ -2470,7 +2488,7 @@ window.klkCreateE2EECryptoEngine = async function({storePassphrase, deviceId, lo
  try{
   const [transport, cryptoModule] = await Promise.all([
    window.klkGetE2EEKeyTransport(),
-   import("./e2ee-crypto-engine.js?v=199")
+   import("./e2ee-crypto-engine.js?v=200")
   ]);
   stage="abrir el almacén cifrado";
   engine=await cryptoModule.createKlkE2EECryptoEngine({
@@ -6298,7 +6316,11 @@ function loadMessages(retryAttempt=0) {
   // Never retain a local preview after a server deletion or expiry.
   for(const doc of snapshot.docs){const d=doc.data(),entry=klkPendingMedia.get(doc.id);if(entry?.uid===readOwner&&entry.conversationId===conversationId&&(d.deletedFor?.includes(readOwner)||d.expiresAt?.toMillis?.()<=Date.now()))klkDropPendingMedia(doc.id);}
   const visibleDocs=chronologicalDocs.filter(doc=>{
-   const d=doc.data();return !(Array.isArray(d.deletedFor)&&d.deletedFor.includes(auth.currentUser?.uid))&&!(d.expiresAt?.toMillis?.()<=Date.now());
+   const d=doc.data(),pending=klkPendingMedia.get(doc.id);
+   // Keep the original clock attached until Firebase confirms this text.
+   // A local snapshot must not replace it or start another inbox sync.
+   if(doc.metadata.hasPendingWrites&&d.uid===readOwner&&pending?.uid===readOwner&&pending.conversationId===conversationId&&pending.node.dataset.localPendingMessage==="true")return false;
+   return !(Array.isArray(d.deletedFor)&&d.deletedFor.includes(auth.currentUser?.uid))&&!(d.expiresAt?.toMillis?.()<=Date.now());
   });
   const slots=new Map(),desiredNodes=[],readReceipts=[];
   const existingNodes=new Map([...pane.querySelectorAll(".msg[data-message-id]")].map(n=>[n.dataset.messageId,n]));
@@ -6964,6 +6986,7 @@ $("message").addEventListener("input",()=>{
  if(!activeConversationId)return;
  if(klkActivityTimeout)clearTimeout(klkActivityTimeout);
  if(!$("message").value.trim()){void klkPublishActivity("online");return}
+ void klkWarmTextRoom();
  if(Date.now()-klkLastActivitySent>2500){klkLastActivitySent=Date.now();void klkPublishActivity("typing")}
  klkActivityTimeout=setTimeout(()=>{klkLastActivitySent=0;void klkPublishActivity("online")},3500);
 });
@@ -7023,7 +7046,7 @@ let klkDurableModule=null,klkDurableStore=null,klkDurableRunning=false,klkDurabl
 const klkDurableSupported=()=>!!(window.indexedDB&&window.crypto?.subtle&&navigator.locks?.request);
 async function klkGetDurableStore(){
  if(!klkDurableSupported())throw Error("El dispositivo no admite la cola local protegida.");
- if(!klkDurableModule)klkDurableModule=import("./durable-sends.mjs").catch(e=>{klkDurableModule=null;throw e;});
+ if(!klkDurableModule)klkDurableModule=import("./durable-sends.mjs?v=2").catch(e=>{klkDurableModule=null;throw e;});
  const module=await klkDurableModule;
  return klkDurableStore||(klkDurableStore=module.createDurableSendStore());
 }
@@ -7032,6 +7055,28 @@ function klkDurablePeer(cid,uid){return cid.split("__").find(id=>id!==uid)||"";}
 function klkDurableAllowed(uid,cid){
  const peer=klkDurablePeer(cid,uid);
  return !!peer&&auth?.currentUser?.uid===uid&&klkDurableUnlocked()&&!blockedUsers.has(peer)&&(!klkIsPrivateChat(peer)||(activeConversationId===cid&&klkPrivateUnlocked()));
+}
+// Prepare the session while typing. Never pass draft content to the warm-up.
+// Actual sends always repeat the server privacy checks, including expiry.
+let klkTextWarmup=null;
+async function klkWarmTextRoom(){
+ const user=auth?.currentUser,cid=activeConversationId,uid=user?.uid;
+ const current=()=>!!uid&&!!cid&&auth.currentUser===user&&activeConversationId===cid&&navigator.onLine&&klkRoomVisible(cid)&&klkDurableAllowed(uid,cid)&&window.klkShareProfileReady===uid;
+ if(!current())return;
+ const now=performance.now();
+ if(klkTextWarmup?.user===user&&klkTextWarmup.cid===cid&&now<klkTextWarmup.until)return;
+ const attempt=klkTextWarmup={user,cid,until:now+240000};
+ try{
+  const peer=klkDurablePeer(cid,uid);
+  const [membership,blocked]=await Promise.all([
+   klkHistoryWithTimeout(db.collection("conversations").doc(cid).get({source:"server"}),12000),
+   klkHistoryWithTimeout(blockedUsersRef(uid).doc(peer).get({source:"server"}),12000)
+  ]);
+  if(!current()||attempt!==klkTextWarmup||blocked.exists||blocked.metadata?.hasPendingWrites||membership.metadata?.hasPendingWrites||!membership.exists||!membership.data().members?.includes(peer))return;
+  const {engine,security}=await klkPrepareDmE2EE(cid,{serverMembership:membership,syncInbox:false});
+  if(!current()||attempt!==klkTextWarmup||!$("message").value.trim()){attempt.until=0;return;}
+  await engine.prepareRoom({scope:{scopeType:"dm",scopeId:cid},memberUids:security.members,rotate:false});
+ }catch(_){attempt.until=performance.now()+15000;}
 }
 async function klkDurableQueue(uid,cid,mid,meta,file=null){
  if(!klkDurableAllowed(uid,cid)||activeConversationId!==cid)throw Error("El chat o la sesión cambió.");
@@ -7067,6 +7112,16 @@ async function klkRestoreDurablePending(cid){
   }
  }catch(error){console.warn("KLK: no se pudo recuperar la vista de envíos pendientes",error);}
 }
+// Keep only durations for the last confirmed direct text in this session.
+let klkLastTextTiming=null;
+const klkTextAttempts=new Map();
+auth?.onAuthStateChanged(()=>{klkTextWarmup=null;klkLastTextTiming=null;klkTextAttempts.clear();});
+function klkTextTimingReport(user){
+ const t=klkLastTextTiming;
+ if(!user||t?.user!==user)return "Aún no se ha medido un texto directo sin caducidad en esta sesión.";
+ const local=t.saved==null?"Cola recuperada "+t.queue+" ms":"Guardado local "+t.saved+" ms · Espera "+Math.max(0,t.queue-t.saved)+" ms · Intentos "+t.attempts;
+ return "Último texto directo sin caducidad · "+t.total+" ms hasta la confirmación.\n"+local+" · Verificación y preparación "+t.prepare+" ms · Cifrado y guardado "+t.encrypt+" ms · Firebase "+t.write+" ms.";
+}
 async function klkPublishDurableDraft(draft,valid,store){
  const {uid,cid,mid,meta,at}=draft;
  const check=()=>{if(!valid()||!klkDurableAllowed(uid,cid))throw Error("La sesión o privacidad cambió.");};
@@ -7075,7 +7130,12 @@ async function klkPublishDurableDraft(draft,valid,store){
  const peer=klkDurablePeer(cid,uid);
  // A fresh draft has never published: its envelope is persisted before any write.
  // Only staged retries need an early server confirmation; the transaction still checks the ID.
+ const fresh=!meta.stage;
+ const timing=klkTextAttempts.get(mid);
+ if(timing)timing.attempts++;
+ const started=performance.now(),queueMs=Math.max(0,Date.now()-(meta.sentAtMs||at));
  const existing=meta.stage?await klkHistoryWithTimeout(ref.get({source:"server"}),12000):null;check();
+ if(existing?.metadata.hasPendingWrites)throw Error("Firebase aún no confirma el envío.");
  const matches=data=>!!meta.stage&&data?.uid===uid&&data.type==="encrypted"&&data.deviceId===meta.stage.deviceId&&data.encryptedContent?.content?.ciphertext===meta.stage.encryptedContent?.content?.ciphertext&&(data.attachmentStoragePath||"")===(meta.stage.attachmentStoragePath||"");
  if(existing?.exists){if(!matches(existing.data()))throw Error("Conflicto de identificador. No se sobrescribió el mensaje.");return "confirmed";}
  if(meta.hours&&Date.now()>=at+meta.hours*3600000)return "expired";
@@ -7091,16 +7151,17 @@ async function klkPublishDurableDraft(draft,valid,store){
   if(blocked.exists)throw Error("Contacto bloqueado.");
   const hours=expiry.mediaDisappearingDuration(currentSettings);
   if(meta.hours>0&&(hours===0||hours>meta.hours))throw Error("La duración de mensajes cambió; revisa la privacidad.");
-  return {membership,expiry};
+  return {membership,expiry,hours};
  };
- // Warm the local engine while the server checks run. Inbox processing still
- // waits for membership, block and disappearing-message checks to complete.
+ // Incoming key processing belongs to history, while outbound text encryption
+ // prepares and shares its own room keys as needed.
  const verified = verifySend();
  const membership = verified.then(result=>result.membership);
- const [{expiry},{engine,security}]=await Promise.all([
+ const [{expiry,hours},{engine,security}]=await Promise.all([
   verified,
-  klkHistoryWithTimeout(klkPrepareDmE2EE(cid,{serverMembership:membership}),42000)
+  klkHistoryWithTimeout(klkPrepareDmE2EE(cid,{serverMembership:membership,syncInbox:meta.kind!=="text"}),42000)
  ]);check();
+ const prepared=performance.now();
  const expectedUser="@klk_"+Array.from(new TextEncoder().encode(uid),b=>b.toString(16).padStart(2,"0")).join("")+":klk.local";
  if(engine.userId!==expectedUser||(meta.stage&&meta.stage.deviceId!==engine.deviceId))throw Error("El dispositivo de cifrado cambió; revisa el envío.");
  if(!meta.stage){
@@ -7130,10 +7191,25 @@ async function klkPublishDurableDraft(draft,valid,store){
   }
   await store.stage(uid,cid,mid,fields);meta.stage=fields;check();
  }
- // A stable message ID and transactional create protect against duplicate delivery.
- const created=await expiry.publishEncryptedMedia({db,messageRef:ref,settingsRef,initialHours:meta.hours,fields:{...meta.stage,clientSentAtMs:meta.sentAtMs||at},check,serverTimestamp:()=>firebase.firestore.FieldValue.serverTimestamp(),timestampFromMillis:ms=>firebase.firestore.Timestamp.fromMillis(ms)});
+ const fields={...meta.stage,clientSentAtMs:meta.sentAtMs||at};
+ // Rules recheck membership, blocks and expiry at commit. Only a fresh,
+ // non-expiring text can use a single write with no preliminary transaction.
+ if(fresh&&meta.kind==="text"&&meta.hours===0&&hours===0){
+  const writing=performance.now();
+  await klkHistoryWithTimeout(ref.set({...fields,createdAt:firebase.firestore.FieldValue.serverTimestamp()}),12000);
+  check();
+  klkConfirmPendingMedia(mid);
+  const done=performance.now();
+  klkLastTextTiming={user:auth.currentUser,...timing,total:queueMs+Math.round(done-started),queue:queueMs,
+   prepare:Math.round(prepared-started),encrypt:Math.round(writing-prepared),write:Math.round(done-writing)};
+  void sendKlkPushForMessage(cid,mid);
+  return "confirmed";
+ }
+ // Retries and expiring messages still use the transactional create.
+ const created=await expiry.publishEncryptedMedia({db,messageRef:ref,settingsRef,initialHours:meta.hours,fields,check,serverTimestamp:()=>firebase.firestore.FieldValue.serverTimestamp(),timestampFromMillis:ms=>firebase.firestore.Timestamp.fromMillis(ms)});
  check();
- if(!created){const confirmed=await ref.get({source:"server"});check();if(!confirmed.exists||!matches(confirmed.data()))throw Error("No se pudo confirmar el envío.");}
+ if(!created){const confirmed=await ref.get({source:"server"});check();if(!confirmed.exists||confirmed.metadata.hasPendingWrites||!matches(confirmed.data()))throw Error("No se pudo confirmar el envío.");}
+ klkConfirmPendingMedia(mid);
  if(created)void sendKlkPushForMessage(cid,mid);
  return "confirmed";
 }
@@ -7148,18 +7224,43 @@ function klkScheduleDurableRetry(){
  klkScheduleDurableSends(klkDurableRetryDelay);
  klkDurableRetryDelay=Math.min(30000,klkDurableRetryDelay*2);
 }
+function klkDurableSessionValid(user){
+ return !!user?.uid&&auth?.currentUser===user&&navigator.onLine&&klkDurableUnlocked()&&window.klkShareProfileReady===user.uid;
+}
+function klkDurableOptions(user,store){
+ const uid=user.uid;
+ return {store,uid,locks:navigator.locks,valid:()=>klkDurableSessionValid(user),
+  eligible:row=>klkDurableAllowed(uid,row.cid),
+  send:(draft,guard)=>klkPublishDurableDraft(draft,guard,store),
+  onSettled:(row,result)=>{
+   if(auth?.currentUser!==user)return;
+   klkTextAttempts.delete(row.mid);
+   if(result==="confirmed")klkConfirmPendingMedia(row.mid);else klkDropPendingMedia(row.mid);
+   if(result==="expired"&&activeConversationId===row.cid)$("chatStatus").textContent="Un envío temporal venció antes de conectarse.";
+  }
+ };
+}
+async function klkDispatchNewText(user,cid,mid){
+ // Enqueue already opened the store. Reconnect, unlock and profile-ready
+ // events resume recovery when publishing is not yet permitted.
+ if(!klkDurableSessionValid(user))return;
+ try{
+  const module=await klkDurableModule;
+  const sent=await module.dispatchDurableText(klkDurableOptions(user,klkDurableStore),{uid:user.uid,cid,mid});
+  if(sent)return;
+ }catch(error){
+  console.warn("KLK: texto guardado para reintento",error?.code||error?.name||"error");
+ }
+ if(klkDurableSessionValid(user))klkScheduleDurableSends(1000);
+}
 async function klkDrainDurableSends(){
  const user=auth?.currentUser,uid=user?.uid;
- const valid=()=>!!uid&&auth?.currentUser===user&&navigator.onLine&&klkDurableUnlocked()&&window.klkShareProfileReady===uid;
+ const valid=()=>klkDurableSessionValid(user);
  if(!klkDurableSupported()||klkDurableRunning||!valid())return;
  klkDurableRunning=true;
  try{
   const store=await klkGetDurableStore(),module=await klkDurableModule;
-  await module.drainDurableSends({store,uid,locks:navigator.locks,valid,eligible:row=>klkDurableAllowed(uid,row.cid),send:(draft,guard)=>klkPublishDurableDraft(draft,guard,store),onSettled:(row,result)=>{
-   if(auth?.currentUser!==user)return;
-   if(result==="confirmed")klkConfirmPendingMedia(row.mid);else klkDropPendingMedia(row.mid);
-   if(result==="expired"&&activeConversationId===row.cid)$("chatStatus").textContent="Un envío temporal venció antes de conectarse.";
-  }});
+  await module.drainDurableSends(klkDurableOptions(user,store));
   if(valid()&&(await store.list(uid)).some(row=>klkDurableAllowed(uid,row.cid)))klkScheduleDurableRetry();
   else klkDurableRetryDelay=5000;
  }catch(error){if(valid())klkScheduleDurableRetry();}
@@ -7251,6 +7352,11 @@ $("send").onclick = async () => {
  klkTextSending=true;
  try{
   await klkDurableQueue(user.uid,cid,mid,{kind:"text",sentAtMs:sentAt,hours:activeDisappearingHours,payload:{type:"text",text,...(reply?{replyTo:reply}:{})}});
+  if(auth?.currentUser===user){
+   if(klkTextAttempts.size>=100)klkTextAttempts.delete(klkTextAttempts.keys().next().value);
+   klkTextAttempts.set(mid,{saved:Math.max(0,Date.now()-sentAt),attempts:0});
+   void klkDispatchNewText(user,cid,mid);
+  }
   if(sameChat()){
    klkMarkQueuedText(user.uid,cid,mid,text,optimistic);
    if(input.value.trim()===text)input.value="";
@@ -7258,7 +7364,6 @@ $("send").onclick = async () => {
    if(klkActivityTimeout){clearTimeout(klkActivityTimeout);klkActivityTimeout=null;}klkLastActivitySent=0;void klkPublishActivity("idle");
    $("chatStatus").textContent="";
   }
-  klkScheduleDurableSends();
  }catch(error){optimistic?.remove();if(sameChat())showError("chatStatus",error);}
  finally{klkTextSending=false;syncComposerMode();if(sameChat())input.focus({preventScroll:true});}
 };
@@ -9088,6 +9193,9 @@ function klkConfirmDeleteStatus(){
    if(!current(item)||request.signal.aborted)return;
    await paintMyStatusThumbnail(item,media,current,request.signal);
   }
+  queueVisibleStatusRows(list,entries,request,loadThumbnail,loadCount);
+ }
+ function queueVisibleStatusRows(list,entries,request,...loaders){
   function visibleQueue(load){
    const waiting=[];
    let active=0;
@@ -9100,8 +9208,8 @@ function klkConfirmDeleteStatus(){
    request.signal.addEventListener("abort",()=>{waiting.length=0;},{once:true});
    return entry=>{waiting.push(entry);drain();};
   }
-  const queueThumbnail=visibleQueue(loadThumbnail),queueCount=visibleQueue(loadCount);
-  const queueEntry=entry=>{queueThumbnail(entry);queueCount(entry);};
+  const queues=loaders.map(visibleQueue);
+  const queueEntry=entry=>queues.forEach(enqueue=>enqueue(entry));
   if(typeof IntersectionObserver!=="function"){
    entries.forEach(queueEntry);return;
   }
@@ -9137,11 +9245,45 @@ function klkConfirmDeleteStatus(){
     currentStatuses=[item];await renderViewerAt(0);
    }catch(_){if(same())alert("Este estado ya no está disponible.");}
   };
+ // View records contain a user ID, display name and time, never a photo.
+ // Resolve only visible rows using the same authorized avatar source as chats.
+ async function loadStatusViewAvatar({avatar,uid},owner,current){
+  const active=()=>current()&&avatar.isConnected&&!blockedUsers.has(uid);
+  if(!uid||uid===owner||!active())return;
+  const live=()=>conversationListenersOwnerUid===owner
+   ?conversationSubscriptions.get([owner,uid].sort().join("__"))?.profile:undefined;
+  // null means the server denied or removed this profile. Do not fall back
+  // to a former address-book photo in that case.
+  const known=live();
+  const profile=known===undefined?await klkReadContactProfile(uid,owner):known;
+  if(!active()||profile?.directoryVisible!==true||(profile.uid&&profile.uid!==uid))return;
+  const path=profile.photoPath;
+  if(path&&(typeof path!=="string"||!path.startsWith("avatars/"+uid+"/")||path.split("/").length!==3))return;
+  const valid=()=>{
+   const latest=live();
+   if(latest!==undefined&&latest!==profile&&!(path&&latest?.directoryVisible===true&&latest.photoPath===path))return false;
+   return active()&&(navigator.onLine||klkProfileGrant(owner,uid,profile));
+  };
+  if(!valid())return;
+  // Keep the initial until decoding succeeds. Retry a broken signed URL
+  // once, but never fall through to a legacy URL after access is denied.
+  for(let attempt=0;attempt<2;attempt++){
+   const url=path?await klkGetProfileImage(path,attempt===1):await resolveContactPhoto(profile);
+   if(!valid()||!url||(!url.startsWith("https://")&&!(path&&url.startsWith("blob:"))))return;
+   const image=document.createElement("img");
+   image.alt="";image.decoding="async";image.referrerPolicy="no-referrer";
+   image.src=url;
+   try{await image.decode();}
+   catch{if(!path||!navigator.onLine||!valid())return;continue;}
+   if(valid())avatar.replaceChildren(image);
+   return;
+  }
+ }
  let statusViews=null;
  function closeStatusViews(resume=true){
   if(!statusViews)return;
-  const {sheet,trigger,paused,epoch}=statusViews;
-  statusViews=null;
+  const {sheet,trigger,paused,epoch,request}=statusViews;
+  statusViews=null;request.abort();
   sheet.close();sheet.remove();
   if(resume&&epoch===klkViewerEpoch&&$("statusViewer").classList.contains("visible")){
    trigger.focus({preventScroll:true});
@@ -9161,7 +9303,8 @@ function klkConfirmDeleteStatus(){
   const summary=document.createElement("p");summary.setAttribute("role","status");summary.textContent="Cargando vistas…";
   header.append(heading,close);list.append(summary);sheet.append(header,list);$("statusViewer").append(sheet);
   const paused=[...$("statusViewerContent").querySelectorAll("audio,video")].filter(media=>!media.paused);
-  statusViews={sheet,trigger,paused,epoch};
+  const request=new AbortController();
+  statusViews={sheet,trigger,paused,epoch,request};
   klkPauseViewer();paused.forEach(media=>media.pause());
   close.onclick=()=>closeStatusViews();
   sheet.addEventListener("cancel",event=>{event.preventDefault();closeStatusViews();});
@@ -9174,16 +9317,13 @@ function klkConfirmDeleteStatus(){
    rememberMyStatus(myStatusViewCounts,klkSeenKey(item),{total:snap.size,until:Date.now()+20000});
    heading.textContent="Visto por "+snap.size;trigger.textContent=heading.textContent;
    if(snap.size)summary.remove();else summary.textContent="Todavía nadie ha visto este estado.";
+   const entries=[];
    snap.forEach(doc=>{
     const data=doc.data(),row=document.createElement("div");row.className="klkViewPerson";
-    const profile=peopleCache.get(data.uid||doc.id),label=profile?.displayName||data.displayName||"Contacto";
+    const uid=doc.id,profile=peopleCache.get(uid),label=profile?.displayName||data.displayName||"Contacto";
     const avatar=document.createElement("span");avatar.className="klkViewAvatar";
     avatar.setAttribute("aria-hidden","true");avatar.textContent=label.trim().slice(0,1).toUpperCase();
-    const photo=profile?.photoURL||profile?.photoUrl||profile?.avatarUrl;
-    if(photo){
-     const image=document.createElement("img");image.alt="";image.loading="lazy";
-     image.onerror=()=>image.remove();image.src=photo;avatar.append(image);
-    }
+    if(!data.uid||data.uid===uid)entries.push({row,avatar,uid});
     const name=document.createElement("strong");name.textContent=label;
     const time=document.createElement("time"),date=data.viewedAt?.toDate?.();
     if(date){time.dateTime=date.toISOString();time.textContent=date.toLocaleTimeString([], {hour:"numeric",minute:"2-digit"});time.title=date.toLocaleString();}
@@ -9191,6 +9331,7 @@ function klkConfirmDeleteStatus(){
     const identity=document.createElement("div");identity.className="klkViewIdentity";identity.append(name,time);
     row.append(avatar,identity);list.append(row);
    });
+   if(entries.length)queueVisibleStatusRows(list,entries,request,entry=>loadStatusViewAvatar(entry,owner,current));
   }catch(error){
    if(!current())return;
    summary.textContent="No se pudieron cargar las vistas.";
@@ -10100,6 +10241,9 @@ document.querySelectorAll("[data-tool-action]").forEach(button=>button.addEventL
   button.disabled=true;output.textContent="Comprobando…";
   const lines=["Internet: "+(navigator.onLine?"conectado":"sin conexión"),"Sesión: "+(user?"activa":"no iniciada"),"Micrófono: "+(navigator.mediaDevices?.getUserMedia?"compatible":"no disponible"),"Videollamadas: "+(window.RTCPeerConnection?"compatible":"no disponible")];
   let timer;
+  lines.push(klkTextTimingReport(user));
+  const layoutWarnings=window.klkLayoutWarnings?.();
+  if(layoutWarnings)lines.push("Avisos de ajuste de pantalla del navegador · "+layoutWarnings);
   const health=import("./klk-device-health.mjs?v=1").then(async m=>m.formatDeviceHealth(await m.collectDeviceHealth())).catch(()=>["Mediciones locales: no disponibles."]);
   try{if(user&&window.db&&navigator.onLine){const started=performance.now();await Promise.race([window.db.collection("users").doc(user.uid).get({source:"server"}),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error("timeout")),6000)})]);lines.push("Servicio de cuenta: respondió en "+Math.round(performance.now()-started)+" ms.");}else{lines.push("Servicio de cuenta: no comprobado.");}}
   catch(_){lines.push("Servicio de cuenta: no se pudo comprobar.");}
