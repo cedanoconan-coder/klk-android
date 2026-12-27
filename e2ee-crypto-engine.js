@@ -730,12 +730,21 @@ export async function createKlkE2EECryptoEngine({
       video=document.createElement("video");video.muted=true;video.playsInline=true;video.preload="auto";url=URL.createObjectURL(file);
       const ready=new Promise(resolve=>{video.onloadeddata=()=>resolve(true);video.onerror=()=>resolve(false);timer=setTimeout(()=>resolve(false),1200);});
       video.src=url;if(!await ready||!video.videoWidth||!video.videoHeight)return "";
+      // The first frame of a phone recording can be black while its camera starts.
+      if(Number.isFinite(video.duration)&&video.duration>.2){
+        clearTimeout(timer);
+        await new Promise(resolve=>{
+          const finish=()=>{clearTimeout(timer);video.onseeked=null;resolve();};
+          video.onseeked=finish;timer=setTimeout(finish,350);
+          video.currentTime=Math.min(.35,video.duration/4);
+        });
+      }
       const canvas=document.createElement("canvas"),scale=Math.min(1,180/Math.max(video.videoWidth,video.videoHeight));
       canvas.width=Math.max(1,Math.round(video.videoWidth*scale));canvas.height=Math.max(1,Math.round(video.videoHeight*scale));
       const ctx=canvas.getContext("2d");if(!ctx)return "";ctx.drawImage(video,0,0,canvas.width,canvas.height);
       const thumbnail=canvas.toDataURL("image/jpeg",.45);
       return thumbnail.length<=9000&&thumbnail.startsWith("data:image/jpeg;base64,")?thumbnail:"";
-    }catch{return "";}finally{clearTimeout(timer);if(video){video.onloadeddata=null;video.onerror=null;video.removeAttribute("src");try{video.load();}catch{}}if(url)URL.revokeObjectURL(url);}
+    }catch{return "";}finally{clearTimeout(timer);if(video){video.onloadeddata=null;video.onseeked=null;video.onerror=null;video.removeAttribute("src");try{video.load();}catch{}}if(url)URL.revokeObjectURL(url);}
   }
   async function encryptAttachment({ scope, memberUids, file, metadata = {}, rotate = false }) {
     ensureOpen();

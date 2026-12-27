@@ -17,13 +17,16 @@ test("small video thumbnail is encrypted inside the key envelope",()=>{
  assert.match(html,/data:image\\\/jpeg;base64/);
 });
 
-test("recorded voice notes use the inline player and reuse the authorized local file",()=>{
+test("audio and video reuse authorized sender previews and keep their inline players",()=>{
  const a=html.indexOf("const attachmentMeta=decoded.payload"),b=html.indexOf("const transferOptions=",a);
  const block=html.slice(a,b);
  assert.match(block,/const isVoiceNote=deferredMime\.startsWith\("audio\/"\)/);
- assert.match(block,/data\.uid===auth\.currentUser\?\.uid&&localVoice\?\.uid===data\.uid&&localVoice\.conversationId===conversationId/);
- assert.match(block,/URL\.createObjectURL\(localVoice\.file\)/);
+ assert.match(block,/data\.uid===readOwner&&pendingAttachment\?\.uid===readOwner&&pendingAttachment\.conversationId===conversationId/);
+ assert.match(block,/URL\.createObjectURL\(pendingAttachment\.file\)/);
  assert.match(block,/else if\(!isVoiceNote&&!deferredMime\.startsWith/);
+ assert.match(block,/pendingAttachment\.file\?\.size===attachmentMeta\.size&&pendingAttachment\.file\.type===deferredMime/);
+ assert.match(html,/klkCreateChatVideo\("",\{poster:data\.klkThumbnail,requestMedia\}\)/);
+ assert.match(html,/klkCreateVoicePlayer\("",data\.uid,conversationId,data\.duration,data\.fileName,requestMedia\)/);
  assert.match(html,/klkCreateVoicePlayer\(url,data\.uid,conversationId,data\.duration,data\.fileName\)/);
 });
 test("confirmation preserves every sender preview until a rendered replacement exists",()=>{
