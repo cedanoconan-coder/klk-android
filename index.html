@@ -2470,7 +2470,7 @@ window.klkCreateE2EECryptoEngine = async function({storePassphrase, deviceId, lo
  try{
   const [transport, cryptoModule] = await Promise.all([
    window.klkGetE2EEKeyTransport(),
-   import("./e2ee-crypto-engine.js?v=199")
+   import("./e2ee-crypto-engine.js?v=200")
   ]);
   stage="abrir el almacén cifrado";
   engine=await cryptoModule.createKlkE2EECryptoEngine({
@@ -6298,7 +6298,11 @@ function loadMessages(retryAttempt=0) {
   // Never retain a local preview after a server deletion or expiry.
   for(const doc of snapshot.docs){const d=doc.data(),entry=klkPendingMedia.get(doc.id);if(entry?.uid===readOwner&&entry.conversationId===conversationId&&(d.deletedFor?.includes(readOwner)||d.expiresAt?.toMillis?.()<=Date.now()))klkDropPendingMedia(doc.id);}
   const visibleDocs=chronologicalDocs.filter(doc=>{
-   const d=doc.data();return !(Array.isArray(d.deletedFor)&&d.deletedFor.includes(auth.currentUser?.uid))&&!(d.expiresAt?.toMillis?.()<=Date.now());
+   const d=doc.data(),pending=klkPendingMedia.get(doc.id);
+   // Keep the original clock attached until Firebase confirms this text.
+   // A local snapshot must not replace it or start another inbox sync.
+   if(doc.metadata.hasPendingWrites&&d.uid===readOwner&&pending?.uid===readOwner&&pending.conversationId===conversationId&&pending.node.dataset.localPendingMessage==="true")return false;
+   return !(Array.isArray(d.deletedFor)&&d.deletedFor.includes(auth.currentUser?.uid))&&!(d.expiresAt?.toMillis?.()<=Date.now());
   });
   const slots=new Map(),desiredNodes=[],readReceipts=[];
   const existingNodes=new Map([...pane.querySelectorAll(".msg[data-message-id]")].map(n=>[n.dataset.messageId,n]));
@@ -6964,6 +6968,7 @@ $("message").addEventListener("input",()=>{
  if(!activeConversationId)return;
  if(klkActivityTimeout)clearTimeout(klkActivityTimeout);
  if(!$("message").value.trim()){void klkPublishActivity("online");return}
+ void klkWarmTextRoom();
  if(Date.now()-klkLastActivitySent>2500){klkLastActivitySent=Date.now();void klkPublishActivity("typing")}
  klkActivityTimeout=setTimeout(()=>{klkLastActivitySent=0;void klkPublishActivity("online")},3500);
 });
@@ -7033,6 +7038,28 @@ function klkDurableAllowed(uid,cid){
  const peer=klkDurablePeer(cid,uid);
  return !!peer&&auth?.currentUser?.uid===uid&&klkDurableUnlocked()&&!blockedUsers.has(peer)&&(!klkIsPrivateChat(peer)||(activeConversationId===cid&&klkPrivateUnlocked()));
 }
+// Prepare the session while typing. Never pass draft content to the warm-up.
+// Actual sends always repeat the server privacy checks, including expiry.
+let klkTextWarmup=null;
+async function klkWarmTextRoom(){
+ const user=auth?.currentUser,cid=activeConversationId,uid=user?.uid;
+ const current=()=>!!uid&&!!cid&&auth.currentUser===user&&activeConversationId===cid&&navigator.onLine&&klkRoomVisible(cid)&&klkDurableAllowed(uid,cid)&&window.klkShareProfileReady===uid;
+ if(!current())return;
+ const now=performance.now();
+ if(klkTextWarmup?.user===user&&klkTextWarmup.cid===cid&&now<klkTextWarmup.until)return;
+ const attempt=klkTextWarmup={user,cid,until:now+240000};
+ try{
+  const peer=klkDurablePeer(cid,uid);
+  const [membership,blocked]=await Promise.all([
+   klkHistoryWithTimeout(db.collection("conversations").doc(cid).get({source:"server"}),12000),
+   klkHistoryWithTimeout(blockedUsersRef(uid).doc(peer).get({source:"server"}),12000)
+  ]);
+  if(!current()||attempt!==klkTextWarmup||blocked.exists||blocked.metadata?.hasPendingWrites||membership.metadata?.hasPendingWrites||!membership.exists||!membership.data().members?.includes(peer))return;
+  const {engine,security}=await klkPrepareDmE2EE(cid,{serverMembership:membership,syncInbox:false});
+  if(!current()||attempt!==klkTextWarmup||!$("message").value.trim()){attempt.until=0;return;}
+  await engine.prepareRoom({scope:{scopeType:"dm",scopeId:cid},memberUids:security.members,rotate:false});
+ }catch(_){attempt.until=performance.now()+15000;}
+}
 async function klkDurableQueue(uid,cid,mid,meta,file=null){
  if(!klkDurableAllowed(uid,cid)||activeConversationId!==cid)throw Error("El chat o la sesión cambió.");
  const store=await klkGetDurableStore();
@@ -7067,6 +7094,14 @@ async function klkRestoreDurablePending(cid){
   }
  }catch(error){console.warn("KLK: no se pudo recuperar la vista de envíos pendientes",error);}
 }
+// Keep only durations for the last confirmed direct text in this session.
+let klkLastTextTiming=null;
+auth?.onAuthStateChanged(()=>{klkTextWarmup=null;klkLastTextTiming=null;});
+function klkTextTimingReport(user){
+ const t=klkLastTextTiming;
+ if(!user||t?.user!==user)return "Aún no se ha medido un texto directo sin caducidad en esta sesión.";
+ return "Último texto directo sin caducidad · "+t.total+" ms hasta la confirmación.\nCola local "+t.queue+" ms · Verificación y preparación "+t.prepare+" ms · Cifrado y guardado "+t.encrypt+" ms · Firebase "+t.write+" ms.";
+}
 async function klkPublishDurableDraft(draft,valid,store){
  const {uid,cid,mid,meta,at}=draft;
  const check=()=>{if(!valid()||!klkDurableAllowed(uid,cid))throw Error("La sesión o privacidad cambió.");};
@@ -7076,6 +7111,7 @@ async function klkPublishDurableDraft(draft,valid,store){
  // A fresh draft has never published: its envelope is persisted before any write.
  // Only staged retries need an early server confirmation; the transaction still checks the ID.
  const fresh=!meta.stage;
+ const started=performance.now(),queueMs=Math.max(0,Date.now()-(meta.sentAtMs||at));
  const existing=meta.stage?await klkHistoryWithTimeout(ref.get({source:"server"}),12000):null;check();
  if(existing?.metadata.hasPendingWrites)throw Error("Firebase aún no confirma el envío.");
  const matches=data=>!!meta.stage&&data?.uid===uid&&data.type==="encrypted"&&data.deviceId===meta.stage.deviceId&&data.encryptedContent?.content?.ciphertext===meta.stage.encryptedContent?.content?.ciphertext&&(data.attachmentStoragePath||"")===(meta.stage.attachmentStoragePath||"");
@@ -7103,6 +7139,7 @@ async function klkPublishDurableDraft(draft,valid,store){
   verified,
   klkHistoryWithTimeout(klkPrepareDmE2EE(cid,{serverMembership:membership,syncInbox:meta.kind!=="text"}),42000)
  ]);check();
+ const prepared=performance.now();
  const expectedUser="@klk_"+Array.from(new TextEncoder().encode(uid),b=>b.toString(16).padStart(2,"0")).join("")+":klk.local";
  if(engine.userId!==expectedUser||(meta.stage&&meta.stage.deviceId!==engine.deviceId))throw Error("El dispositivo de cifrado cambió; revisa el envío.");
  if(!meta.stage){
@@ -7136,9 +7173,13 @@ async function klkPublishDurableDraft(draft,valid,store){
  // Rules recheck membership, blocks and expiry at commit. Only a fresh,
  // non-expiring text can use a single write with no preliminary transaction.
  if(fresh&&meta.kind==="text"&&meta.hours===0&&hours===0){
+  const writing=performance.now();
   await klkHistoryWithTimeout(ref.set({...fields,createdAt:firebase.firestore.FieldValue.serverTimestamp()}),12000);
   check();
   klkConfirmPendingMedia(mid);
+  const done=performance.now();
+  klkLastTextTiming={user:auth.currentUser,total:queueMs+Math.round(done-started),queue:queueMs,
+   prepare:Math.round(prepared-started),encrypt:Math.round(writing-prepared),write:Math.round(done-writing)};
   void sendKlkPushForMessage(cid,mid);
   return "confirmed";
  }
@@ -10113,6 +10154,7 @@ document.querySelectorAll("[data-tool-action]").forEach(button=>button.addEventL
   button.disabled=true;output.textContent="Comprobando…";
   const lines=["Internet: "+(navigator.onLine?"conectado":"sin conexión"),"Sesión: "+(user?"activa":"no iniciada"),"Micrófono: "+(navigator.mediaDevices?.getUserMedia?"compatible":"no disponible"),"Videollamadas: "+(window.RTCPeerConnection?"compatible":"no disponible")];
   let timer;
+  lines.push(klkTextTimingReport(user));
   const health=import("./klk-device-health.mjs?v=1").then(async m=>m.formatDeviceHealth(await m.collectDeviceHealth())).catch(()=>["Mediciones locales: no disponibles."]);
   try{if(user&&window.db&&navigator.onLine){const started=performance.now();await Promise.race([window.db.collection("users").doc(user.uid).get({source:"server"}),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error("timeout")),6000)})]);lines.push("Servicio de cuenta: respondió en "+Math.round(performance.now()-started)+" ms.");}else{lines.push("Servicio de cuenta: no comprobado.");}}
   catch(_){lines.push("Servicio de cuenta: no se pudo comprobar.");}

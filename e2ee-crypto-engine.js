@@ -161,12 +161,12 @@ export async function createKlkE2EECryptoEngine({
     return { one_time_key_counts: counts.one_time_key_counts || {} };
   }
 
-  async function processKeysQuery(request, scope) {
+  async function processKeysQuery(request, scope, directory) {
     requireValue(scope && (scope.scopeType === "dm" || scope.scopeType === "group") && scope.scopeId,
       "La consulta de dispositivos necesita el chat o grupo activo.");
     const requested = parseJson(request.body, "La consulta de dispositivos del motor no es válida.");
     const requestedUsers = Object.keys(requested.device_keys || {});
-    const available = await keyTransport.listDeviceKeys(scope);
+    const available = directory ?? await keyTransport.listDeviceKeys(scope);
     const result = {};
     for (const matrixId of requestedUsers) {
       const uid = firebaseUidFromMatrixUserId(matrixId);
@@ -175,31 +175,45 @@ export async function createKlkE2EECryptoEngine({
     return { device_keys: result, failures: {} };
   }
 
+  // Only independent relay calls run together. Drain in-flight calls even on
+  // failure before releasing the machine queue or invalidating a session.
+  async function relayToDevices(jobs) {
+    for (let i = 0; i < jobs.length; i += 4) {
+      const batch = await Promise.allSettled(jobs.slice(i, i + 4).map(job => job()));
+      const failure = batch.find(result => result.status === "rejected");
+      if (failure) throw failure.reason;
+    }
+  }
+
   async function processKeysClaim(request, scope) {
     requireValue(scope && (scope.scopeType === "dm" || scope.scopeType === "group") && scope.scopeId,
       "La reclamación de claves necesita el chat o grupo activo.");
     const requested = parseJson(request.body, "La solicitud de claves de sesión no es válida.");
     const oneTimeKeys = {};
+    const jobs = [];
     const targets = requested.one_time_keys || {};
     for (const [matrixId, devices] of Object.entries(targets)) {
       const uid = firebaseUidFromMatrixUserId(matrixId);
       oneTimeKeys[matrixId] = {};
       for (const [targetDeviceId, algorithm] of Object.entries(devices || {})) {
         requireValue(algorithm === "signed_curve25519", "El motor pidió un algoritmo de clave no admitido.");
-        const result = await keyTransport.claimOneTimeKey({
-          scopeType: scope.scopeType,
-          scopeId: scope.scopeId,
-          ownerUid: uid,
-          deviceId: targetDeviceId,
-          claimingDeviceId: deviceId
+        jobs.push(async () => {
+          const result = await keyTransport.claimOneTimeKey({
+            scopeType: scope.scopeType,
+            scopeId: scope.scopeId,
+            ownerUid: uid,
+            deviceId: targetDeviceId,
+            claimingDeviceId: deviceId
+          });
+          if (result.one_time_key) {
+            oneTimeKeys[matrixId][targetDeviceId] = {
+              [result.one_time_key.key_id]: result.one_time_key.key_data
+            };
+          }
         });
-        if (result.one_time_key) {
-          oneTimeKeys[matrixId][targetDeviceId] = {
-            [result.one_time_key.key_id]: result.one_time_key.key_data
-          };
-        }
       }
     }
+    await relayToDevices(jobs);
     return { one_time_keys: oneTimeKeys };
   }
 
@@ -211,32 +225,36 @@ export async function createKlkE2EECryptoEngine({
     // events left in the local queue so they cannot block verification or new chats.
     if (request.event_type !== "m.room.encrypted") return {};
     const payload = parseJson(request.body, "El sobre entre dispositivos no es válido.");
+    const jobs = [];
     const recipients = payload.messages || {};
     for (const [matrixId, devices] of Object.entries(recipients)) {
       const recipientUid = firebaseUidFromMatrixUserId(matrixId);
       for (const [recipientDeviceId, encryptedContent] of Object.entries(devices || {})) {
-        await keyTransport.sendToDevice({
-          scopeType: scope.scopeType,
-          scopeId: scope.scopeId,
-          senderDeviceId: deviceId,
-          recipientUid,
-          recipientDeviceId,
-          transactionId: request.id,
-          encryptedContent
+        jobs.push(async () => {
+          await keyTransport.sendToDevice({
+            scopeType: scope.scopeType,
+            scopeId: scope.scopeId,
+            senderDeviceId: deviceId,
+            recipientUid,
+            recipientDeviceId,
+            transactionId: request.id,
+            encryptedContent
+          });
         });
       }
     }
+    await relayToDevices(jobs);
     return {};
   }
 
-  async function dispatchRequest(request, scope) {
+  async function dispatchRequest(request, scope, directory) {
     let response;
     switch (request.type) {
       case RequestType.KeysUpload:
         response = await processKeysUpload(request);
         break;
       case RequestType.KeysQuery:
-        response = await processKeysQuery(request, scope);
+        response = await processKeysQuery(request, scope, directory);
         break;
       case RequestType.KeysClaim:
         response = await processKeysClaim(request, scope);
@@ -251,7 +269,7 @@ export async function createKlkE2EECryptoEngine({
     return response;
   }
 
-  function flushOutgoingRequests(scope) {
+  function flushOutgoingRequests(scope, directory) {
     return requestQueue.run(async () => {
       ensureOpen();
       const requests = await machine.outgoingRequests();
@@ -265,7 +283,7 @@ export async function createKlkE2EECryptoEngine({
             results.push({ deferred: true, type: request.type });
             continue;
           }
-          results.push(await dispatchRequest(request, scope));
+          results.push(await dispatchRequest(request, scope, directory));
         } finally {
           if (typeof request.free === "function") request.free();
         }
@@ -280,12 +298,22 @@ export async function createKlkE2EECryptoEngine({
     return keyTransport.getKeyCounts({ deviceId });
   }
 
-  async function processToDeviceInbox({ limit = 50, scope = null } = {}) {
+  // Slow inbox polling must not occupy the exclusive OlmMachine queue.
+  // Serialize polls through acknowledgement to avoid processing a page twice.
+  const inboxQueue = createE2EEOperationQueue();
+  async function pollInbox({ limit = 50, scope = null } = {}) {
+    if (shutdownRequested) throw new Error("El motor de cifrado ya está cerrándose.");
     ensureOpen();
     const [page, counts] = await Promise.all([
       keyTransport.pollInbox({ deviceId, limit }),
       keyTransport.getKeyCounts({ deviceId })
     ]);
+    if (shutdownRequested) throw new Error("El motor de cifrado ya está cerrándose.");
+    return machineOperationQueue.run(() => processToDeviceInbox(page, counts, scope));
+  }
+
+  async function processToDeviceInbox(page, counts, scope) {
+    ensureOpen();
     const inboxEvents = page.events || [];
     const oneTimeCounts = new Map([
       ["signed_curve25519", Number(counts.one_time_key_counts?.signed_curve25519 || 0)]
@@ -575,13 +603,15 @@ export async function createKlkE2EECryptoEngine({
         await machine.updateTrackedUsers(trackedUsers);
 
         stage = "publicar solicitudes de claves pendientes";
-        await flushOutgoingRequests(scope);
+        // The relay returns both members and device keys. Use this verified
+        // response only for this preparation, never across rooms or retries.
+        await flushOutgoingRequests(scope, membership);
 
         stage = "consultar las claves de los dispositivos";
         const queryUsers = members.map((uid) => new UserId(matrixUserId(uid)));
         const keyQuery = machine.queryKeysForUsers(queryUsers);
         try {
-          await dispatchRequest(keyQuery, scope);
+          await dispatchRequest(keyQuery, scope, membership);
         } finally {
           if (typeof keyQuery.free === "function") keyQuery.free();
         }
@@ -1005,8 +1035,8 @@ export async function createKlkE2EECryptoEngine({
     deviceId,
     identity: wrap(identity),
     publishInitialKeys: wrap(publishInitialKeys),
-    flushOutgoingRequests: wrap(flushOutgoingRequests),
-    processToDeviceInbox: wrap(processToDeviceInbox),
+    flushOutgoingRequests: wrap(scope => flushOutgoingRequests(scope)),
+    processToDeviceInbox: options => inboxQueue.run(() => pollInbox(options)),
     prepareRoom: wrap(prepareRoom),
     getConversationVerificationCode: wrap(getConversationVerificationCode),
     verifyConversationDevices: wrap(verifyConversationDevices),
