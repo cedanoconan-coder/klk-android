@@ -9177,16 +9177,14 @@ function klkConfirmDeleteStatus(){
    rememberMyStatus(myStatusViewCounts,klkSeenKey(item),{total:snap.size,until:Date.now()+20000});
    heading.textContent="Visto por "+snap.size;trigger.textContent=heading.textContent;
    if(snap.size)summary.remove();else summary.textContent="Todavía nadie ha visto este estado.";
+   const photos=[];
    snap.forEach(doc=>{
     const data=doc.data(),row=document.createElement("div");row.className="klkViewPerson";
-    const profile=peopleCache.get(data.uid||doc.id),label=profile?.displayName||data.displayName||"Contacto";
+    const uid=data.uid||doc.id;
+    const profile=peopleCache.get(uid),label=profile?.displayName||data.displayName||"Contacto";
     const avatar=document.createElement("span");avatar.className="klkViewAvatar";
     avatar.setAttribute("aria-hidden","true");avatar.textContent=label.trim().slice(0,1).toUpperCase();
-    const photo=profile?.photoURL||profile?.photoUrl||profile?.avatarUrl;
-    if(photo){
-     const image=document.createElement("img");image.alt="";image.loading="lazy";
-     image.onerror=()=>image.remove();image.src=photo;avatar.append(image);
-    }
+    photos.push({uid,profile,avatar});
     const name=document.createElement("strong");name.textContent=label;
     const time=document.createElement("time"),date=data.viewedAt?.toDate?.();
     if(date){time.dateTime=date.toISOString();time.textContent=date.toLocaleTimeString([], {hour:"numeric",minute:"2-digit"});time.title=date.toLocaleString();}
@@ -9194,6 +9192,23 @@ function klkConfirmDeleteStatus(){
     const identity=document.createElement("div");identity.className="klkViewIdentity";identity.append(name,time);
     row.append(avatar,identity);list.append(row);
    });
+   // Keep the list responsive while resolving signed profile photos.
+   let nextPhoto=0;
+   async function loadViewerPhotos(){
+    while(current()&&nextPhoto<photos.length){
+     const {uid,profile,avatar}=photos[nextPhoto++];
+     try{
+      const photoProfile=profile||await klkReadContactProfile(uid,owner);
+      if(!current())return;
+      const url=await resolveContactPhoto(photoProfile);
+      if(!current()||!url)continue;
+      const image=document.createElement("img");image.alt="";image.loading="lazy";image.decoding="async";
+      image.onerror=()=>image.remove();
+      image.src=url;avatar.append(image);
+     }catch(error){/* Keep the viewer's initial when their photo is unavailable. */}
+    }
+   }
+   for(let i=0;i<Math.min(4,photos.length);i++)void loadViewerPhotos();
   }catch(error){
    if(!current())return;
    summary.textContent="No se pudieron cargar las vistas.";
@@ -13292,6 +13307,7 @@ render();check();
 #klkStatusViewsSheet button{width:auto;min-height:44px;padding:7px 12px;margin:0;border:0;border-radius:12px;background:#6c3c99;color:#fff;box-shadow:none}
 #klkStatusViewsSheet .klkViewsSheetList{overflow:auto;overscroll-behavior:contain;padding:4px 20px calc(10px + env(safe-area-inset-bottom,0px))}
 #klkStatusViewsSheet .klkViewPerson{min-height:56px;border-bottom:1px solid #eadcf1}
+#klkStatusViewsSheet .klkViewAvatar{flex-basis:44px;height:44px}
 #klkStatusViewsSheet .klkViewIdentity{display:grid;gap:3px;min-width:0}
 #klkStatusViewsSheet .klkViewIdentity time{color:#634e72}
 </style>
