@@ -1687,7 +1687,8 @@ html body #chat.room-open #klkRoomMorePanel button:is([data-room-action="clear"]
 #contactProfilePanel .contactDanger .contactOption{background:var(--klk-surface)!important;border:1px solid var(--klk-line);color:light-dark(#9b2119,#ffada4)}
 #contactProfilePanel .contactDanger .contactOptionIcon{color:inherit}
 #contactProfilePanel .hint:empty{display:none}
-#contactGroupDialog select{width:100%;padding:10px;margin:8px 0}
+#contactGroupDialog select,#contactTranslationDialog select{box-sizing:border-box;width:100%;padding:10px;margin:8px 0}
+#contactTranslationDialog output{display:block;white-space:pre-wrap;overflow-wrap:anywhere;margin-top:12px}
 </style>
 </head>
 <body>
@@ -1956,7 +1957,7 @@ html body #chat.room-open #klkRoomMorePanel button:is([data-room-action="clear"]
 <button id="contactProfileVideo" type="button"><span><svg viewBox="0 0 24 24" width="29" height="29" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="13" height="14" rx="2"/><path d="m16 10 5-3v10l-5-3"/></svg></span><span>Video</span></button>
 <button id="contactProfileShare" type="button"><span><svg viewBox="0 0 24 24" width="29" height="29" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.7 10.7 6.6-4.4M8.7 13.3l6.6 4.4"/></svg></span><span>Compartir</span></button>
 </div>
-<div class="contactProfileSection"><button id="roomMediaToggle" type="button" hidden></button><button id="contactMediaGalleryButton" class="profileAction contactOption" type="button"><span class="contactOptionIcon" aria-hidden="true">▤</span><span><strong>Archivos compartidos</strong><small>Fotos, videos y documentos</small></span><span aria-hidden="true">›</span></button><div class="contactMediaTabs"><button type="button" data-media-tab="image">Fotos</button><button type="button" data-media-tab="document">Documentos</button><button type="button" data-media-tab="all">Todo</button></div><p id="contactSharedMedia" class="hint" role="status" aria-live="polite"></p><button id="contactNotifications" class="profileAction contactOption" type="button" aria-pressed="false"><span class="contactOptionIcon" aria-hidden="true">♧</span><span><strong>Notificaciones</strong><small></small></span><span aria-hidden="true">›</span></button><button id="contactChatEncryption" class="profileAction contactOption" type="button" hidden><span class="contactOptionIcon" aria-hidden="true">♙</span><span><strong>Cifrado</strong><small>Consultar seguridad y verificar identidad.</small></span><span aria-hidden="true">›</span></button><button id="contactTemporary" class="profileAction contactOption" type="button" hidden><span class="contactOptionIcon" aria-hidden="true">◷</span><span><strong>Mensajes temporales</strong><small>Configurar la duración de los mensajes.</small></span><span aria-hidden="true">›</span></button></div><div class="contactProfileSection"><button id="contactPrivate" class="profileAction contactOption" type="button" aria-pressed="false"><span class="contactOptionIcon" aria-hidden="true">◉</span><span><strong>Restringir chat</strong><small>Protege el chat con el acceso de Chats privados.</small></span><span aria-hidden="true">›</span></button><button id="contactGroups" class="profileAction contactOption" type="button"><span class="contactOptionIcon" aria-hidden="true">♧</span><span><strong>Añadir a grupos</strong><small>Invitar a este contacto a un grupo que administras.</small></span><span aria-hidden="true">›</span></button><button id="contactFavorite" class="profileAction contactOption" type="button" aria-pressed="false"><span class="contactOptionIcon" aria-hidden="true">♡</span><span><strong>Añadir a favoritos</strong><small>Accede rápido a este chat.</small></span><span aria-hidden="true">›</span></button></div><div class="contactProfileSection contactDanger" id="contactSafetySection"><button id="contactClearChat" class="profileAction contactOption" type="button" hidden><span class="contactOptionIcon" aria-hidden="true">⌫</span><span><strong>Vaciar chat</strong><small>Eliminar los mensajes solo para mí.</small></span><span aria-hidden="true">›</span></button><button id="contactBlockButton" class="profileAction contactOption" type="button"><span class="contactOptionIcon" aria-hidden="true">⊘</span><span><strong>Bloquear contacto</strong><small>Esta persona no podrá enviarte mensajes ni llamarte.</small></span><span aria-hidden="true">›</span></button><p id="contactBlockStatus" class="hint" role="status" aria-live="polite"></p><button id="contactReportButton" class="profileAction contactOption" type="button"><span class="contactOptionIcon" aria-hidden="true">⚑</span><span><strong>Reportar cuenta</strong><small>Enviar una denuncia privada al equipo de KLK.</small></span><span aria-hidden="true">›</span></button><p id="contactReportStatus" class="hint" role="status" aria-live="polite"></p></div>
+<div class="contactProfileSection"><button id="roomMediaToggle" type="button" hidden></button><button id="contactMediaGalleryButton" class="profileAction contactOption" type="button"><span class="contactOptionIcon" aria-hidden="true">▤</span><span><strong>Archivos compartidos</strong><small>Fotos, videos y documentos</small></span><span aria-hidden="true">›</span></button><div class="contactMediaTabs"><button type="button" data-media-tab="image">Fotos</button><button type="button" data-media-tab="document">Documentos</button><button type="button" data-media-tab="all">Todo</button></div><p id="contactSharedMedia" class="hint" role="status" aria-live="polite"></p><button id="contactNotifications" class="profileAction contactOption" type="button" aria-pressed="false"><span class="contactOptionIcon" aria-hidden="true">♧</span><span><strong>Notificaciones</strong><small></small></span><span aria-hidden="true">›</span></button><button id="contactChatEncryption" class="profileAction contactOption" type="button" hidden><span class="contactOptionIcon" aria-hidden="true">♙</span><span><strong>Cifrado</strong><small>Consultar seguridad y verificar identidad.</small></span><span aria-hidden="true">›</span></button><button id="contactTemporary" class="profileAction contactOption" type="button" hidden><span class="contactOptionIcon" aria-hidden="true">◷</span><span><strong>Mensajes temporales</strong><small>Configurar la duración de los mensajes.</small></span><span aria-hidden="true">›</span></button></div><div class="contactProfileSection"><button id="contactPrivate" class="profileAction contactOption" type="button" aria-pressed="false"><span class="contactOptionIcon" aria-hidden="true">◉</span><span><strong>Restringir chat</strong><small>Protege el chat con el acceso de Chats privados.</small></span><span aria-hidden="true">›</span></button><button id="contactTranslate" class="profileAction contactOption" type="button"><span class="contactOptionIcon" aria-hidden="true">文</span><span><strong>Traducir mensajes</strong><small>Selecciona el texto que quieres traducir.</small></span><span aria-hidden="true">›</span></button><button id="contactGroups" class="profileAction contactOption" type="button"><span class="contactOptionIcon" aria-hidden="true">♧</span><span><strong>Añadir a grupos</strong><small>Invitar a este contacto a un grupo que administras.</small></span><span aria-hidden="true">›</span></button><button id="contactFavorite" class="profileAction contactOption" type="button" aria-pressed="false"><span class="contactOptionIcon" aria-hidden="true">♡</span><span><strong>Añadir a favoritos</strong><small>Accede rápido a este chat.</small></span><span aria-hidden="true">›</span></button></div><div class="contactProfileSection contactDanger" id="contactSafetySection"><button id="contactClearChat" class="profileAction contactOption" type="button" hidden><span class="contactOptionIcon" aria-hidden="true">⌫</span><span><strong>Vaciar chat</strong><small>Eliminar los mensajes solo para mí.</small></span><span aria-hidden="true">›</span></button><button id="contactBlockButton" class="profileAction contactOption" type="button"><span class="contactOptionIcon" aria-hidden="true">⊘</span><span><strong>Bloquear contacto</strong><small>Esta persona no podrá enviarte mensajes ni llamarte.</small></span><span aria-hidden="true">›</span></button><p id="contactBlockStatus" class="hint" role="status" aria-live="polite"></p><button id="contactReportButton" class="profileAction contactOption" type="button"><span class="contactOptionIcon" aria-hidden="true">⚑</span><span><strong>Reportar cuenta</strong><small>Enviar una denuncia privada al equipo de KLK.</small></span><span aria-hidden="true">›</span></button><p id="contactReportStatus" class="hint" role="status" aria-live="polite"></p></div>
 <p id="contactProfileStatus" class="hint" role="status" aria-live="polite"></p></section>
 <section id="callOverlay" aria-label="Llamada"><button id="klkMinimizeCall" type="button" hidden aria-label="Minimizar videollamada">↙ Minimizar</button><div><p id="callStatus">Preparando llamada...</p><h2 id="callPeerName">Contacto</h2></div><div id="callVideoStage"><div id="callAvatar">☎️</div><video id="remoteVideo" autoplay playsinline></video><video id="localVideo" autoplay muted playsinline></video><audio id="remoteAudio" autoplay></audio></div><div id="klkIncomingSwipe" hidden><div class="klkSwipeTrack"><div class="klkSwipeHint">Desliza hacia la derecha para responder</div><div id="klkSwipeHandle" role="button" tabindex="0" aria-label="Desliza hacia arriba para responder">☎</div><div class="klkSwipeArrow">→</div></div></div><div id="callControls"><button id="answerCall" type="button" hidden>Responder</button><button id="rejectCall" type="button" hidden>Rechazar</button><button id="muteCall" type="button" hidden>Silenciar</button><button id="cameraCall" type="button" hidden>Apagar cámara</button><button id="switchCameraCall" type="button" hidden>Cambiar cámara</button><button id="endCall" type="button" hidden>Finalizar</button></div></section>
 
@@ -4075,10 +4076,12 @@ async function openContactProfile(uid,person,returnTo="people",refresh=false){
    return;
   }
   closeContactProfile();
-  $(id).click();
+  if(typeof id==="function")id();
+  else $(id).click();
  };
  $("contactChatEncryption").onclick=()=>void openRoomOption("e2eeSecurityToggle");
  $("contactTemporary").onclick=()=>void openRoomOption("settingsDisappearingToggle");
+ $("contactTranslate").onclick=()=>void openRoomOption(openContactMessageTranslation);
  $("contactClearChat").onclick=()=>{if(current())void klkConfirmClearChats([uid],status);};
  const paintPreferences=()=>{
   const pref=klkChatPrefs()[uid]||{};
@@ -4132,7 +4135,7 @@ async function openContactProfile(uid,person,returnTo="people",refresh=false){
  if(!current())return;
  const chatAvailable=(canWrite||accepted)&&!blockedEither;
  for(const id of ["contactChatEncryption","contactTemporary","contactClearChat"])$(id).hidden=!chatAvailable;
- for(const id of ["contactProfileMessage","contactChatEncryption","contactTemporary","contactClearChat","contactMediaGalleryButton","contactPrivate","contactNotifications","contactFavorite"])$(id).disabled=!chatAvailable;
+ for(const id of ["contactProfileMessage","contactChatEncryption","contactTemporary","contactClearChat","contactMediaGalleryButton","contactTranslate","contactPrivate","contactNotifications","contactFavorite"])$(id).disabled=!chatAvailable;
  for(const button of panel.querySelectorAll(".contactMediaTabs button"))button.disabled=!chatAvailable;
  for(const id of ["contactProfileVoice","contactProfileVideo","contactGroups"])$(id).disabled=!accepted||blockedEither;
  $("contactProfileShare").disabled=!accepted;
@@ -4199,6 +4202,101 @@ async function openContactProfile(uid,person,returnTo="people",refresh=false){
   home();dialog.append(panel);dialog.addEventListener("click",e=>{if(e.target===dialog)dialog.remove()});document.body.append(dialog);
  };
 
+}
+function openContactMessageTranslation(){
+ const owner=auth?.currentUser?.uid,cid=activeConversationId,pane=$("messages");
+ if(!owner||!cid||$("contactTranslationDialog"))return;
+ const cap=window.Capacitor,native=cap?.isNativePlatform?.();
+ const bridge=native&&(cap.Plugins?.KlkOfflineCaptions||cap.registerPlugin?.("KlkOfflineCaptions"));
+ if(!bridge&&!globalThis.Translator){
+  $("chatStatus").textContent="La traducción local no está disponible en este navegador.";
+  return;
+ }
+ const dialog=document.createElement("dialog");
+ dialog.id="contactTranslationDialog";
+ dialog.className="klkReportDialog";
+ dialog.setAttribute("aria-labelledby","contactTranslationTitle");
+ dialog.innerHTML=`<form><h2 id="contactTranslationTitle">Traducir mensajes</h2>
+  <p>El texto se traduce en este dispositivo. Puede requerir una descarga inicial de idiomas.</p>
+  <label for="contactTranslationMessage">Mensaje</label><select id="contactTranslationMessage"></select>
+  <label for="contactTranslationSource">Idioma del mensaje</label><select id="contactTranslationSource"></select>
+  <label for="contactTranslationTarget">Traducir al</label><select id="contactTranslationTarget"></select>
+  <output role="status" aria-live="polite"></output>
+  <div class="klkReportButtons"><button class="cancel" type="button">Cerrar</button><button type="submit">Traducir</button></div></form>`;
+ document.body.append(dialog);
+ const message=$("contactTranslationMessage"),source=$("contactTranslationSource"),target=$("contactTranslationTarget");
+ const output=dialog.querySelector("output"),send=dialog.querySelector('[type="submit"]');
+ const valid=()=>dialog.open&&auth?.currentUser?.uid===owner&&klkRoomVisible(cid)&&klkDurableUnlocked()&&
+  (!klkIsPrivateChat(activeConversationPeerUid)||klkPrivateUnlocked());
+ const read=id=>{
+  const record=window.klkMessageRecords?.get(id),data=record?.data;
+  if(!klkRoomRecordAllowed(record,owner,cid)||typeof data?.text!=="string"||!data.text.trim())return "";
+  return data.text;
+ };
+ for(const select of [source,target]){
+  for(const [value,label] of [["es","Español"],["en","Inglés"],["fr","Francés"],["pt","Portugués"],["it","Italiano"],["de","Alemán"]]){
+   select.add(new Option(label,value));
+  }
+ }
+ target.value=["es","en","fr"].includes($("settingLanguage").value)?$("settingLanguage").value:"es";
+ source.value=target.value==="en"?"es":"en";
+ let busy=false;
+ const refresh=()=>{
+  if(!valid()){dialog.close();return;}
+  const selected=message.value;
+  message.replaceChildren(new Option("Selecciona un mensaje",""));
+  for(const node of [...pane.querySelectorAll(".msg[data-message-id]:not([hidden])")].reverse()){
+   if(node.querySelector(".klkOnceBubble,.klkSharedContactCard"))continue;
+   const id=node.dataset.messageId,text=read(id);
+   if(text)message.add(new Option(text.length>120?text.slice(0,120)+"…":text,id));
+  }
+  if(selected&&[...message.options].some(option=>option.value===selected))message.value=selected;
+  else output.textContent="";
+  send.disabled=busy||!message.value;
+  message.disabled=busy||message.options.length===1;
+  if(message.options.length===1)output.textContent="No hay mensajes de texto cargados para traducir.";
+ };
+ const observer=new MutationObserver(refresh);
+ const hide=()=>{if(document.hidden)dialog.close();};
+ const unsubscribeTranslation=auth.onAuthStateChanged(()=>{if(!valid())dialog.close();});
+ dialog.addEventListener("close",()=>{
+  observer.disconnect();unsubscribeTranslation();
+  document.removeEventListener("visibilitychange",hide);
+  dialog.remove();
+ },{once:true});
+ dialog.querySelector(".cancel").onclick=()=>dialog.close();
+ for(const select of [message,source,target])select.onchange=()=>{output.textContent="";send.disabled=!message.value;};
+ dialog.querySelector("form").onsubmit=async event=>{
+  event.preventDefault();
+  const id=message.value,text=read(id),from=source.value,to=target.value;
+  if(busy||!valid()||!text)return;
+  if(from===to){output.textContent=text;return;}
+  busy=true;
+  send.disabled=message.disabled=source.disabled=target.disabled=true;
+  output.textContent="Preparando la traducción…";
+  let translator;
+  try{
+   let translated;
+   if(bridge)translated=(await bridge.translateMessage({text,sourceLanguage:from,targetLanguage:to})).text;
+   else{
+    translator=await globalThis.Translator.create({sourceLanguage:from,targetLanguage:to});
+    if(!valid())return;
+    translated=await translator.translate(text);
+   }
+   if(valid()&&message.value===id&&read(id)===text)output.textContent=translated;
+  }catch(error){
+   if(valid())output.textContent="No se pudo traducir el mensaje. Comprueba la conexión para descargar los idiomas y vuelve a intentarlo.";
+  }finally{
+   translator?.destroy();
+   busy=false;
+   if(valid()){source.disabled=target.disabled=false;refresh();}
+  }
+ };
+ dialog.showModal();
+ observer.observe(pane,{childList:true,subtree:true,attributes:true,attributeFilter:["hidden"]});
+ observer.observe($("chat"),{attributes:true,attributeFilter:["class"]});
+ document.addEventListener("visibilitychange",hide);
+ refresh();
 }
 async function openContactSharedMedia(kind){
  const peer=activeContactProfileUid,user=auth?.currentUser,panel=$("contactProfilePanel"),status=$("contactSharedMedia");

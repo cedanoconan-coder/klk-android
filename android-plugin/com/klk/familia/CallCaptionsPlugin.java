@@ -64,6 +64,39 @@ public class CallCaptionsPlugin extends Plugin {
     private String recognizerLanguage = "";
 
     @PluginMethod
+    public void translateMessage(PluginCall call) {
+        String text = call.getString("text", "");
+        String source = languageCode(call.getString("sourceLanguage"));
+        String target = languageCode(call.getString("targetLanguage"));
+        if (text.trim().isEmpty() || source.isEmpty() || target.isEmpty()) {
+            call.reject("Selecciona un mensaje y sus idiomas.");
+            return;
+        }
+        if (source.equals(target)) {
+            JSObject result = new JSObject();
+            result.put("text", text);
+            call.resolve(result);
+            return;
+        }
+
+        // Keep the message translator separate from the active call's caption session.
+        Translator client = Translation.getClient(new TranslatorOptions.Builder()
+            .setSourceLanguage(source).setTargetLanguage(target).build());
+        client.downloadModelIfNeeded(new DownloadConditions.Builder().build())
+            .onSuccessTask(unused -> client.translate(text))
+            .addOnCompleteListener(task -> {
+                client.close();
+                if (!task.isSuccessful()) {
+                    call.reject("No se pudo cargar el idioma o traducir el mensaje.");
+                    return;
+                }
+                JSObject result = new JSObject();
+                result.put("text", task.getResult());
+                call.resolve(result);
+            });
+    }
+
+    @PluginMethod
     public void start(PluginCall call) {
         String sourceLanguage = call.getString("sourceLanguage", "");
         String targetLanguage = call.getString("targetLanguage", "");
