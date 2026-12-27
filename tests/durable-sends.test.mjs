@@ -73,8 +73,17 @@ test("optimistic online text does not pretend to be delivered",()=>{
 test("fresh durable drafts avoid an unnecessary server lookup and reuse verified membership",()=>{
  const src=html.slice(html.indexOf("async function klkPublishDurableDraft"),html.indexOf("function klkScheduleDurableSends"));
  assert.match(src,/const existing=meta\.stage\?await/);
- assert.match(src,/klkPrepareDmE2EE\(cid,\{serverMembership:membership\}\)/);
+ assert.match(src,/klkPrepareDmE2EE\(cid,\{serverMembership:membership,syncInbox:meta\.kind!=="text"\}\)/);
  assert.ok(src.indexOf("await store.stage")<src.indexOf("await expiry.publishEncryptedMedia"));
+});
+
+test("fresh permanent text waits for Firebase before showing the first check",()=>{
+ const src=html.slice(html.indexOf("async function klkPublishDurableDraft"),html.indexOf("function klkScheduleDurableSends"));
+ const fast=src.indexOf('if(fresh&&meta.kind==="text"&&meta.hours===0&&hours===0)');
+ assert.ok(fast>src.indexOf("await store.stage"));
+ const path=src.slice(fast,src.indexOf("const created=await expiry.publishEncryptedMedia"));
+ assert.match(path,/await klkHistoryWithTimeout\(ref\.set[\s\S]*?check\(\);[\s\S]*?klkConfirmPendingMedia\(mid\)/);
+ assert.match(src,/if\(existing\?\.metadata\.hasPendingWrites\)throw Error/);
 });
 
 test("open chat notifications are deferred until the incoming bubble is painted",()=>{

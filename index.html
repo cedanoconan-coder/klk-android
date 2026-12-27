@@ -7075,7 +7075,9 @@ async function klkPublishDurableDraft(draft,valid,store){
  const peer=klkDurablePeer(cid,uid);
  // A fresh draft has never published: its envelope is persisted before any write.
  // Only staged retries need an early server confirmation; the transaction still checks the ID.
+ const fresh=!meta.stage;
  const existing=meta.stage?await klkHistoryWithTimeout(ref.get({source:"server"}),12000):null;check();
+ if(existing?.metadata.hasPendingWrites)throw Error("Firebase aún no confirma el envío.");
  const matches=data=>!!meta.stage&&data?.uid===uid&&data.type==="encrypted"&&data.deviceId===meta.stage.deviceId&&data.encryptedContent?.content?.ciphertext===meta.stage.encryptedContent?.content?.ciphertext&&(data.attachmentStoragePath||"")===(meta.stage.attachmentStoragePath||"");
  if(existing?.exists){if(!matches(existing.data()))throw Error("Conflicto de identificador. No se sobrescribió el mensaje.");return "confirmed";}
  if(meta.hours&&Date.now()>=at+meta.hours*3600000)return "expired";
@@ -7091,15 +7093,15 @@ async function klkPublishDurableDraft(draft,valid,store){
   if(blocked.exists)throw Error("Contacto bloqueado.");
   const hours=expiry.mediaDisappearingDuration(currentSettings);
   if(meta.hours>0&&(hours===0||hours>meta.hours))throw Error("La duración de mensajes cambió; revisa la privacidad.");
-  return {membership,expiry};
+  return {membership,expiry,hours};
  };
- // Warm the local engine while the server checks run. Inbox processing still
- // waits for membership, block and disappearing-message checks to complete.
+ // Incoming key processing belongs to history, while outbound text encryption
+ // prepares and shares its own room keys as needed.
  const verified = verifySend();
  const membership = verified.then(result=>result.membership);
- const [{expiry},{engine,security}]=await Promise.all([
+ const [{expiry,hours},{engine,security}]=await Promise.all([
   verified,
-  klkHistoryWithTimeout(klkPrepareDmE2EE(cid,{serverMembership:membership}),42000)
+  klkHistoryWithTimeout(klkPrepareDmE2EE(cid,{serverMembership:membership,syncInbox:meta.kind!=="text"}),42000)
  ]);check();
  const expectedUser="@klk_"+Array.from(new TextEncoder().encode(uid),b=>b.toString(16).padStart(2,"0")).join("")+":klk.local";
  if(engine.userId!==expectedUser||(meta.stage&&meta.stage.deviceId!==engine.deviceId))throw Error("El dispositivo de cifrado cambió; revisa el envío.");
@@ -7130,10 +7132,21 @@ async function klkPublishDurableDraft(draft,valid,store){
   }
   await store.stage(uid,cid,mid,fields);meta.stage=fields;check();
  }
- // A stable message ID and transactional create protect against duplicate delivery.
- const created=await expiry.publishEncryptedMedia({db,messageRef:ref,settingsRef,initialHours:meta.hours,fields:{...meta.stage,clientSentAtMs:meta.sentAtMs||at},check,serverTimestamp:()=>firebase.firestore.FieldValue.serverTimestamp(),timestampFromMillis:ms=>firebase.firestore.Timestamp.fromMillis(ms)});
+ const fields={...meta.stage,clientSentAtMs:meta.sentAtMs||at};
+ // Rules recheck membership, blocks and expiry at commit. Only a fresh,
+ // non-expiring text can use a single write with no preliminary transaction.
+ if(fresh&&meta.kind==="text"&&meta.hours===0&&hours===0){
+  await klkHistoryWithTimeout(ref.set({...fields,createdAt:firebase.firestore.FieldValue.serverTimestamp()}),12000);
+  check();
+  klkConfirmPendingMedia(mid);
+  void sendKlkPushForMessage(cid,mid);
+  return "confirmed";
+ }
+ // Retries and expiring messages still use the transactional create.
+ const created=await expiry.publishEncryptedMedia({db,messageRef:ref,settingsRef,initialHours:meta.hours,fields,check,serverTimestamp:()=>firebase.firestore.FieldValue.serverTimestamp(),timestampFromMillis:ms=>firebase.firestore.Timestamp.fromMillis(ms)});
  check();
- if(!created){const confirmed=await ref.get({source:"server"});check();if(!confirmed.exists||!matches(confirmed.data()))throw Error("No se pudo confirmar el envío.");}
+ if(!created){const confirmed=await ref.get({source:"server"});check();if(!confirmed.exists||confirmed.metadata.hasPendingWrites||!matches(confirmed.data()))throw Error("No se pudo confirmar el envío.");}
+ klkConfirmPendingMedia(mid);
  if(created)void sendKlkPushForMessage(cid,mid);
  return "confirmed";
 }
