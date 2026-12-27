@@ -6015,7 +6015,12 @@ function klkShowPendingMedia(id,conversationId,uid,file,type,duration,isSticker=
  if(file.type==="application/vnd.klk.sound-sticker"&&window.klkSoundStickers){node.classList.add("stickerMedia");node.appendChild(window.klkSoundStickers.render(file));}
  else if(type==="file"&&file.type.startsWith("video/")){node.classList.add("photoMessage","klkCleanVideoMessage");node.appendChild(window.klkCreateChatVideo(url));}
  else if(type==="file"&&!isSticker){node.classList.add("klkFileMessage");node.appendChild(klkCreateFileCard({fileName:file.name,mimeType:file.type,size:file.size},null));}
- else if(type==="audio")node.appendChild(klkCreateVoicePlayer(url,uid,conversationId,duration,file.name));
+ else if(type==="audio"){
+  const player=klkCreateVoicePlayer(url,uid,conversationId,duration,file.name);
+  const avatar=player.querySelector(".voiceMessageAvatar");
+  const frame=document.createElement("span");frame.className="klkVoiceUploadAvatar";
+  avatar.replaceWith(frame);frame.appendChild(avatar);node.appendChild(player);
+ }
  else{
   // Only preview browser-generated local blob URLs in a dedicated image element.
   // Never interpret file names, file contents or DOM text as HTML.
@@ -13735,6 +13740,25 @@ html body #chat.room-open #messages>.msg.photoMessage:not(.klkCleanVideoMessage)
  html body #chat.room-open #messages>.msg:has(>.voiceMessageLayout) .voicePlayer{grid-template-columns:32px minmax(0,1fr) 32px!important;gap:4px!important}
  html body #chat.room-open #messages>.msg:has(>.voiceMessageLayout) .voicePlayButton{width:32px!important;height:32px!important;min-width:32px!important}
  html body #chat.room-open #messages>.msg:has(>.voiceMessageLayout) .voiceSpeedButton{width:32px!important;min-width:32px!important}
+}
+</style>
+<style id="klk-media-upload-indicators">
+.klkVoiceUploadAvatar{position:relative;display:grid;flex:none}
+#messages .msg:has(.klkReceiptPending) :is(.klkVoiceUploadAvatar,.klkChatVideoFrame)::after{
+ content:"";position:absolute;box-sizing:border-box;z-index:3;pointer-events:none;
+ border:2px solid #e9d7ff;border-top-color:#7229b9;border-right-color:#7229b9;
+ border-radius:50%;animation:klkUploadSpin .85s linear infinite
+}
+#messages .msg:has(.klkReceiptPending) .klkVoiceUploadAvatar::after{inset:-2px}
+#messages .msg:has(.klkReceiptPending) .klkChatVideoFrame::after{
+ left:8px;bottom:8px;width:23px;height:23px;box-shadow:0 0 0 2px #211332;background:#211332aa
+}
+#messages .msg:has(:is(.klkVoiceUploadAvatar,.klkChatVideoFrame)) .klkReceiptPending{
+ position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap
+}
+@keyframes klkUploadSpin{to{transform:rotate(1turn)}}
+@media(prefers-reduced-motion:reduce){
+ #messages .msg:has(.klkReceiptPending) :is(.klkVoiceUploadAvatar,.klkChatVideoFrame)::after{animation:none}
 }
 </style>
 <style id="klk-chat-compact-20261216">
