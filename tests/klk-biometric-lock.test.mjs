@@ -38,7 +38,7 @@ test("existing credential opens modal before chat or asynchronous auth checks",a
  const app=harness([[legacy,record("a")]]);
  app.session("a");assert.equal(app.locked(),true);
  assert.match(html,/<dialog id="biometricLock"/);
- const auth=html.slice(html.indexOf("auth && auth.onAuthStateChanged(async user => {"));
+ const auth=html.slice(html.indexOf("async function klkApplyAuthView(user) {"));
  assert.ok(auth.indexOf("klkSyncBiometricSession(user)")<auth.indexOf("await "));
  let prevented=false;app.$("biometricLock").cancel({preventDefault(){prevented=true;}});assert.equal(prevented,true);
  assert.equal(await app.run("unlock"),true);assert.equal(app.locked(),false);
