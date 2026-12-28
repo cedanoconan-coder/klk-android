@@ -2696,6 +2696,12 @@ let authPersistenceReady = Promise.resolve(), firestorePersistenceReady = Promis
 let messagesLoadingTimeout = null, disappearingExpiryTimer = null;
 let messagesRenderGeneration=0,klkMessagesLoadEpoch=0;
 let klkResumeRoomAttachments=null;
+function klkUpdateChatConnectionState(){
+ document.documentElement.classList.toggle("klkChatOffline",!navigator.onLine);
+}
+klkUpdateChatConnectionState();
+window.addEventListener("offline",klkUpdateChatConnectionState);
+window.addEventListener("online",klkUpdateChatConnectionState);
 window.addEventListener("online",()=>klkResumeRoomAttachments?.());
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)klkResumeRoomAttachments?.();});
 const klkRoomViews=new Map();
@@ -3052,6 +3058,7 @@ function showError(target, error) {
   "auth/unauthorized-domain":"Firebase no autorizó el dominio de esta aplicación. Hay que corregir los dominios autorizados del proyecto.",
   "auth/operation-not-allowed":"El inicio de sesión por correo y contraseña no está activado en Firebase.",
   "auth/api-key-not-valid.-please-pass-a-valid-api-key.":"La clave de Firebase no es válida.",
+  "unavailable":"Sin conexión con KLK. El contenido guardado sigue disponible.",
   "permission-denied":"Firebase bloqueó la operación. Hay que revisar las reglas de seguridad."
  };
  const code = error && typeof error.code === "string" ? error.code : "";
@@ -4072,7 +4079,10 @@ async function openContactProfile(uid,person,returnTo="people",refresh=false){
   if(!current()||openingRoom)return;
   openingRoom=true;
   try{
-   if(!room()||!klkRoomVisible(activeConversationId))await openPrivateConversation(uid,displayName,current);
+   if(!room()||!klkRoomVisible(activeConversationId))await openPrivateConversation(uid,displayName,current,localOnly);
+  }catch(error){
+   if(current())showError("contactProfileStatus",error);
+   return;
   }finally{
    openingRoom=false;
   }
@@ -4131,21 +4141,27 @@ async function openContactProfile(uid,person,returnTo="people",refresh=false){
  if(person.photoPath)void klkGetProfileImage(person.photoPath).then(url=>{if(current()&&url)$("contactProfilePhoto").src=url;}).catch(()=>{});
  const canWrite=isInvitedContact(uid),accepted=isAcceptedContact(uid);
  $("contactReportButton").onclick=()=>{if(current())void reportContactAccount(uid,displayName);};
- let blockedEither;
- try{blockedEither=await isUserBlockedEitherWay(uid);}
- catch(error){
-  if(current())showError("contactProfileStatus",error);
-  return;
+ let localOnly=!navigator.onLine;
+ let blockedEither=blockedUsers.has(uid);
+ if(!localOnly){
+  try{blockedEither=await isUserBlockedEitherWay(uid);}
+  catch(error){
+   if(error?.code!=="unavailable"){
+    if(current())showError("contactProfileStatus",error);
+    return;
+   }
+   localOnly=true;
+  }
  }
  if(!current())return;
  const chatAvailable=(canWrite||accepted)&&!blockedEither;
  for(const id of ["contactChatEncryption","contactTemporary","contactClearChat"])$(id).hidden=!chatAvailable;
  for(const id of ["contactProfileMessage","contactChatEncryption","contactTemporary","contactClearChat","contactMediaGalleryButton","contactTranslate","contactPrivate","contactNotifications","contactFavorite"])$(id).disabled=!chatAvailable;
  for(const button of panel.querySelectorAll(".contactMediaTabs button"))button.disabled=!chatAvailable;
- for(const id of ["contactProfileVoice","contactProfileVideo","contactGroups"])$(id).disabled=!accepted||blockedEither;
+ for(const id of ["contactProfileVoice","contactProfileVideo","contactGroups"])$(id).disabled=localOnly||!accepted||blockedEither;
  $("contactProfileShare").disabled=!accepted;
- $("contactReportButton").disabled=uid===owner;
- status.textContent=blockedEither?"La comunicación con este contacto está bloqueada.":"";
+ $("contactReportButton").disabled=localOnly||uid===owner;
+ status.textContent=blockedEither?"La comunicación con este contacto está bloqueada.":localOnly?"Mostrando información guardada en el teléfono.":"";
  $("contactProfileMessage").onclick=()=>void openRoomOption();
  for(const [id,mode] of [["contactProfileVoice","audio"],["contactProfileVideo","video"]]){
   $(id).onclick=()=>{
@@ -4154,7 +4170,7 @@ async function openContactProfile(uid,person,returnTo="people",refresh=false){
    else status.textContent="Las llamadas todavía no están disponibles. Inténtalo de nuevo.";
   };
  }
- void renderContactBlockButton(uid);
+ if(!localOnly)void renderContactBlockButton(uid);
  $("contactProfileShare").onclick=()=>{
   const old=$("klkContactShareDialog");if(old)old.remove();
   const dialog=document.createElement("div");dialog.id="klkContactShareDialog";
@@ -4321,6 +4337,8 @@ async function openContactSharedMedia(kind){
    closeContactProfile();
    status.textContent="";
   }else status.textContent="Desbloquea el chat para consultar sus archivos.";
+ }catch(error){
+  if(activeContactProfileUid===peer&&auth?.currentUser===user&&!panel.hidden)showError("contactSharedMedia",error);
  }finally{delete status.dataset.opening;}
 }
 $("contactMediaGalleryButton").addEventListener("click",()=>void openContactSharedMedia("all"));
@@ -4332,6 +4350,18 @@ $("contactProfilePanel").addEventListener("scroll",event=>{
  if(heading.textContent!==title)heading.textContent=title;
 },{passive:true});
 auth?.onAuthStateChanged(()=>{if(!$("contactProfilePanel").hidden)closeContactProfile();});
+window.addEventListener("online",()=>{
+ const uid=activeContactProfileUid;
+ if(!uid||$("contactProfilePanel").hidden)return;
+ const person=peopleCache.get(uid)||{
+  displayName:$("contactProfileName").textContent,
+  about:$("contactProfileAbout").textContent,
+  mood:$("contactProfileMood").textContent
+ };
+ void openContactProfile(uid,person,contactProfileReturnTo,true).catch(error=>{
+  if(activeContactProfileUid===uid&&!$("contactProfilePanel").hidden)showError("contactProfileStatus",error);
+ });
+});
 /* El título usa el único controlador openActiveContactProfile definido más abajo. */document.querySelectorAll(".contactMediaTabs button").forEach(b=>b.addEventListener("click",()=>openContactSharedMedia(b.dataset.mediaTab)));
 
 function klkRetryProfileImage(img,path,onSuccess){
@@ -5384,7 +5414,7 @@ $("disappearingPanel").addEventListener("change",event=>{
  const input=event.target.closest('input[name="disappearingDuration"]');
  if(input)saveDisappearingDuration(Number(input.value));
 });
-async function openPrivateConversation(otherUid, otherName, canOpen=()=>true) {
+async function openPrivateConversation(otherUid, otherName, canOpen=()=>true, localOnly=false) {
  window.klkCloseRecoveredHistory?.();klkCloseRoomMore();klkCloseRoomFinder();
  const user = auth.currentUser;
  if (!user || !otherUid || otherUid === user.uid) return;
@@ -5394,16 +5424,31 @@ async function openPrivateConversation(otherUid, otherName, canOpen=()=>true) {
  $("chatStatus").textContent = "";
  try {
   const ref = db.collection("conversations").doc(conversationId);
-  if (!navigator.onLine) {
-   if (blockedUsers.has(otherUid)) { $("chatStatus").textContent="Contacto bloqueado."; return; }
-   const existing = await ref.get({source:"cache"});
-   if (!existing.exists || !members.every(uid => (existing.data().members || []).includes(uid))) {
-    $("chatStatus").textContent="Esta conversación necesita conexión para abrirse por primera vez."; return;
+  let useLocal=localOnly||!navigator.onLine;
+  if(!useLocal){
+   try{
+    const [blocked,existing]=await Promise.all([isUserBlockedEitherWay(otherUid),ref.get()]);
+    if(blocked){$("chatStatus").textContent="Este contacto está bloqueado.";return;}
+    if(!canOpen()||auth.currentUser!==user)return;
+    if(!existing.exists){
+     if(existing.metadata.fromCache)useLocal=true;
+     else await ref.set({members,createdAt:firebase.firestore.FieldValue.serverTimestamp()});
+    }
+   }catch(error){
+    if(error?.code!=="unavailable")throw error;
+    useLocal=true;
    }
-  } else {
-   const [blocked,existing]=await Promise.all([isUserBlockedEitherWay(otherUid),ref.get()]);
-   if(blocked){ $("chatStatus").textContent="No puedes abrir este chat porque uno de los dos miembros ha bloqueado al otro."; return; }
-   if (!existing.exists) await ref.set({members,createdAt:firebase.firestore.FieldValue.serverTimestamp()});
+  }
+  if(useLocal){
+   if(blockedUsers.has(otherUid)){$("chatStatus").textContent="Contacto bloqueado.";return;}
+   const existing=await ref.get({source:"cache"}).catch(error=>{
+    if(error?.code==="unavailable")return null;
+    throw error;
+   });
+   const cachedMembers=existing?.exists?existing.data().members:null;
+   if(!Array.isArray(cachedMembers)||cachedMembers.length!==2||!members.every(uid=>cachedMembers.includes(uid))){
+    $("chatStatus").textContent="Conéctate para abrir este chat por primera vez.";return;
+   }
   }
   if (!canOpen()||auth.currentUser?.uid !== user.uid||(klkIsPrivateChat(otherUid)&&(!klkPrivateUnlocked()||privateEpoch!==klkPrivateEpoch))) return;
   if(activeConversationId!==conversationId)klkRememberRoomView();
@@ -5412,7 +5457,7 @@ async function openPrivateConversation(otherUid, otherName, canOpen=()=>true) {
   $("dmPanel").style.display = "none"; $("messages").style.display = "block";
   const composer=document.querySelector(".composer"); if(composer) composer.style.display="flex"; const recordStatus=$("recordStatus"); if(recordStatus) recordStatus.style.display="block";
   $("chatStatus").textContent=""; $("roomWallpaperPanel").hidden=true; applyRoomWallpaper(); klkRestoreReplyDraft(); klkRefreshVoiceRetry(true); klkLatestPinned=true;klkLatestUserUntil=0;klkLatestTouchY=null;syncComposerMode();loadMessages();void klkRestoreDurablePending(conversationId);klkScheduleDurableSends();klkKeepLatest();klkScheduleLatest();
- } catch(error) { showError("chatStatus",error); }
+ } catch(error) { if(canOpen()&&auth.currentUser===user)showError("chatStatus",error); }
 }
 $("showGroup").onclick = () => { $("chatStatus").textContent = "klk permite conversaciones privadas entre miembros."; };
 function openActiveContactProfile(){if(!activeConversationPeerUid)return;const person=peopleCache.get(activeConversationPeerUid)||{displayName:activeConversationName||"Contacto"};openContactProfile(activeConversationPeerUid,person,"chat");}
@@ -5603,16 +5648,43 @@ let klkCipherDiskQueue=Promise.resolve();
 function klkCipherDiskJob(fn){const task=klkCipherDiskQueue.then(fn);klkCipherDiskQueue=task.catch(()=>{});return task.catch(()=>null);}
 function klkCipherDiskName(uid){return KLK_CIPHER_DISK_PREFIX+encodeURIComponent(uid);}
 function klkCipherDiskKey(path){return new URL("./__klk_local_cipher__/"+encodeURIComponent(path),location.href).href;}
+async function klkNativeChatCache(uid,action,path="",extra={}){
+ const cap=globalThis.Capacitor;
+ const bridge=cap?.isNativePlatform?.()&&cap.getPlatform?.()==="android"?cap.Plugins?.KlkScreenProtection:null;
+ if(!bridge?.chatMediaCache||auth?.currentUser?.uid!==uid)return null;
+ let key="";
+ if(path){
+  const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(path));
+  key=Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,"0")).join("");
+ }
+ if(auth?.currentUser?.uid!==uid)return null;
+ return bridge.chatMediaCache({uid,action,key,...extra});
+}
 function klkReadCipherDisk(uid,path,valid){return klkCipherDiskJob(async()=>{
- if(!globalThis.caches||!valid())return null;
+ if(!valid())return null;
+ const native=await klkNativeChatCache(uid,"read",path).catch(()=>null);
+ if(!valid())return null;
+ if(native?.data){
+  try{return new Blob([Uint8Array.from(atob(native.data),value=>value.charCodeAt(0))]);}catch(_){}
+ }
+ if(!globalThis.caches)return null;
  const store=await caches.open(klkCipherDiskName(uid)),key=klkCipherDiskKey(path),entry=await store.match(key);
  if(!entry||!valid())return null;
  const until=Number(entry.headers.get("x-klk-until")),size=Number(entry.headers.get("x-klk-size"));
  if(!Number.isFinite(until)||until<=Date.now()||!Number.isSafeInteger(size)||size<16||size>21*1024*1024){await store.delete(key);return null;}
  const blob=await entry.blob();if(blob.size!==size){await store.delete(key);return null;}return valid()?blob:null;
 });}
-function klkWriteCipherDisk(uid,path,blob,valid){return klkCipherDiskJob(async()=>{
- if(!globalThis.caches||!valid()||blob.size<16||blob.size>21*1024*1024)return;
+function klkWriteCipherDisk(uid,path,blob,valid,mime="",sticker=false){return klkCipherDiskJob(async()=>{
+ if(!valid()||blob.size<16||blob.size>21*1024*1024)return;
+ const cap=globalThis.Capacitor;
+ if(cap?.isNativePlatform?.()&&cap.getPlatform?.()==="android"&&cap.Plugins?.KlkScreenProtection?.chatMediaCache){
+  const {encodeBase64}=await import("./klk-media-folders.mjs");
+  const bytes=new Uint8Array(await blob.arrayBuffer());
+  if(!valid())return;
+  const native=await klkNativeChatCache(uid,"write",path,{mime,sticker,data:encodeBase64(bytes)}).catch(()=>null);
+  if(native?.saved)return;
+ }
+ if(!globalThis.caches||!valid())return;
  const store=await caches.open(klkCipherDiskName(uid));if(!valid())return;
  await store.put(klkCipherDiskKey(path),new Response(blob,{headers:{"content-type":"application/octet-stream","x-klk-until":String(Date.now()+KLK_CIPHER_DISK_TTL),"x-klk-size":String(blob.size)}}));
  const entries=[];let total=0;
@@ -5631,7 +5703,7 @@ async function klkGetCipherBlob(path,conversationId,signedUrl,{persistent=false,
  if(!valid())throw Error("La sesión cambió.");
  const previous=klkCipherCache.get(key);
  if(previous){klkCipherCache.delete(key);klkCipherCache.set(key,previous);klkRecordDataUsage("cipherHits",1);return {blob:previous,downloaded:false};}
- if(persistent&&globalThis.caches){const disk=await klkReadCipherDisk(user.uid,path,valid);if(!valid())throw Error("La sesión cambió.");if(disk){klkRecordDataUsage("cipherHits",1);return {blob:disk,downloaded:false};}}
+ if(persistent){const disk=await klkReadCipherDisk(user.uid,path,valid);if(!valid())throw Error("La sesión cambió.");if(disk){klkRecordDataUsage("cipherHits",1);return {blob:disk,downloaded:false};}}
  if(!signedUrl)throw Error("Archivo no guardado en este teléfono.");
  // Reuse only a still-authorized ciphertext transfer for the same account and path.
  const previousTask=klkCipherPending.get(key);
@@ -5662,7 +5734,7 @@ async function klkGetCipherBlob(path,conversationId,signedUrl,{persistent=false,
 function klkForgetCipherBlob(path,conversationId){
  const key=JSON.stringify([auth?.currentUser?.uid,conversationId,path]),blob=klkCipherCache.get(key);
  if(blob){klkCipherBytes-=blob.size;klkCipherCache.delete(key);}
- const uid=auth?.currentUser?.uid;if(uid&&typeof path==="string"&&path.startsWith("dm/"+conversationId+"/"))void klkCipherDiskJob(async()=>{if(globalThis.caches){const store=await caches.open(klkCipherDiskName(uid));await store.delete(klkCipherDiskKey(path));}});
+ const uid=auth?.currentUser?.uid;if(uid&&typeof path==="string"&&path.startsWith("dm/"+conversationId+"/"))void klkCipherDiskJob(async()=>{await klkNativeChatCache(uid,"delete",path).catch(()=>{});if(globalThis.caches){const store=await caches.open(klkCipherDiskName(uid));await store.delete(klkCipherDiskKey(path));}});
 }
 // Previously authorized profile pixels are cached by viewer, for bounded offline access only.
 const klkAvatarBytes=new Map(),klkAvatarPending=new Map();
@@ -6782,11 +6854,10 @@ function loadMessages(retryAttempt=0) {
       if(decrypted.senderDevice&&String(decrypted.senderDevice)!==data.deviceId)throw new Error("La identidad del dispositivo no coincide.");
       const mimeType=decrypted.metadata.mimeType||"application/octet-stream";
       if(!current())return;
-      if(persistent&&(transfer.downloaded||transfer.shared))void klkWriteCipherDisk(mediaOwner.uid,path,ciphertext,transferCurrent);
-      if(!current())return;
       if(transfer.downloaded)klkRecordDataUsage(mimeType.startsWith("image/")?"cipherImages":mimeType.startsWith("video/")?"cipherVideos":mimeType.startsWith("audio/")?"cipherAudio":"cipherOther",ciphertext.size);
       const isSticker=klkIsStickerMedia({mimeType,fileName:decrypted.metadata.name})||await klkIsAnimatedWebp(decrypted.blob);
       if(!current())return;
+      if(persistent&&(transfer.downloaded||transfer.shared))void klkWriteCipherDisk(mediaOwner.uid,path,ciphertext,transferCurrent,mimeType,isSticker);
       const attachmentUrl=URL.createObjectURL(decrypted.blob);
       klkEncryptedMediaObjectUrls.add(attachmentUrl);
       const type=mimeType.startsWith("image/")?"image":mimeType.startsWith("audio/")?"audio":"file";
@@ -6800,16 +6871,16 @@ function loadMessages(retryAttempt=0) {
      const requestKey=JSON.stringify([auth.currentUser?.uid,conversationId,doc.id]);
       if(klkExplicitMediaRequests.has(requestKey)&&rawMessageData.attachmentStoragePath){
        klkExplicitMediaRequests.delete(requestKey);const failed=document.createElement("div");failed.className="msg"+(rawMessageData.uid===auth.currentUser?.uid?" mine":"");failed.dataset.messageId=doc.id;failed.dataset.klkMediaFailed="true";
-       const retry=document.createElement("button");retry.type="button";retry.className="klkFileOpen";retry.textContent=navigator.onLine?"Reintentar archivo":"Archivo no guardado · reintentar";
+       const retry=document.createElement("button");retry.type="button";retry.className="klkFileOpen klkAttachmentRetry";retry.textContent="Reintentar archivo";
        retry.onclick=()=>{if(!retry.isConnected||loadEpoch!==klkMessagesLoadEpoch||auth.currentUser?.uid!==readOwner||!klkRoomVisible(conversationId)||!lastRoomSnapshot||klkIsPrivateChat(activeConversationPeerUid)&&!klkPrivateUnlocked())return;klkExplicitMediaRequests.add(requestKey);retryRoomAttachments();};
-       const meta=document.createElement("div"),time=document.createElement("time");meta.className="messageMeta";klkUpdateRoomMessageTime(time,klkRoomOrderTime(rawMessageData));meta.append(time);failed.append(retry);const recoveryButton=makeBackupRecoveryButton(doc,rawMessageData);if(recoveryButton)failed.append(recoveryButton);failed.append(meta);renderedMessages.append(failed);pendingEncryptedCount++;return;
+       const meta=document.createElement("div"),time=document.createElement("time");meta.className="messageMeta";klkUpdateRoomMessageTime(time,klkRoomOrderTime(rawMessageData));const clock=document.createElement("span");clock.className="messageTick klkOfflineAttachmentClock";klkSetMessageReceipt(clock,true);clock.setAttribute("aria-label","Archivo en espera de conexión");meta.append(time,clock);failed.append(retry);const recoveryButton=makeBackupRecoveryButton(doc,rawMessageData);if(recoveryButton)failed.append(recoveryButton);failed.append(meta);renderedMessages.append(failed);pendingEncryptedCount++;return;
       }
       // A failed attachment must not vanish from the timeline or claim a read receipt.
       if(rawMessageData.attachmentStoragePath&&!klkPendingMedia.has(doc.id)){
        const failed=document.createElement("div");failed.className="msg"+(rawMessageData.uid===readOwner?" mine":"");failed.dataset.messageId=doc.id;failed.dataset.klkMediaFailed="true";
-       const retry=document.createElement("button");retry.type="button";retry.className="klkFileOpen";retry.textContent="Archivo pendiente · reintentar";
+       const retry=document.createElement("button");retry.type="button";retry.className="klkFileOpen klkAttachmentRetry";retry.textContent="Archivo pendiente · reintentar";
        retry.onclick=()=>{if(retry.isConnected)retryRoomAttachments();};
-       const meta=document.createElement("div"),time=document.createElement("time");meta.className="messageMeta";klkUpdateRoomMessageTime(time,klkRoomOrderTime(rawMessageData));meta.append(time);failed.append(retry);const recoveryButton=makeBackupRecoveryButton(doc,rawMessageData);if(recoveryButton)failed.append(recoveryButton);failed.append(meta);renderedMessages.append(failed);
+       const meta=document.createElement("div"),time=document.createElement("time");meta.className="messageMeta";klkUpdateRoomMessageTime(time,klkRoomOrderTime(rawMessageData));const clock=document.createElement("span");clock.className="messageTick klkOfflineAttachmentClock";klkSetMessageReceipt(clock,true);clock.setAttribute("aria-label","Archivo en espera de conexión");meta.append(time,clock);failed.append(retry);const recoveryButton=makeBackupRecoveryButton(doc,rawMessageData);if(recoveryButton)failed.append(recoveryButton);failed.append(meta);renderedMessages.append(failed);
       }
       if(!rawMessageData.attachmentStoragePath){
         const recover=makeBackupRecoveryButton(doc,rawMessageData);
@@ -7531,6 +7602,9 @@ async function klkPublishDurableDraft(draft,valid,store){
  // key synchronization can continue independently with message history.
  const verified = verifySend();
  const membership = verified.then(result=>result.membership);
+ // The engine may finish from a warm session without awaiting this derivative.
+ // The original verification still rejects the send through Promise.all below.
+ void membership.catch(()=>{});
  const [{expiry,hours},{engine,security}]=await Promise.all([
   verified,
   klkHistoryWithTimeout(klkPrepareDmE2EE(cid,{serverMembership:membership,syncInbox:false}),42000)
@@ -14229,22 +14303,25 @@ html body #chat.room-open #messages>.msg.photoMessage:not(.klkCleanVideoMessage)
 .klkVoiceUploadAvatar{position:relative;display:grid;flex:none}
 .klkPhotoUploadFrame{position:relative;width:fit-content;max-width:100%;overflow:hidden}
 .klkPhotoUploadFrame>img{display:block;border-radius:inherit;margin:0}
-#messages .msg:has(.klkReceiptPending) :is(.klkVoiceUploadAvatar,.klkChatVideoFrame,.klkPhotoUploadFrame)::after{
+html:not(.klkChatOffline) #messages .msg:has(.klkReceiptPending) :is(.klkVoiceUploadAvatar,.klkChatVideoFrame,.klkPhotoUploadFrame)::after{
  content:"";position:absolute;box-sizing:border-box;z-index:3;pointer-events:none;
  border:2px solid #e9d7ff;border-top-color:#7229b9;border-right-color:#7229b9;
  border-radius:50%;animation:klkUploadSpin .85s linear infinite
 }
-#messages .msg:has(.klkReceiptPending) .klkVoiceUploadAvatar::after{inset:-2px}
-#messages .msg:has(.klkReceiptPending) :is(.klkChatVideoFrame,.klkPhotoUploadFrame)::after{
+html:not(.klkChatOffline) #messages .msg:has(.klkReceiptPending) .klkVoiceUploadAvatar::after{inset:-2px}
+html:not(.klkChatOffline) #messages .msg:has(.klkReceiptPending) :is(.klkChatVideoFrame,.klkPhotoUploadFrame)::after{
  left:8px;bottom:8px;width:23px;height:23px;box-shadow:0 0 0 2px #211332;background:#211332aa
 }
-#messages .msg:has(:is(.klkVoiceUploadAvatar,.klkChatVideoFrame,.klkPhotoUploadFrame)) .klkReceiptPending{
+html:not(.klkChatOffline) #messages .msg:has(:is(.klkVoiceUploadAvatar,.klkChatVideoFrame,.klkPhotoUploadFrame)) .klkReceiptPending{
  position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap
 }
 @keyframes klkUploadSpin{to{transform:rotate(1turn)}}
 @media(prefers-reduced-motion:reduce){
- #messages .msg:has(.klkReceiptPending) :is(.klkVoiceUploadAvatar,.klkChatVideoFrame,.klkPhotoUploadFrame)::after{animation:none}
+ html:not(.klkChatOffline) #messages .msg:has(.klkReceiptPending) :is(.klkVoiceUploadAvatar,.klkChatVideoFrame,.klkPhotoUploadFrame)::after{animation:none}
 }
+#messages .klkOfflineAttachmentClock{display:none}
+html.klkChatOffline #messages .klkOfflineAttachmentClock{display:inline-flex}
+html.klkChatOffline #messages .klkAttachmentRetry{display:none}
 </style>
 <style id="klk-chat-compact-20261216">
 /* Compact visual layer; keep existing message handlers, density choices and safe areas. */
