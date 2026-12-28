@@ -76,3 +76,42 @@ test('distributed budget uses server UID, distinguishes denial and outage, and c
  assert.equal(await distributedUploadBudget({enabled:true,uid:'uid_A',rpc:async()=>({data:null,error:{message:'unavailable'}})}), 'unavailable');
  assert.equal(await distributedUploadBudget({enabled:true,uid:'uid_A',rpc:async()=>{throw Error('network')}}), 'unavailable');
 });
+
+test('edge destructive operations require a live account and fail closed on lookup failure',async()=>{
+ const {verifyLiveFirebaseAccount,hasFirebaseSecondFactor}=await import('../supabase/functions/_shared/request-security.mjs');
+ const args={apiKey:'test-api-key',token:'test-token',uid:'a',authTime:900};
+ const mock=(user)=>async(url,options)=>{
+   assert.equal(url.origin,'https://identitytoolkit.googleapis.com');assert.equal(url.pathname,'/v1/accounts:lookup');
+   assert.equal(options.redirect,'error');assert.deepEqual(JSON.parse(options.body),{idToken:'test-token'});
+   return Response.json({users:[user]});
+ };
+ assert.equal(await verifyLiveFirebaseAccount({...args,fetcher:mock({localId:'a',validSince:'899'})}),'allowed');
+ assert.equal(await verifyLiveFirebaseAccount({...args,fetcher:mock({localId:'a',validSince:'901'})}),'denied');
+ assert.equal(await verifyLiveFirebaseAccount({...args,fetcher:mock({localId:'a',validSince:'899',disabled:true})}),'denied');
+ assert.equal(await verifyLiveFirebaseAccount({...args,fetcher:mock({localId:'b',validSince:'899'})}),'denied');
+ assert.equal(await verifyLiveFirebaseAccount({...args,fetcher:mock({localId:'a'})}),'unavailable');
+ assert.equal(await verifyLiveFirebaseAccount({...args,apiKey:'',fetcher:()=>assert.fail('unexpected network')}),'unavailable');
+ assert.equal(await verifyLiveFirebaseAccount({...args,fetcher:async()=>{throw Error('network')}}),'unavailable');
+ assert.equal(await verifyLiveFirebaseAccount({...args,fetcher:async()=>Response.json({error:{message:'TOKEN_EXPIRED'}},{status:400})}),'denied');
+ assert.equal(await verifyLiveFirebaseAccount({...args,fetcher:async()=>Response.json({error:{message:'API_KEY_INVALID'}},{status:400})}),'unavailable');
+ assert.equal(hasFirebaseSecondFactor({sign_in_second_factor:'totp'}),true);
+ assert.equal(hasFirebaseSecondFactor({sign_in_provider:'password'}),false);
+ assert.equal(hasFirebaseSecondFactor({sign_in_second_factor:true}),false);
+});
+
+test('all sensitive callable entrypoints use the live identity guard, and the edge admin is protected',()=>{
+ const functions=readFileSync(new URL('../functions/index.js',import.meta.url),'utf8');
+ for(const name of ['deleteOwnKlkAccount','manageKlkAccount','listKlkAccounts','klkPhoneContacts']){
+  const start=functions.indexOf('exports.'+name+' =');
+  const next=functions.indexOf('\nexports.',start+1);
+  const section=functions.slice(start,next===-1?undefined:next);
+  assert.match(section,/enforceAppCheck: REQUIRE_APP_CHECK/);
+  assert.match(section,/await requireLiveIdentity\(/);
+ }
+ const edge=readFileSync(new URL('../supabase/functions/media/index.ts',import.meta.url),'utf8');
+ const start=edge.indexOf('if (body.action === "delete-own-account-media"');
+ const end=edge.indexOf('const prefixes =',start);
+ assert.match(edge.slice(start,end),/targetUid === primaryAdminUid/);
+ assert.match(edge.slice(start,end),/await verifyLiveFirebaseAccount/);
+ assert.match(edge.slice(start,end),/live !== "allowed"/);
+});

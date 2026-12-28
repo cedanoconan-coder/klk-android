@@ -1,4 +1,4 @@
-import { readJsonObject, firebaseJwtOptions, validFirebaseUid, createRateGuard, recentFirebaseAuth, isRasterImageMime, isActiveWebMime, distributedUploadBudget } from "../_shared/request-security.mjs";
+import { readJsonObject, firebaseJwtOptions, validFirebaseUid, createRateGuard, recentFirebaseAuth, isRasterImageMime, isActiveWebMime, distributedUploadBudget, verifyLiveFirebaseAccount, hasFirebaseSecondFactor } from "../_shared/request-security.mjs";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { createRemoteJWKSet, jwtVerify } from "npm:jose@5";
 
@@ -20,6 +20,8 @@ try {
   // Older projects may expose only the legacy service-role environment variable.
 }
 const BUCKET = "Chat-media";
+const FIREBASE_WEB_API_KEY = Deno.env.get("FIREBASE_WEB_API_KEY") ?? "";
+const REQUIRE_ADMIN_MFA = Deno.env.get("KLK_REQUIRE_ADMIN_MFA") === "true";
 const DISTRIBUTED_UPLOAD_BUDGET = Deno.env.get("KLK_DISTRIBUTED_UPLOAD_BUDGET") === "true";
 const allowUploadTicket = createRateGuard({limit:120, windowMs:60000});
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
@@ -36,15 +38,15 @@ function reply(status: number, body: Record<string, unknown>) {
   return new Response(JSON.stringify(body), { status, headers: corsHeaders });
 }
 
-async function verifyFirebaseUser(request: Request): Promise<{uid:string;authTime:unknown} | null> {
+async function verifyFirebaseUser(request: Request): Promise<{uid:string;authTime:number;secondFactor:boolean} | null> {
   const header = request.headers.get("Authorization") ?? "";
   const token = header.startsWith("Bearer ") ? header.slice(7) : "";
   if (!token || token.length > 16384 || !PROJECT_ID) return null;
 
   try {
     const { payload } = await jwtVerify(token, firebaseKeys, firebaseJwtOptions(PROJECT_ID));
-    if (!validFirebaseUid(payload.sub)) return null;
-    return {uid:payload.sub as string,authTime:payload.auth_time};
+    if (!validFirebaseUid(payload.sub) || typeof payload.auth_time !== "number") return null;
+    return {uid:payload.sub as string,authTime:payload.auth_time,secondFactor:hasFirebaseSecondFactor(payload.firebase)};
   } catch {
     return null;
   }
@@ -171,6 +173,10 @@ Deno.serve(async (request) => {
     const targetUid = body.action === "delete-own-account-media" ? uid : (typeof body.targetUid === "string" ? body.targetUid : "");
     const primaryAdminUid = "BMJ63X7P9oSvv9NuxtNogZ20FIH2";
     if (body.action === "delete-account-media-admin" && (uid !== primaryAdminUid || !/^[A-Za-z0-9_-]{1,128}$/.test(targetUid) || targetUid === primaryAdminUid)) return reply(403, { error: "Operación administrativa no autorizada." });
+    if (targetUid === primaryAdminUid || (body.action === "delete-account-media-admin" && REQUIRE_ADMIN_MFA && !identity.secondFactor)) return reply(403, { error: "Operación administrativa no autorizada." });
+    const live = await verifyLiveFirebaseAccount({apiKey:FIREBASE_WEB_API_KEY, token:firebaseToken, uid, authTime:identity.authTime});
+    if (live === "denied") return reply(401, { error: "Tu sesión ya no es válida." });
+    if (live !== "allowed") return reply(503, { error: "No se pudo verificar la sesión. Inténtalo más tarde." });
     const prefixes = ["avatars/" + targetUid + "/", "covers/" + targetUid + "/", "statuses/" + targetUid + "/", targetUid + "/"];
     let removed = 0;
     for (const prefix of prefixes) {

@@ -89,3 +89,32 @@ export async function distributedUploadBudget({enabled,uid,rpc}) {
     return error || typeof data !== "boolean" ? "unavailable" : data ? "allowed" : "denied";
   } catch { return "unavailable"; }
 }
+
+// Verify the already signature-validated caller against Identity Toolkit only
+// for destructive operations. A valid JWT by itself cannot prove non-revocation.
+export async function verifyLiveFirebaseAccount({apiKey,token,uid,authTime,fetcher=fetch}) {
+  if (!apiKey || !token || !validFirebaseUid(uid) || !Number.isSafeInteger(authTime) || authTime <= 0) return "unavailable";
+  try {
+    const url = new URL("https://identitytoolkit.googleapis.com/v1/accounts:lookup");
+    url.searchParams.set("key", apiKey);
+    const response = await fetcher(url, {
+      method:"POST", headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({idToken:token}), signal:AbortSignal.timeout(5000), redirect:"error"
+    });
+    if (!response.ok) {
+      const code = (await response.json().catch(()=>({})))?.error?.message;
+      return ["INVALID_ID_TOKEN","TOKEN_EXPIRED","USER_DISABLED","USER_NOT_FOUND"].includes(code) ? "denied" : "unavailable";
+    }
+    const result = await response.json();
+    const user = Array.isArray(result.users) && result.users.length === 1 ? result.users[0] : null;
+    if (!user || user.localId !== uid || user.disabled === true) return "denied";
+    // Require a usable revocation watermark rather than treating missing fields
+    // as a fresh account; validate the real REST response in staging.
+    if (typeof user.validSince !== "string" || !/^\d+$/.test(user.validSince) || !Number.isSafeInteger(Number(user.validSince))) return "unavailable";
+    return authTime < Number(user.validSince) ? "denied" : "allowed";
+  } catch { return "unavailable"; }
+}
+
+export function hasFirebaseSecondFactor(firebaseClaim) {
+  return ["phone","totp"].includes(firebaseClaim?.sign_in_second_factor);
+}
