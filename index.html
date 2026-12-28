@@ -4583,14 +4583,37 @@ async function klkClearChatForMe(owner,peer){
    for(let i=0;i<pending.length;i+=10){
     check();const batch=db.batch();const chunk=pending.slice(i,i+10);
     for(const doc of chunk)batch.update(doc.ref,{deletedFor:firebase.firestore.FieldValue.arrayUnion(owner)});
-    await batch.commit();check();
-    klkRoomViews.delete(cid);
+    try{
+     await batch.commit();
+    }catch(error){
+     if(!["not-found","permission-denied"].includes(error.code))throw error;
+     check();
+     // A concurrent removal or clear can invalidate the whole batch. Read the
+     // current documents before retrying so already-cleared rows are skipped.
+     await db.runTransaction(async transaction=>{
+      check();
+      const current=await Promise.all(chunk.map(doc=>transaction.get(doc.ref)));
+      check();
+      for(const doc of current){
+       if(doc.exists&&!doc.data().deletedFor?.includes(owner)){
+        transaction.update(doc.ref,{deletedFor:firebase.firestore.FieldValue.arrayUnion(owner)});
+       }
+      }
+     });
+    }
+    check();klkRoomViews.delete(cid);
     for(const doc of chunk){const path=doc.data().attachmentStoragePath;if(path)klkForgetCipherBlob(path,cid);}
+   }
+   for(const doc of page.docs){
+    const entry=klkPendingMedia.get(doc.id);
+    if(entry?.uid===owner&&entry.conversationId===cid)klkDropPendingMedia(doc.id);
    }
    cursor=page.docs[page.docs.length-1];if(page.size<100)break;
   }
   check();klkRoomViews.delete(cid);
   if(klkDurableSupported())await klkChangeStoredRestoredChats(owner,drafts=>{drafts.delete(cid);});
+  check();
+  if(klkRoomVisible(cid))loadMessages();
  }finally{klkClearingChats.delete(key);}
 }
 async function klkConfirmClearChats(peers,status){
@@ -6556,7 +6579,12 @@ function loadMessages(retryAttempt=0) {
     ||klkChronologyIdCompare(a.dataset.klkRestored||a.dataset.messageId||a.dataset.klkLoadingMessage,b.dataset.klkRestored||b.dataset.messageId||b.dataset.klkLoadingMessage));
   }
   const pendingNodes=[...klkPendingMedia.values()].filter(entry=>entry.uid===readOwner&&entry.conversationId===conversationId&&entry.node.parentNode===pane).map(entry=>entry.node);
-  klkReconcileRoomNodes(pane,desiredNodes,pendingNodes);for(const doc of readReceipts){alertRenderedMessage(doc);acknowledgeRenderedMessage(doc);}klkRestorePendingMedia(conversationId);klkSyncMessageDates();klkKeepLatest();klkScheduleLatest();
+  klkReconcileRoomNodes(pane,desiredNodes,pendingNodes);for(const doc of readReceipts){alertRenderedMessage(doc);acknowledgeRenderedMessage(doc);}klkRestorePendingMedia(conversationId);
+  if(!desiredNodes.length&&!pane.querySelector(".msg")){
+   pane.textContent="Todavía no hay mensajes. ¡Envía el primero!";
+   klkEnsureChatEncryptionNote(pane);
+  }
+  klkSyncMessageDates();klkKeepLatest();klkScheduleLatest();
   renderedMessagesConversationId=conversationId;
   window.klkMessageRecords=nextRecords;
   const hasEncryptedDocs=visibleDocs.some(doc=>!reusedIds.has(doc.id)&&doc.data().type==="encrypted");
