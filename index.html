@@ -6756,7 +6756,7 @@ function loadMessages(retryAttempt=0) {
    item.dataset.messageId=doc.id;
    nextRecords.set(doc.id,{ref:doc.ref,data,conversationId,rawFingerprint:klkMessageContentFingerprint(doc.data())});
    const senderProfile = data.uid ? peopleCache.get(data.uid) : null;
-   if(data.replyTo&&data.replyTo.text){const quote=document.createElement("div");quote.className="klkQuotedMessage";const who=document.createElement("strong");who.textContent=data.replyTo.name||"Mensaje";const excerpt=document.createElement("span");excerpt.textContent=data.replyTo.text;quote.append(who,excerpt);if(String(data.replyTo.id||"").startsWith("status:")){quote.tabIndex=0;quote.setAttribute("role","button");quote.setAttribute("aria-label","Abrir estado original");quote.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();e.stopPropagation();quote.click();}});}item.appendChild(quote);}
+   if(data.replyTo?.text)item.append(klkRenderQuotedMessage(data.replyTo,conversationId));
 
    if ((data.type === "image" || data.type === "audio" || data.type === "file") && (data.storagePath || data.mediaUrl)) {
     const placeholder = document.createElement("p"); placeholder.textContent = item.classList.contains("photoMessage")?"":"Cargando archivo..."; item.appendChild(placeholder); renderedMessages.appendChild(item);
@@ -7191,6 +7191,76 @@ $("message").addEventListener("input",()=>{
  klkActivityTimeout=setTimeout(()=>{klkLastActivitySent=0;void klkPublishActivity("online")},3500);
 });
 $("message").addEventListener("blur",()=>{if(klkActivityTimeout)clearTimeout(klkActivityTimeout);void klkPublishActivity("idle")});
+function klkRenderQuotedMessage(reply,conversationId){
+ const quote=document.createElement("div");
+ quote.className="klkQuotedMessage";
+ const copy=document.createElement("div");
+ copy.className="klkQuotedCopy";
+ const name=document.createElement("strong");
+ name.textContent=reply.name||"Mensaje";
+ const excerpt=document.createElement("span");
+ excerpt.textContent=reply.text;
+ copy.append(name,excerpt);
+ quote.append(copy);
+ const status=String(reply.id||"").startsWith("status:");
+ if(status){
+  quote.tabIndex=0;
+  quote.setAttribute("role","button");
+  quote.setAttribute("aria-label","Abrir estado original");
+  quote.addEventListener("keydown",e=>{
+   if(e.key==="Enter"||e.key===" "){e.preventDefault();e.stopPropagation();quote.click();}
+  });
+ }
+ const photo=reply.mediaKind==="image"||(status&&/^Foto(?: · |$)/.test(reply.text))||
+  (!status&&/^📷 Foto$/.test(reply.text));
+ if(photo)klkAttachReplyPhoto(quote,reply,conversationId,status);
+ return quote;
+}
+function klkAttachReplyPhoto(container,reply,conversationId,status=false){
+ const owner=auth.currentUser;
+ const current=()=>container.isConnected&&!container.hidden&&!!owner&&auth.currentUser===owner&&
+  conversationId===activeConversationId&&(!klkIsPrivateChat(activeConversationPeerUid)||klkPrivateUnlocked());
+ const frame=document.createElement("div");
+ frame.className="klkReplyPhoto";
+ frame.setAttribute("aria-hidden","true");
+ container.append(frame);
+ klkLoadPhotoWhenVisible(frame,async()=>{
+  if(!container.contains(frame)||!current())return;
+  try{
+   let url,expiresAt;
+   if(status){
+    const story=await window.klkReadQuotedStatus?.(reply,current);
+    if(!story||story.type!=="image"||!current())throw Error();
+    expiresAt=story.expiresAt.toMillis();
+    url=story.storagePath?await getMediaUrl(story.storagePath,null,story.id):story.url;
+   }else{
+    const record=window.klkMessageRecords?.get(reply.id);
+    const data=record?.data;
+    if(record?.conversationId!==conversationId||data?.type!=="image"||
+      (reply.uid&&data.uid!==reply.uid)||klkIsStickerMedia(data)||data.deletedFor?.includes(owner.uid))throw Error();
+    expiresAt=data.expiresAt?.toMillis?.();
+    const path=data.storagePath;
+    url=data.localMediaUrl||(path?await getMediaUrl(path,path.startsWith("dm/")?conversationId:null):data.mediaUrl);
+   }
+   if(!url||!current()||!container.contains(frame)||expiresAt<=Date.now()){frame.remove();return;}
+   const image=document.createElement("img");
+   image.alt="";
+   image.decoding="async";
+   image.referrerPolicy="no-referrer";
+   image.addEventListener("error",()=>frame.remove(),{once:true});
+   frame.append(image);
+   image.src=url;
+   if(expiresAt)setTimeout(()=>frame.remove(),Math.min(expiresAt-Date.now(),2147483647));
+  }catch{frame.remove();}
+ });
+}
+function klkPaintReplyDraft(reply){
+ klkReplyPreview.querySelector(".klkReplyName").textContent="Responder a "+(reply.name||"Contacto");
+ klkReplyPreview.querySelector(".klkReplyText").textContent=reply.text||"Mensaje";
+ klkReplyPreview.querySelector(".klkReplyPhoto")?.remove();
+ if(reply.mediaKind==="image")klkAttachReplyPhoto(klkReplyPreview,reply,reply.conversationId);
+}
+
 const KLK_REPLY_DRAFT_KEY="klk-reply-draft-v1";
 let klkReplyTarget=null;
 function klkSaveReplyDraft(){
@@ -7203,8 +7273,7 @@ function klkRestoreReplyDraft(){
   const saved=JSON.parse(sessionStorage.getItem(KLK_REPLY_DRAFT_KEY)||"null");
   if(saved&&saved.id&&saved.conversationId===activeConversationId){
    klkReplyTarget=saved;
-   klkReplyPreview.querySelector(".klkReplyName").textContent="Responder a "+(saved.name||"Contacto");
-   klkReplyPreview.querySelector(".klkReplyText").textContent=saved.text||"Mensaje";
+   klkPaintReplyDraft(saved);
    klkEnsureReplyVisible();
   }
  }catch(error){console.warn("No se pudo restaurar la respuesta pendiente",error);}
@@ -7213,7 +7282,7 @@ function klkRestoreReplyDraft(){
 const klkReplyPreview=document.createElement("div");klkReplyPreview.id="klkReplyPreview";klkReplyPreview.hidden=true;
 klkReplyPreview.innerHTML='<div class="klkReplyContent" style="display:flex!important;flex:1!important;min-width:0!important;flex-direction:column!important;visibility:visible!important;opacity:1!important;color:#332442!important"><strong class="klkReplyName" style="display:block!important;visibility:visible!important;opacity:1!important;color:#7840a8!important;font-size:13px!important"></strong><span class="klkReplyText" style="display:block!important;visibility:visible!important;opacity:1!important;color:#332442!important;font-size:14px!important;white-space:normal!important;overflow:visible!important;text-overflow:clip!important"></span></div><button type="button" aria-label="Cancelar respuesta">×</button>';
 $("message").closest(".composer").parentNode.insertBefore(klkReplyPreview,$("message").closest(".composer"));
-function klkClearReply(){klkReplyTarget=null;klkSaveReplyDraft();klkReplyPreview.hidden=true;klkReplyPreview.style.removeProperty("display");klkReplyPreview.style.removeProperty("visibility");klkReplyPreview.style.removeProperty("opacity");["position","left","width","bottom","z-index"].forEach(p=>klkReplyPreview.style.removeProperty(p));}
+function klkClearReply(){klkReplyTarget=null;klkSaveReplyDraft();klkReplyPreview.hidden=true;klkReplyPreview.querySelector(".klkReplyPhoto")?.remove();klkReplyPreview.style.removeProperty("display");klkReplyPreview.style.removeProperty("visibility");klkReplyPreview.style.removeProperty("opacity");["position","left","width","bottom","z-index"].forEach(p=>klkReplyPreview.style.removeProperty(p));}
 klkReplyPreview.querySelector("button").onclick=klkClearReply;
 // Keep the reply attached to the composer across keyboard, viewport and chat refreshes.
 function klkEnsureReplyVisible(){
@@ -7240,7 +7309,7 @@ window.addEventListener("resize",klkEnsureReplyVisible);
 if(window.visualViewport)window.visualViewport.addEventListener("resize",klkEnsureReplyVisible);
 new MutationObserver(()=>{if(klkReplyTarget)klkEnsureReplyVisible()}).observe($("chat"),{childList:true,subtree:true,attributes:true,attributeFilter:["hidden","class"]});
 
-window.klkSetReply=function(item){if(!item||item.conversationId!==activeConversationId)return;const d=item.data||{};klkReplyTarget={id:item.id,conversationId:item.conversationId,uid:d.uid||"",name:d.displayName||"Contacto",text:(d.text||({"image":"📷 Foto","audio":"🎤 Audio","file":"📎 Archivo","sticker":"Sticker"}[d.type])||"Mensaje").slice(0,180)};klkReplyPreview.querySelector(".klkReplyName").textContent="Responder a "+klkReplyTarget.name;klkReplyPreview.querySelector(".klkReplyText").textContent=klkReplyTarget.text;klkReplyPreview.hidden=false;klkReplyPreview.style.setProperty("display","flex","important");klkReplyPreview.style.setProperty("visibility","visible","important");klkReplyPreview.style.setProperty("opacity","1","important");klkSaveReplyDraft();klkEnsureReplyVisible();};
+window.klkSetReply=function(item){if(!item||item.conversationId!==activeConversationId)return;const d=item.data||{};klkReplyTarget={id:item.id,conversationId:item.conversationId,uid:d.uid||"",name:d.displayName||"Contacto",...(d.type==="image"&&!klkIsStickerMedia(d)?{mediaKind:"image"}:{}),text:(d.text||({"image":"📷 Foto","audio":"🎤 Audio","file":"📎 Archivo","sticker":"Sticker"}[d.type])||"Mensaje").slice(0,180)};klkPaintReplyDraft(klkReplyTarget);klkReplyPreview.hidden=false;klkReplyPreview.style.setProperty("display","flex","important");klkReplyPreview.style.setProperty("visibility","visible","important");klkReplyPreview.style.setProperty("opacity","1","important");klkSaveReplyDraft();klkEnsureReplyVisible();};
 // Durable normal sends: store locally before clearing the composer or a voice draft.
 let klkDurableModule=null,klkDurableStore=null,klkDurableRunning=false,klkDurableTimer=null,klkDurableDue=0,klkDurableWake=false;
 const klkDurableSupported=()=>!!(window.indexedDB&&window.crypto?.subtle&&navigator.locks?.request);
@@ -9228,7 +9297,7 @@ function klkConfirmDeleteStatus(){
      const duration=Number(settings.data()?.durationHours)||0;
      const caption=String(story.text||"").slice(0,150);
      const kind=story.type==="video"?"Video":story.type==="image"?"Foto":"Texto";
-     const quote={id:"status:"+item.id,conversationId:cid,uid:item.uid,name:"Estado · "+(item.displayName||"Contacto"),text:(kind+(caption?" · "+caption:"")).slice(0,180)};
+     const quote={id:"status:"+item.id,conversationId:cid,uid:item.uid,name:"Estado · "+(item.displayName||"Contacto"),...(story.type==="image"?{mediaKind:"image"}:{}),text:(kind+(caption?" · "+caption:"")).slice(0,180)};
      const encrypted=await klkEncryptDmMessage(cid,{type:"text",text:text.trim(),replyTo:quote});
      if(!same()||(!isReaction&&!current())||encrypted?.type!=="encrypted"||encrypted.uid!==user.uid)throw Error("No se pudo preparar una respuesta segura.");
      const [latest,blockedNow]=await Promise.all([statusCollection(item).doc(item.id).get({source:"server"}),isUserBlockedEitherWay(item.uid)]);
@@ -9431,19 +9500,25 @@ function klkConfirmDeleteStatus(){
   for(const {row} of entries)observer.observe(row);
  }
  async function view(item){if(!klkStatusLive(item)){klkPruneExpiredStatuses();return;}currentStatuses=klkStatusFeedItems.filter(klkStatusLive);const index=currentStatuses.findIndex(x=>klkSeenKey(x)===klkSeenKey(item));if(index>=0)await renderViewerAt(index);}
+ window.klkReadQuotedStatus=async (quote,current)=>{
+  const user=window.auth?.currentUser,cid=activeConversationId;
+  const id=typeof quote?.id==="string"&&quote.id.startsWith("status:")?quote.id.slice(7):"";
+  if(!user||!cid||quote.conversationId!==cid||!id||id.length>150||id.includes("/")||
+    typeof quote.uid!=="string"||!cid.split("__").includes(quote.uid)||!current())return null;
+  const restricted=id.startsWith("restricted_");
+  const snap=await statusCollection({klkRestricted:restricted}).doc(id).get({source:"server"}),data=snap.data();
+  if(!current()||!snap.exists||data?.uid!==quote.uid||!(data.expiresAt?.toMillis?.()>Date.now()))return null;
+  if(quote.uid!==user.uid&&await isUserBlockedEitherWay(quote.uid))return null;
+  return current()?{...data,id,klkRestricted:restricted}:null;
+ };
  let quoteRequest=0;
-  window.klkOpenQuotedStatus=async quote=>{
-   const user=window.auth?.currentUser,cid=activeConversationId,request=++quoteRequest;
-   const id=typeof quote?.id==="string"&&quote.id.startsWith("status:")?quote.id.slice(7):"";
-   if(!user||!cid||quote.conversationId!==cid||!id||id.length>150||id.includes("/")||typeof quote.uid!=="string"||!cid.split("__").includes(quote.uid))return;
-   const same=()=>request===quoteRequest&&window.auth?.currentUser?.uid===user.uid&&activeConversationId===cid;
-   try{
-    const restricted=id.startsWith("restricted_");
-    const snap=await statusCollection({klkRestricted:restricted}).doc(id).get({source:"server"}),data=snap.data();
+ window.klkOpenQuotedStatus=async quote=>{
+  const user=window.auth?.currentUser,cid=activeConversationId,request=++quoteRequest;
+  const same=()=>request===quoteRequest&&window.auth?.currentUser===user&&activeConversationId===cid;
+  try{
+    const item=await window.klkReadQuotedStatus(quote,same);
     if(!same())return;
-    if(!snap.exists||data?.uid!==quote.uid||!(data.expiresAt?.toMillis?.()>Date.now())||(quote.uid!==user.uid&&await isUserBlockedEitherWay(quote.uid)))throw Error("Estado no disponible");
-    if(!same())return;
-    const item={...data,id,klkRestricted:restricted};
+    if(!item)throw Error("Estado no disponible");
     if(item.musicStoragePath)try{item.musicUrl=await getMediaUrl(item.musicStoragePath,null,id);}catch(_){item.musicUrl="";}
     if(!same())return;
     if(!(item.expiresAt?.toMillis?.()>Date.now()))throw Error("Estado vencido");
@@ -12705,6 +12780,37 @@ html body #chat.room-open .chatTop .muted,html body #chat.room-open .chatTop .kl
  });
 })();
 </script>
+<style id="klk-photo-replies">
+.klkQuotedMessage {
+ display:flex;
+ align-items:center;
+ gap:10px;
+ padding:6px 7px 6px 9px;
+ border-radius:8px;
+}
+.klkQuotedCopy {flex:1;min-width:0}
+.klkQuotedCopy strong {color:var(--klk-accent,#7840a8);margin-bottom:2px}
+.klkReplyPhoto {
+ flex:0 0 44px;
+ width:44px;
+ height:44px;
+ overflow:hidden;
+ border-radius:7px;
+ background:#8b5bb51c;
+}
+#klkReplyPreview .klkReplyPhoto {order:1}
+#klkReplyPreview button {order:2}
+#chat #messages .msg .klkReplyPhoto img,#klkReplyPreview .klkReplyPhoto img {
+ display:block;
+ width:100%!important;
+ height:100%!important;
+ min-height:0!important;
+ max-width:none!important;
+ margin:0!important;
+ border-radius:0!important;
+ object-fit:cover;
+}
+</style>
 <style>.klkQuotedMessage{cursor:pointer}.klk-reply-highlight{outline:2px solid #9854c9;outline-offset:3px;transition:outline .2s}</style>
 <style>#callsPanel .klk-group-join-slot{position:static!important;margin:12px 0 18px;z-index:auto}#callsPanel .klk-group-join-slot button{position:static!important;inset:auto!important;transform:none!important;max-width:100%;box-shadow:0 3px 12px #0002}#homeView:not([data-klk-tab="calls"]) .klk-group-join-slot{display:none!important}</style>
 <script>(()=>{const calls=document.getElementById('callsPanel');if(!calls)return;const slot=document.createElement('div');slot.className='klk-group-join-slot';slot.hidden=true;(calls.querySelector('.klkCallsHeading')||calls).insertAdjacentElement('afterend',slot);function relocate(){for(const el of document.querySelectorAll('button,[role="button"]')){if(slot.contains(el)||el.closest('#callsPanel'))continue;const label=(el.textContent||'').replace(/\s+/g,' ').trim().toLowerCase();if(!label.includes('unirse a video grupal'))continue;slot.appendChild(el);slot.hidden=false;}}relocate();new MutationObserver(relocate).observe(document.body,{childList:true,subtree:true});})();</script>
