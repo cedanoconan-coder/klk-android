@@ -79,7 +79,7 @@ test("native MediaStore implementation is scoped, verifies readback and rolls ba
  assert.match(body,/owner_package_name=\?/);assert.match(body,/if \(known\) info\.put\("sizeBytes", total\)/);
  assert.doesNotMatch(body,/MANAGE_EXTERNAL_STORAGE|requestPermissions|java\.io\.File\(/);
  assert.match(html,/id="roomMediaSaveKlk"[^>]*disabled hidden/);assert.match(html,/!klkIsPrivateChat\(ctx\.peer\)/);
- assert.match(sw,/klk-media-folders\.mjs\?v=1/);
+ assert.match(sw,/klk-media-folders\.mjs\?v=2/);
 });
 
 test("folder manager renders verified statistics, opens Downloads and hides stale account results",async()=>{

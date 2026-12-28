@@ -2247,6 +2247,7 @@ html body #chat.room-open #klkRoomMorePanel button:is([data-room-action="clear"]
   <p class="hint">Estas acciones no borran tus conversaciones, archivos de mensajes, claves, copias ni datos sin enviar.</p>
   <p id="klkStorageStatus" class="hint" role="status" aria-live="polite"></p>
   <details id="klkMediaFoldersPanel" class="klkSettingsItem"><summary>KLK Media · carpetas del dispositivo</summary>
+   <p class="hint">KLK guarda dentro de la app los adjuntos cifrados compatibles que abres, las fotos de perfil autorizadas y los estados compatibles hasta su vencimiento. Puedes volver a abrir lo que quedó guardado sin conexión.</p>
    <div class="settingRow"><span>Ubicación de archivos exportados</span><strong>Descargas / KLK Media</strong></div>
    <div id="klkMediaFoldersList"></div>
    <p id="klkMediaFoldersStatus" role="status" aria-live="polite" class="hint">Consulta las carpetas del dispositivo.</p>
@@ -5547,7 +5548,7 @@ function klkWriteCipherDisk(uid,path,blob,valid){return klkCipherDiskJob(async()
  for(const req of await store.keys()){const entry=await store.match(req),until=Number(entry?.headers.get("x-klk-until")),size=Number(entry?.headers.get("x-klk-size"));if(!Number.isFinite(until)||until<=Date.now()||!Number.isSafeInteger(size)||size<16){await store.delete(req);continue;}entries.push({req,until,size});total+=size;}
  entries.sort((a,b)=>a.until-b.until);while(entries.length>512||total>KLK_CIPHER_DISK_LIMIT){const old=entries.shift();await store.delete(old.req);total-=old.size;}
 });}
-function klkCipherPersistentAllowed(data,peer){return !data.expiresAt&&!data.viewOnceOpenedAt&&!klkIsPrivateChat(peer);}
+function klkCipherPersistentAllowed(data,peer){return !data.expiresAt&&!data.viewOnce&&!data.viewOnceOpenedAt&&!klkIsPrivateChat(peer);}
 
 let klkCipherBytes=0,klkCipherEpoch=0;
 function klkClearCipherCache(){klkExplicitMediaRequests.clear();klkCipherCache.clear();klkCipherPending.clear();klkCipherBytes=0;++klkCipherEpoch;void klkCipherDiskJob(async()=>{if(globalThis.caches)for(const name of await caches.keys())if(name.startsWith(KLK_CIPHER_DISK_PREFIX))await caches.delete(name);});}
@@ -6664,7 +6665,11 @@ function loadMessages(retryAttempt=0) {
       }else{
       // The chronological anchor stays hidden during download and decryption.
       const persistent=klkCipherPersistentAllowed(data,activeConversationPeerUid),offline=!navigator.onLine,mediaOwner=auth.currentUser;
-      const signedUrl=offline&&persistent?"":await klkHistoryWithTimeout(getMediaUrl(path,conversationId),15000);
+      let signedUrl="";
+      if(!offline||!persistent){
+       try{signedUrl=await klkHistoryWithTimeout(getMediaUrl(path,conversationId),15000);}
+       catch(error){if(current()&&error?.status===403)klkForgetCipherBlob(path,conversationId);throw error;}
+      }
       if(!current())return;
       let transfer;
       const transferCurrent=()=>auth.currentUser===roomOwner&&activeConversationId===conversationId&&loadEpoch===klkMessagesLoadEpoch&&(!klkIsPrivateChat(activeConversationPeerUid)||klkPrivateUnlocked())&&klkRoomTransferStillAuthorized(doc,lastRoomSnapshot?.docs.find(d=>d.id===doc.id),readOwner);
@@ -6685,7 +6690,7 @@ function loadMessages(retryAttempt=0) {
       if(decrypted.senderDevice&&String(decrypted.senderDevice)!==data.deviceId)throw new Error("La identidad del dispositivo no coincide.");
       const mimeType=decrypted.metadata.mimeType||"application/octet-stream";
       if(!current())return;
-      if(persistent&&(transfer.downloaded||transfer.shared))await klkWriteCipherDisk(mediaOwner.uid,path,ciphertext,()=>current()&&auth.currentUser===mediaOwner);
+      if(persistent&&(transfer.downloaded||transfer.shared))void klkWriteCipherDisk(mediaOwner.uid,path,ciphertext,transferCurrent);
       if(!current())return;
       if(transfer.downloaded)klkRecordDataUsage(mimeType.startsWith("image/")?"cipherImages":mimeType.startsWith("video/")?"cipherVideos":mimeType.startsWith("audio/")?"cipherAudio":"cipherOther",ciphertext.size);
       const isSticker=klkIsStickerMedia({mimeType,fileName:decrypted.metadata.name})||await klkIsAnimatedWebp(decrypted.blob);
@@ -8815,6 +8820,23 @@ klkInstallJumpLatest();
  let currentStatuses=[],klkStatusFeedItems=[],klkStatusRefreshEpoch=0;
  let klkFeedExpiryTimer=null,klkViewerExpiryTimer=null,klkExpiryViewerItem=null;
  const klkStatusLive=item=>(item?.expiresAt?.toMillis?.()||0)>Date.now();
+ let klkStatusCache=null,klkStatusCacheOwner=null;
+ const klkStatusCacheReady=import("./klk-status-cache.mjs").then(({createStatusCache})=>{
+  klkStatusCache=createStatusCache(window,()=>window.auth?.currentUser);
+  if(klkStatusCacheOwner)void klkStatusCache.prune(klkStatusCacheOwner);
+  return klkStatusCache;
+ }).catch(()=>null);
+ async function klkResolveStatusFile(item,force=false){
+  const owner=window.auth?.currentUser;
+  const current=()=>!!owner&&window.auth?.currentUser===owner&&klkStatusLive(item)&&!blockedUsers.has(item.uid);
+  if(!current())return "";
+  if(!item.storagePath)return item.url||"";
+  const authorize=()=>getMediaUrl(item.storagePath,null,item.id,force);
+  const cache=await klkStatusCacheReady;
+  if(!current())return "";
+  const url=cache?await cache.resolve({item,path:item.storagePath,force,authorize}):await authorize();
+  return current()?url:"";
+ }
  function klkClearViewerExpiry(){clearTimeout(klkViewerExpiryTimer);klkViewerExpiryTimer=null;klkExpiryViewerItem=null;}
  function klkExpireViewer(){
   if(!klkExpiryViewerItem)return;
@@ -9072,9 +9094,9 @@ klkInstallJumpLatest();
     if(!active()||loading)return;loading=true;attempts++;retry.hidden=true;feedback.hidden=true;
     klkVideoWaiting=true;klkStopAdvance();
     try{
-     const url=item.storagePath?await klkStoryNetworkDeadline(()=>getMediaUrl(item.storagePath,null,item.id,force),30000):item.url;
+     const url=await klkStoryNetworkDeadline(()=>klkResolveStatusFile(item,force),30000);
      if(!active())return;if(!url)throw new Error("Video no disponible");
-     item.url=url;video.src=url;video.load();clearTimeout(timeout);timeout=setTimeout(failed,45000);
+     video.src=url;video.load();clearTimeout(timeout);timeout=setTimeout(failed,45000);
     }catch(error){failed();}finally{loading=false;}
    }
    video.addEventListener("error",()=>{if(!active())return;clearTimeout(timeout);if(attempts<2&&item.storagePath){void load(true);}else failed();});
@@ -9097,7 +9119,7 @@ klkInstallJumpLatest();
    stage.append(img,feedback,retry);let attempts=0,loading=false,photoTimeout=null;const active=()=>viewerEpoch===klkViewerEpoch&&img.isConnected;
    function failed(){if(!active())return;clearTimeout(photoTimeout);img.hidden=true;klkVideoWaiting=true;klkStopAdvance();storyFailed();feedback.textContent="No se pudo abrir la foto.";feedback.hidden=false;retry.hidden=false;}
    async function load(force=false){if(loading||!active())return;loading=true;attempts++;clearTimeout(photoTimeout);img.hidden=true;klkVideoWaiting=true;klkStopAdvance();retry.hidden=true;feedback.hidden=true;photoTimeout=setTimeout(failed,45000);
-    try{const url=item.storagePath?await klkStoryNetworkDeadline(()=>getMediaUrl(item.storagePath,null,item.id,force),30000):item.url;if(!active())return;if(!url)throw Error("Foto no disponible");item.url=url;img.src=url;}catch(e){failed();}finally{loading=false;}
+    try{const url=await klkStoryNetworkDeadline(()=>klkResolveStatusFile(item,force),30000);if(!active())return;if(!url)throw Error("Foto no disponible");img.src=url;}catch(e){failed();}finally{loading=false;}
    }
    img.onload=()=>{if(!active())return;clearTimeout(photoTimeout);img.hidden=false;storyReady();feedback.hidden=true;retry.hidden=true;klkVideoWaiting=false;klkScheduleAdvance();};
    img.onerror=()=>{if(!active())return;clearTimeout(photoTimeout);img.hidden=true;if(attempts<2&&item.storagePath)void load(true);else failed();};
@@ -9269,7 +9291,7 @@ function klkConfirmDeleteStatus(){
    container.replaceChildren(copy);
    return;
   }
-  const loadUrl=force=>item.storagePath?getMediaUrl(item.storagePath,null,item.id,force):item.url;
+  const loadUrl=force=>klkResolveStatusFile(item,force);
   const url=await loadUrl(false);
   if(!url||!current(item)||signal.aborted)return;
   if(item.type==="image"){
@@ -9789,7 +9811,7 @@ function klkConfirmDeleteStatus(){
    $("statusText").value="";$("statusPhoto").value="";window.klkStatusEditedFiles=[];window.klkStatusPhotoCaptions=null;document.dispatchEvent(new Event("klk-status-published"));resetPrivacy();$("statusFeedback").textContent="";closeStatusComposer();void refresh(true).catch(error=>console.warn("No se pudo actualizar Novedades",error));
   }catch(e){console.error(e);$("statusFeedback").textContent="No se pudo publicar: "+(e.message||"revisa las reglas y el servicio de archivos.");}finally{btn.disabled=false;$("statusPrivacyButton").disabled=false;}
  }
- $("publishStatus").addEventListener("click",()=>{if(!$("statusText").value.trim()&&!$("statusPhoto").files?.length&&!window.klkStatusEditedFiles?.length){$("statusFeedback").textContent="Escribe algo o selecciona una foto o video.";return;}const files=window.klkStatusEditedFiles?.length?window.klkStatusEditedFiles:Array.from($("statusPhoto").files||[]);if(files.length){openFinalReview(files);return;}if(statusReplacement){publishReplacement();return;}void openPrivacy(true);});if(window.auth)window.auth.onAuthStateChanged(user=>{closeMyStatuses();myStatusViewCounts.clear();myStatusVideoFrames.clear();if(statusReplacement)closeStatusComposer();resetPrivacy();clearTimeout(klkFeedExpiryTimer);klkFeedExpiryTimer=null;++klkStatusRefreshEpoch;++klkStatusRefreshSession;klkStatusRefreshFlight=null;currentStatuses=[];klkStatusFeedItems=[];klkSeenCards.clear();klkSeenFor(user?.uid||null);$("statusesFeed").replaceChildren();$("closeStatusViewer").click();if(user)refresh();else $("statusesFeed").innerHTML='<p class="hint">Inicia sesión para ver estados.</p>';});window.klkRenderStatuses=refresh;
+ $("publishStatus").addEventListener("click",()=>{if(!$("statusText").value.trim()&&!$("statusPhoto").files?.length&&!window.klkStatusEditedFiles?.length){$("statusFeedback").textContent="Escribe algo o selecciona una foto o video.";return;}const files=window.klkStatusEditedFiles?.length?window.klkStatusEditedFiles:Array.from($("statusPhoto").files||[]);if(files.length){openFinalReview(files);return;}if(statusReplacement){publishReplacement();return;}void openPrivacy(true);});if(window.auth)window.auth.onAuthStateChanged(user=>{if(klkStatusCacheOwner&&klkStatusCacheOwner!==user?.uid)void klkStatusCache?.clear(klkStatusCacheOwner);klkStatusCacheOwner=user?.uid||null;if(klkStatusCacheOwner)void klkStatusCache?.prune(klkStatusCacheOwner);closeMyStatuses();myStatusViewCounts.clear();myStatusVideoFrames.clear();if(statusReplacement)closeStatusComposer();resetPrivacy();clearTimeout(klkFeedExpiryTimer);klkFeedExpiryTimer=null;++klkStatusRefreshEpoch;++klkStatusRefreshSession;klkStatusRefreshFlight=null;currentStatuses=[];klkStatusFeedItems=[];klkSeenCards.clear();klkSeenFor(user?.uid||null);$("statusesFeed").replaceChildren();$("closeStatusViewer").click();if(user)refresh();else $("statusesFeed").innerHTML='<p class="hint">Inicia sesión para ver estados.</p>';});window.klkRenderStatuses=refresh;
 })();
 </script>
 
@@ -12771,7 +12793,7 @@ html body #chat.room-open .chatTop .muted,html body #chat.room-open .chatTop .kl
 <script src="./klk-chat-archive.js?v=10"></script>
 <script src="./klk-backup-schedule.js?v=10"></script>
 <script type="module" src="./klk-storage-center.mjs?v=1"></script>
-<script type="module" src="./klk-media-folders.mjs?v=1"></script>
+<script type="module" src="./klk-media-folders.mjs?v=2"></script>
 <style id="klk-development-roadmap-v1">
 </style>
 <style id="klk-sticker-clean-chat-v1">
