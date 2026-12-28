@@ -28,11 +28,11 @@ export function categoryFor(data){
  return mime.startsWith("image/")?"Fotos":mime.startsWith("video/")?"Videos":mime.startsWith("audio/")?"Audios":"Documentos";
 }
 function ensureCurrent(guard){if(!guard())throw Error("La cuenta o la conversación cambió.");}
-export async function readExportBytes(env,url,guard,max=KLK_MEDIA_MAX){
+export async function readExportBytes(env,url,guard,max=KLK_MEDIA_MAX,timeout=45000){
  ensureCurrent(guard);
  const parsed=new URL(url);
  if(parsed.protocol!=="blob:"&&parsed.protocol!=="https:")throw Error("Origen del archivo no admitido.");
- const controller=new AbortController(),timer=env.setTimeout(()=>controller.abort(),45000);
+ const controller=new AbortController(),timer=env.setTimeout(()=>controller.abort(),timeout);
  let reader;
  try{
   const response=await env.fetch(parsed.href,{credentials:"omit",redirect:"error",signal:controller.signal});
