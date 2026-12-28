@@ -5577,16 +5577,43 @@ let klkCipherDiskQueue=Promise.resolve();
 function klkCipherDiskJob(fn){const task=klkCipherDiskQueue.then(fn);klkCipherDiskQueue=task.catch(()=>{});return task.catch(()=>null);}
 function klkCipherDiskName(uid){return KLK_CIPHER_DISK_PREFIX+encodeURIComponent(uid);}
 function klkCipherDiskKey(path){return new URL("./__klk_local_cipher__/"+encodeURIComponent(path),location.href).href;}
+async function klkNativeChatCache(uid,action,path="",extra={}){
+ const cap=globalThis.Capacitor;
+ const bridge=cap?.isNativePlatform?.()&&cap.getPlatform?.()==="android"?cap.Plugins?.KlkScreenProtection:null;
+ if(!bridge?.chatMediaCache||auth?.currentUser?.uid!==uid)return null;
+ let key="";
+ if(path){
+  const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(path));
+  key=Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,"0")).join("");
+ }
+ if(auth?.currentUser?.uid!==uid)return null;
+ return bridge.chatMediaCache({uid,action,key,...extra});
+}
 function klkReadCipherDisk(uid,path,valid){return klkCipherDiskJob(async()=>{
- if(!globalThis.caches||!valid())return null;
+ if(!valid())return null;
+ const native=await klkNativeChatCache(uid,"read",path).catch(()=>null);
+ if(!valid())return null;
+ if(native?.data){
+  try{return new Blob([Uint8Array.from(atob(native.data),value=>value.charCodeAt(0))]);}catch(_){}
+ }
+ if(!globalThis.caches)return null;
  const store=await caches.open(klkCipherDiskName(uid)),key=klkCipherDiskKey(path),entry=await store.match(key);
  if(!entry||!valid())return null;
  const until=Number(entry.headers.get("x-klk-until")),size=Number(entry.headers.get("x-klk-size"));
  if(!Number.isFinite(until)||until<=Date.now()||!Number.isSafeInteger(size)||size<16||size>21*1024*1024){await store.delete(key);return null;}
  const blob=await entry.blob();if(blob.size!==size){await store.delete(key);return null;}return valid()?blob:null;
 });}
-function klkWriteCipherDisk(uid,path,blob,valid){return klkCipherDiskJob(async()=>{
- if(!globalThis.caches||!valid()||blob.size<16||blob.size>21*1024*1024)return;
+function klkWriteCipherDisk(uid,path,blob,valid,mime="",sticker=false){return klkCipherDiskJob(async()=>{
+ if(!valid()||blob.size<16||blob.size>21*1024*1024)return;
+ const cap=globalThis.Capacitor;
+ if(cap?.isNativePlatform?.()&&cap.getPlatform?.()==="android"&&cap.Plugins?.KlkScreenProtection?.chatMediaCache){
+  const {encodeBase64}=await import("./klk-media-folders.mjs");
+  const bytes=new Uint8Array(await blob.arrayBuffer());
+  if(!valid())return;
+  const native=await klkNativeChatCache(uid,"write",path,{mime,sticker,data:encodeBase64(bytes)}).catch(()=>null);
+  if(native?.saved)return;
+ }
+ if(!globalThis.caches||!valid())return;
  const store=await caches.open(klkCipherDiskName(uid));if(!valid())return;
  await store.put(klkCipherDiskKey(path),new Response(blob,{headers:{"content-type":"application/octet-stream","x-klk-until":String(Date.now()+KLK_CIPHER_DISK_TTL),"x-klk-size":String(blob.size)}}));
  const entries=[];let total=0;
@@ -5605,7 +5632,7 @@ async function klkGetCipherBlob(path,conversationId,signedUrl,{persistent=false,
  if(!valid())throw Error("La sesión cambió.");
  const previous=klkCipherCache.get(key);
  if(previous){klkCipherCache.delete(key);klkCipherCache.set(key,previous);klkRecordDataUsage("cipherHits",1);return {blob:previous,downloaded:false};}
- if(persistent&&globalThis.caches){const disk=await klkReadCipherDisk(user.uid,path,valid);if(!valid())throw Error("La sesión cambió.");if(disk){klkRecordDataUsage("cipherHits",1);return {blob:disk,downloaded:false};}}
+ if(persistent){const disk=await klkReadCipherDisk(user.uid,path,valid);if(!valid())throw Error("La sesión cambió.");if(disk){klkRecordDataUsage("cipherHits",1);return {blob:disk,downloaded:false};}}
  if(!signedUrl)throw Error("Archivo no guardado en este teléfono.");
  // Reuse only a still-authorized ciphertext transfer for the same account and path.
  const previousTask=klkCipherPending.get(key);
@@ -5636,7 +5663,7 @@ async function klkGetCipherBlob(path,conversationId,signedUrl,{persistent=false,
 function klkForgetCipherBlob(path,conversationId){
  const key=JSON.stringify([auth?.currentUser?.uid,conversationId,path]),blob=klkCipherCache.get(key);
  if(blob){klkCipherBytes-=blob.size;klkCipherCache.delete(key);}
- const uid=auth?.currentUser?.uid;if(uid&&typeof path==="string"&&path.startsWith("dm/"+conversationId+"/"))void klkCipherDiskJob(async()=>{if(globalThis.caches){const store=await caches.open(klkCipherDiskName(uid));await store.delete(klkCipherDiskKey(path));}});
+ const uid=auth?.currentUser?.uid;if(uid&&typeof path==="string"&&path.startsWith("dm/"+conversationId+"/"))void klkCipherDiskJob(async()=>{await klkNativeChatCache(uid,"delete",path).catch(()=>{});if(globalThis.caches){const store=await caches.open(klkCipherDiskName(uid));await store.delete(klkCipherDiskKey(path));}});
 }
 // Previously authorized profile pixels are cached by viewer, for bounded offline access only.
 const klkAvatarBytes=new Map(),klkAvatarPending=new Map();
@@ -6735,11 +6762,10 @@ function loadMessages(retryAttempt=0) {
       if(decrypted.senderDevice&&String(decrypted.senderDevice)!==data.deviceId)throw new Error("La identidad del dispositivo no coincide.");
       const mimeType=decrypted.metadata.mimeType||"application/octet-stream";
       if(!current())return;
-      if(persistent&&(transfer.downloaded||transfer.shared))void klkWriteCipherDisk(mediaOwner.uid,path,ciphertext,transferCurrent);
-      if(!current())return;
       if(transfer.downloaded)klkRecordDataUsage(mimeType.startsWith("image/")?"cipherImages":mimeType.startsWith("video/")?"cipherVideos":mimeType.startsWith("audio/")?"cipherAudio":"cipherOther",ciphertext.size);
       const isSticker=klkIsStickerMedia({mimeType,fileName:decrypted.metadata.name})||await klkIsAnimatedWebp(decrypted.blob);
       if(!current())return;
+      if(persistent&&(transfer.downloaded||transfer.shared))void klkWriteCipherDisk(mediaOwner.uid,path,ciphertext,transferCurrent,mimeType,isSticker);
       const attachmentUrl=URL.createObjectURL(decrypted.blob);
       klkEncryptedMediaObjectUrls.add(attachmentUrl);
       const type=mimeType.startsWith("image/")?"image":mimeType.startsWith("audio/")?"audio":"file";
