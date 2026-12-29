@@ -25,11 +25,14 @@ public class KlkIncomingCallPlugin extends Plugin {
         if(uid.isEmpty() || uid.length()>128){call.reject("Sesión inválida");return;}
         Context c=getContext();
         synchronized(KlkIncomingCallService.class){
-            if(!uid.equals(c.getSharedPreferences("klk_incoming_call",0).getString("uid",""))){
+            String previousUid=c.getSharedPreferences("klk_incoming_call",0).getString("uid","");
+            if(!uid.equals(previousUid)){
+                ScreenProtectionPlugin.clearChatCache(c,previousUid);
                 KlkIncomingCallService.clearAvatars(c);
                 c.getSharedPreferences("klk_incoming_call",0).edit().remove("mutedRooms").commit();
             }
             c.getSharedPreferences("klk_incoming_call",0).edit().putString("uid",uid).commit();
+            ScreenProtectionPlugin.prepareChatCache(c,uid);
         }
         KlkIncomingCallService.channel(c);
         FirebaseMessaging.getInstance().getToken().addOnSuccessListener(token->{
@@ -83,6 +86,7 @@ public class KlkIncomingCallPlugin extends Plugin {
     @PluginMethod public void clear(PluginCall call){
         Context c=getContext();
         synchronized(KlkIncomingCallService.class){
+            ScreenProtectionPlugin.clearChatCache(c,c.getSharedPreferences("klk_incoming_call",0).getString("uid",""));
             c.getSharedPreferences("klk_incoming_call",0).edit().remove("uid").remove("mutedRooms").commit();
             KlkIncomingCallService.clearAvatars(c);
         }

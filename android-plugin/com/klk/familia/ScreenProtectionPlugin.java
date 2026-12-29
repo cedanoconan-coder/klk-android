@@ -483,6 +483,98 @@ public class ScreenProtectionPlugin extends Plugin {
         } finally { if (expected != null) java.util.Arrays.fill(expected, (byte) 0); }
     }
 
+    private static final long CHAT_CACHE_TTL = 30L * 24 * 60 * 60 * 1000;
+
+    private static java.io.File chatCacheRoot(android.content.Context context, String uid) {
+        String account = android.util.Base64.encodeToString(uid.getBytes(java.nio.charset.StandardCharsets.UTF_8),
+            android.util.Base64.URL_SAFE | android.util.Base64.NO_WRAP | android.util.Base64.NO_PADDING);
+        return new java.io.File(new java.io.File(context.getCacheDir(), "KLK Cache"), account);
+    }
+
+    static void prepareChatCache(android.content.Context context, String uid) {
+        java.io.File root = chatCacheRoot(context, uid);
+        for (String category : KLK_MEDIA_FOLDERS) new java.io.File(root, category).mkdirs();
+    }
+
+    static void clearChatCache(android.content.Context context, String uid) {
+        if (uid == null || uid.isEmpty()) return;
+        java.io.File root = chatCacheRoot(context, uid);
+        for (String category : KLK_MEDIA_FOLDERS) {
+            java.io.File folder = new java.io.File(root, category);
+            java.io.File[] entries = folder.listFiles();
+            if (entries != null) for (java.io.File entry : entries) entry.delete();
+            folder.delete();
+        }
+        root.delete();
+    }
+
+    @PluginMethod
+    public void chatMediaCache(PluginCall call) {
+        String uid = call.getString("uid", "");
+        String action = call.getString("action", "");
+        String key = call.getString("key", "");
+        synchronized (KlkIncomingCallService.class) {
+            if (!mediaOwnerCurrent(uid)) { call.reject("Sesión modificada."); return; }
+            try {
+                java.io.File root = chatCacheRoot(getContext(), uid);
+                JSObject result = new JSObject();
+                if ("write".equals(action)) {
+                    for (String category : KLK_MEDIA_FOLDERS) {
+                        java.io.File folder = new java.io.File(root, category);
+                        if (!folder.isDirectory() && !folder.mkdirs()) throw new java.io.IOException();
+                    }
+                }
+                if (key == null || !key.matches("[0-9a-f]{64}")) throw new java.io.IOException();
+                if ("write".equals(action)) {
+                    String encoded = call.getString("data", "");
+                    if (encoded == null || encoded.length() > 28 * 1024 * 1024) throw new java.io.IOException();
+                    byte[] bytes = android.util.Base64.decode(encoded, android.util.Base64.NO_WRAP);
+                    if (bytes.length < 16 || bytes.length > KLK_MEDIA_MAX) throw new java.io.IOException();
+                    String category = mediaFolder(call.getString("mime", ""), Boolean.TRUE.equals(call.getBoolean("sticker", false)));
+                    android.util.AtomicFile target = new android.util.AtomicFile(new java.io.File(new java.io.File(root, category), key));
+                    java.io.FileOutputStream stream = target.startWrite();
+                    try { stream.write(bytes); target.finishWrite(stream); }
+                    catch (java.io.IOException error) { target.failWrite(stream); throw error; }
+                    result.put("saved", true);
+                }
+                java.util.List<java.io.File> entries = new java.util.ArrayList<>();
+                long total = 0;
+                long cutoff = System.currentTimeMillis() - CHAT_CACHE_TTL;
+                for (String category : KLK_MEDIA_FOLDERS) {
+                    java.io.File[] files = new java.io.File(root, category).listFiles();
+                    if (files == null) continue;
+                    for (java.io.File file : files) {
+                        if (!file.isFile() || !file.getName().matches("[0-9a-f]{64}")) continue;
+                        if (file.lastModified() < cutoff || ("delete".equals(action) && key.equals(file.getName()))) {
+                            file.delete();
+                            continue;
+                        }
+                        if ("read".equals(action) && key.equals(file.getName()) && file.length() >= 16 && file.length() <= KLK_MEDIA_MAX) {
+                            byte[] bytes = new android.util.AtomicFile(file).readFully();
+                            result.put("data", android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP));
+                            call.resolve(result);
+                            return;
+                        }
+                        entries.add(file);
+                        total += file.length();
+                    }
+                }
+                if ("write".equals(action)) {
+                    entries.sort(java.util.Comparator.comparingLong(java.io.File::lastModified));
+                    int remaining = entries.size();
+                    for (java.io.File file : entries) {
+                        if (remaining <= 512 && total <= 256L * 1024 * 1024) break;
+                        long bytes = file.length();
+                        if (file.delete()) { remaining--; total -= bytes; }
+                    }
+                }
+                call.resolve(result);
+            } catch (Exception error) {
+                call.reject("No se pudo acceder a la caché de archivos de KLK.");
+            }
+        }
+    }
+
     // KLK Media: ordinary, explicitly exported user files. Never stores chat keys or backups here.
     private static final int KLK_MEDIA_MAX = 20 * 1024 * 1024;
     private static final String[] KLK_MEDIA_FOLDERS = {"Fotos", "Videos", "Audios", "Documentos", "Stickers"};

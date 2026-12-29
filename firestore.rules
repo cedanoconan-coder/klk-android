@@ -247,6 +247,22 @@ service cloud.firestore {
       allow delete: if false;
     }
     // Declared phone is not an authentication credential or a public identifier.
+    match /users/{userId}/chatClears/{conversationId} {
+      function ownsClear() {
+        return signedIn() && request.auth.uid == userId && isConversationMember(conversationId);
+      }
+      function validCutoff() {
+        return request.resource.data.keys().hasOnly(['before'])
+          && request.resource.data.before is int
+          && request.resource.data.before > 0
+          && request.resource.data.before <= request.time.toMillis() + 300000;
+      }
+      allow get: if ownsClear();
+      allow create: if ownsClear() && validCutoff();
+      allow update: if ownsClear() && validCutoff()
+        && request.resource.data.before >= resource.data.before;
+    }
+
     match /users/{userId}/privateData/declaredPhone {
       function ownerWithProfile() {
         return signedIn() && request.auth.uid == userId

@@ -1,4 +1,4 @@
-// Explicit user exports only. Never migrate decrypted chat data, keys or private/temporary media.
+// Shared Android folders for ordinary chat attachments.
 export const KLK_MEDIA_MAX=20*1024*1024;
 export const KLK_MEDIA_FOLDERS=["Fotos","Videos","Audios","Documentos","Stickers"];
 export function mediaBridge(env=globalThis){
@@ -28,11 +28,11 @@ export function categoryFor(data){
  return mime.startsWith("image/")?"Fotos":mime.startsWith("video/")?"Videos":mime.startsWith("audio/")?"Audios":"Documentos";
 }
 function ensureCurrent(guard){if(!guard())throw Error("La cuenta o la conversación cambió.");}
-export async function readExportBytes(env,url,guard,max=KLK_MEDIA_MAX){
+export async function readExportBytes(env,url,guard,max=KLK_MEDIA_MAX,timeout=45000){
  ensureCurrent(guard);
  const parsed=new URL(url);
  if(parsed.protocol!=="blob:"&&parsed.protocol!=="https:")throw Error("Origen del archivo no admitido.");
- const controller=new AbortController(),timer=env.setTimeout(()=>controller.abort(),45000);
+ const controller=new AbortController(),timer=env.setTimeout(()=>controller.abort(),timeout);
  let reader;
  try{
   const response=await env.fetch(parsed.href,{credentials:"omit",redirect:"error",signal:controller.signal});
@@ -83,17 +83,31 @@ function formatBytes(n){if(n===null)return "tamaño no disponible";return n<1024
 export function mountFolders(env=globalThis){
  const by=id=>env.document?.getElementById(id),panel=by("klkMediaFoldersPanel"),list=by("klkMediaFoldersList"),status=by("klkMediaFoldersStatus"),refresh=by("klkMediaFoldersRefresh"),open=by("klkMediaFoldersOpen");
  if(!panel||!list||!status||!refresh||!open)return;
- let epoch=0;
+ let epoch=0, active=null, refreshPending=false;
  const uid=()=>env.auth?.currentUser?.uid||null;
  function reset(message){list.replaceChildren();status.textContent=message;open.hidden=true;refresh.disabled=false;}
- async function measure(){
-  const owner=uid(),request=++epoch;
+ async function measure({afterChange=false}={}){
+  const owner=uid();
+  if(active?.owner===owner){
+   if(afterChange)refreshPending=true;
+   return;
+  }
+  const request=++epoch;
   if(!owner){reset("Inicia sesión para consultar KLK Media.");return;}
   if(!mediaBridge(env)){reset("Las carpetas del dispositivo están disponibles en Android. En la web usa las descargas del navegador.");return;}
+  active={owner};
   refresh.disabled=true;status.textContent="Consultando carpetas…";
   const report=await getFolders(env,owner);
-  if(uid()!==owner||request!==epoch)return;
-  if(!report){reset("No se pudieron consultar las carpetas. Comprueba la sesión, la versión de la APK y vuelve a intentarlo.");return;}
+  if(request!==epoch)return;
+  active=null;
+  const needsRefresh=refreshPending;
+  refreshPending=false;
+  if(uid()!==owner)return;
+  if(!report){
+   reset("No se pudieron consultar las carpetas. Comprueba la sesión, la versión de la APK y vuelve a intentarlo.");
+   if(needsRefresh&&panel.open)void measure();
+   return;
+  }
   list.replaceChildren();
   for(const row of report){
    const item=env.document.createElement("div");item.className="settingRow";
@@ -103,16 +117,19 @@ export function mountFolders(env=globalThis){
   }
   status.textContent="Descargas / KLK Media. Solo incluye exportaciones que Android reconoce como propias de esta instalación; las carpetas aparecen al guardar el primer archivo.";
   refresh.disabled=false;open.hidden=false;
+  if(needsRefresh&&panel.open)void measure();
  }
  refresh.addEventListener("click",()=>void measure());
  open.addEventListener("click",async()=>{
-  const owner=uid();if(!owner||!mediaBridge(env))return;
-  try{const result=await mediaBridge(env).openKlkMediaDownloads({uid:owner});if(uid()===owner&&result?.opened!==true)status.textContent="Abre Archivos > Descargas > KLK Media.";}
-  catch(_){if(uid()===owner)status.textContent="Abre Archivos > Descargas > KLK Media.";}
+  const owner=uid(), request=epoch, bridge=mediaBridge(env);
+  if(!owner||!bridge)return;
+  try{if((await bridge.openKlkMediaDownloads({uid:owner}))?.opened===true)return;}
+  catch(_){}
+  if(uid()===owner&&request===epoch)status.textContent="Abre Archivos > Descargas > KLK Media.";
  });
  panel.addEventListener("toggle",()=>{if(panel.open)void measure();});
- env.addEventListener?.("klkMediaFoldersChanged",()=>{if(panel.open)void measure();});
- env.auth?.onAuthStateChanged(()=>{epoch++;reset("Consulta las carpetas de este dispositivo.");if(panel.open)void measure();});
+ env.addEventListener?.("klkMediaFoldersChanged",()=>{if(panel.open)void measure({afterChange:true});});
+ env.auth?.onAuthStateChanged(()=>{epoch++;active=null;refreshPending=false;reset("Consulta las carpetas de este dispositivo.");if(panel.open)void measure();});
  reset("Consulta las carpetas de este dispositivo.");
 }
 if(typeof window!=="undefined"&&window.document){window.klkMediaFolders={getFolders:uid=>getFolders(window,uid),save:args=>saveExport(window,args)};mountFolders(window);}

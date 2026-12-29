@@ -96,7 +96,7 @@ export function createDurableSendStore({indexedDB=globalThis.indexedDB,crypto=gl
     await req(s.add(r));
    });return mid;
   },
-  async list(uid){if(!id(uid))return [];const rows=[];await tx(ROWS,"readonly",s=>walk(s.index("uid"),r=>{if(r.uid===uid)rows.push({uid:r.uid,cid:r.cid,mid:r.mid,at:r.at});},uid));return rows.sort((a,b)=>a.at-b.at);},
+  async list(uid){if(!id(uid))return [];const rows=[];await tx(ROWS,"readonly",s=>walk(s.index("uid"),r=>{if(r.uid===uid)rows.push({uid:r.uid,cid:r.cid,mid:r.mid,at:r.at,hasAttachment:!!r.file});},uid));return rows.sort((a,b)=>a.at-b.at);},
   async read(uid,cid,mid){const r=await raw(uid,cid,mid);return r&&r.uid===uid?decode(r):null;},
   async stage(uid,cid,mid,fields){
    const r=await raw(uid,cid,mid);if(!r||r.uid!==uid)throw Error("Envío no disponible.");
@@ -140,11 +140,19 @@ export function drainDurableSends(options){
  const {store,uid,locks,valid}=options;
  return withAccount(options,()=>locks.request("klk-durable-sweep:"+uid,{mode:"exclusive",ifAvailable:true},async lock=>{
   if(!lock||!valid())return false;
-  for(const row of await store.list(uid)){
-   if(!valid())break;
-   try{await dispatchRow(options,row);}
-   catch(error){if(!valid())break;console.warn("KLK: envío conservado para reintentar",error?.code||error?.name||"error");}
+  const rows=await store.list(uid);
+  async function drainRows(pending){
+   for(const row of pending){
+    if(!valid())break;
+    try{await dispatchRow(options,row);}
+    catch(error){if(!valid())break;console.warn("KLK: envío conservado para reintentar",error?.code||error?.name||"error");}
+   }
   }
+  // Keep one upload in flight during recovery while texts advance independently.
+  await Promise.all([
+   drainRows(rows.filter(row=>row.hasAttachment===false)),
+   drainRows(rows.filter(row=>row.hasAttachment!==false))
+  ]);
   return true;
  }));
 }
