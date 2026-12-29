@@ -83,16 +83,27 @@ function formatBytes(n){if(n===null)return "tamaño no disponible";return n<1024
 export function mountFolders(env=globalThis){
  const by=id=>env.document?.getElementById(id),panel=by("klkMediaFoldersPanel"),list=by("klkMediaFoldersList"),status=by("klkMediaFoldersStatus"),refresh=by("klkMediaFoldersRefresh"),open=by("klkMediaFoldersOpen");
  if(!panel||!list||!status||!refresh||!open)return;
- let epoch=0;
+ let epoch=0, active=null, refreshPending=false;
  const uid=()=>env.auth?.currentUser?.uid||null;
  function reset(message){list.replaceChildren();status.textContent=message;open.hidden=true;refresh.disabled=false;}
- async function measure(){
-  const owner=uid(),request=++epoch;
+ async function measure({afterChange=false}={}){
+  const owner=uid();
+  if(active?.owner===owner){
+   if(afterChange)refreshPending=true;
+   return;
+  }
+  const request=++epoch;
   if(!owner){reset("Inicia sesión para consultar KLK Media.");return;}
   if(!mediaBridge(env)){reset("Las carpetas del dispositivo están disponibles en Android. En la web usa las descargas del navegador.");return;}
+  active={owner};
   refresh.disabled=true;status.textContent="Consultando carpetas…";
   const report=await getFolders(env,owner);
-  if(uid()!==owner||request!==epoch)return;
+  if(request!==epoch)return;
+  active=null;
+  const needsRefresh=refreshPending;
+  refreshPending=false;
+  if(uid()!==owner)return;
+  if(needsRefresh&&panel.open){void measure();return;}
   if(!report){reset("No se pudieron consultar las carpetas. Comprueba la sesión, la versión de la APK y vuelve a intentarlo.");return;}
   list.replaceChildren();
   for(const row of report){
@@ -111,8 +122,8 @@ export function mountFolders(env=globalThis){
   catch(_){if(uid()===owner)status.textContent="Abre Archivos > Descargas > KLK Media.";}
  });
  panel.addEventListener("toggle",()=>{if(panel.open)void measure();});
- env.addEventListener?.("klkMediaFoldersChanged",()=>{if(panel.open)void measure();});
- env.auth?.onAuthStateChanged(()=>{epoch++;reset("Consulta las carpetas de este dispositivo.");if(panel.open)void measure();});
+ env.addEventListener?.("klkMediaFoldersChanged",()=>{if(panel.open)void measure({afterChange:true});});
+ env.auth?.onAuthStateChanged(()=>{epoch++;active=null;refreshPending=false;reset("Consulta las carpetas de este dispositivo.");if(panel.open)void measure();});
  reset("Consulta las carpetas de este dispositivo.");
 }
 if(typeof window!=="undefined"&&window.document){window.klkMediaFolders={getFolders:uid=>getFolders(window,uid),save:args=>saveExport(window,args)};mountFolders(window);}
