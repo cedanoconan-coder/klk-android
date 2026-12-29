@@ -1,6 +1,6 @@
 "use strict";
 const {onDocumentCreated} = require("firebase-functions/v2/firestore");
-const {initializeApp} = require("firebase-admin/app");
+const {initializeApp, getApp} = require("firebase-admin/app");
 const {getFirestore} = require("firebase-admin/firestore");
 const {getMessaging} = require("firebase-admin/messaging");
 const {getStorage} = require("firebase-admin/storage");
@@ -39,20 +39,31 @@ exports.notifyIncomingCall = onDocumentCreated("calls/{callId}", async event => 
 // Shared conversations/messages are intentionally preserved for their other participants.
 const {onCall, HttpsError} = require("firebase-functions/v2/https");
 const {getAuth} = require("firebase-admin/auth");
-const {defineBoolean} = require("firebase-functions/params");
+const {defineBoolean, defineString} = require("firebase-functions/params");
 const {requireLiveIdentity} = require("./account-security");
+const {validAccountUid, assertAccountMutationEnvironment, resolveAccountMediaEndpoint} = require("./account-environment");
 const REQUIRE_APP_CHECK = defineBoolean("KLK_ENFORCE_CALLABLE_APP_CHECK", {default: false});
 const REQUIRE_ADMIN_MFA = defineBoolean("KLK_REQUIRE_ADMIN_MFA", {default: false});
+const ACCOUNT_MEDIA_ENDPOINT = defineString("KLK_ACCOUNT_MEDIA_ENDPOINT", {default: ""});
 const ADMIN_UID = "BMJ63X7P9oSvv9NuxtNogZ20FIH2";
 const ACCOUNT_ROOTS = ["users", "publicProfiles", "userBlocks", "contactPrivacy", "qrContacts", "activity"];
 const ACCOUNT_SUBCOLLECTION_ROOTS = ["klkStories"];
 
-async function removeSupabaseOwnedMedia(request, uid, targetUid = uid) {
+function accountEnvironment({media = false} = {}) {
+  const projectId = getApp().options.projectId || process.env.GCLOUD_PROJECT || process.env.GOOGLE_CLOUD_PROJECT;
+  try {
+    if (media) return resolveAccountMediaEndpoint({projectId, configuredEndpoint: ACCOUNT_MEDIA_ENDPOINT.value(), env: process.env});
+    assertAccountMutationEnvironment(projectId, process.env);
+  } catch {
+    throw new HttpsError("failed-precondition", "El entorno de gestión de cuenta no está configurado de forma segura.");
+  }
+}
+
+async function removeSupabaseOwnedMedia(request, endpoint, uid, targetUid = uid) {
   const authorization = request.rawRequest?.headers?.authorization || "";
-  if (!authorization.startsWith("Bearer ")) throw new HttpsError("unauthenticated", "No se pudo verificar la sesión para limpiar los archivos.");
-  const endpoint = "https://nrnqzzhhvjramxkahkqs.supabase.co/functions/v1/media";
+  if (!/^Bearer [^\s]{1,16384}$/i.test(authorization)) throw new HttpsError("unauthenticated", "No se pudo verificar la sesión para limpiar los archivos.");
   const body = targetUid === uid ? {action: "delete-own-account-media"} : {action: "delete-account-media-admin", targetUid};
-  const response = await fetch(endpoint, { method: "POST", headers: {Authorization: authorization, "Content-Type": "application/json"}, body: JSON.stringify(body) });
+  const response = await fetch(endpoint, { method: "POST", headers: {Authorization: authorization, "Content-Type": "application/json"}, body: JSON.stringify(body), redirect: "error" });
   const result = await response.json().catch(() => ({}));
   if (!response.ok || result.success !== true) {
     console.error("Supabase account media cleanup failed", {uid, status: response.status, code: result.code || "unknown"});
@@ -86,17 +97,20 @@ async function writeAccountAudit(db, actorUid, targetUid, action, outcome) {
 
 
 exports.deleteOwnKlkAccount = onCall({region: "us-central1", timeoutSeconds: 120, enforceAppCheck: REQUIRE_APP_CHECK}, async request => {
+  accountEnvironment();
   const uid = await requireLiveIdentity(request, getAuth(), {recent: true});
+  if (!validAccountUid(uid)) throw new HttpsError("invalid-argument", "La cuenta no es válida.");
   if (request.data?.confirmation !== "ELIMINAR") {
     throw new HttpsError("invalid-argument", "Falta la confirmación de eliminación.");
   }
   if (uid === ADMIN_UID) {
     throw new HttpsError("failed-precondition", "La cuenta administradora principal no puede eliminarse desde esta opción.");
   }
+  const endpoint = accountEnvironment({media: true});
   const db = getFirestore();
   await writeAccountAudit(db, uid, uid, "self_delete_started", "started");
   try {
-    const supabaseMediaRemoved = await removeSupabaseOwnedMedia(request, uid);
+    const supabaseMediaRemoved = await removeSupabaseOwnedMedia(request, endpoint, uid);
     await removeOwnedAccountData(db, uid);
     await getAuth().deleteUser(uid);
     await writeAccountAudit(db, uid, uid, "self_delete", "completed");
@@ -110,13 +124,15 @@ exports.deleteOwnKlkAccount = onCall({region: "us-central1", timeoutSeconds: 120
 
 exports.manageKlkAccount = onCall({region: "us-central1", timeoutSeconds: 120, enforceAppCheck: REQUIRE_APP_CHECK}, async request => {
   if (request.auth?.uid !== ADMIN_UID) throw new HttpsError("permission-denied", "Solo el administrador autorizado puede gestionar cuentas.");
+  accountEnvironment();
   const actorUid = await requireLiveIdentity(request, getAuth(), {recent: true, mfa: REQUIRE_ADMIN_MFA.value()});
-  const targetUid = String(request.data?.targetUid || "").trim();
+  const targetUid = request.data?.targetUid;
   const action = String(request.data?.action || "");
-  if (!targetUid || targetUid.length > 128 || !["suspend", "reactivate", "delete"].includes(action)) {
+  if (!validAccountUid(targetUid) || !["suspend", "reactivate", "delete"].includes(action)) {
     throw new HttpsError("invalid-argument", "La acción o el usuario no son válidos.");
   }
   if (targetUid === ADMIN_UID) throw new HttpsError("failed-precondition", "La cuenta administradora principal está protegida.");
+  const endpoint = action === "delete" ? accountEnvironment({media: true}) : null;
   const db = getFirestore(), authAdmin = getAuth();
   try {
     if (action === "suspend") {
@@ -125,7 +141,7 @@ exports.manageKlkAccount = onCall({region: "us-central1", timeoutSeconds: 120, e
     } else if (action === "reactivate") {
       await authAdmin.updateUser(targetUid, {disabled: false});
     } else {
-      await removeSupabaseOwnedMedia(request, actorUid, targetUid);
+      await removeSupabaseOwnedMedia(request, endpoint, actorUid, targetUid);
       await removeOwnedAccountData(db, targetUid);
       await authAdmin.deleteUser(targetUid);
     }
