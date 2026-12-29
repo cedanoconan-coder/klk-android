@@ -39,11 +39,12 @@ test("Flow 3D skips motion on reduced-motion, expiration, unsupported animation 
     assert.deepEqual(counts(),{removed:1,canceled:0});
   }
 });
-test("manual and automatic navigation pass a direction without changing quoted status entry",()=>{
-  assert.equal(html.split("klkNextStory();").length-1,5); // manual and automatic forward navigation use the shared helper
-  assert.ok(html.includes("klkAdjacentStoryIndex(klkViewerIndex,1)"));
+test("tap stays on the same contact, swipe passes a cube direction and quoted entry stays direct",()=>{
+  assert.ok(html.includes('klkAdjacentStoryIndex(klkViewerIndex,direction,"contact")'));
+  assert.ok(html.includes('klkAdjacentStoryIndex(klkViewerIndex,direction,"other")'));
+  assert.ok(html.includes("void renderViewerAt(index);"));
+  assert.ok(html.includes("void renderViewerAt(index,direction)"));
   assert.ok(html.includes("renderViewerAt(next,1)"));
-  assert.ok(html.includes("renderViewerAt(previous,-1)"));
   assert.ok(html.includes("currentStatuses=[item];await renderViewerAt(0)"));
 });
 
@@ -69,13 +70,19 @@ test("cube moves the complete face with a shared radius, retaining a noninteract
 });
 
 
-test("cube drag chooses actual adjacent authorized feed item and skips expired stories",()=>{
- const start=html.indexOf(" function klkAdjacentStoryIndex("),end=html.indexOf(" function klkPaintStoryDrag(",start);
+test("status navigation distinguishes contacts and skips expired stories",()=>{
+ const start=html.indexOf(" function klkAdjacentStoryIndex("),end=html.indexOf(" function klkStoryVideoFrame(",start);
  assert.ok(start>=0&&end>start);
- const currentStatuses=[{expiresAt:{toMillis:()=>Date.now()+10000}},{expiresAt:{toMillis:()=>0}},{expiresAt:{toMillis:()=>Date.now()+10000}}];
- const adjacent=vm.runInNewContext(html.slice(start,end)+";klkAdjacentStoryIndex",{currentStatuses});
- assert.equal(adjacent(0,1),2);assert.equal(adjacent(2,-1),0);assert.equal(adjacent(2,1),-1);
+ const currentStatuses=[{uid:"a",live:true},{uid:"a",live:true},{uid:"b",live:false},{uid:"b",live:true},{uid:"c",live:true}];
+ const adjacent=vm.runInNewContext(html.slice(start,end)+";klkAdjacentStoryIndex",{currentStatuses,klkStatusLive:item=>item.live});
+ assert.equal(adjacent(0,1,"contact"),1);
+ assert.equal(adjacent(1,1,"contact"),-1);
+ assert.equal(adjacent(0,1,"other"),3);
+ assert.equal(adjacent(3,-1,"other"),1);
+ assert.equal(adjacent(3,1,"other"),4);
+ assert.equal(adjacent(4,1,"other"),-1);
 });
+
 test("drag renders the next real story on an inert second face without marking it seen",()=>{
  const start=html.indexOf(" function klkPaintStoryDrag("),end=html.indexOf(" function klkNextStory(",start);
  const drag=html.slice(start,end);
