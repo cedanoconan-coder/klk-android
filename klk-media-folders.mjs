@@ -103,8 +103,11 @@ export function mountFolders(env=globalThis){
   const needsRefresh=refreshPending;
   refreshPending=false;
   if(uid()!==owner)return;
-  if(needsRefresh&&panel.open){void measure();return;}
-  if(!report){reset("No se pudieron consultar las carpetas. Comprueba la sesión, la versión de la APK y vuelve a intentarlo.");return;}
+  if(!report){
+   reset("No se pudieron consultar las carpetas. Comprueba la sesión, la versión de la APK y vuelve a intentarlo.");
+   if(needsRefresh&&panel.open)void measure();
+   return;
+  }
   list.replaceChildren();
   for(const row of report){
    const item=env.document.createElement("div");item.className="settingRow";
@@ -114,12 +117,15 @@ export function mountFolders(env=globalThis){
   }
   status.textContent="Descargas / KLK Media. Solo incluye exportaciones que Android reconoce como propias de esta instalación; las carpetas aparecen al guardar el primer archivo.";
   refresh.disabled=false;open.hidden=false;
+  if(needsRefresh&&panel.open)void measure();
  }
  refresh.addEventListener("click",()=>void measure());
  open.addEventListener("click",async()=>{
-  const owner=uid();if(!owner||!mediaBridge(env))return;
-  try{const result=await mediaBridge(env).openKlkMediaDownloads({uid:owner});if(uid()===owner&&result?.opened!==true)status.textContent="Abre Archivos > Descargas > KLK Media.";}
-  catch(_){if(uid()===owner)status.textContent="Abre Archivos > Descargas > KLK Media.";}
+  const owner=uid(), request=epoch, bridge=mediaBridge(env);
+  if(!owner||!bridge)return;
+  try{if((await bridge.openKlkMediaDownloads({uid:owner}))?.opened===true)return;}
+  catch(_){}
+  if(uid()===owner&&request===epoch)status.textContent="Abre Archivos > Descargas > KLK Media.";
  });
  panel.addEventListener("toggle",()=>{if(panel.open)void measure();});
  env.addEventListener?.("klkMediaFoldersChanged",()=>{if(panel.open)void measure({afterChange:true});});
