@@ -28,7 +28,7 @@ jobs:
       - name: Configurar Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: '24'
 
       - name: Configurar Java
         uses: actions/setup-java@v4
@@ -63,8 +63,14 @@ jobs:
       - name: Probar configuración de repositorios Gradle
         run: python3 tests/test-android-gradle-config.py
 
+      - name: Bloquear dependencias críticas y altas antes de instalar
+        run: npm audit --audit-level=high --ignore-scripts
+
       - name: Instalar dependencias
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
+
+      - name: Probar defensas de seguridad KLK
+        run: node --test tests/security-hardening.test.mjs tests/room-media-controls.test.mjs
 
       - name: Preparar motor E2EE aislado
         run: bash scripts/prepare-e2ee-prototype.sh

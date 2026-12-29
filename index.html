@@ -6335,22 +6335,79 @@ function klkCreateVoicePlayer(url,uid,conversationId,durationHint,fileName=""){
       const speeds=[0.5,1,1.5,2];let speedIndex=1;speed.addEventListener("click",()=>{speedIndex=(speedIndex+1)%speeds.length;audio.playbackRate=speeds[speedIndex];speed.textContent=speeds[speedIndex]+"×";speed.setAttribute("aria-label","Velocidad de reproducción: "+speeds[speedIndex]+" veces");});
       player.append(play,main,speed);layout.append(avatar,player,audio);updateProgress();return layout;
 }
+// Never navigate to a URL or active document supplied by a chat participant.
+function klkSafeAttachmentUrl(value, localUrls=klkEncryptedMediaObjectUrls) {
+ if(typeof value!=="string"||!value)return "";
+ if(value.startsWith("blob:"))return localUrls.has(value)?value:"";
+ try{
+  const u=new URL(value);
+  if(u.protocol!=="https:"||u.username||u.password)return "";
+  if(u.origin===SUPABASE_URL&&/^\/storage\/v1\/object\/(?:sign|public|authenticated)\/Chat-media\//.test(u.pathname))return u.href;
+  if(u.origin==="https://firebasestorage.googleapis.com"&&/^\/v0\/b\/klk-familia\.(?:firebasestorage\.app|appspot\.com)\/o\//.test(u.pathname))return u.href;
+ }catch{}
+ return "";
+}
+function klkExternalCreditUrl(value){
+ try{const u=new URL(value);return u.protocol==="https:"&&!u.username&&!u.password?u.href:"";}catch{return "";}
+}
+function klkRiskyAttachment(name,mime){
+ return /\.(?:apk|apks|xapk|exe|msi|bat|cmd|com|scr|ps1|sh|jar|js|mjs|html?|svg|hta|vbs|lnk|iso|dmg|pkg|docm|xlsm|pptm|zip|rar|7z)(?:[.\s]*$)/i.test(String(name||""))||
+ /(?:html|javascript|svg\+xml|android\.package|x-msdownload|x-executable)/i.test(String(mime||""))||
+ /[\u202a-\u202e\u2066-\u2069]/.test(String(name||""));
+}
+async function klkReadAttachment(url){
+ const trusted=klkSafeAttachmentUrl(url);
+ if(!trusted)throw Error("Origen del archivo no permitido.");
+ const response=await fetch(trusted,{credentials:"omit",redirect:"error",signal:AbortSignal.timeout(30000)});
+ if(!response.ok)throw Error("No se pudo recuperar el archivo.");
+ const max=20*1024*1024;
+ if(Number(response.headers.get("content-length"))>max)throw Error("El archivo supera 20 MB.");
+ const reader=response.body?.getReader();if(!reader)throw Error("Archivo no disponible.");
+ const chunks=[];let size=0;
+ try{for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;
+  if(size>max){void reader.cancel().catch(()=>{});throw Error("El archivo supera 20 MB.");}chunks.push(value);}}
+ finally{reader.releaseLock();}
+ return new Blob(chunks,{type:"application/octet-stream"});
+}
+async function klkDownloadAttachment(url,name,mime,guard=()=>true,verifiedBlob=null){
+ if(klkRiskyAttachment(name,mime)&&!window.confirm("Este archivo puede contener código o software peligroso. KLK no lo ha analizado. ¿Guardarlo de todos modos?"))return false;
+ const blob=verifiedBlob||await klkReadAttachment(url);if(!guard())return false;
+ const cap=window.Capacitor;
+ if(cap?.getPlatform?.()==="android"&&cap.isNativePlatform?.()){
+  const owner=auth.currentUser,plugin=klkOnceScreenPlugin();
+  if(!owner||!plugin?.exportKlkMedia)throw Error("KLK no puede guardar el archivo de forma segura.");
+  const base64=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(",")[1]);reader.onerror=reject;reader.readAsDataURL(blob);});
+  if(!guard()||auth.currentUser!==owner)return false;
+  const declared=String(mime||"").toLowerCase().split(";")[0];
+  const safeMedia=/^(?:image\/(?:png|jpeg|webp|gif|avif|heic|heif)|audio\/(?:mpeg|mp4|aac|ogg|wav|webm|flac)|video\/(?:mp4|webm|quicktime))$/.test(declared);
+  const result=await plugin.exportKlkMedia({uid:owner.uid,name:String(name||"archivo"),mimeType:safeMedia&&!klkRiskyAttachment(name,mime)?declared:"application/octet-stream",sizeBytes:blob.size,base64});
+  if(!result?.saved||!result.verified)throw Error("No se pudo verificar el archivo guardado.");
+  return true;
+ }
+ const local=URL.createObjectURL(blob),a=document.createElement("a");
+ a.href=local;a.download=String(name||"archivo").replace(/[\\/\u0000-\u001f\u202a-\u202e\u2066-\u2069]/g,"_");a.rel="noopener noreferrer";
+ document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(local),60000);return true;
+}
 async function klkHandleNativePdf(event,url,name,save){
  const cap=window.Capacitor;
- if(cap?.getPlatform?.()!=="android"||!cap.isNativePlatform?.())return;
+ const native=cap?.getPlatform?.()==="android"&&cap.isNativePlatform?.();
  event.preventDefault();event.stopPropagation();
  const control=event.currentTarget;
  if(control.dataset.pdfBusy==="true")return;
  control.dataset.pdfBusy="true";control.setAttribute("aria-busy","true");
+ const owner=auth.currentUser,room=activeConversationId;
+ const guard=()=>control.isConnected&&owner&&auth.currentUser===owner&&activeConversationId===room;
  try{
-  const plugin=klkOnceScreenPlugin();
-  if(!plugin)throw Error("Actualiza KLK Familia para abrir documentos.");
-  const response=await fetch(url,{credentials:"omit"});
-  if(!response.ok)throw Error("No se pudo recuperar el documento.");
-  const blob=await response.blob();
-  if(blob.size>20*1024*1024)throw Error("El documento supera 20 MB.");
+  const blob=await klkReadAttachment(url);
+  if(!guard())return;
   const signature=await blob.slice(0,5).text();
   if(signature!=="%PDF-")throw Error("El contenido no es un PDF válido.");
+  if(!native){
+   // Only a verified PDF is eligible for viewing. Web uses a safe download.
+   await klkDownloadAttachment(url,name,"application/pdf",guard,blob);return;
+  }
+  const plugin=klkOnceScreenPlugin();
+  if(!plugin)throw Error("Actualiza KLK Familia para abrir documentos.");
   const base64=await new Promise((resolve,reject)=>{
    const reader=new FileReader();
    reader.onload=()=>resolve(String(reader.result).split(",")[1]);
@@ -6358,6 +6415,7 @@ async function klkHandleNativePdf(event,url,name,save){
    reader.readAsDataURL(blob);
   });
   const filename=String(name||"Documento.pdf").replace(/[\\/\u0000-\u001f]/g,"_");
+  if(!guard())return;
   if(save)await plugin.savePdf({base64,name:filename});
   else await plugin.openPdf({base64,name:filename});
  }catch(error){
@@ -6380,9 +6438,18 @@ function klkCreateFileCard(data,url){
  const size=Number.isFinite(bytes)&&bytes>0?(bytes>=1048576?(bytes/1048576).toLocaleString("es",{maximumFractionDigits:1})+" MB":bytes>=1024?Math.round(bytes/1024)+" KB":bytes+" B"):"";
  info.textContent=[format,size].filter(Boolean).join(" · ");details.append(title,info);
  const actions=document.createElement("div");actions.className="klkFileActions";
- if(url){
-  const open=document.createElement("a");open.className="klkFileOpen";open.href=url;open.target="_blank";open.rel="noopener noreferrer";open.textContent="Abrir";open.setAttribute("aria-label","Abrir "+name);
-  const save=document.createElement("a");save.className="klkFileSave";save.href=url;save.download=name;save.setAttribute("aria-label","Guardar "+name);save.title="Guardar archivo";save.textContent="↓";if(kind==="pdf"){open.addEventListener("click",event=>void klkHandleNativePdf(event,url,name,false));save.addEventListener("click",event=>void klkHandleNativePdf(event,url,name,true));}actions.append(open,save);
+ if(klkSafeAttachmentUrl(url)){
+  const open=document.createElement("button");open.type="button";open.className="klkFileOpen";open.textContent=kind==="pdf"&&window.Capacitor?.isNativePlatform?.()?"Abrir":"Guardar";open.setAttribute("aria-label",open.textContent+" "+name);
+  const save=document.createElement("button");save.type="button";save.className="klkFileSave";save.setAttribute("aria-label","Guardar "+name);save.title="Guardar archivo";save.textContent="↓";
+  const run=async(event,saveOnly)=>{
+   if(kind==="pdf"&&!klkRiskyAttachment(name,mime))return klkHandleNativePdf(event,url,name,saveOnly);
+   const control=event.currentTarget,owner=auth.currentUser,room=activeConversationId;
+   if(control.disabled)return;control.disabled=true;
+   try{await klkDownloadAttachment(url,name,mime,()=>control.isConnected&&owner&&auth.currentUser===owner&&activeConversationId===room);}
+   catch(error){window.alert(String(error?.message||"No se pudo guardar el archivo."));}
+   finally{control.disabled=false;}
+  };
+  open.addEventListener("click",event=>void run(event,false));save.addEventListener("click",event=>void run(event,true));actions.append(open,save);
  }else{const pending=document.createElement("span");pending.className="klkFilePending";pending.textContent="◷";pending.setAttribute("aria-label","Archivo pendiente");actions.append(pending);}
  card.append(icon,details,actions);return card;
 }
@@ -9374,8 +9441,8 @@ klkInstallJumpLatest();
    if(item.musicCredit||item.musicSourceUrl||item.musicLicenseUrl||item.musicChanges){
     const credit=document.createElement("div");credit.dataset.statusMusicCredit="";credit.hidden=true;credit.id="klkStatusTrackCredit";
     const label=document.createElement("span");label.textContent=trackName+(item.musicChanges?" · "+item.musicChanges:"");credit.appendChild(label);
-    if(item.musicSourceUrl){const source=document.createElement("a");source.href=item.musicSourceUrl;source.target="_blank";source.rel="noopener noreferrer";source.textContent="Fuente";credit.appendChild(source)}
-    if(item.musicLicenseUrl){const license=document.createElement("a");license.href=item.musicLicenseUrl;license.target="_blank";license.rel="noopener noreferrer";license.textContent="Licencia CC BY 4.0";credit.appendChild(license)}
+    if(klkExternalCreditUrl(item.musicSourceUrl)){const source=document.createElement("a");source.href=klkExternalCreditUrl(item.musicSourceUrl);source.target="_blank";source.rel="noopener noreferrer";source.textContent="Fuente";credit.appendChild(source)}
+    if(klkExternalCreditUrl(item.musicLicenseUrl)){const license=document.createElement("a");license.href=klkExternalCreditUrl(item.musicLicenseUrl);license.target="_blank";license.rel="noopener noreferrer";license.textContent="Licencia CC BY 4.0";credit.appendChild(license)}
     const info=document.createElement("button");info.type="button";info.className="klkStatusMusicInfo";info.textContent="ⓘ";info.setAttribute("aria-label","Créditos y licencia de la música");info.setAttribute("aria-controls",credit.id);info.setAttribute("aria-expanded","false");
     info.onclick=()=>{credit.hidden=!credit.hidden;info.setAttribute("aria-expanded",String(!credit.hidden));if(credit.hidden)klkResumeViewer();else klkPauseViewer();};
     musicRow.appendChild(info);$("statusViewerMeta").insertBefore(credit,strip);
@@ -11149,8 +11216,9 @@ async function klkForwardEncrypted(items,status,onSuccess,options={}){
   busy=true;syncActions();try{await work(items,ctx);}catch(error){if(valid(ctx))status.textContent=error.message||"No se pudo completar la acción.";}finally{busy=false;if(valid(ctx))refresh();else if(scope===ctx)close();}
  }
  function downloadSelected(){void action(async(items,ctx)=>{
-  for(const x of items){const url=await source(x,ctx);if(!valid(ctx))return;const a=document.createElement("a");a.href=url;a.download=x.data.fileName||"archivo";a.target="_blank";a.rel="noopener";document.body.append(a);a.click();a.remove();await new Promise(resolve=>setTimeout(resolve,180));}
-  if(valid(ctx))status.textContent=items.length+" archivo(s) enviado(s) a descarga.";
+  let count=0;
+  for(const x of items){const url=await source(x,ctx);if(!valid(ctx))return;if(await klkDownloadAttachment(url,x.data.fileName,x.data.mimeType,()=>valid(ctx)&&live(x.id,ctx)?.rawFingerprint===x.rawFingerprint))count++;await new Promise(resolve=>setTimeout(resolve,180));}
+  if(valid(ctx))status.textContent=count+" archivo(s) enviado(s) a descarga.";
  });}
  function saveKlkSelected(){
   if(!valid()||busy||!nativeFolders||klkIsPrivateChat(scope.peer)||!window.klkMediaFolders?.save)return;
@@ -11163,6 +11231,10 @@ async function klkForwardEncrypted(items,status,onSuccess,options={}){
      if(!stillCurrent(x))throw Error("El archivo o la sesión cambió.");
      const url=await source(x,ctx),r=live(x.id,ctx);
      if(!r||!stillCurrent(x))throw Error("El archivo o la sesión cambió.");
+     // The dedicated folder export must not bypass the same attachment origin
+     // and active-content policy used by ordinary downloads.
+     if(!klkSafeAttachmentUrl(url))throw Error("Origen del archivo no permitido.");
+     if(klkRiskyAttachment(r.data.fileName,r.data.mimeType))throw Error("Este archivo requiere la descarga individual con advertencia de seguridad.");
      status.textContent="Guardando "+(count+1)+" de "+items.length+" en KLK Media…";
      await window.klkMediaFolders.save({uid:ctx.user.uid,data:r.data,url,guard:()=>stillCurrent(x)});
      count++;

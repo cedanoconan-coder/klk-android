@@ -39,19 +39,13 @@ exports.notifyIncomingCall = onDocumentCreated("calls/{callId}", async event => 
 // Shared conversations/messages are intentionally preserved for their other participants.
 const {onCall, HttpsError} = require("firebase-functions/v2/https");
 const {getAuth} = require("firebase-admin/auth");
+const {defineBoolean} = require("firebase-functions/params");
+const {requireLiveIdentity} = require("./account-security");
+const REQUIRE_APP_CHECK = defineBoolean("KLK_ENFORCE_CALLABLE_APP_CHECK", {default: false});
+const REQUIRE_ADMIN_MFA = defineBoolean("KLK_REQUIRE_ADMIN_MFA", {default: false});
 const ADMIN_UID = "BMJ63X7P9oSvv9NuxtNogZ20FIH2";
 const ACCOUNT_ROOTS = ["users", "publicProfiles", "userBlocks", "contactPrivacy", "qrContacts", "activity"];
 const ACCOUNT_SUBCOLLECTION_ROOTS = ["klkStories"];
-
-function requireRecentIdentity(request) {
-  if (!request.auth) throw new HttpsError("unauthenticated", "Inicia sesión para continuar.");
-  const authTime = Number(request.auth.token.auth_time || 0);
-  const now = Math.floor(Date.now() / 1000);
-  if (!authTime || now - authTime > 300 || authTime > now + 60) {
-    throw new HttpsError("failed-precondition", "Vuelve a iniciar sesión para confirmar tu identidad.");
-  }
-  return request.auth.uid;
-}
 
 async function removeSupabaseOwnedMedia(request, uid, targetUid = uid) {
   const authorization = request.rawRequest?.headers?.authorization || "";
@@ -91,8 +85,8 @@ async function writeAccountAudit(db, actorUid, targetUid, action, outcome) {
 }
 
 
-exports.deleteOwnKlkAccount = onCall({region: "us-central1", timeoutSeconds: 120}, async request => {
-  const uid = requireRecentIdentity(request);
+exports.deleteOwnKlkAccount = onCall({region: "us-central1", timeoutSeconds: 120, enforceAppCheck: REQUIRE_APP_CHECK}, async request => {
+  const uid = await requireLiveIdentity(request, getAuth(), {recent: true});
   if (request.data?.confirmation !== "ELIMINAR") {
     throw new HttpsError("invalid-argument", "Falta la confirmación de eliminación.");
   }
@@ -114,13 +108,9 @@ exports.deleteOwnKlkAccount = onCall({region: "us-central1", timeoutSeconds: 120
   }
 });
 
-exports.manageKlkAccount = onCall({region: "us-central1", timeoutSeconds: 120}, async request => {
-  const actorUid = requireRecentIdentity(request);
-  if (actorUid !== ADMIN_UID) throw new HttpsError("permission-denied", "Solo el administrador autorizado puede gestionar cuentas.");
-  const authTime = Number(request.auth.token.auth_time || 0);
-  if (Math.floor(Date.now() / 1000) - authTime > 300) {
-    throw new HttpsError("failed-precondition", "Por seguridad, vuelve a iniciar sesión antes de administrar cuentas.");
-  }
+exports.manageKlkAccount = onCall({region: "us-central1", timeoutSeconds: 120, enforceAppCheck: REQUIRE_APP_CHECK}, async request => {
+  if (request.auth?.uid !== ADMIN_UID) throw new HttpsError("permission-denied", "Solo el administrador autorizado puede gestionar cuentas.");
+  const actorUid = await requireLiveIdentity(request, getAuth(), {recent: true, mfa: REQUIRE_ADMIN_MFA.value()});
   const targetUid = String(request.data?.targetUid || "").trim();
   const action = String(request.data?.action || "");
   if (!targetUid || targetUid.length > 128 || !["suspend", "reactivate", "delete"].includes(action)) {
@@ -150,10 +140,11 @@ exports.manageKlkAccount = onCall({region: "us-central1", timeoutSeconds: 120}, 
 });
 
 
-exports.listKlkAccounts = onCall({region: "us-central1", timeoutSeconds: 60}, async request => {
+exports.listKlkAccounts = onCall({region: "us-central1", timeoutSeconds: 60, enforceAppCheck: REQUIRE_APP_CHECK}, async request => {
   if (!request.auth || request.auth.uid !== ADMIN_UID) {
     throw new HttpsError("permission-denied", "Solo el administrador autorizado puede consultar las cuentas.");
   }
+  await requireLiveIdentity(request, getAuth(), {mfa: REQUIRE_ADMIN_MFA.value()});
   const [users, profiles] = await Promise.all([
     getAuth().listUsers(1000),
     getFirestore().collection("users").limit(1000).get()
@@ -170,9 +161,8 @@ exports.listKlkAccounts = onCall({region: "us-central1", timeoutSeconds: 60}, as
   })};
 });
 
-exports.klkPhoneContacts = onCall({region: "us-central1"}, async request => {
-  const uid = request.auth?.uid;
-  if (!uid) throw new HttpsError("unauthenticated", "Inicia sesión para continuar.");
+exports.klkPhoneContacts = onCall({region: "us-central1", enforceAppCheck: REQUIRE_APP_CHECK}, async request => {
+  const uid = await requireLiveIdentity(request, getAuth());
   const db = getFirestore();
   const profile = db.collection("users").doc(uid);
   const preferences = profile.collection("privateData").doc("phoneDiscovery");

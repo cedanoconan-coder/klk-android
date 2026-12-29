@@ -1,0 +1,39 @@
+name: Auditoría de seguridad KLK
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'package*.json'
+      - 'functions/**'
+      - 'e2ee-prototype/package*.json'
+      - 'supabase/functions/**'
+      - 'supabase/migrations/**'
+      - 'tests/sql/**'
+      - 'storage.rules'
+      - 'index.html'
+      - 'scripts/audit-dependencies.sh'
+      - 'tests/security-hardening.test.mjs'
+      - 'tests/account-security.test.mjs'
+      - '.github/workflows/security-audit.yml'
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Pruebas de seguridad y regresión de archivos
+        run: node --test tests/security-hardening.test.mjs tests/room-media-controls.test.mjs
+      - name: Instalar árbol bloqueado sin ejecutar scripts
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Instalar dependencias bloqueadas de Functions
+        run: npm ci --prefix functions --ignore-scripts --no-audit --no-fund
+      - name: Validar sesiones revocadas y operaciones sensibles
+        run: node --test tests/account-security.test.mjs
+      - name: Validar cuotas SQL en PostgreSQL WASM local
+        run: npm run test:security-sql
+      - name: Comprobar dependencias sin ejecutar scripts
+        run: bash scripts/audit-dependencies.sh

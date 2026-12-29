@@ -43,7 +43,7 @@ function fixture(){
  add("temporary",{expiresAt:99});add("once",{viewOnce:true});add("other",{},"foreign");add("deleted",{deletedFor:["a"]});add("music",{type:"audio",mimeType:"audio/mpeg",fileName:"Tema.mp3",createdAt:{toMillis:()=>5}});add("zip",{mimeType:"application/zip",fileName:"Archivo.zip"});add("voice",{type:"audio",mimeType:"audio/ogg",fileName:"nota-de-voz.ogg",createdAt:{toMillis:()=>5}});add("sticker",{type:"image",isSticker:true,mimeType:"image/webp",fileName:"Sticker.webp",createdAt:{toMillis:()=>25}});
  const original={dataset:{messageId:"pending"},querySelector:selector=>selector===".klkFileOpen"?{disabled:false,click:()=>pendingOpens.push("pending")}:null};
  get("messages").querySelectorAll=selector=>selector==="[data-message-id]"?[original]:[];
- const ctx={document:doc,window:{klkMessageRecords:records},auth,activeConversationId:"chat",activeConversationPeerUid:"b",klkRoomVisible:()=>true,klkDurableUnlocked:()=>true,klkIsPrivateChat:()=>false,klkPrivateUnlocked:()=>true,klkIsStickerMedia:()=>false,klkEncryptedMediaObjectUrls:new Set(["blob:ready"]),MutationObserver:class{observe(){}disconnect(){}},requestAnimationFrame:fn=>{fn();return 1;},cancelAnimationFrame(){},confirm:m=>{confirms.push(m);return accept;},getMediaUrl:async p=>"https://example.test/"+p,klkForwardEncrypted:async(items,status,success,options)=>{if(options.guard()){forwards.push(items.map(x=>x.id));success();}},firebase:{firestore:{FieldValue:{arrayUnion:uid=>["union",uid]}}},setTimeout:fn=>{fn();return 0;},console};
+ const ctx={document:doc,window:{klkMessageRecords:records},auth,activeConversationId:"chat",activeConversationPeerUid:"b",klkRoomVisible:()=>true,klkDurableUnlocked:()=>true,klkIsPrivateChat:()=>false,klkPrivateUnlocked:()=>true,klkIsStickerMedia:()=>false,klkEncryptedMediaObjectUrls:new Set(["blob:ready"]),MutationObserver:class{observe(){}disconnect(){}},requestAnimationFrame:fn=>{fn();return 1;},cancelAnimationFrame(){},confirm:m=>{confirms.push(m);return accept;},klkDownloadAttachment:async(url,name,mime,guard)=>{if(!guard())return false;downloads.push({name,url});return true;},klkSafeAttachmentUrl:url=>url,klkRiskyAttachment:()=>false,getMediaUrl:async p=>"https://example.test/"+p,klkForwardEncrypted:async(items,status,success,options)=>{if(options.guard()){forwards.push(items.map(x=>x.id));success();}},firebase:{firestore:{FieldValue:{arrayUnion:uid=>["union",uid]}}},setTimeout:fn=>{fn();return 0;},console};
  vm.createContext(ctx);vm.runInContext(source,ctx);
  const open=()=>get("roomMediaToggle").click();
  const cards=()=>get("roomMediaGrid").children.filter(c=>c.dataset.roomMediaId);
@@ -116,4 +116,15 @@ test("native export cannot continue after current attachment fingerprint changes
  const f=fixture();let called=0;
  f.ctx.window.klkMediaFolders={getFolders:async()=>[{name:"Fotos"}],save:async()=>{called++;}};
  f.open();await f.flush();f.check("photo");f.records.get("photo").rawFingerprint="changed";f.get("roomMediaSaveKlk").click();await f.flush();assert.equal(called,0);
+});
+
+test("shared folder export cannot bypass attachment origin or active-content checks",async()=>{
+ const f=fixture();let saved=0;
+ f.ctx.window.klkMediaFolders={getFolders:async()=>[{name:"Fotos"}],save:async()=>{saved++;}};
+ f.open();await f.flush();f.check("photo");
+ f.ctx.klkSafeAttachmentUrl=()=>"";f.get("roomMediaSaveKlk").click();await f.flush();
+ assert.equal(saved,0);assert.match(f.get("roomMediaStatus").textContent,/Origen/);
+ f.ctx.klkSafeAttachmentUrl=url=>url;f.ctx.klkRiskyAttachment=()=>true;
+ f.get("roomMediaSaveKlk").click();await f.flush();
+ assert.equal(saved,0);assert.match(f.get("roomMediaStatus").textContent,/advertencia/);
 });

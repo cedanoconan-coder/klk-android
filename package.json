@@ -7,20 +7,28 @@
     "android:sync": "cap sync android",
     "test:rules": "npm run test:groups-ui && firebase emulators:exec --only firestore --project demo-klk \"node --test --test-concurrency=1 tests/*.rules.test.mjs\"",
     "test:e2ee": "node --test --test-concurrency=1 tests/e2ee-operation-queue.test.mjs tests/voice-retry-isolation.test.mjs tests/encrypted-media-*.test.mjs",
-    "test:groups-ui": "node --test tests/group-session-isolation.test.mjs tests/group-ui.lifecycle.test.mjs tests/group-push.test.mjs tests/group-web-push.test.mjs tests/klk-storage-center.test.mjs"
+    "test:groups-ui": "node --test tests/group-session-isolation.test.mjs tests/group-ui.lifecycle.test.mjs tests/group-push.test.mjs tests/group-web-push.test.mjs tests/klk-storage-center.test.mjs",
+    "test:security-sql": "node --test tests/sql/klk-request-budgets.test.mjs",
+    "test:storage-rules": "firebase emulators:exec --only storage --project demo-klk \"node --test tests/storage/*.rules.test.mjs\""
   },
   "dependencies": {
-    "@capacitor/android": "^7.4.3",
-    "@capacitor/core": "^7.4.3",
-    "@capacitor/push-notifications": "^7.0.2",
-    "@capacitor/app": "^7.1.0",
     "@capacitor-community/text-to-speech": "^6.1.0",
-    "@capacitor/geolocation": "^7.0.0"
+    "@capacitor/android": "^7.4.3",
+    "@capacitor/app": "^7.1.0",
+    "@capacitor/core": "^7.4.3",
+    "@capacitor/geolocation": "^7.0.0",
+    "@capacitor/push-notifications": "^7.0.2"
   },
   "devDependencies": {
     "@capacitor/cli": "^7.4.3",
-    "@firebase/rules-unit-testing": "^4.0.1",
-    "firebase": "^11.10.0",
-    "firebase-tools": "^14.10.1"
+    "@electric-sql/pglite": "0.6.4",
+    "@firebase/rules-unit-testing": "6.0.0",
+    "firebase": "13.5.1",
+    "firebase-tools": "16.0.1"
+  },
+  "overrides": {
+    "@capacitor/cli": {
+      "tar": "8.2.2"
+    }
   }
 }
