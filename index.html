@@ -5193,6 +5193,34 @@ function klkHistoryMembershipFromList(owner,id){
  const members=doc.data().members;
  return Array.isArray(members)&&members.length===2&&members.includes(owner)&&members[0]!==members[1]&&[...members].sort().join("__")===id?doc:null;
 }
+function klkChatPreviewLabel(data){
+ if(!data)return "Todavía no hay mensajes";
+ if(data.viewOnce||data.viewOnceOpenedAt)return "Archivo de una sola vista";
+ if(data.type==="text"&&typeof data.text==="string")return data.text.trim().replace(/\s+/g," ").slice(0,160)||"Mensaje";
+ if(data.type==="sticker")return "Sticker";
+ if(data.type==="location")return "Ubicación";
+ if(data.mimeType?.startsWith("video/"))return "🎥 Video";
+ if(data.type==="image"||data.mimeType?.startsWith("image/"))return "📷 Foto";
+ if(data.type==="audio"||data.mimeType?.startsWith("audio/"))return "🎙️ Audio";
+ if(data.type==="file"||data.mimeType)return typeof data.fileName==="string"&&data.fileName.trim()?data.fileName.trim().slice(0,160):"📎 Archivo";
+ return "Mensaje";
+}
+async function klkReadChatPreview(doc,conversationId,current){
+ const data=doc.data(),originServerTs=klkConfirmedRoomTimestamp(doc);
+ if(!current()||originServerTs===null||data.viewOnce||data.viewOnceOpenedAt||data.expiresAt||!data.encryptedContent?.content)return null;
+ const prepared=await klkPrepareDmE2EE(conversationId,{localHistory:true});
+ if(!current())return null;
+ const decoded=await prepared.engine.decryptRoomContent({scope:{scopeType:"dm",scopeId:conversationId},senderUid:data.uid,encryptedContent:data.encryptedContent.content,eventId:doc.id,originServerTs});
+ if(!current()||String(decoded.senderDevice||"")!==String(data.deviceId||""))return null;
+ const payload=decoded.payload;
+ if(!payload||typeof payload!=="object")return null;
+ if(decoded.eventType==="com.klk.message"&&["text","sticker","location"].includes(payload.type))return klkChatPreviewLabel(payload);
+ if(decoded.eventType==="com.klk.attachment"&&data.attachmentStoragePath?.startsWith("dm/"+conversationId+"/")&&typeof payload.mimeType==="string"){
+  return klkChatPreviewLabel({type:"file",mimeType:payload.mimeType,fileName:payload.name});
+ }
+ return null;
+}
+
 function syncConversationListeners(){
  const user=auth&&auth.currentUser;
  if(!user||!db)return;
@@ -5253,13 +5281,21 @@ function syncConversationListeners(){
     entry.messagesInitialized=true;entry.lastMessageId=newest?newest.id:null;
     const latestPerson=klkChatProfile(entry,uid)||{};
     const unreadIds=klkUnreadMessageIds(visible,user.uid,klkLocallyReadMessages.get(klkLocalReadKey(user.uid,id)));const unreadCount=unreadIds.size;
-     const directPhoto=latestPerson.photoURL||latestPerson.photoUrl||latestPerson.avatarUrl||latestPerson.profilePhotoURL||latestPerson.profilePhoto||"";const cached={unreadCount,unreadIds,uid,name:latestPerson.displayName||"Contacto",photoUrl:/^https?:\/\//i.test(directPhoto)?directPhoto:null,preview:last?(last.type==="image"?"📷 Foto":last.type==="audio"?"🎙️ Nota de voz":last.type==="file"?"📎 Documento":last.text||"Mensaje"):"Todavía no hay mensajes",time:last?formatConversationTime(last.createdAt):"",sortTime:last&&last.createdAt&&last.createdAt.toMillis?last.createdAt.toMillis():0};
+     const directPhoto=latestPerson.photoURL||latestPerson.photoUrl||latestPerson.avatarUrl||latestPerson.profilePhotoURL||latestPerson.profilePhoto||"";const cached={unreadCount,unreadIds,uid,name:latestPerson.displayName||"Contacto",photoUrl:/^https?:\/\//i.test(directPhoto)?directPhoto:null,preview:klkChatPreviewLabel(last),time:last?formatConversationTime(last.createdAt):"",sortTime:last&&last.createdAt&&last.createdAt.toMillis?last.createdAt.toMillis():0};
     const prior=conversationCache.get(id);
     cached.profilePhotoPath=latestPerson.photoPath||"";
     if(cached.profilePhotoPath&&prior?.profilePhotoPath===cached.profilePhotoPath&&prior.photoUrl)cached.photoUrl=prior.photoUrl;
     conversationCache.set(id,cached);
     klkApplyConversationProfile(id,cached,latestPerson);
     scheduleConversationRender();
+    if(last?.type==="encrypted"&&lastDoc){
+     const current=()=>entryCurrent()&&conversationCache.get(id)===cached&&!klkIsPrivateChat(uid)&&!blockedUsers.has(uid)&&!klkHiddenByChatClear(user.uid,id,klkRoomOrderMillis(last));
+     void klkReadChatPreview(lastDoc,id,current).then(label=>{
+      if(!label||!current())return;
+      cached.preview=label;
+      scheduleConversationRender();
+     }).catch(()=>{});
+    }
    },error=>{
     if(!entryCurrent())return;
     entry.messages=null;
