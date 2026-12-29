@@ -8662,28 +8662,33 @@ function klkStopVoiceForSend(recorder,withFeedback=true){
  if(withFeedback)klkVoiceReleaseFeedback.add(recorder);
  try{recorder.stop();return true;}catch(error){klkVoiceReleaseFeedback.delete(recorder);throw error;}
 }
-async function playVoiceFeedbackSound(kind){
+async function playVoiceFeedbackSound(kind,playBefore=Infinity){
  try{
-  if(window.klkVoiceSoundsEnabled?.()===false)return;
+  if(window.klkVoiceSoundsEnabled?.()===false)return false;
   const AudioContextClass=window.AudioContext||window.webkitAudioContext;
-  if(!AudioContextClass)return;
+  if(!AudioContextClass)return false;
   if(!voiceFeedbackAudioContext)voiceFeedbackAudioContext=new AudioContextClass();
   const context=voiceFeedbackAudioContext;
   if(context.state==="suspended")await context.resume();
+  if(context.state!=="running"||Date.now()>playBefore)return false;
   const patterns={
-   press:[{frequency:520,at:0,duration:.055}],
+   press:[{frequency:1040,endFrequency:760,at:0,duration:.065}],
    release:[{frequency:587.33,at:0,duration:.085},{frequency:880,at:.075,duration:.115},{frequency:1174.66,at:.15,duration:.075}],
    sent:[{frequency:740,at:0,duration:.065},{frequency:980,at:.085,duration:.075}]
   };
+  const now=context.currentTime;
   (patterns[kind]||[]).forEach(tone=>{
    const oscillator=context.createOscillator(),gain=context.createGain();
-   const start=context.currentTime+tone.at,end=start+tone.duration;
+   const start=now+tone.at,end=start+tone.duration;
    oscillator.type="sine";oscillator.frequency.setValueAtTime(tone.frequency,start);
-   gain.gain.setValueAtTime(.0001,start);gain.gain.exponentialRampToValueAtTime(kind==="release"?(tone.frequency>1000?.026:.075):kind==="sent"?.075:.055,start+.012);gain.gain.exponentialRampToValueAtTime(.0001,end);
+   if(tone.endFrequency)oscillator.frequency.exponentialRampToValueAtTime(tone.endFrequency,end);
+   const peak=kind==="press"?.32:kind==="release"&&tone.frequency>1000?.026:.075;
+   gain.gain.setValueAtTime(.0001,start);gain.gain.exponentialRampToValueAtTime(peak,start+(kind==="press"?.006:.012));gain.gain.exponentialRampToValueAtTime(.0001,end);
    oscillator.connect(gain);gain.connect(context.destination);
    oscillator.start(start);oscillator.stop(end+.015);
   });
- }catch(error){console.debug("Sonido de nota de voz no disponible:",error);}
+  return true;
+ }catch(error){console.debug("Sonido de nota de voz no disponible:",error);return false;}
 }
 function formatVoiceTime(totalSeconds) {
  const safe=Math.max(0,Math.floor(totalSeconds));
@@ -8754,7 +8759,9 @@ async function startVoiceHold(scope) {
  }
  voiceStartPending=true;
  try{
+  const pressFeedback=playVoicePressFeedback();
   const stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,sampleRate:{ideal:48000},channelCount:{ideal:1}}});
+  await pressFeedback;
   if((!voiceHoldActive&&!klkVoiceLocked)||!klkVoiceScopeValid(scope,true)){stream.getTracks().forEach(track=>track.stop());voiceHoldActive=false;klkVoiceLocked=false;$("klkVoiceLockControls").hidden=true;stopVoiceTimer();return;}
   audioStream=stream;
   const mimeType=["audio/webm;codecs=opus","audio/webm","audio/mp4"].find(type=>MediaRecorder.isTypeSupported(type))||"";
@@ -8806,12 +8813,30 @@ async function startVoiceHold(scope) {
   audioStream=null;mediaRecorder=null;$("recordAudio").disabled=false;
  }finally{voiceStartPending=false;}
 }
-function vibrateVoicePress(){
- const nativeFeedback=window.Capacitor?.Plugins?.KlkChatAudioNotification;
- const fallback=()=>navigator.vibrate?.(18);
- if(window.Capacitor?.isNativePlatform?.()&&nativeFeedback?.voicePress){
-  void nativeFeedback.voicePress().catch(fallback);
- }else fallback();
+async function playVoicePressFeedback(){
+ const soundEnabled=window.klkVoiceSoundsEnabled?.()!==false;
+ const playBefore=Date.now()+55;
+ const playWeb=()=>soundEnabled&&Date.now()<=playBefore&&playVoiceFeedbackSound("press",playBefore);
+ const useWebFeedback=()=>{
+  try{navigator.vibrate?.(18);}catch(_){}
+  return playWeb();
+ };
+ let feedback;
+ try{
+  const native=klkChatAudioNative();
+  feedback=native?.voicePress
+   ? native.voicePress({soundUntil:soundEnabled?playBefore:0}).then(result=>result?.played||playWeb(),useWebFeedback)
+   : useWebFeedback();
+ }catch(_){feedback=useWebFeedback();}
+ if(!soundEnabled)return;
+ // Give the cue time to finish, with a deadline for stalled audio or bridge calls.
+ let timeout;
+ try{
+  await Promise.race([
+   new Promise(resolve=>{timeout=setTimeout(resolve,160);}),
+   Promise.resolve(feedback).then(played=>played&&new Promise(resolve=>setTimeout(resolve,95)))
+  ]);
+ }finally{clearTimeout(timeout);}
 }
 function beginVoiceHold(event){
  if(event.cancelable)event.preventDefault();
@@ -8826,10 +8851,8 @@ function beginVoiceHold(event){
  voiceButton.setPointerCapture(event.pointerId);
  clearTimeout(klkVoiceTrashTimeout);$("klkVoiceTrash").hidden=true;
  voiceButton.classList.add("voiceStarting");
- vibrateVoicePress();
  $("recordStatus").textContent="";
  void startVoiceHold(scope);
- void playVoiceFeedbackSound("press");
 }
 function discardVoiceHold(animate=false){
  klkVoiceDiscard=true;klkVoiceLocked=false;voiceHoldActive=false;klkVoicePointer=null;

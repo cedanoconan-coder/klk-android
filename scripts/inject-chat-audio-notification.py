@@ -51,6 +51,8 @@ import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.media.AudioManager;
+import android.media.ToneGenerator;
 import android.os.Build;
 import android.util.Base64;
 import android.widget.RemoteViews;
@@ -70,6 +72,7 @@ public class ChatAudioNotificationPlugin extends Plugin {
     private Bitmap artwork;
     private boolean registered=false;
     private NotificationManager manager;
+    private ToneGenerator voicePressTone;
     private final BroadcastReceiver receiver=new BroadcastReceiver(){
         @Override public void onReceive(Context context,Intent intent){
             if(!action.equals(intent.getAction()) || current.isEmpty() ||
@@ -95,6 +98,8 @@ public class ChatAudioNotificationPlugin extends Plugin {
         if(Build.VERSION.SDK_INT>=33)context.registerReceiver(receiver,filter,Context.RECEIVER_NOT_EXPORTED);
         else context.registerReceiver(receiver,filter);
         registered=true;
+        try{voicePressTone=new ToneGenerator(AudioManager.STREAM_MUSIC,85);}
+        catch(RuntimeException ignored){ /* Web Audio is available as a fallback. */ }
     }
     private boolean permitted(){
         return manager!=null && manager.areNotificationsEnabled() &&
@@ -157,7 +162,14 @@ public class ChatAudioNotificationPlugin extends Plugin {
         getActivity().runOnUiThread(() -> {
             getBridge().getWebView().performHapticFeedback(
                 android.view.HapticFeedbackConstants.VIRTUAL_KEY);
-            call.resolve();
+            boolean played=false;
+            if(voicePressTone!=null&&System.currentTimeMillis()<=call.getDouble("soundUntil",0.0)){
+                try{played=voicePressTone.startTone(ToneGenerator.TONE_PROP_BEEP,55);}
+                catch(RuntimeException ignored){ /* Let the caller try Web Audio. */ }
+            }
+            JSObject result=new JSObject();
+            result.put("played",played);
+            call.resolve(result);
         });
     }
 
@@ -169,6 +181,7 @@ public class ChatAudioNotificationPlugin extends Plugin {
         });
     }
     @Override protected void handleOnDestroy(){
+        if(voicePressTone!=null){voicePressTone.release();voicePressTone=null;}
         if(manager!=null)manager.cancel(ID);
         if(registered){try{getContext().unregisterReceiver(receiver);}catch(Exception ignored){}}
         registered=false;current="";artwork=null;

@@ -54,3 +54,43 @@ test("voice release cue follows microphone shutdown and valid audio checks",()=>
  assert.ok(block.indexOf("if(releaseFeedback&&klkVoiceScopeValid(scope,true))")>=0);
  assert.ok(cue<block.indexOf("await klkSendVoiceDraft(draft)"));
 });
+
+test("the press cue prefers Android sound, falls back to Web Audio, and honors mute",async()=>{
+ const start=html.indexOf("async function playVoicePressFeedback()");
+ const end=html.indexOf("function beginVoiceHold(",start);
+ const refresh=new Function("window","navigator","klkChatAudioNative","playVoiceFeedbackSound","setTimeout","clearTimeout",
+  html.slice(start,end)+";return playVoicePressFeedback;");
+ const webCues=[],nativeDeadlines=[],vibrations=[];
+ let enabled=true,played=true;
+ const press=refresh(
+  {klkVoiceSoundsEnabled:()=>enabled},
+  {vibrate:ms=>vibrations.push(ms)},
+  ()=>({voicePress:async ({soundUntil})=>{nativeDeadlines.push(soundUntil);return {played};}}),
+  async kind=>{webCues.push(kind);return true;},
+  (callback,delay)=>delay===95?queueMicrotask(callback):0,
+  ()=>{}
+ );
+ await press();
+ assert.ok(nativeDeadlines[0]>0);
+ assert.deepEqual(webCues,[]);
+ played=false;
+ await press();
+ assert.deepEqual(webCues,["press"]);
+ enabled=false;
+ await press();
+ assert.equal(nativeDeadlines[2],0);
+ assert.deepEqual(webCues,["press"]);
+ assert.deepEqual(vibrations,[]);
+});
+
+test("microphone access runs alongside the press cue and capture waits until it finishes",()=>{
+ const start=html.indexOf("async function startVoiceHold(scope)");
+ const end=html.indexOf("async function playVoicePressFeedback()",start);
+ const block=html.slice(start,end);
+ const cue=block.indexOf("const pressFeedback=playVoicePressFeedback()");
+ const access=block.indexOf("await navigator.mediaDevices.getUserMedia(");
+ const wait=block.indexOf("await pressFeedback;");
+ const verifyScope=block.indexOf("||!klkVoiceScopeValid(scope,true)",wait);
+ const capture=block.indexOf("recorder.start(250)");
+ assert.ok(cue>=0&&cue<access&&access<wait&&wait<verifyScope&&verifyScope<capture);
+});
