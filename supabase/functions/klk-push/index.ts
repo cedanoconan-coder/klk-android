@@ -1,8 +1,22 @@
-import { readJsonObject, firebaseJwtOptions, validFirebaseUid } from "../_shared/request-security.mjs";
+import { readJsonObject, firebaseJwtOptions, validFirebaseUid, createRateGuard } from "../_shared/request-security.mjs";
 import { createRemoteJWKSet, jwtVerify, importPKCS8, SignJWT } from "npm:jose@5";
 import {validGroupPushIds,groupPushMembers,groupPushPreferenceActive,groupPushDevice,groupPushEnvelope} from "./group-push.mjs";
 
-const PROJECT_ID = "klk-familia";
+import {directPushRecipient,directPushMarkerId,DIRECT_PUSH_RESERVATION_TTL_MS} from "./direct-push.mjs";
+
+// A separate hosted staging backend must not verify production tokens or use
+// the production Google service account. The service-account project is checked below.
+const supabaseOrigin = (Deno.env.get("SUPABASE_URL") ?? "").replace(/\/$/, "");
+const configuredProject = Deno.env.get("FIREBASE_PROJECT_ID") ?? "";
+const production = supabaseOrigin === "https://nrnqzzhhvjramxkahkqs.supabase.co";
+const hostedStaging = /^https:\/\/[a-z0-9]+\.supabase\.co$/.test(supabaseOrigin) && !production;
+const PROJECT_ID = production && (!configuredProject || configuredProject === "klk-familia")
+  ? "klk-familia"
+  : hostedStaging && configuredProject !== "klk-familia" && /^[a-z][a-z0-9-]{4,29}$/.test(configuredProject)
+    ? configuredProject : "";
+// Opt in only after validating Firestore rules, delivery and cost in staging.
+const DIRECT_PUSH_GUARD = Deno.env.get("KLK_DIRECT_PUSH_GUARD_ENABLED") === "true";
+const directPushRate = createRateGuard({limit:120,windowMs:60000});
 const FIREBASE_KEYS = createRemoteJWKSet(new URL("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com"));
 const ALLOWED_ORIGINS = new Set(["https://cedanoconan-coder.github.io", "https://localhost", "http://localhost"]);
 
@@ -22,7 +36,7 @@ function reply(status: number, body: Record<string, unknown>, origin: string | n
 async function verifyUser(request: Request): Promise<string | null> {
   const header = request.headers.get("Authorization") ?? "";
   const token = header.startsWith("Bearer ") ? header.slice(7) : "";
-  if (!token || token.length > 16384) return null;
+  if (!PROJECT_ID || !token || token.length > 16384) return null;
   try {
     const { payload } = await jwtVerify(token, FIREBASE_KEYS, firebaseJwtOptions(PROJECT_ID));
     return validFirebaseUid(payload.sub) ? payload.sub as string : null;
@@ -35,7 +49,7 @@ async function getGoogleAccessToken() {
   if (!raw) throw new Error("Falta el secreto FIREBASE_SERVICE_ACCOUNT_JSON en Supabase.");
   const account = JSON.parse(raw);
   if (!account.client_email || !account.private_key || account.project_id !== PROJECT_ID) {
-    throw new Error("El JSON de cuenta de servicio no corresponde al proyecto klk-familia.");
+    throw new Error("El JSON de cuenta de servicio no corresponde al proyecto configurado.");
   }
   const key = await importPKCS8(account.private_key, "RS256");
   const now = Math.floor(Date.now() / 1000);
@@ -139,6 +153,7 @@ Deno.serve(async (request: Request) => {
   if (request.method === "OPTIONS") return new Response("ok", { headers: cors(origin) });
   if (request.method !== "POST") return reply(405, { error: "Método no permitido." }, origin);
 
+  if (!PROJECT_ID) return reply(503, {error:"El entorno de notificaciones no está configurado."},origin);
   const senderUid = await verifyUser(request);
   if (!senderUid) return reply(401, { error: "La sesión de Firebase no es válida." }, origin);
 
@@ -226,6 +241,9 @@ Deno.serve(async (request: Request) => {
     return reply(400, { error: "Falta la conversación o el mensaje." }, origin);
   }
 
+  // Rate-limit direct notices separately, so they cannot exhaust call or
+  // group notification allowance. The in-memory guard is per instance.
+  if (DIRECT_PUSH_GUARD && !directPushRate(senderUid)) return reply(429,{error:"Demasiados avisos seguidos."},origin);
   try {
     const accessToken = await getGoogleAccessToken();
     const [conversation, message] = await Promise.all([
@@ -237,7 +255,17 @@ Deno.serve(async (request: Request) => {
     const members = (conversation.fields?.members?.arrayValue?.values ?? []).map((item: any) => item.stringValue).filter(Boolean);
     if (members.length !== 2 || !members.includes(senderUid)) return reply(403, { error: "No tienes acceso a esta conversación." }, origin);
     const recipientUid = members.find((uid: string) => uid !== senderUid);
-    if (!recipientUid) return reply(400, { error: "No se encontró el destinatario." }, origin);
+    if (!recipientUid || !validFirebaseUid(recipientUid)) return reply(400, { error: "No se encontró el destinatario." }, origin);
+    if (DIRECT_PUSH_GUARD) {
+      // The server's committed createdAt is independent of client/offline time.
+      if (directPushRecipient(conversation,message,senderUid,Date.now()) !== recipientUid)
+        return reply(403,{error:"Aviso no autorizado o vencido."},origin);
+      const [outgoingBlock,incomingBlock] = await Promise.all([
+        firestoreGet(accessToken,`userBlocks/${senderUid}/blocked/${recipientUid}`),
+        firestoreGet(accessToken,`userBlocks/${recipientUid}/blocked/${senderUid}`)
+      ]);
+      if (outgoingBlock || incomingBlock) return reply(403,{error:"Aviso no autorizado."},origin);
+    }
 
     const tokenUrl = `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents/users/${recipientUid}/pushTokens?pageSize=100`;
     const tokenResponse = await fetch(tokenUrl, { headers: { Authorization: `Bearer ${accessToken}` } });
@@ -252,6 +280,19 @@ Deno.serve(async (request: Request) => {
     }
     const tokens=Array.from(devices.keys());
     if (!tokens.length) return reply(200, { ok: true, sent: 0, message: "El destinatario todavía no ha activado las notificaciones en ningún dispositivo." }, origin);
+
+    if (DIRECT_PUSH_GUARD) {
+      // Firestore's create-only document ID is an atomic reservation across
+      // Edge instances. Duplicate requests cannot send FCM again. Preserve
+      // the marker after an ambiguous send failure to avoid duplicate alerts.
+      const markerId = await directPushMarkerId(conversationId,messageId);
+      const now = Date.now();
+      const markerUrl = `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents/klkDirectPushDispatch?documentId=${markerId}`;
+      const marker = await fetch(markerUrl,{method:"POST",headers:{Authorization:`Bearer ${accessToken}`,"Content-Type":"application/json"},
+        body:JSON.stringify({fields:{createdAt:{timestampValue:new Date(now).toISOString()},expiresAt:{timestampValue:new Date(now+DIRECT_PUSH_RESERVATION_TTL_MS).toISOString()}}})});
+      if (marker.status === 409) return reply(200,{ok:true,duplicate:true},origin);
+      if (!marker.ok) return reply(503,{error:"No se pudo reservar el aviso."},origin);
+    }
 
     const senderName = stringField(message, "displayName") || "Un contacto";
     const kind = stringField(message, "type");

@@ -16,6 +16,9 @@ on:
       - 'tests/account-security.test.mjs'
       - 'tests/account-lifecycle-isolation.test.mjs'
       - 'tests/assistant-budget.test.mjs'
+      - 'tests/direct-push-guard.test.mjs'
+      - 'tests/direct-push.rules.test.mjs'
+      - 'firestore.rules'
       - '.github/workflows/security-audit.yml'
 permissions:
   contents: read
@@ -28,7 +31,7 @@ jobs:
         with:
           node-version: '24'
       - name: Pruebas de seguridad y regresión de archivos
-        run: node --test tests/security-hardening.test.mjs tests/room-media-controls.test.mjs tests/assistant-budget.test.mjs
+        run: node --test tests/security-hardening.test.mjs tests/room-media-controls.test.mjs tests/assistant-budget.test.mjs tests/direct-push-guard.test.mjs
       - name: Instalar árbol bloqueado sin ejecutar scripts
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Instalar dependencias bloqueadas de Functions

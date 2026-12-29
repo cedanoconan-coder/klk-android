@@ -1393,6 +1393,11 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // Direct push markers are created by the service account, never clients.
+    match /klkDirectPushDispatch/{dispatchId} {
+      allow read, write: if false;
+    }
+
     // The legacy global /messages collection is intentionally inaccessible.
     match /messages/{messageId} {
       allow read, write: if false;
