@@ -1,7 +1,7 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
-import {categoryFor,normalizeFolders,mediaBridge,getFolders,readExportBytes,encodeBase64,saveExport,saveAutomatically,KLK_MEDIA_MAX,mountFolders} from "../klk-media-folders.mjs";
+import {categoryFor,normalizeFolders,mediaBridge,getFolders,readExportBytes,encodeBase64,saveExport,KLK_MEDIA_MAX,mountFolders} from "../klk-media-folders.mjs";
 const bytes=new Uint8Array([0,1,127,128,255]);
 const authUid="account";
 function fixture({payload=bytes,result,guard=()=>true}={}){
@@ -79,7 +79,7 @@ test("native MediaStore implementation is scoped, verifies readback and rolls ba
  assert.match(body,/owner_package_name=\?/);assert.match(body,/if \(known\) info\.put\("sizeBytes", total\)/);
  assert.doesNotMatch(body,/MANAGE_EXTERNAL_STORAGE|requestPermissions|java\.io\.File\(/);
  assert.match(html,/id="roomMediaSaveKlk"[^>]*disabled hidden/);assert.match(html,/!klkIsPrivateChat\(ctx\.peer\)/);
- assert.match(sw,/klk-media-folders\.mjs\?v=3/);
+ assert.match(sw,/klk-media-folders\.mjs\?v=4/);
 });
 
 test("folder manager renders verified statistics, opens Downloads and hides stale account results",async()=>{
@@ -97,26 +97,4 @@ test("folder manager renders verified statistics, opens Downloads and hides stal
  await get("klkMediaFoldersOpen").events.click();
  assert.deepEqual(calls.at(-1),["open",{uid:authUid}]);
  current=null;listener();assert.equal(get("klkMediaFoldersList").children.length,0);assert.equal(get("klkMediaFoldersOpen").hidden,true);
-});
-
-test("automatic copies reuse local bytes, avoid duplicates and skip protected or stale items",async()=>{
- const {env,calls}=fixture();
- const saved=new Map();
- env.crypto=globalThis.crypto;
- env.localStorage={getItem:key=>saved.get(key),setItem:(key,value)=>saved.set(key,value)};
- const args={
-  uid:authUid,conversationId:"chat",messageId:"message",
-  data:{mimeType:"image/jpeg",storagePath:"dm/chat/media"},url:"blob:https://example.test/ready",
-  guard:()=>true
- };
- await Promise.all([saveAutomatically(env,args),saveAutomatically(env,args)]);
- await saveAutomatically(env,args);
- await saveAutomatically(env,{...args,messageId:"once",data:{...args.data,viewOnce:true}});
- await saveAutomatically(env,{...args,messageId:"expired",data:{...args.data,expiresAt:{}}});
- let current=true;
- const stale=saveAutomatically(env,{...args,messageId:"stale",guard:()=>current});
- current=false;
- await stale;
- assert.equal(calls.filter(([type])=>type==="export").length,1);
- assert.deepEqual(calls.filter(([type])=>type==="fetch").map(([,url])=>url),[args.url]);
 });

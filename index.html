@@ -1977,7 +1977,7 @@ html body #chat.room-open #klkRoomMorePanel button:is([data-room-action="clear"]
 </div><p id="roomWallpaperStatus" role="status" aria-live="polite"></p></section>
 <section id="roomMediaGallery" hidden aria-label="Archivos, fotos y videos de esta conversación">
  <div class="roomMediaHead"><strong>Archivos del chat</strong><button id="closeRoomMedia" type="button" aria-label="Cerrar">×</button></div>
- <p class="roomMediaHint">Contenido del historial cargado. Abre los archivos pendientes antes de descargarlos o reenviarlos.</p>
+ <p class="roomMediaHint">Vista de los archivos del historial cargado. En Android, KLK guarda los archivos compatibles de chats directos en la caché al cargar la conversación.</p>
  <div class="roomMediaControls">
   <label for="roomMediaSearch">Buscar por nombre</label><input type="search" id="roomMediaSearch" placeholder="Buscar archivo" autocomplete="off">
   <details id="roomMediaFilters"><summary>Filtros y orden</summary><div class="roomMediaFilterGrid">
@@ -1988,8 +1988,8 @@ html body #chat.room-open #klkRoomMorePanel button:is([data-room-action="clear"]
   </div></details>
   <div class="roomMediaSelection"><button type="button" id="roomMediaSelectVisible" class="secondary" disabled>Seleccionar disponibles</button><button type="button" id="roomMediaClearSelection" class="secondary" disabled>Quitar selección</button></div>
   <p id="roomMediaCount" role="status" aria-live="polite">0 archivos</p>
-  <button type="button" id="roomMediaSaveKlk" class="secondary" disabled hidden>Guardar selección en KLK Media</button>
-  <small id="roomMediaSaveKlkHint" hidden>Guarda una copia visible en el almacenamiento compartido. Solo archivos ordinarios seleccionados, hasta 20 MiB cada uno.</small>
+  <button type="button" id="roomMediaSaveKlk" class="secondary" disabled hidden>Exportar selección a KLK Media</button>
+  <small id="roomMediaSaveKlkHint" hidden>Copia opcional en Descargas, hasta 20 MiB por archivo.</small>
  </div>
  <div id="roomMediaGrid" class="roomMediaGrid"><p class="hint">Cargando contenido...</p></div>
  <div class="roomMediaActions">
@@ -5692,6 +5692,13 @@ function klkWriteCipherDisk(uid,path,blob,valid,mime="",sticker=false){return kl
  entries.sort((a,b)=>a.until-b.until);while(entries.length>512||total>KLK_CIPHER_DISK_LIMIT){const old=entries.shift();await store.delete(old.req);total-=old.size;}
 });}
 function klkCipherPersistentAllowed(data,peer){return !data.expiresAt&&!data.viewOnce&&!data.viewOnceOpenedAt&&!klkIsPrivateChat(peer);}
+function klkRoomAutoCacheAllowed(data,peer,owner,mime,name){
+ const cap=globalThis.Capacitor;
+ return !!peer&&cap?.isNativePlatform?.()&&cap.getPlatform?.()==="android"&&
+  klkCipherPersistentAllowed(data,peer)&&!data.deletedFor?.includes(owner)&&
+  (/^(video|audio)\//i.test(mime)||/^application\/pdf(?:;|$)/i.test(mime)||
+   mime==="application/octet-stream"&&/\.(pdf|mp4|mov|m4v|webm|3gp|mp3|m4a|aac|wav|ogg|opus|flac)$/i.test(name));
+}
 
 let klkCipherBytes=0,klkCipherEpoch=0;
 function klkClearCipherCache(){klkExplicitMediaRequests.clear();klkCipherCache.clear();klkCipherPending.clear();klkCipherBytes=0;++klkCipherEpoch;void klkCipherDiskJob(async()=>{if(globalThis.caches)for(const name of await caches.keys())if(name.startsWith(KLK_CIPHER_DISK_PREFIX))await caches.delete(name);});}
@@ -6823,7 +6830,8 @@ function loadMessages(retryAttempt=0) {
        // A separate URL lets the confirmed player survive disposal of the pending node.
        const attachmentUrl=URL.createObjectURL(localVoice.file);klkEncryptedMediaObjectUrls.add(attachmentUrl);
        data={...data,type:"audio",storagePath:path,conversationId,mimeType:deferredMime,fileName:deferredName,size:attachmentMeta.size,duration:attachmentMeta.duration,localMediaUrl:attachmentUrl};
-      }else if(!isVoiceNote&&!deferredMime.startsWith("image/")&&!klkExplicitMediaRequests.has(requestKey)){
+      }else if(!isVoiceNote&&!deferredMime.startsWith("image/")&&!klkExplicitMediaRequests.has(requestKey)&&
+       !klkRoomAutoCacheAllowed(data,activeConversationPeerUid,readOwner,deferredMime,deferredName)){
        const thumbnail=attachmentMeta.thumbnail;
        data={...data,type:deferredMime.startsWith("audio/")?"audio":"file",storagePath:path,conversationId,mimeType:deferredMime,fileName:deferredName,size:attachmentMeta.size,caption:typeof attachmentMeta.caption==="string"?attachmentMeta.caption.slice(0,500):"",klkDeferredAttachment:true,klkThumbnail:typeof thumbnail==="string"&&thumbnail.length<=9000&&/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(thumbnail)?thumbnail:""};
       }else{
@@ -6902,22 +6910,6 @@ function loadMessages(retryAttempt=0) {
     }
    }
    if(data.localMediaUrl)activeEncryptedMediaUrls.add(data.localMediaUrl);
-   if(isEncryptedMessage&&data.localMediaUrl&&rawMessageData.attachmentStoragePath){
-    const peer=activeConversationPeerUid;
-    const canSave=()=>{
-     if(auth.currentUser!==roomOwner||activeConversationId!==conversationId||
-       activeConversationPeerUid!==peer||loadEpoch!==klkMessagesLoadEpoch||
-       !klkDurableUnlocked()||!peer||klkIsPrivateChat(peer)||blockedUsers.has(peer))return false;
-     const latest=lastRoomSnapshot?.docs.find(entry=>entry.id===doc.id);
-     const live=latest?.data();
-     return !!live&&!live.viewOnce&&!live.expiresAt&&klkRoomTransferStillAuthorized(doc,latest,readOwner);
-    };
-    window.klkMediaFolders?.saveAutomatically({
-     uid:readOwner,conversationId,messageId:doc.id,
-     data:{...data,isSticker:data.isSticker||klkIsStickerMedia(data)},url:data.localMediaUrl,guard:canSave
-    });
-   }
-
    if(isEncryptedMessage&&!data.klkDeferredAttachment){
     const cache=window.klkDecryptedMessageCache;
     cache.set(encryptedCacheKey,{fingerprint:encryptedFingerprint,data});
@@ -13102,7 +13094,7 @@ html body #chat.room-open .chatTop .muted,html body #chat.room-open .chatTop .kl
 <script src="./klk-chat-archive.js?v=10"></script>
 <script src="./klk-backup-schedule.js?v=10"></script>
 <script type="module" src="./klk-storage-center.mjs?v=1"></script>
-<script type="module" src="./klk-media-folders.mjs?v=3"></script>
+<script type="module" src="./klk-media-folders.mjs?v=4"></script>
 <style id="klk-development-roadmap-v1">
 </style>
 <style id="klk-sticker-clean-chat-v1">

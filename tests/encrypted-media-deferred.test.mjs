@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 const html=readFileSync(new URL("../index.html",import.meta.url),"utf8");
 const engine=readFileSync(new URL("../e2ee-crypto-engine.js",import.meta.url),"utf8");
-test("non-image files other than voice notes require explicit download",()=>{
+test("files outside Android automatic caching can still be opened explicitly",()=>{
  const a=html.indexOf("const attachmentMeta=decoded.payload"),b=html.indexOf("const transferOptions=",a);
  assert.ok(a>=0&&b>a);
  assert.match(html.slice(a,b),/!klkExplicitMediaRequests\.has\(requestKey\)/);
@@ -168,4 +168,21 @@ test("confirmed history reuse saves a document lookup without skipping online ke
  await prepare(id);
  assert.deepEqual(reads,[{source:"cache"},undefined]);assert.deepEqual(syncs,["history","send"]);
  assert.match(html,/const \{engine,security\}=await klkPrepareDmE2EE\(conversationId\)/);
+});
+
+test("Android automatically caches ordinary videos, music and PDFs without exporting decrypted copies",()=>{
+ const a=html.indexOf("function klkCipherPersistentAllowed("),b=html.indexOf("let klkCipherBytes",a);
+ const android={Capacitor:{isNativePlatform:()=>true,getPlatform:()=>"android"}};
+ const make=new Function("globalThis","klkIsPrivateChat",html.slice(a,b)+";return klkRoomAutoCacheAllowed;");
+ const allowed=make(android,peer=>peer==="private");
+ for(const mime of ["video/mp4","audio/mpeg","application/pdf"])assert.ok(allowed({},"peer","me",mime,"archivo"));
+ assert.ok(allowed({},"peer","me","application/octet-stream","manual.pdf"));
+ for(const data of [{viewOnce:true},{viewOnceOpenedAt:1},{expiresAt:{}},{deletedFor:["me"]}]){
+  assert.equal(allowed(data,"peer","me","video/mp4","clip.mp4"),false);
+ }
+ assert.equal(allowed({},"private","me","video/mp4","clip.mp4"),false);
+ assert.equal(allowed({},"peer","me","application/zip","data.zip"),false);
+ assert.ok(!make({},()=>false)({},"peer","me","application/pdf","manual.pdf"));
+ assert.match(html,/klkWriteCipherDisk\(mediaOwner.uid,path,ciphertext,transferCurrent/);
+ assert.doesNotMatch(html,/klkMediaFolders\?\.saveAutomatically/);
 });
