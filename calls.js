@@ -586,20 +586,26 @@
   const request=++callAvatarRequest;
   const current=()=>request===callAvatarRequest&&uid===klkPeerUid&&owner===currentUid&&window.auth?.currentUser?.uid===owner&&overlay.classList.contains("visible");
   const person=callPeople.get(uid)||{};
-  let url=person.photoURL||person.photoUrl||person.avatarUrl||person.profilePhotoURL||person.profilePhoto||"";
+  const direct=person.photoURL||person.photoUrl||person.avatarUrl||person.profilePhotoURL||person.profilePhoto||"";
+  const valid=url=>typeof url==="string"&&/^(https?:\/\/|blob:)/i.test(url);
+  const show=(url,fallback)=>{
+   if(!current())return;
+   if(!valid(url)){node.textContent="☎️";return;}
+   if(node.firstElementChild?.src===url)return;
+   const img=document.createElement("img");
+   img.alt="Foto del contacto";
+   img.style.cssText="width:100%;height:100%;object-fit:cover;border-radius:50%";
+   img.onerror=()=>{if(current()&&img.parentNode===node)show(fallback);};
+   img.src=url;
+   node.replaceChildren(img);
+  };
+  let stored;
   if(person.photoPath&&typeof window.klkResolveProfilePhoto==="function"){
-   try{url=await window.klkResolveProfilePhoto(person.photoPath);}
-   catch(error){url="";console.debug("Foto de llamada no disponible",error);}
+   try{stored=await window.klkResolveProfilePhoto(person.photoPath);}
+   catch(error){console.debug("Foto de llamada no disponible",error);}
   }
-  if(!current())return;
-  if(typeof url!=="string"||!/^(https?:\/\/|blob:)/i.test(url)){node.textContent="☎️";return;}
-  if(node.firstElementChild?.src===url)return;
-  const img=document.createElement("img");
-  img.alt="Foto del contacto";
-  img.style.cssText="width:100%;height:100%;object-fit:cover;border-radius:50%";
-  img.onerror=()=>{if(current()&&img.parentNode===node)node.textContent="☎️";};
-  img.src=url;
-  node.replaceChildren(img);
+  if(valid(stored))show(stored,stored===direct?undefined:direct);
+  else show(direct);
  }
  // Local preview only: WebRTC sends the original, unmirrored video track.
  let klkMirrorPreview=false;
