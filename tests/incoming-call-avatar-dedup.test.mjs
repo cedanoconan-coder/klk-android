@@ -71,3 +71,41 @@ test("login only writes changed profile fields, not a new timestamp on every lau
  assert.match(html,/if\(!publicSnap\.exists\|\|klkProfileFieldsChanged\(publicSnap\.data\(\),publicFields\)\)tx\.set/);
  assert.match(html,/Promise\.all\(\[tx\.get\(profileRef\),tx\.get\(publicRef\)\]\)/);
 });
+
+const photoLoader=calls.slice(calls.indexOf(" async function paintCallPhoto("),calls.indexOf(" let klkPeerUid=null;"));
+function callPhotoFixture(resolve,loads){
+ const requests=[];
+ const document={createElement:()=>({style:{},set src(url){
+  this.url=url;
+  requests.push(url);
+  queueMicrotask(()=>loads.has(url)?this.onload():this.onerror());
+ }})};
+ const node={photo:null,replaceChildren(image){this.photo=image.url;}};
+ const paint=new Function("window","document","navigator",photoLoader+"return paintCallPhoto;")(
+  {klkResolveProfilePhoto:resolve},document,{onLine:true});
+ return {node,requests,paint};
+}
+
+test("broken call thumbnail refreshes its signed URL before displaying",async()=>{
+ const resolutions=[];
+ const fixture=callPhotoFixture(async(path,force)=>{
+  resolutions.push([path,!!force]);
+  return force?"blob:fresh":"https://expired.example/photo";
+ },new Set(["blob:fresh"]));
+ const photoPath="avatars/peer/photo.jpg";
+ await fixture.paint(fixture.node,{photoPath},"peer",()=>true);
+ assert.deepEqual(resolutions,[[photoPath,false],[photoPath,true]]);
+ assert.equal(fixture.node.photo,"blob:fresh");
+});
+
+test("call thumbnails respect denied profile storage and ignore obsolete rows",async()=>{
+ const denied=callPhotoFixture(async()=>{throw Object.assign(Error(),{status:403});},new Set(["https://old.example/photo"]));
+ await denied.paint(denied.node,{photoPath:"avatars/peer/photo.jpg",photoURL:"https://old.example/photo"},"peer",()=>true);
+ assert.deepEqual(denied.requests,[]);
+ const obsolete=callPhotoFixture(async()=>{throw Error("Unexpected photo lookup");},new Set(["blob:cached"]));
+ let current=true;
+ const loading=obsolete.paint(obsolete.node,{avatarUrl:"blob:cached"},"peer",()=>current);
+ current=false;
+ await loading;
+ assert.equal(obsolete.node.photo,null);
+});
