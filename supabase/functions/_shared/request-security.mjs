@@ -81,13 +81,18 @@ export function isActiveWebMime(value) {
 
 // The switch is server-side only. When enabled, an unavailable database must
 // not silently fall back to a per-instance limit.
-export async function distributedUploadBudget({enabled,uid,rpc}) {
+export async function distributedRequestBudget({enabled,uid,operation,rpc}) {
+  if (!validFirebaseUid(uid) || !["media-upload", "assistant-chat"].includes(operation)) return "denied";
   if (!enabled) return "allowed";
-  if (!validFirebaseUid(uid)) return "denied";
   try {
-    const {data,error}=await rpc("klk_consume_request_budget",{p_uid:uid,p_operation:"media-upload"});
+    const {data,error}=await rpc("klk_consume_request_budget",{p_uid:uid,p_operation:operation});
     return error || typeof data !== "boolean" ? "unavailable" : data ? "allowed" : "denied";
   } catch { return "unavailable"; }
+}
+
+// Preserve the existing upload-ticket API and its independent budget.
+export function distributedUploadBudget({enabled,uid,rpc}) {
+  return distributedRequestBudget({enabled,uid,operation:"media-upload",rpc});
 }
 
 // Verify the already signature-validated caller against Identity Toolkit only

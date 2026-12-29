@@ -3,9 +3,9 @@
 begin;
 create table if not exists public.klk_request_budgets (
   user_id text not null check (user_id ~ '^[A-Za-z0-9_-]{1,128}$'),
-  operation text not null check (operation in ('media-upload')),
+  operation text not null check (operation in ('media-upload', 'assistant-chat')),
   window_start timestamptz not null,
-  used integer not null check (used between 1 and 120),
+  used integer not null check (used between 1 and case operation when 'assistant-chat' then 8 else 120 end),
   primary key (user_id, operation)
 );
 alter table public.klk_request_budgets enable row level security;
@@ -24,17 +24,19 @@ as $$
 declare
   v_now timestamptz := statement_timestamp();
   v_used integer;
+  v_limit integer;
 begin
   if p_uid is null or p_uid !~ '^[A-Za-z0-9_-]{1,128}$'
-      or p_operation is distinct from 'media-upload' then
+      or p_operation is null or p_operation not in ('media-upload', 'assistant-chat') then
     return false;
   end if;
+  v_limit := case p_operation when 'assistant-chat' then 8 else 120 end;
   insert into public.klk_request_budgets as b (user_id, operation, window_start, used)
   values (p_uid, p_operation, v_now, 1)
   on conflict (user_id, operation) do update
   set window_start = case when b.window_start <= v_now - interval '60 seconds' then v_now else b.window_start end,
       used = case when b.window_start <= v_now - interval '60 seconds' then 1 else b.used + 1 end
-  where b.window_start <= v_now - interval '60 seconds' or b.used < 120
+  where b.window_start <= v_now - interval '60 seconds' or b.used < v_limit
   returning used into v_used;
   return found;
 end;
