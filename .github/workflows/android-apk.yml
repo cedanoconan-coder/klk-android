@@ -131,8 +131,20 @@ jobs:
       - name: Validar scripts de actualización Android
         run: bash -n scripts/verify-upgrade-pair.sh && bash -n scripts/test-android-upgrade.sh && bash -n scripts/gradle-download-retry.sh && bash -n scripts/run-android-upgrade-emulator.sh && bash scripts/test-android-sdk-discovery.sh
 
+      - name: Configurar Java 25 para el emulador de Firestore
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 25
+
       - name: Probar reglas de seguridad de Firestore
         run: npm run test:rules
+
+      - name: Restaurar Java 21 para la compilación Android
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
 
       - name: Generar iconos oficiales KLK
         run: |
