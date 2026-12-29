@@ -3045,7 +3045,13 @@ async function reportContactAccount(targetUid,targetName){
 }
 
 let activeHomeFilter = "chats";
+function klkConnectionInterrupted(error) {
+ const code=String(error?.code||"").split("/").pop();
+ return ["unavailable","network-request-failed"].includes(code) ||
+  (!navigator.onLine && (klkChatRetryable(error) || !code));
+}
 function showError(target, error) {
+ if(auth?.currentUser&&klkConnectionInterrupted(error))return;
  console.error("Error de klk/Firebase:", error);
  const messages = {
   "auth/email-already-in-use":"Este correo ya tiene una cuenta.",
@@ -7127,7 +7133,8 @@ const meta=document.createElement("div");meta.className="messageMeta";
  unsubscribe=history.orderBy("createdAt","desc").limit(100).onSnapshot({includeMetadataChanges:true},snapshot=>void renderRoomSnapshot(snapshot), error => {
   if(auth.currentUser?.uid!==readOwner||activeConversationId!==conversationId||loadEpoch!==klkMessagesLoadEpoch)return;
   if(roomRetryTimer){clearTimeout(roomRetryTimer);roomRetryTimer=null;}
-  if(klkChatRetryable(error)){
+  const disconnected=klkConnectionInterrupted(error);
+  if(disconnected||klkChatRetryable(error)){
    const reconnect=()=>{if(auth.currentUser?.uid===readOwner&&loadEpoch===klkMessagesLoadEpoch&&klkRoomVisible(conversationId)&&(!klkIsPrivateChat(activeConversationPeerUid)||klkPrivateUnlocked()))loadMessages(retryAttempt+1);};
    setTimeout(reconnect,klkChatRetryDelay(retryAttempt));klkResumeRoomAttachments=reconnect;
   }else{
@@ -7137,6 +7144,7 @@ const meta=document.createElement("div");meta.className="messageMeta";
   
   if (messagesLoadingTimeout) clearTimeout(messagesLoadingTimeout);
   messagesLoadingTimeout = null;
+  if(disconnected)return;
   const messages = $("messages");
   if (renderedMessagesConversationId === conversationId && messages.querySelector(".msg[data-message-id]")) {
    showError("chatStatus", error);
@@ -7744,7 +7752,7 @@ async function klkSendTextWithoutDurableStore(){
  const reply=klkReplyTarget&&klkReplyTarget.conversationId===conversationId?{...klkReplyTarget}:null;
  const sentAt=Date.now(),optimisticMessage=klkShowOptimisticText(conversationId,text,sentAt);
  klkTextSending=true;
- $("chatStatus").textContent=navigator.onLine?"":"Sin conexión. Guardando mensaje en este teléfono...";
+ $("chatStatus").textContent="";
  try {
   const messageRef=db.collection("conversations").doc(conversationId).collection("messages").doc();
   input.value="";
@@ -7769,7 +7777,7 @@ async function klkSendTextWithoutDurableStore(){
   if(result===null){
    void confirmation.then(outcome=>{
     if(!sameSession())return;
-    if(outcome.ok){klkSetMessageReceipt(optimisticMessage?.querySelector(".messageTick"),false);void sendKlkPushForMessage(conversationId,messageRef.id);if(sameChat()&&$("chatStatus").textContent==="Mensaje pendiente: esperando Firebase")$("chatStatus").textContent="";}
+    if(outcome.ok){klkSetMessageReceipt(optimisticMessage?.querySelector(".messageTick"),false);void sendKlkPushForMessage(conversationId,messageRef.id);}
     else if(sameChat()){
      optimisticMessage?.remove();
      if(!input.value.trim())input.value=text;
@@ -7777,7 +7785,6 @@ async function klkSendTextWithoutDurableStore(){
     }else console.error("Envío pendiente rechazado",outcome.error);
    });
    if(sameChat()&&reply&&klkReplyTarget&&klkReplyTarget.conversationId===conversationId&&klkReplyTarget.id===reply.id)klkClearReply();
-   if(sameChat())$("chatStatus").textContent="Mensaje pendiente: esperando Firebase";
    return;
   }
   if(!result.ok)throw result.error;
@@ -7803,7 +7810,7 @@ async function klkSendTextWithoutDurableStore(){
 }
 
 $("send").onclick = async () => {
- if(!klkDurableSupported()){if(navigator.onLine)return klkSendTextWithoutDurableStore();$("chatStatus").textContent="Este dispositivo no permite guardar mensajes pendientes sin conexión.";return;}
+ if(!klkDurableSupported()){if(navigator.onLine)return klkSendTextWithoutDurableStore();return;}
  const input=$("message"),text=input.value.trim(),user=auth?.currentUser,cid=activeConversationId;
  if(!user||!cid||!text||klkTextSending)return;
  const sameChat=()=>auth?.currentUser===user&&activeConversationId===cid;
@@ -8472,7 +8479,7 @@ async function uploadMedia(file, type, durationSeconds = null, options = {}) {
       else if(result.status==="needs-review")message="Confirmación pendiente. No se reenviará automáticamente.";
      }
     }catch(error){console.warn("KLK: envío cifrado guardado para recuperación.",error);}
-    if(sameChat()){$("chatStatus").textContent=message;void klkRefreshEncryptedPending(message);}
+    if(sameChat()){$("chatStatus").textContent=navigator.onLine?message:"";void klkRefreshEncryptedPending(navigator.onLine?message:"");}
     return messageRef.id;
    }
   }
@@ -8504,7 +8511,7 @@ async function uploadMedia(file, type, durationSeconds = null, options = {}) {
  } catch(error) {
   klkDropPendingMedia(messageRef.id);
   console.error("Error al enviar archivo:", error);
-  if(sameChat())$("chatStatus").textContent = "No se pudo enviar el archivo: " + (error.message || "Error desconocido");
+  if(sameChat()&&!klkConnectionInterrupted(error))$("chatStatus").textContent = "No se pudo enviar el archivo: " + (error.message || "Error desconocido");
   throw error;
  } finally {
   sending = false; syncComposerMode(); $("pickPhoto").disabled = false; $("takePhoto").disabled = false; $("recordAudio").disabled = false; klkRefreshVoiceRetry();if(klkMediaRecoveryPreview){void klkRefreshEncryptedPending();klkDrainEncryptedRecovery();}
@@ -8549,7 +8556,7 @@ window.klkReviewMediaBatch=function(files){
    const id=await uploadMedia(item.file,mime.startsWith("video/")?"file":"image");
    if(!id)throw Error("No se pudo enviar este archivo.");
    remaining.shift();URL.revokeObjectURL(item.url);grid.firstElementChild?.remove();title.textContent=remaining.length+" archivos pendientes";
-  }}catch(e){error.textContent=(e?.message||"No se pudo enviar.")+" Puedes reintentar los archivos restantes.";}
+  }}catch(e){if(!klkConnectionInterrupted(e))error.textContent=(e?.message||"No se pudo enviar.")+" Puedes reintentar los archivos restantes.";}
   finally{busy=false;if(!remaining.length)close();else render();}
  };
  document.body.append(dialog);render();try{dialog.showModal();}catch(e){clean();if(feedback)feedback.textContent="No se pudo abrir la vista previa.";return false;}return true;
