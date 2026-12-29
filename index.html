@@ -6734,6 +6734,22 @@ function loadMessages(retryAttempt=0) {
     }
    }
    if(data.localMediaUrl)activeEncryptedMediaUrls.add(data.localMediaUrl);
+   if(isEncryptedMessage&&data.localMediaUrl&&rawMessageData.attachmentStoragePath){
+    const peer=activeConversationPeerUid;
+    const canSave=()=>{
+     if(auth.currentUser!==roomOwner||activeConversationId!==conversationId||
+       activeConversationPeerUid!==peer||loadEpoch!==klkMessagesLoadEpoch||
+       !klkDurableUnlocked()||!peer||klkIsPrivateChat(peer)||blockedUsers.has(peer))return false;
+     const latest=lastRoomSnapshot?.docs.find(entry=>entry.id===doc.id);
+     const live=latest?.data();
+     return !!live&&!live.viewOnce&&!live.expiresAt&&klkRoomTransferStillAuthorized(doc,latest,readOwner);
+    };
+    window.klkMediaFolders?.saveAutomatically({
+     uid:readOwner,conversationId,messageId:doc.id,
+     data:{...data,isSticker:data.isSticker||klkIsStickerMedia(data)},url:data.localMediaUrl,guard:canSave
+    });
+   }
+
    if(isEncryptedMessage&&!data.klkDeferredAttachment){
     const cache=window.klkDecryptedMessageCache;
     cache.set(encryptedCacheKey,{fingerprint:encryptedFingerprint,data});
@@ -12771,7 +12787,7 @@ html body #chat.room-open .chatTop .muted,html body #chat.room-open .chatTop .kl
 <script src="./klk-chat-archive.js?v=10"></script>
 <script src="./klk-backup-schedule.js?v=10"></script>
 <script type="module" src="./klk-storage-center.mjs?v=1"></script>
-<script type="module" src="./klk-media-folders.mjs?v=1"></script>
+<script type="module" src="./klk-media-folders.mjs?v=2"></script>
 <style id="klk-development-roadmap-v1">
 </style>
 <style id="klk-sticker-clean-chat-v1">
