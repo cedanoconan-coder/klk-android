@@ -8,6 +8,7 @@
     if (!tabs.includes(tab)) return;
     const get = id => document.getElementById(id);
     const home = get("homeView");
+    const wasVisibleOnTab = home?.style.display === "block" && home.dataset.klkTab === tab;
     if (home) { if (home.style.display !== "block") home.style.display = "block"; if (home.dataset.klkTab !== tab) home.dataset.klkTab = tab; }
 
     const visiblePanel = { chats:"chatsPanel", contacts:"peopleList", calls:"callsPanel", updates:"updatesPanel", tools:"toolsPanel" }[tab];
@@ -44,7 +45,7 @@
       if (active && button.getAttribute("aria-current") !== "page") button.setAttribute("aria-current", "page");
       else if (!active && button.hasAttribute("aria-current")) button.removeAttribute("aria-current");
     });
-    if (tab !== "chats" && tab !== "contacts") window.scrollTo({ top: 0, behavior: "instant" });
+    if (!wasVisibleOnTab && tab !== "chats" && tab !== "contacts") window.scrollTo({ top: 0, behavior: "instant" });
   }
 
   window.klkNavigateTab = navigate;
