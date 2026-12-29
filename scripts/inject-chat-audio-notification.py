@@ -163,7 +163,8 @@ public class ChatAudioNotificationPlugin extends Plugin {
             getBridge().getWebView().performHapticFeedback(
                 android.view.HapticFeedbackConstants.VIRTUAL_KEY);
             boolean played=false;
-            if(voicePressTone!=null&&System.currentTimeMillis()<=call.getDouble("soundUntil",0.0)){
+            long soundUntil=call.getData().optLong("soundUntil",0L);
+            if(voicePressTone!=null&&System.currentTimeMillis()<=soundUntil){
                 try{played=voicePressTone.startTone(ToneGenerator.TONE_PROP_BEEP,55);}
                 catch(RuntimeException ignored){ /* Let the caller try Web Audio. */ }
             }
