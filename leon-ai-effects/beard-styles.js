@@ -24,7 +24,7 @@ global.KLKBeardStyles=Object.freeze({
  all:Object.freeze(styles),
  get(id){return styles.find(s=>s.id===id)||null},
  families:Object.freeze(['corta','media','larga']),
- // Experimental camera previews enabled; not a claim of photorealism.
- availableForCamera:true
+ // Experimental catalog retained for development only. Public camera is disabled.
+ availableForCamera:false
 });
 })(window);

@@ -115,7 +115,7 @@
     ['Glam','💎','[data-face-look="glam"]'],
     ['Dorado','🌞','[data-face-look="golden"]']
   ];
-  const beardPresets=globalThis.KLKBeardStyles?.all||[];
+  const beardPresets=[]; // Experimental beard effects are disabled in the public camera.
   beardPresets.forEach(style=>choices.push([style.name,'🧔','[data-beard-preset="'+style.id+'"]']));
   const beardControls=document.createElement('div');
   beardControls.hidden=true;

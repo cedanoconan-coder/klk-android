@@ -41,8 +41,10 @@ jobs:
       - name: Test Storage rules against emulator
         run: npm run test:storage-rules
 
-      - name: Probar registro y recuperación con Auth y Firestore
-        run: npx firebase emulators:exec --only auth,firestore --project demo-klk "node --test tests/market-auth-lifecycle.test.mjs"
+      - name: Instalar dependencias bloqueadas de Functions para validar sesiones
+        run: npm ci --prefix functions --ignore-scripts --no-audit --no-fund
+      - name: Probar registro, recuperación y revocación con Auth y Firestore
+        run: npx firebase emulators:exec --only auth,firestore --project demo-klk "node --test --test-concurrency=1 tests/market-auth-lifecycle.test.mjs tests/account-security-emulator.mjs"
 
       - name: Test formato de respaldo cifrado por bloques
         run: node --test tests/klk-full-backup-format.test.mjs tests/klk-backup-integrity.test.mjs tests/klk-backup-schedule.test.mjs tests/klk-chat-archive.test.mjs
