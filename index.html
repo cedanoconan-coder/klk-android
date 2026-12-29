@@ -1981,7 +1981,7 @@ html body #chat.room-open #klkRoomMorePanel button:is([data-room-action="clear"]
  <div class="roomMediaControls">
   <label for="roomMediaSearch">Buscar por nombre</label><input type="search" id="roomMediaSearch" placeholder="Buscar archivo" autocomplete="off">
   <details id="roomMediaFilters"><summary>Filtros y orden</summary><div class="roomMediaFilterGrid">
-   <label>Tipo de archivo<select id="roomMediaKind"><option value="all">Todos</option><option value="image">Fotos</option><option value="video">Videos</option><option value="document">Documentos</option><option value="audio">Audios</option><option value="sticker">Stickers</option></select></label>
+   <label>Tipo de archivo<select id="roomMediaKind"><option value="all">Todos</option><option value="image">Fotos</option><option value="video">Videos</option><option value="document">PDF</option><option value="audio">Música</option></select></label>
    <label>Disponibilidad<select id="roomMediaAvailability"><option value="all">Todos</option><option value="ready">Disponibles</option><option value="pending">Pendientes</option></select></label>
    <label>Orden<select id="roomMediaOrder"><option value="newest">Más recientes</option><option value="oldest">Más antiguos</option><option value="name">Por nombre</option></select></label>
    <button type="button" id="roomMediaReset" class="secondary">Restablecer filtros</button>
@@ -6902,6 +6902,22 @@ function loadMessages(retryAttempt=0) {
     }
    }
    if(data.localMediaUrl)activeEncryptedMediaUrls.add(data.localMediaUrl);
+   if(isEncryptedMessage&&data.localMediaUrl&&rawMessageData.attachmentStoragePath){
+    const peer=activeConversationPeerUid;
+    const canSave=()=>{
+     if(auth.currentUser!==roomOwner||activeConversationId!==conversationId||
+       activeConversationPeerUid!==peer||loadEpoch!==klkMessagesLoadEpoch||
+       !klkDurableUnlocked()||!peer||klkIsPrivateChat(peer)||blockedUsers.has(peer))return false;
+     const latest=lastRoomSnapshot?.docs.find(entry=>entry.id===doc.id);
+     const live=latest?.data();
+     return !!live&&!live.viewOnce&&!live.expiresAt&&klkRoomTransferStillAuthorized(doc,latest,readOwner);
+    };
+    window.klkMediaFolders?.saveAutomatically({
+     uid:readOwner,conversationId,messageId:doc.id,
+     data:{...data,isSticker:data.isSticker||klkIsStickerMedia(data)},url:data.localMediaUrl,guard:canSave
+    });
+   }
+
    if(isEncryptedMessage&&!data.klkDeferredAttachment){
     const cache=window.klkDecryptedMessageCache;
     cache.set(encryptedCacheKey,{fingerprint:encryptedFingerprint,data});
@@ -10972,8 +10988,21 @@ async function klkForwardEncrypted(items,status,onSuccess,options={}){
  if(!gallery||!grid||!pane)return;
  const status=$id("roomMediaStatus"),count=$id("roomMediaCount"),search=$id("roomMediaSearch"),kind=$id("roomMediaKind"),availability=$id("roomMediaAvailability"),order=$id("roomMediaOrder"),deleteOptions=$id("roomMediaDeleteOptions");
  let scope=null,entries=[],visible=[],selected=new Map(),busy=false,frame=0,signature="",nativeFolders=false;
- const mediaKind=d=>d.isSticker||klkIsStickerMedia(d)?"sticker":String(d.mimeType||"").startsWith("video/")?"video":d.type==="audio"||String(d.mimeType||"").startsWith("audio/")?"audio":d.type==="image"||String(d.mimeType||"").startsWith("image/")?"image":"document";
- const mediaName=d=>d.fileName||({video:"Video",image:"Foto",audio:"Audio",sticker:"Sticker",document:"Documento"})[mediaKind(d)];
+ const mediaKind=d=>{
+  if(d.isSticker||klkIsStickerMedia(d))return "";
+  const mime=String(d.mimeType||"").toLowerCase().split(";")[0].trim();
+  const name=String(d.fileName||"");
+  const generic=!mime||mime==="application/octet-stream";
+  if(mime.startsWith("video/")||generic&&/\.(mp4|mov|m4v|webm|3gp)$/i.test(name)&&!/^nota-de-voz[._-]/i.test(name))return "video";
+  if(mime.startsWith("image/")||generic&&d.type==="image")return "image";
+  if(mime==="application/pdf"||generic&&/\.pdf$/i.test(name))return "document";
+  if(mime.startsWith("audio/")||generic&&/\.(mp3|m4a|aac|wav|ogg|opus|flac)$/i.test(name)){
+   if(/^nota-de-voz(?:[._-]|$)/i.test(name)||Number.isFinite(d.duration)&&d.duration>=0)return "";
+   return "audio";
+  }
+  return "";
+ };
+ const mediaName=d=>d.fileName||({video:"Video",image:"Foto",audio:"Música",document:"PDF"})[mediaKind(d)];
  const normalizeName=s=>String(s||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
  function resetFilters(){search.value="";kind.value="all";availability.value="all";order.value="newest";}
  function hideDeleteOptions(){deleteOptions.hidden=true;$id("roomMediaDelete").setAttribute("aria-expanded","false");}
@@ -11008,7 +11037,7 @@ async function klkForwardEncrypted(items,status,onSuccess,options={}){
  function clearSelection(){if(!valid()||busy)return;selected.clear();hideDeleteOptions();syncActions();}
  function eligible(record,ctx){
   const d=record?.data,path=String(d?.attachmentStoragePath||d?.storagePath||"");
-  return !!d&&record.conversationId===ctx.cid&&!!record.ref&&["image","audio","file"].includes(d.type)&&!d.viewOnce&&!d.viewOnceOpenedAt&&!path.startsWith("once/")&&!d.expiresAt&&!d.deletedFor?.includes(ctx.user.uid)&&!!(path||d.mediaUrl||d.localMediaUrl);
+  return !!d&&record.conversationId===ctx.cid&&!!record.ref&&["image","audio","file"].includes(d.type)&&!!mediaKind(d)&&!d.viewOnce&&!d.viewOnceOpenedAt&&!path.startsWith("once/")&&!d.expiresAt&&!d.deletedFor?.includes(ctx.user.uid)&&!!(path||d.mediaUrl||d.localMediaUrl);
  }
  function live(id,ctx){if(!valid(ctx))return null;const r=window.klkMessageRecords?.get(id);return eligible(r,ctx)?r:null;}
  function ready(d){return d.encryptedContent?!!d.localMediaUrl&&klkEncryptedMediaObjectUrls.has(d.localMediaUrl):!!(d.storagePath||d.mediaUrl);}
@@ -11026,11 +11055,11 @@ async function klkForwardEncrypted(items,status,onSuccess,options={}){
   if(!visible.length){const p=document.createElement("p");p.className="roomMediaEmpty";p.textContent=entries.length?"No hay archivos que coincidan con estos filtros.":typeof renderedMessagesConversationId!=="undefined"&&renderedMessagesConversationId!==ctx.cid?"Cargando archivos del chat…":"No hay archivos en el historial cargado. No se incluyen archivos temporales ni de una sola vista.";grid.append(p);syncActions();return;}
   for(const x of visible){
    const d=x.data,card=document.createElement("div");card.className="roomMediaCard";card.dataset.roomMediaId=x.id;
-   const mediaType=mediaKind(d),video=mediaType==="video",image=mediaType==="image"||mediaType==="sticker"&&String(d.mimeType||"").startsWith("image/");
+   const mediaType=mediaKind(d),video=mediaType==="video",image=mediaType==="image";
    const local=d.localMediaUrl&&klkEncryptedMediaObjectUrls.has(d.localMediaUrl)?d.localMediaUrl:"";
    const preview=local&&image?local:video&&d.klkThumbnail?d.klkThumbnail:!d.encryptedContent&&image?nodeFor(x.id)?.querySelector("img:not(.messageAvatar)")?.getAttribute("src"):"";
    if(preview){const img=document.createElement("img");img.src=preview;img.alt=d.fileName||"Archivo del chat";img.loading="lazy";card.append(img);}
-   else{const label=document.createElement("span");label.className="roomMediaFile";label.textContent=({video:"▶ ",image:"▧ ",audio:"♫ ",sticker:"☺ ",document:"▤ "})[mediaType]+mediaName(d);card.append(label);}
+   else{const label=document.createElement("span");label.className="roomMediaFile";label.textContent=({video:"▶ ",image:"▧ ",audio:"♫ ",document:"▤ "})[mediaType]+mediaName(d);card.append(label);}
    if(!ready(d)){
     const b=document.createElement("button");b.type="button";b.textContent="Abrir archivo";
     b.onclick=()=>{if(busy||!live(x.id,ctx))return;const original=nodeFor(x.id)?.querySelector(".klkFileOpen");if(original&&!original.disabled){original.click();status.textContent="Abriendo archivo cifrado…";}else status.textContent="Abre el archivo desde el chat y vuelve a la galería.";};card.append(b);
@@ -11080,7 +11109,7 @@ async function klkForwardEncrypted(items,status,onSuccess,options={}){
      const url=await source(x,ctx),r=live(x.id,ctx);
      if(!r||!stillCurrent(x))throw Error("El archivo o la sesión cambió.");
      status.textContent="Guardando "+(count+1)+" de "+items.length+" en KLK Media…";
-     await window.klkMediaFolders.save({uid:ctx.user.uid,data:{...r.data,isSticker:mediaKind(r.data)==="sticker"},url,guard:()=>stillCurrent(x)});
+     await window.klkMediaFolders.save({uid:ctx.user.uid,data:r.data,url,guard:()=>stillCurrent(x)});
      count++;
     }
    }catch(error){if(valid(ctx))status.textContent=count+" de "+items.length+" guardados. "+(error.message||"No se pudo guardar el siguiente archivo.");return;}
@@ -13073,7 +13102,7 @@ html body #chat.room-open .chatTop .muted,html body #chat.room-open .chatTop .kl
 <script src="./klk-chat-archive.js?v=10"></script>
 <script src="./klk-backup-schedule.js?v=10"></script>
 <script type="module" src="./klk-storage-center.mjs?v=1"></script>
-<script type="module" src="./klk-media-folders.mjs?v=2"></script>
+<script type="module" src="./klk-media-folders.mjs?v=3"></script>
 <style id="klk-development-roadmap-v1">
 </style>
 <style id="klk-sticker-clean-chat-v1">

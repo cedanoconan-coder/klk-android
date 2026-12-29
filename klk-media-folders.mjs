@@ -1,4 +1,4 @@
-// Explicit user exports only. Never migrate decrypted chat data, keys or private/temporary media.
+// Shared Android folders for ordinary chat attachments.
 export const KLK_MEDIA_MAX=20*1024*1024;
 export const KLK_MEDIA_FOLDERS=["Fotos","Videos","Audios","Documentos","Stickers"];
 export function mediaBridge(env=globalThis){
@@ -79,6 +79,25 @@ export async function saveExport(env,{uid,data,url,guard}){
   return result;
  }finally{bytes.fill(0);}
 }
+// Serialize automatic copies so concurrent attachment loads do not pile up bridge writes.
+const pendingAutomaticCopies = new Set();
+let automaticCopyQueue = Promise.resolve();
+export function saveAutomatically(env, {uid, conversationId, messageId, data, url, guard}){
+ if(!mediaBridge(env)||!uid||!conversationId||!messageId||!url?.startsWith("blob:")||!guard())return;
+ if(data?.viewOnce||data?.viewOnceOpenedAt||data?.expiresAt||data?.deletedFor?.includes(uid))return;
+ const id=JSON.stringify([uid,conversationId,messageId,data.attachmentStoragePath||data.storagePath]);
+ if(pendingAutomaticCopies.has(id))return;
+ pendingAutomaticCopies.add(id);
+ automaticCopyQueue=automaticCopyQueue.then(async()=>{
+  if(!guard())return;
+  const digest=await env.crypto.subtle.digest("SHA-256",new TextEncoder().encode(id));
+  const key="klk-media-saved:"+Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,"0")).join("");
+  if(env.localStorage.getItem(key))return;
+  await saveExport(env,{uid,data,url,guard});
+  env.localStorage.setItem(key,"1");
+ }).catch(()=>{}).finally(()=>pendingAutomaticCopies.delete(id));
+ return automaticCopyQueue;
+}
 function formatBytes(n){if(n===null)return "tamaño no disponible";return n<1024?n+" B":n<1048576?Math.round(n/1024)+" KiB":(n/1048576).toLocaleString("es-DO",{maximumFractionDigits:1})+" MiB";}
 export function mountFolders(env=globalThis){
  const by=id=>env.document?.getElementById(id),panel=by("klkMediaFoldersPanel"),list=by("klkMediaFoldersList"),status=by("klkMediaFoldersStatus"),refresh=by("klkMediaFoldersRefresh"),open=by("klkMediaFoldersOpen");
@@ -132,4 +151,4 @@ export function mountFolders(env=globalThis){
  env.auth?.onAuthStateChanged(()=>{epoch++;active=null;refreshPending=false;reset("Consulta las carpetas de este dispositivo.");if(panel.open)void measure();});
  reset("Consulta las carpetas de este dispositivo.");
 }
-if(typeof window!=="undefined"&&window.document){window.klkMediaFolders={getFolders:uid=>getFolders(window,uid),save:args=>saveExport(window,args)};mountFolders(window);}
+if(typeof window!=="undefined"&&window.document){window.klkMediaFolders={getFolders:uid=>getFolders(window,uid),save:args=>saveExport(window,args),saveAutomatically:args=>saveAutomatically(window,args)};mountFolders(window);}
