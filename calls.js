@@ -525,17 +525,24 @@
    const row=document.createElement("div");row.className="callContact callHistoryItem";
    const avatar=document.createElement("div");avatar.className="klkCallAvatar";
    const avatarUrl=person.photoURL||person.photoUrl||person.avatarUrl||person.profilePhotoURL||person.profilePhoto||"";
-   if(avatarUrl&&(avatarUrl.startsWith("https://")||avatarUrl.startsWith("http://"))){const photo=document.createElement("img");photo.src=avatarUrl;photo.alt="";photo.onerror=()=>{photo.remove();avatar.textContent=(name||"?").slice(0,1).toUpperCase();};avatar.append(photo);}
-   else if(person.photoPath&&typeof window.klkResolveProfilePhoto==="function"){
-    avatar.textContent=(name||"?").slice(0,1).toUpperCase();
-    const path=person.photoPath;
-    window.klkResolveProfilePhoto(path).then(url=>{
-     if(!url||!avatar.isConnected)return;
-     const photo=document.createElement("img");photo.src=url;photo.alt="Foto de "+name;
-     photo.onerror=()=>photo.remove();avatar.replaceChildren(photo);
-    }).catch(error=>console.warn("No se pudo cargar la foto del contacto en llamadas",error));
-   }
-   else avatar.textContent=(name||"?").slice(0,1).toUpperCase();
+   const initial=(name||"?").slice(0,1).toUpperCase();
+   const showPhoto=(url,onError)=>{
+    const photo=document.createElement("img");
+    photo.alt="Foto de "+name;
+    photo.onerror=()=>{avatar.textContent=initial;onError?.();};
+    photo.src=url;
+    avatar.replaceChildren(photo);
+   };
+   const loadStoredPhoto=async()=>{
+    if(!person.photoPath||typeof window.klkResolveProfilePhoto!=="function")return;
+    try{
+     const url=await window.klkResolveProfilePhoto(person.photoPath);
+     if(avatar.isConnected&&url&&url!==avatarUrl)showPhoto(url);
+    }catch(error){console.warn("No se pudo cargar la foto del contacto en llamadas",error);}
+   };
+   avatar.textContent=initial;
+   if(typeof avatarUrl==="string"&&/^(https?:\/\/|blob:)/i.test(avatarUrl))showPhoto(avatarUrl,loadStoredPhoto);
+   else void loadStoredPhoto();
    const info=document.createElement("div");info.className="callContactInfo";
    const title=document.createElement("strong");title.textContent=name;
    const status=document.createElement("small");
