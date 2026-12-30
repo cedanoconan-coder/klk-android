@@ -8864,10 +8864,11 @@ async function klkSendVoiceDraft(draft){
 let voiceHoldActive = false;
 let klkVoiceLocked=false,klkVoiceDiscard=false;
 let klkVoicePointer=null,klkVoiceStartX=0,klkVoiceStartY=0;
-let klkVoiceTrashTimeout,klkVoiceTrashSoundTimeout;
+let klkVoiceTrashTimeout,klkVoiceTrashAnimation;
 function klkHideVoiceTrash(){
  clearTimeout(klkVoiceTrashTimeout);
- clearTimeout(klkVoiceTrashSoundTimeout);
+ klkVoiceTrashAnimation?.abort();
+ klkVoiceTrashAnimation=null;
  $("klkVoiceTrash").hidden=true;
 }
 function klkAnimateVoiceDiscard(){
@@ -8882,14 +8883,20 @@ function klkAnimateVoiceDiscard(){
  trash.style.setProperty("--klk-note-start-y",origin.y+origin.height/2-target.y-target.height/2-3+"px");
  if(window.matchMedia("(prefers-reduced-motion: reduce)").matches){
   playDeleteSound();
- }else{
-  const user=auth?.currentUser;
-  const conversation=activeConversationId;
-  klkVoiceTrashSoundTimeout=setTimeout(()=>{
-   if(auth?.currentUser===user&&activeConversationId===conversation)playDeleteSound();
-  },760);
+  klkVoiceTrashTimeout=setTimeout(klkHideVoiceTrash,930);
+  return;
  }
- klkVoiceTrashTimeout=setTimeout(klkHideVoiceTrash,930);
+ const user=auth?.currentUser;
+ const conversation=activeConversationId;
+ const note=trash.querySelector(".trashNote");
+ const lid=trash.querySelector(".trashLid");
+ klkVoiceTrashAnimation=new AbortController();
+ const options={signal:klkVoiceTrashAnimation.signal};
+ note.addEventListener("animationend",event=>{
+  if(event.animationName==="klkTrashNote"&&auth?.currentUser===user&&activeConversationId===conversation)playDeleteSound();
+ },{...options,once:true});
+ lid.addEventListener("animationend",klkHideVoiceTrash,{...options,once:true});
+ note.addEventListener("animationcancel",klkHideVoiceTrash,{...options,once:true});
 }
 let voiceStartPending = false;
 let voiceTimerInterval = null;
