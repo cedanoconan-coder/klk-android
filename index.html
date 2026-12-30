@@ -447,19 +447,20 @@ body:has(#chat.room-open) main{padding:0!important;margin:0!important;max-width:
 #voiceTimer[hidden],#klkVoiceTrash[hidden]{display:none!important}
 #klkVoiceTrash{position:absolute;left:10px;top:50%;transform:translateY(-50%);width:44px;height:44px;border-radius:50%;display:grid;place-items:center;background:#f4e8ff;color:#742eaa;pointer-events:none;z-index:2}
 #klkVoiceTrash svg{width:27px;height:27px;overflow:visible}
-#klkVoiceTrash .trashLid{transform-origin:5px 8px;animation:klkTrashLid .55s ease both}
-#klkVoiceTrash .trashNote{animation:klkTrashNote .55s ease both}
+#klkVoiceTrash .trashLid{transform-origin:5px 8px;animation:klkTrashLid 820ms ease both}
+#klkVoiceTrash .trashNote{transform-box:fill-box;transform-origin:center;animation:klkTrashNote 640ms linear both}
 @keyframes klkTrashLid{
- 0%,100%{transform:rotate(0)}
- 24%,76%{transform:rotate(-54deg)}
+ 0%,44%,100%{transform:rotate(0)}
+ 62%,80%{transform:rotate(-64deg)}
 }
 @keyframes klkTrashNote{
- 0%{transform:translate(min(57vw,240px),0);opacity:0}
- 15%{opacity:1}
- 58%{transform:translate(0,-14px);opacity:1}
- 76%,100%{transform:translate(0,7px) scale(.3);opacity:0}
+ 0%{transform:translate(var(--klk-note-start-x),var(--klk-note-start-y)) scale(1.4);opacity:1;animation-timing-function:ease-out}
+ 30%{transform:translate(calc(var(--klk-note-start-x) * .82),-72px) rotate(-16deg) scale(1.65);opacity:1;animation-timing-function:ease-in-out}
+ 58%{transform:translate(calc(var(--klk-note-start-x) * .28),-88px) rotate(-32deg) scale(1.45);opacity:1;animation-timing-function:ease-in}
+ 82%{transform:translate(0,-24px) rotate(-12deg);opacity:1;animation-timing-function:ease-in}
+ 96%{transform:translate(0,5px) scale(.55);opacity:.85}
+ 100%{transform:translate(0,8px) scale(.35);opacity:0}
 }
-#klkVoiceTrash .trashNote{transform-box:fill-box;transform-origin:center}
 @media(prefers-reduced-motion:reduce){#klkVoiceTrash .trashLid,#klkVoiceTrash .trashNote{animation:none}#klkVoiceTrash .trashNote{display:none}}
 html body #chat.room-open .composer:has(#voiceTimer:not([hidden])) :is(.messageInputShell,#stickersToggle,#send){display:none!important}
 #klkVoiceRecording[hidden]{display:none!important}
@@ -8643,7 +8644,33 @@ async function klkSendVoiceDraft(draft){
 let voiceHoldActive = false;
 let klkVoiceLocked=false,klkVoiceDiscard=false;
 let klkVoicePointer=null,klkVoiceStartX=0,klkVoiceStartY=0;
-let klkVoiceTrashTimeout;
+let klkVoiceTrashTimeout,klkVoiceTrashSoundTimeout;
+function klkHideVoiceTrash(){
+ clearTimeout(klkVoiceTrashTimeout);
+ clearTimeout(klkVoiceTrashSoundTimeout);
+ $("klkVoiceTrash").hidden=true;
+}
+function klkAnimateVoiceDiscard(){
+ const trash=$("klkVoiceTrash");
+ const origin=$("recordAudio").getBoundingClientRect();
+ const playDeleteSound=klkPrepareDeleteSound("voice");
+ klkHideVoiceTrash();
+ void trash.offsetWidth;
+ trash.hidden=false;
+ const target=trash.getBoundingClientRect();
+ trash.style.setProperty("--klk-note-start-x",origin.x+origin.width/2-target.x-target.width/2+"px");
+ trash.style.setProperty("--klk-note-start-y",origin.y+origin.height/2-target.y-target.height/2-3+"px");
+ if(window.matchMedia("(prefers-reduced-motion: reduce)").matches){
+  playDeleteSound();
+ }else{
+  const user=auth?.currentUser;
+  const conversation=activeConversationId;
+  klkVoiceTrashSoundTimeout=setTimeout(()=>{
+   if(auth?.currentUser===user&&activeConversationId===conversation)playDeleteSound();
+  },640);
+ }
+ klkVoiceTrashTimeout=setTimeout(klkHideVoiceTrash,840);
+}
 let voiceStartPending = false;
 let voiceTimerInterval = null;
 let voiceLevelInterval = null;
@@ -8849,7 +8876,7 @@ function beginVoiceHold(event){
  voiceHoldActive=true;klkVoiceLocked=false;klkVoiceDiscard=false;
  klkVoicePointer=event.pointerId;klkVoiceStartX=event.clientX;klkVoiceStartY=event.clientY;
  voiceButton.setPointerCapture(event.pointerId);
- clearTimeout(klkVoiceTrashTimeout);$("klkVoiceTrash").hidden=true;
+ klkHideVoiceTrash();
  voiceButton.classList.add("voiceStarting");
  vibrateVoicePress();
  $("recordStatus").textContent="";
@@ -8864,12 +8891,9 @@ function discardVoiceHold(animate=false){
  void klkPublishActivity("idle");
  if(animate){
   $("recordStatus").textContent="Nota de voz cancelada.";
-  $("klkVoiceTrash").hidden=false;
-  clearTimeout(klkVoiceTrashTimeout);
-  klkVoiceTrashTimeout=setTimeout(()=>{$("klkVoiceTrash").hidden=true;},650);
+  klkAnimateVoiceDiscard();
  }
  if(mediaRecorder?.state==="recording")mediaRecorder.stop();
- if(animate)klkPrepareDeleteSound("voice")();
 }
 function updateVoiceGesture(event){
  if(event.pointerId!==klkVoicePointer||!voiceHoldActive)return;
@@ -8913,7 +8937,7 @@ $("sendAudio").onclick=()=>{const draft=klkCurrentVoiceDraft();if(draft)void klk
 $("klkDiscardPendingVoice").onclick=()=>{
  const draft=klkCurrentVoiceDraft();if(!draft||draft.busy||sending)return;
  if(!window.confirm("¿Descartar esta nota de voz pendiente? No se borrarán mensajes enviados."))return;
- if(klkVoiceScopeValid(draft,true)&&klkVoiceDrafts.get(draft.conversationId)===draft){klkVoiceDrafts.delete(draft.conversationId);klkRefreshVoiceRetry(true);klkPrepareDeleteSound("voice")();}
+ if(klkVoiceScopeValid(draft,true)&&klkVoiceDrafts.get(draft.conversationId)===draft){klkVoiceDrafts.delete(draft.conversationId);klkRefreshVoiceRetry(true);klkAnimateVoiceDiscard();}
 };
 klkVoiceSessionOwner=auth?.currentUser?.uid||null;
 auth?.onAuthStateChanged(user=>{
