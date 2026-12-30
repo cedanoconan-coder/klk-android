@@ -462,8 +462,9 @@ body:has(#chat.room-open) main{padding:0!important;margin:0!important;max-width:
  100%{transform:translate(0,8px) scale(.35);opacity:0}
 }
 @media(prefers-reduced-motion:reduce){#klkVoiceTrash .trashLid,#klkVoiceTrash .trashNote{animation:none}#klkVoiceTrash .trashNote{display:none}}
-html body #chat.room-open .composer:has(#voiceTimer:not([hidden])) :is(.messageInputShell,#stickersToggle,#send){display:none!important}
-#klkVoiceRecording[hidden]{display:none!important}
+html body #chat.room-open .composer:has(#klkVoiceRecording:not([hidden])) :is(.messageInputShell,#stickersToggle,#send){display:none!important}
+#klkVoiceRecording[hidden],#klkVoiceOpening[hidden]{display:none!important}
+#klkVoiceOpening{color:inherit;font-size:14px;font-weight:650}
 #klkVoiceRecording{display:flex;align-items:center;gap:8px;flex:1 1 0;min-width:0;min-height:44px;padding:0 12px;border-radius:18px;background:#f4e8ff;color:#742eaa}
 #klkVoiceRecording .voiceTimer{padding:0;color:inherit;font-size:14px}
 #klkVoiceRecording .voiceRecordingDot{width:8px;height:8px;border-radius:50%;background:#b42335;flex:none}
@@ -2032,6 +2033,7 @@ html body #chat.room-open #klkRoomMorePanel button:is([data-room-action="clear"]
  </span>
  <div id="klkVoiceRecording" hidden>
   <span class="voiceRecordingDot" aria-hidden="true"></span>
+  <span id="klkVoiceOpening" role="status" hidden>Abriendo micrófono…</span>
   <span id="voiceTimer" class="voiceTimer" aria-label="Tiempo de grabación" hidden>00:00</span>
   <div id="klkVoiceLevel" aria-hidden="true" hidden><span id="klkVoiceLevelFill"></span></div>
  </div>
@@ -8795,6 +8797,7 @@ function stopVoiceTimer() {
  $("recordAudio").classList.remove("voiceStarting");
  stopVoiceLevel();
  $("klkVoiceRecording").hidden=true;
+ $("klkVoiceOpening").hidden=true;
  if(voiceTimerInterval){clearInterval(voiceTimerInterval);voiceTimerInterval=null;}
  $("voiceTimer").hidden=true;
 }
@@ -8806,7 +8809,7 @@ async function startVoiceHold(scope) {
  }
  voiceStartPending=true;
  try{
-  const stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,sampleRate:{ideal:48000},channelCount:{ideal:1}}});
+  const stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:{ideal:1}}});
   if((!voiceHoldActive&&!klkVoiceLocked)||!klkVoiceScopeValid(scope,true)){stream.getTracks().forEach(track=>track.stop());voiceHoldActive=false;klkVoiceLocked=false;$("klkVoiceLockControls").hidden=true;stopVoiceTimer();return;}
   audioStream=stream;
   const mimeType=["audio/webm;codecs=opus","audio/webm","audio/mp4"].find(type=>MediaRecorder.isTypeSupported(type))||"";
@@ -8843,7 +8846,7 @@ async function startVoiceHold(scope) {
   recorder.start(250);
   $("recordAudio").classList.remove("voiceStarting");
   audioStartedAt=Date.now();
-  $("klkVoiceRecording").hidden=false;
+  $("klkVoiceOpening").hidden=true;
   $("voiceTimer").hidden=false;updateVoiceTimer();
   voiceTimerInterval=setInterval(updateVoiceTimer,250);
   startVoiceLevel(stream);
@@ -8878,9 +8881,11 @@ function beginVoiceHold(event){
  voiceButton.setPointerCapture(event.pointerId);
  klkHideVoiceTrash();
  voiceButton.classList.add("voiceStarting");
- vibrateVoicePress();
+ $("klkVoiceOpening").hidden=false;
+ $("klkVoiceRecording").hidden=false;
  $("recordStatus").textContent="";
  void startVoiceHold(scope);
+ vibrateVoicePress();
  void playVoiceFeedbackSound("press");
 }
 function discardVoiceHold(animate=false){
@@ -8926,7 +8931,10 @@ $("klkVoiceSend").addEventListener("click",()=>{
  klkVoiceLocked=false;voiceHoldActive=false;
  void klkPublishActivity("online");
  if(mediaRecorder?.state==="recording")klkStopVoiceForSend(mediaRecorder);
- else if(!voiceStartPending)$("klkVoiceLockControls").hidden=true;
+ else{
+  $("klkVoiceLockControls").hidden=true;
+  stopVoiceTimer();
+ }
 });
 $("klkVoiceCancel").addEventListener("click",()=>{if(klkVoiceLocked)discardVoiceHold(true);});
 voiceButton.addEventListener("pointercancel",stopVoiceHold);
