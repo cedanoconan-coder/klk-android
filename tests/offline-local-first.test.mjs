@@ -111,3 +111,26 @@ test("online history falls back to existing local keys without relaxing send req
  members=["owner","peer"];changeSession=true;
  await assert.rejects(prepare("room",{allowInboxFailure:true}),/sesión cambió/);
 });
+
+test("Android history records keep ciphertext and exclude temporary, deleted and plaintext messages",()=>{
+ const record=vm.runInNewContext(
+  extract("function klkNativeHistoryRecord(","function klkStoreNativeHistory(")+";klkNativeHistoryRecord",{});
+ const valid={
+  type:"encrypted",uid:"owner",deviceId:"device",encryptionVersion:1,
+  createdAt:{seconds:100,nanoseconds:123456},
+  text:"plaintext ignored",
+  encryptedContent:{protocol:"klk-e2ee-v1",event_type:"m.room.encrypted",room_id:"room",content:{
+   algorithm:"m.megolm.v1.aes-sha2",ciphertext:"opaque",session_id:"session",text:"ignored"
+  }}
+ };
+ const asDoc=(fields={},hasPendingWrites=false)=>({id:"msg",metadata:{hasPendingWrites},data:()=>({...valid,...fields})});
+ const saved=record(asDoc(),"owner","chat");
+ assert.equal(saved.data.encryptedContent.content.ciphertext,"opaque");
+ assert.equal(saved.data.createdAt.nanoseconds,123456);
+ assert.equal(saved.data.text,undefined);
+ assert.equal(saved.data.encryptedContent.content.text,undefined);
+ for(const fields of [{type:"text"},{expiresAt:{}},{deletedFor:["owner"]},{viewOnce:true},{attachmentStoragePath:"dm/another/file"}]){
+  assert.equal(record(asDoc(fields),"owner","chat"),null);
+ }
+ assert.equal(record(asDoc({},true),"owner","chat"),null);
+});
