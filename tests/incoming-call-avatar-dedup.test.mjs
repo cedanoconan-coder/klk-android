@@ -109,3 +109,48 @@ test("call thumbnails respect denied profile storage and ignore obsolete rows",a
  await loading;
  assert.equal(obsolete.node.photo,null);
 });
+
+test("history batches renders, loads attached avatars and reuses unchanged rows", async () => {
+ const children=[];
+ const makeNode=()=>({
+  children:[],classList:{add(){}},setAttribute(){},
+  append(...nodes){this.children.push(...nodes);}
+ });
+ const list={children,replaceChildren(fragment){children.splice(0,children.length,...fragment.children);}};
+ const document={createElement:makeNode,createDocumentFragment:makeNode};
+ const callHome={dataset:{klkTab:"calls"}};
+ const frames=[],photos=[];
+ const profile={displayName:"Ana"};
+ const people=new Map([["ana",profile]]);
+ const history=new Map([
+  ["recent",{id:"recent",data:{callerUid:"me",calleeUid:"ana",createdAt:200}}],
+  ["older",{id:"older",data:{callerUid:"me",calleeUid:"bob",createdAt:100}}]
+ ]);
+ const source=calls.slice(calls.indexOf(" function formatCallTime("),calls.indexOf(" let callHistoryOwner=null;"));
+ const schedule=new Function("document","window","callHome","requestAnimationFrame","$","callPeople","paintCallPhoto",source+`
+  const currentUid="me",callProfileEpoch=0;
+  const isCallContactAccepted=uid=>callPeople.has(uid);
+  return scheduleCallHistoryRender;
+ `)(document,{auth:{currentUser:{uid:"me"}},klkCallHistory:history},callHome,
+  callback=>frames.push(callback),()=>list,people,(avatar,_,uid)=>{
+   assert.ok(children.some(row=>row.children.includes(avatar)));
+   photos.push(uid);
+  });
+ schedule();
+ schedule();
+ assert.equal(frames.length,1);
+ frames.shift()();
+ await Promise.resolve();
+ assert.deepEqual(photos,["ana","bob"]);
+ const [recent,older]=children;
+ people.set("bob",{displayName:"Bob"});
+ schedule();
+ frames.shift()();
+ await Promise.resolve();
+ assert.equal(children[0],recent);
+ assert.notEqual(children[1],older);
+ assert.deepEqual(photos,["ana","bob","bob"]);
+ callHome.dataset.klkTab="chats";
+ schedule();
+ assert.equal(frames.length,0);
+});
