@@ -4702,7 +4702,8 @@ async function klkConfirmClearChats(peers,status){
  const owner=auth?.currentUser?.uid;if(!owner||!peers.length)return;
  if(!window.confirm("¿Vaciar "+(peers.length===1?"este chat":peers.length+" chats")+"? Se eliminarán los mensajes existentes solo para ti. La otra persona conservará su historial. No se elimina el contacto."))return;
  const tell=message=>{if(status)status.textContent=message;else window.alert(message);};
- try{for(const peer of peers){await klkClearChatForMe(owner,peer);}if(auth?.currentUser?.uid!==owner)return;klkSelectedChats.clear();document.getElementById("klkChatActionMenu")?.remove();renderConversations();if(status&&peers.includes(activeContactProfileUid)){$("contactSharedMedia").textContent="No hay contenido compartido.";}tell("Chat vaciado en este teléfono. Se sincronizará cuando Firestore esté disponible.");}catch(error){if(auth?.currentUser?.uid===owner)tell("No se pudo guardar el vaciado de todos los chats seleccionados. Puedes reintentar. "+(error.message||""));}
+ const playDeleteSound=klkPrepareDeleteSound("clear");
+ try{for(const peer of peers){await klkClearChatForMe(owner,peer);}if(auth?.currentUser?.uid!==owner)return;playDeleteSound();klkSelectedChats.clear();document.getElementById("klkChatActionMenu")?.remove();renderConversations();if(status&&peers.includes(activeContactProfileUid)){$("contactSharedMedia").textContent="No hay contenido compartido.";}tell("Chat vaciado en este teléfono. Se sincronizará cuando Firestore esté disponible.");}catch(error){if(auth?.currentUser?.uid===owner)tell("No se pudo guardar el vaciado de todos los chats seleccionados. Puedes reintentar. "+(error.message||""));}
 }
 function klkChatBubbleBridge(){
  const cap=window.Capacitor;
@@ -8655,6 +8656,37 @@ function klkStopVoiceForSend(recorder,withFeedback=true){
  if(withFeedback)klkVoiceReleaseFeedback.add(recorder);
  try{recorder.stop();return true;}catch(error){klkVoiceReleaseFeedback.delete(recorder);throw error;}
 }
+const klkDeleteSoundBuffers=new Map();
+function klkPrepareDeleteSound(kind){
+ if(window.klkVoiceSoundsEnabled?.()===false)return ()=>{};
+ const AudioContextClass=window.AudioContext||window.webkitAudioContext;
+ if(!AudioContextClass)return ()=>{};
+ try{
+  const context=voiceFeedbackAudioContext??=new AudioContextClass();
+  const ready=context.state==="running"?Promise.resolve(true):context.resume().then(()=>true,()=>false);
+  if(!klkDeleteSoundBuffers.has(kind)){
+   const url=new URL("./assets/delete-sounds/"+kind+".wav",document.baseURI);
+   const buffer=fetch(url).then(response=>{
+    if(!response.ok)throw Error("Sound unavailable");
+    return response.arrayBuffer();
+   }).then(bytes=>context.decodeAudioData(bytes)).catch(()=>{
+    klkDeleteSoundBuffers.delete(kind);
+    return null;
+   });
+   klkDeleteSoundBuffers.set(kind,buffer);
+  }
+  const buffer=klkDeleteSoundBuffers.get(kind);
+  return ()=>{
+   void Promise.all([ready,buffer]).then(([running,sound])=>{
+    if(!running||!sound||document.hidden||window.klkVoiceSoundsEnabled?.()===false)return;
+    const source=context.createBufferSource();
+    source.buffer=sound;
+    source.connect(context.destination);
+    source.start();
+   }).catch(()=>{});
+  };
+ }catch{return ()=>{};}
+}
 async function playVoiceFeedbackSound(kind){
  try{
   if(window.klkVoiceSoundsEnabled?.()===false)return;
@@ -8837,6 +8869,7 @@ function discardVoiceHold(animate=false){
   klkVoiceTrashTimeout=setTimeout(()=>{$("klkVoiceTrash").hidden=true;},650);
  }
  if(mediaRecorder?.state==="recording")mediaRecorder.stop();
+ if(animate)klkPrepareDeleteSound("voice")();
 }
 function updateVoiceGesture(event){
  if(event.pointerId!==klkVoicePointer||!voiceHoldActive)return;
@@ -8880,7 +8913,7 @@ $("sendAudio").onclick=()=>{const draft=klkCurrentVoiceDraft();if(draft)void klk
 $("klkDiscardPendingVoice").onclick=()=>{
  const draft=klkCurrentVoiceDraft();if(!draft||draft.busy||sending)return;
  if(!window.confirm("¿Descartar esta nota de voz pendiente? No se borrarán mensajes enviados."))return;
- if(klkVoiceScopeValid(draft,true)&&klkVoiceDrafts.get(draft.conversationId)===draft){klkVoiceDrafts.delete(draft.conversationId);klkRefreshVoiceRetry(true);}
+ if(klkVoiceScopeValid(draft,true)&&klkVoiceDrafts.get(draft.conversationId)===draft){klkVoiceDrafts.delete(draft.conversationId);klkRefreshVoiceRetry(true);klkPrepareDeleteSound("voice")();}
 };
 klkVoiceSessionOwner=auth?.currentUser?.uid||null;
 auth?.onAuthStateChanged(user=>{
@@ -11123,6 +11156,7 @@ async function klkForwardEncrypted(items,status,onSuccess,options={}){
    const all=mode==="everyone";
    if(all&&!items.every(x=>x.data.uid===ctx.user.uid))throw Error("Solo puedes eliminar para todos tus propios archivos.");
    if(!confirm("¿Eliminar "+items.length+" archivo(s) "+(all?"para todos":"solo para ti")+"?"))return;
+   const playDeleteSound=klkPrepareDeleteSound(items.every(item=>item.data.type==="audio")?"voice":"message");
    let removed=0;
    try{
     for(const x of items){
@@ -11132,7 +11166,10 @@ async function klkForwardEncrypted(items,status,onSuccess,options={}){
      removed++;selected.delete(x.id);
     }
    }catch(error){if(valid(ctx))status.textContent=removed+" de "+items.length+" eliminados. "+(error.message||"No se pudo completar la eliminación.");return;}
-   if(valid(ctx))status.textContent=removed+" archivo(s) eliminado(s) "+(all?"para todos.":"solo para ti.");
+   if(valid(ctx)){
+    playDeleteSound();
+    status.textContent=removed+" archivo(s) eliminado(s) "+(all?"para todos.":"solo para ti.");
+   }
   });
  }
  function forwardSelected(){void action(async(items,ctx)=>{
@@ -11298,11 +11335,13 @@ async function klkForwardEncrypted(items,status,onSuccess,options={}){
   const mode=await klkChooseDeleteMode(items.some(item=>item.data.uid===auth.currentUser.uid));
   if(!mode)return;
   const all=mode==="all";
+  const playDeleteSound=klkPrepareDeleteSound(items.every(item=>item.data.type==="audio")?"voice":"message");
   try{
    for(const item of items){
     if(all&&item.data.uid===auth.currentUser.uid)await item.ref.delete();
     else await item.ref.update({deletedFor:firebase.firestore.FieldValue.arrayUnion(auth.currentUser.uid)});
    }
+   playDeleteSound();
    document.getElementById("chatStatus").textContent="";
    cancel();
   }catch(error){document.getElementById("chatStatus").textContent="No se pudieron eliminar todos los mensajes: "+(error.message||"error");}
