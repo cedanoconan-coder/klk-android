@@ -447,24 +447,26 @@ body:has(#chat.room-open) main{padding:0!important;margin:0!important;max-width:
 #voiceTimer[hidden],#klkVoiceTrash[hidden]{display:none!important}
 #klkVoiceTrash{position:absolute;left:10px;top:50%;transform:translateY(-50%);width:44px;height:44px;border-radius:50%;display:grid;place-items:center;background:#f4e8ff;color:#742eaa;pointer-events:none;z-index:2}
 #klkVoiceTrash svg{width:27px;height:27px;overflow:visible}
-#klkVoiceTrash .trashLid{transform-origin:5px 8px;animation:klkTrashLid 820ms ease both}
-#klkVoiceTrash .trashNote{transform-box:fill-box;transform-origin:center;animation:klkTrashNote 640ms linear both}
+#klkVoiceTrash .trashLid{transform-origin:5px 8px;animation:klkTrashLid 900ms ease-in-out both}
+#klkVoiceTrash .trashFlight{animation:klkTrashFlight 760ms cubic-bezier(.29,.08,.38,1) both}
+#klkVoiceTrash .trashNote{transform-box:fill-box;transform-origin:center;animation:klkTrashNote 760ms both}
 @keyframes klkTrashLid{
- 0%,44%,100%{transform:rotate(0)}
- 62%,80%{transform:rotate(-64deg)}
+ 0%,39%,100%{transform:rotate(0)}
+ 67%,84%{transform:rotate(-60deg)}
+}
+@keyframes klkTrashFlight{
+ from{transform:translateX(var(--klk-note-start-x))}
+ to{transform:translateX(0)}
 }
 @keyframes klkTrashNote{
- 0%{transform:translate(var(--klk-note-start-x),var(--klk-note-start-y)) scale(1.4);opacity:1;animation-timing-function:ease-out}
- 30%{transform:translate(calc(var(--klk-note-start-x) * .82),-72px) rotate(-16deg) scale(1.65);opacity:1;animation-timing-function:ease-in-out}
- 58%{transform:translate(calc(var(--klk-note-start-x) * .28),-88px) rotate(-32deg) scale(1.45);opacity:1;animation-timing-function:ease-in}
- 82%{transform:translate(0,-24px) rotate(-12deg);opacity:1;animation-timing-function:ease-in}
- 96%{transform:translate(0,5px) scale(.55);opacity:.85}
- 100%{transform:translate(0,8px) scale(.35);opacity:0}
+ 0%{transform:translateY(var(--klk-note-start-y)) scale(1.35);animation-timing-function:cubic-bezier(.2,.55,.45,1)}
+ 46%{transform:translateY(-66px) rotate(-12deg) scale(1.35);animation-timing-function:cubic-bezier(.5,0,.7,1);opacity:1}
+ 86%{transform:translateY(-14px) rotate(-6deg) scale(1);animation-timing-function:ease-out;opacity:1}
+ 100%{transform:translateY(7px) scale(.4);opacity:0}
 }
-@media(prefers-reduced-motion:reduce){#klkVoiceTrash .trashLid,#klkVoiceTrash .trashNote{animation:none}#klkVoiceTrash .trashNote{display:none}}
+@media(prefers-reduced-motion:reduce){#klkVoiceTrash .trashLid,#klkVoiceTrash .trashFlight,#klkVoiceTrash .trashNote{animation:none}#klkVoiceTrash .trashFlight{display:none}}
 html body #chat.room-open .composer:has(#klkVoiceRecording:not([hidden])) :is(.messageInputShell,#stickersToggle,#send){display:none!important}
-#klkVoiceRecording[hidden],#klkVoiceOpening[hidden]{display:none!important}
-#klkVoiceOpening{color:inherit;font-size:14px;font-weight:650}
+#klkVoiceRecording[hidden]{display:none!important}
 #klkVoiceRecording{display:flex;align-items:center;gap:8px;flex:1 1 0;min-width:0;min-height:44px;padding:0 12px;border-radius:18px;background:#f4e8ff;color:#742eaa}
 #klkVoiceRecording .voiceTimer{padding:0;color:inherit;font-size:14px}
 #klkVoiceRecording .voiceRecordingDot{width:8px;height:8px;border-radius:50%;background:#b42335;flex:none}
@@ -2027,13 +2029,12 @@ html body #chat.room-open #klkRoomMorePanel button:is([data-room-action="clear"]
  <span id="klkVoiceTrash" aria-hidden="true" hidden>
   <svg viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
    <path class="trashLid" d="M5 8h18m-12 0V5h6v3"/>
-   <path class="trashNote" d="M14 12V8l4 1m-4 3a2 1.5 0 1 1-2-1.5A2 1.5 0 0 1 14 12Z"/>
+   <g class="trashFlight"><path class="trashNote" d="M14 12V8l4 1m-4 3a2 1.5 0 1 1-2-1.5A2 1.5 0 0 1 14 12Z"/></g>
    <path d="m7 11 1 13h12l1-13M12 15v5m4-5v5"/>
   </svg>
  </span>
  <div id="klkVoiceRecording" hidden>
   <span class="voiceRecordingDot" aria-hidden="true"></span>
-  <span id="klkVoiceOpening" role="status" hidden>Abriendo micrófono…</span>
   <span id="voiceTimer" class="voiceTimer" aria-label="Tiempo de grabación" hidden>00:00</span>
   <div id="klkVoiceLevel" aria-hidden="true" hidden><span id="klkVoiceLevelFill"></span></div>
  </div>
@@ -8669,9 +8670,9 @@ function klkAnimateVoiceDiscard(){
   const conversation=activeConversationId;
   klkVoiceTrashSoundTimeout=setTimeout(()=>{
    if(auth?.currentUser===user&&activeConversationId===conversation)playDeleteSound();
-  },640);
+  },760);
  }
- klkVoiceTrashTimeout=setTimeout(klkHideVoiceTrash,840);
+ klkVoiceTrashTimeout=setTimeout(klkHideVoiceTrash,930);
 }
 let voiceStartPending = false;
 let voiceTimerInterval = null;
@@ -8797,7 +8798,6 @@ function stopVoiceTimer() {
  $("recordAudio").classList.remove("voiceStarting");
  stopVoiceLevel();
  $("klkVoiceRecording").hidden=true;
- $("klkVoiceOpening").hidden=true;
  if(voiceTimerInterval){clearInterval(voiceTimerInterval);voiceTimerInterval=null;}
  $("voiceTimer").hidden=true;
 }
@@ -8846,7 +8846,7 @@ async function startVoiceHold(scope) {
   recorder.start(250);
   $("recordAudio").classList.remove("voiceStarting");
   audioStartedAt=Date.now();
-  $("klkVoiceOpening").hidden=true;
+  $("klkVoiceRecording").hidden=false;
   $("voiceTimer").hidden=false;updateVoiceTimer();
   voiceTimerInterval=setInterval(updateVoiceTimer,250);
   startVoiceLevel(stream);
@@ -8881,8 +8881,6 @@ function beginVoiceHold(event){
  voiceButton.setPointerCapture(event.pointerId);
  klkHideVoiceTrash();
  voiceButton.classList.add("voiceStarting");
- $("klkVoiceOpening").hidden=false;
- $("klkVoiceRecording").hidden=false;
  $("recordStatus").textContent="";
  void startVoiceHold(scope);
  vibrateVoicePress();
