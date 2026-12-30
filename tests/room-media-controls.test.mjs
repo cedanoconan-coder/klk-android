@@ -24,7 +24,7 @@ function fixture(){
  get("roomMediaOrder").value="newest";
  get("roomMediaGallery").hidden=true;get("roomMediaDeleteOptions").hidden=true;
  const user={uid:"a"},auth={currentUser:user,onAuthStateChanged(fn){this.onChange=fn;}};
- const writes=[],confirms=[],downloads=[],forwards=[],pendingOpens=[];
+ const writes=[],confirms=[],downloads=[],forwards=[],pendingOpens=[],sounds=[];
  let accept=true,failId="";
  const doc={getElementById:get,createElement:tag=>{const el=new Element(tag);if(tag==="a"){el.click=()=>downloads.push({name:el.download,url:el.href});}return el;},body:new Element("body"),addEventListener(k,fn){this[k]=fn;}};
  const records=new Map();
@@ -43,7 +43,7 @@ function fixture(){
  add("temporary",{expiresAt:99});add("once",{viewOnce:true});add("other",{},"foreign");add("deleted",{deletedFor:["a"]});add("music",{type:"audio",mimeType:"audio/mpeg",fileName:"Tema.mp3",createdAt:{toMillis:()=>5}});add("zip",{mimeType:"application/zip",fileName:"Archivo.zip"});add("voice",{type:"audio",mimeType:"audio/ogg",fileName:"nota-de-voz.ogg",createdAt:{toMillis:()=>5}});add("sticker",{type:"image",isSticker:true,mimeType:"image/webp",fileName:"Sticker.webp",createdAt:{toMillis:()=>25}});
  const original={dataset:{messageId:"pending"},querySelector:selector=>selector===".klkFileOpen"?{disabled:false,click:()=>pendingOpens.push("pending")}:null};
  get("messages").querySelectorAll=selector=>selector==="[data-message-id]"?[original]:[];
- const ctx={document:doc,window:{klkMessageRecords:records},auth,activeConversationId:"chat",activeConversationPeerUid:"b",klkRoomVisible:()=>true,klkDurableUnlocked:()=>true,klkIsPrivateChat:()=>false,klkPrivateUnlocked:()=>true,klkIsStickerMedia:()=>false,klkEncryptedMediaObjectUrls:new Set(["blob:ready"]),MutationObserver:class{observe(){}disconnect(){}},requestAnimationFrame:fn=>{fn();return 1;},cancelAnimationFrame(){},confirm:m=>{confirms.push(m);return accept;},klkDownloadAttachment:async(url,name,mime,guard)=>{if(!guard())return false;downloads.push({name,url});return true;},klkSafeAttachmentUrl:url=>url,klkRiskyAttachment:()=>false,getMediaUrl:async p=>"https://example.test/"+p,klkForwardEncrypted:async(items,status,success,options)=>{if(options.guard()){forwards.push(items.map(x=>x.id));success();}},firebase:{firestore:{FieldValue:{arrayUnion:uid=>["union",uid]}}},setTimeout:fn=>{fn();return 0;},console};
+ const ctx={klkPrepareDeleteSound:kind=>()=>sounds.push(kind),document:doc,window:{klkMessageRecords:records},auth,activeConversationId:"chat",activeConversationPeerUid:"b",klkRoomVisible:()=>true,klkDurableUnlocked:()=>true,klkIsPrivateChat:()=>false,klkPrivateUnlocked:()=>true,klkIsStickerMedia:()=>false,klkEncryptedMediaObjectUrls:new Set(["blob:ready"]),MutationObserver:class{observe(){}disconnect(){}},requestAnimationFrame:fn=>{fn();return 1;},cancelAnimationFrame(){},confirm:m=>{confirms.push(m);return accept;},klkDownloadAttachment:async(url,name,mime,guard)=>{if(!guard())return false;downloads.push({name,url});return true;},klkSafeAttachmentUrl:url=>url,klkRiskyAttachment:()=>false,getMediaUrl:async p=>"https://example.test/"+p,klkForwardEncrypted:async(items,status,success,options)=>{if(options.guard()){forwards.push(items.map(x=>x.id));success();}},firebase:{firestore:{FieldValue:{arrayUnion:uid=>["union",uid]}}},setTimeout:fn=>{fn();return 0;},console};
  vm.createContext(ctx);vm.runInContext(source,ctx);
  const open=()=>get("roomMediaToggle").click();
  const cards=()=>get("roomMediaGrid").children.filter(c=>c.dataset.roomMediaId);
@@ -51,7 +51,7 @@ function fixture(){
  const change=(id,value,event="change")=>{get(id).value=value;get(id).emit(event);};
  const check=id=>{const c=cards().find(c=>c.dataset.roomMediaId===id).querySelector("input[type=checkbox]");c.checked=true;c.onchange();};
  const flush=()=>new Promise(resolve=>setImmediate(resolve));
- return {get,open,ids,change,check,records,auth,ctx,writes,confirms,downloads,forwards,pendingOpens,cards,flush,setAccept:v=>{accept=v;},setFailure:v=>{failId=v;}};
+ return {get,open,ids,change,check,records,auth,ctx,writes,confirms,downloads,forwards,pendingOpens,sounds,cards,flush,setAccept:v=>{accept=v;},setFailure:v=>{failId=v;}};
 }
 test("gallery controls have accessible markup and correct filters and counts",()=>{
  const f=fixture();f.open();assert.deepEqual(f.ids(),["pending","video","photo","mine-pdf","received","music"]);
@@ -83,11 +83,11 @@ test("deletion menu separates private deletion from everyone's; cancel is non-de
  f.get("roomMediaDeleteCancel").click();assert.equal(f.get("roomMediaDeleteOptions").hidden,true);assert.equal(f.writes.length,0);
  f.get("roomMediaDelete").click();f.setAccept(false);f.get("roomMediaDeleteMine").click();await f.flush();assert.equal(f.writes.length,0);
  f.setAccept(true);f.get("roomMediaDelete").click();f.get("roomMediaDeleteMine").click();await f.flush();
- assert.deepEqual(f.writes.map(x=>x.slice(0,2)),[["mine","mine-pdf"],["mine","received"]]);assert.match(f.get("roomMediaStatus").textContent,/2 archivo\(s\).*solo para ti/);
+ assert.deepEqual(f.writes.map(x=>x.slice(0,2)),[["mine","mine-pdf"],["mine","received"]]);assert.deepEqual(f.sounds,["message"]);assert.match(f.get("roomMediaStatus").textContent,/2 archivo\(s\).*solo para ti/);
 });
 test("own-only deletion can explicitly remove for everyone and reports partial failures",async()=>{
  const f=fixture();f.open();f.check("photo");f.check("mine-pdf");f.get("roomMediaDelete").click();assert.equal(f.get("roomMediaDeleteEveryone").hidden,false);
- f.setFailure("mine-pdf");f.get("roomMediaDeleteEveryone").click();await f.flush();assert.deepEqual(f.writes,[["everyone","photo"]]);assert.match(f.get("roomMediaStatus").textContent,/1 de 2 eliminados/);
+ f.setFailure("mine-pdf");f.get("roomMediaDeleteEveryone").click();await f.flush();assert.deepEqual(f.writes,[["everyone","photo"]]);assert.match(f.get("roomMediaStatus").textContent,/1 de 2 eliminados/);assert.deepEqual(f.sounds,[]);
 });
 test("download and forward remain connected, including only selected available items",async()=>{
  const f=fixture();f.open();f.change("roomMediaKind","video");f.get("roomMediaSelectVisible").click();f.get("roomMediaDownload").click();await f.flush();assert.deepEqual(f.downloads,[{name:"Video.mp4",url:"blob:ready"}]);
