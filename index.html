@@ -15,6 +15,7 @@
 <title>KLK Familia - Chat familiar</title>
 <style id="klk-no-native-video-placeholder">
 video::-webkit-media-controls-overlay-play-button,video::-webkit-media-controls-start-playback-button{display:none!important}
+.klkChatOffline .klkOlderMessages{display:none}
 </style>
 <style id="klk-no-native-image-placeholder">
 img[data-klk-photo-state="pending"],img[data-klk-photo-state="error"]{opacity:0!important}
@@ -5705,6 +5706,57 @@ async function klkNativeChatCache(uid,action,path="",extra={}){
  if(auth?.currentUser?.uid!==uid)return null;
  return bridge.chatMediaCache({uid,action,key,...extra});
 }
+// Store only confirmed encrypted events, separate from Firestore's evictable cache.
+function klkNativeHistoryRecord(doc, owner, room) {
+ const data=doc.data(), envelope=data.encryptedContent, content=envelope?.content;
+ const stamp=data.createdAt;
+ if(doc.metadata.hasPendingWrites||data.type!=="encrypted"||data.encryptionVersion!==1||
+    data.expiresAt||data.viewOnce||data.viewOnceOpenedAt||data.deletedFor?.includes(owner)||
+    (data.attachmentStoragePath&&(typeof data.attachmentStoragePath!=="string"||!data.attachmentStoragePath.startsWith("dm/"+room+"/")))||
+    envelope?.protocol!=="klk-e2ee-v1"||envelope.event_type!=="m.room.encrypted"||
+    content?.algorithm!=="m.megolm.v1.aes-sha2"||typeof content.ciphertext!=="string"||
+    !Number.isInteger(stamp?.seconds)||!Number.isInteger(stamp?.nanoseconds))return null;
+ const {algorithm,ciphertext,sender_key,device_id,session_id}=content;
+ return {id:doc.id,data:{type:"encrypted",encryptionVersion:1,uid:data.uid,deviceId:data.deviceId,
+  createdAt:{seconds:stamp.seconds,nanoseconds:stamp.nanoseconds},clientSentAtMs:data.clientSentAtMs,
+  readBy:data.readBy,attachmentStoragePath:data.attachmentStoragePath,
+  encryptedContent:{protocol:envelope.protocol,room_id:envelope.room_id,event_type:envelope.event_type,
+   content:{algorithm,ciphertext,sender_key,device_id,session_id}}}};
+}
+function klkStoreNativeHistory(owner,room,snapshot,valid) {
+ if(snapshot.metadata.fromCache||snapshot.metadata.hasPendingWrites)return;
+ const records=snapshot.docs.map(doc=>klkNativeHistoryRecord(doc,owner,room)).filter(Boolean);
+ const bytes=new TextEncoder().encode(JSON.stringify({version:1,records}));
+ void klkCipherDiskJob(async()=>{
+  if(!valid())return;
+  const {encodeBase64}=await import("./klk-media-folders.mjs");
+  if(valid())await klkNativeChatCache(owner,"write","history:"+room,{
+   mime:"application/vnd.klk.encrypted-history",data:encodeBase64(bytes)
+  });
+ });
+}
+async function klkReadNativeHistory(owner,room,valid,limit=100) {
+ return klkCipherDiskJob(async()=>{
+  if(!valid())return null;
+  const conversation=db.collection("conversations").doc(room);
+  const membership=await conversation.get({source:"cache"});
+  const members=membership.exists&&membership.data().members;
+  if(!valid()||!Array.isArray(members)||members.length!==2||!members.includes(owner))return null;
+  const result=await klkNativeChatCache(owner,"read","history:"+room);
+  if(!result?.data||!valid())return null;
+  const bytes=Uint8Array.from(atob(result.data),char=>char.charCodeAt(0));
+  const archive=JSON.parse(new TextDecoder().decode(bytes));
+  if(archive.version!==1||!Array.isArray(archive.records)||archive.records.length>limit)return null;
+  const metadata={fromCache:true,hasPendingWrites:false};
+  const docs=archive.records.map(({id,data})=>{
+   if(!/^[A-Za-z0-9_-]{1,128}$/.test(id)||!members.includes(data.uid))throw Error("Historial local no válido.");
+   const {seconds,nanoseconds}=data.createdAt;
+   const message={...data,createdAt:new firebase.firestore.Timestamp(seconds,nanoseconds)};
+   return {id,ref:conversation.collection("messages").doc(id),metadata,data:()=>message};
+  });
+  return docs.length?{docs,metadata,empty:false,docChanges:()=>[]}:null;
+ });
+}
 function klkReadCipherDisk(uid,path,valid){return klkCipherDiskJob(async()=>{
  if(!valid())return null;
  const native=await klkNativeChatCache(uid,"read",path).catch(()=>null);
@@ -6627,7 +6679,15 @@ function klkUpdateRoomMessageTime(time,value){
  const label=formatMessageTime(value);
  if(time.textContent!==label)time.textContent=label;
 }
-function loadMessages(retryAttempt=0) {
+const KLK_DIRECT_HISTORY_PAGE=100;
+function klkDirectHistoryLimit(key){
+ try{
+  const value=Number(localStorage.getItem(key));
+  if(Number.isSafeInteger(value)&&value>=KLK_DIRECT_HISTORY_PAGE&&value%KLK_DIRECT_HISTORY_PAGE===0)return value;
+ }catch(_){}
+ return KLK_DIRECT_HISTORY_PAGE;
+}
+function loadMessages(retryAttempt=0,requestedLimit=null) {
  retryAttempt=Number.isInteger(retryAttempt)?retryAttempt:0;
  const loadEpoch=++klkMessagesLoadEpoch;++messagesRenderGeneration;klkResumeRoomAttachments=null;
  if (messagesLoadingTimeout) clearTimeout(messagesLoadingTimeout);
@@ -6637,8 +6697,23 @@ function loadMessages(retryAttempt=0) {
  const conversationId = activeConversationId;
  const roomClearBefore=klkChatClearMarker(auth.currentUser?.uid,conversationId)?.before;
  let lastRenderedFingerprint=null,inFlightFingerprint=null,lastRoomSnapshot=null,localRetryCount=0,roomRetryTimer=null,attachmentRetryRequested=false,roomHasPending=false,deferredCacheSnapshot=null;
+ let nativeHistoryRequested=false;
+ const nativePlatform=window.Capacitor;
+ const nativeHistoryEnabled=nativePlatform?.isNativePlatform?.()&&nativePlatform.getPlatform?.()==="android"
+  &&!!nativePlatform.Plugins?.KlkScreenProtection?.chatMediaCache;
  const pane=$("messages");
  const roomOwner=auth.currentUser, readOwner=roomOwner?.uid, readPending=new Set(), pendingRoomAlerts=new Set();
+ const historyKey="klk-direct-history:"+JSON.stringify([readOwner,conversationId]);
+ const expandableHistory=nativeHistoryEnabled&&!klkIsPrivateChat(activeConversationPeerUid);
+ const historyLimit=expandableHistory?(requestedLimit??klkDirectHistoryLimit(historyKey)):KLK_DIRECT_HISTORY_PAGE;
+ const olderMessages=document.createElement("button");
+ olderMessages.type="button";olderMessages.className="secondary klkOlderMessages";olderMessages.textContent="Ver mensajes anteriores";
+ olderMessages.onclick=()=>{
+  if(!navigator.onLine||auth.currentUser!==roomOwner||loadEpoch!==klkMessagesLoadEpoch||!klkRoomVisible(conversationId))return;
+  olderMessages.disabled=true;
+  klkUnpinLatest();
+  loadMessages(0,historyLimit+KLK_DIRECT_HISTORY_PAGE);
+ };
  klkReadSyncedChatClear(readOwner,conversationId);
  function makeBackupRecoveryButton(doc,raw){
   // Never offer recovery from a copy for temporary/deleted/one-time messages.
@@ -6724,6 +6799,10 @@ function loadMessages(retryAttempt=0) {
  }, 15000);
  function syncRoomMetadata(snapshot){
    const pane=$("messages");
+   if(expandableHistory&&!blockedUsers.has(activeConversationPeerUid)&&!snapshot.metadata.fromCache&&snapshot.docs.length===historyLimit){
+    olderMessages.disabled=false;
+    if(olderMessages.parentNode!==pane)pane.prepend(olderMessages);
+   }else olderMessages.remove();
    const messageElements=new Map(Array.from(pane.querySelectorAll(".msg[data-message-id]"),node=>[node.dataset.messageId,node]));
    for(const doc of snapshot.docs){
     const data=doc.data({serverTimestamps:"estimate"});
@@ -6772,9 +6851,10 @@ function loadMessages(retryAttempt=0) {
   const chronologicalDocs=klkSortRoomDocs(snapshot.docs);
   const backupForRoom=klkRestoredChatsFor(readOwner).get(conversationId)?.messages;
   const cutoff=klkChatClearMarker(readOwner,conversationId)?.before;
-  const restoreVerified=!snapshot.metadata.fromCache&&!blockedUsers.has(activeConversationPeerUid)
+  const restoreVerified=!snapshot.metadata.fromCache;
+  const restoreAvailable=(restoreVerified||!navigator.onLine)&&!blockedUsers.has(activeConversationPeerUid)
    &&(!klkIsPrivateChat(activeConversationPeerUid)||klkPrivateUnlocked());
-  const renderFingerprint=(cutoff||0)+"\n"+(backupForRoom?.size&&restoreVerified?"restored\n":"")+chronologicalDocs.map(doc=>{const data=doc.data({serverTimestamps:"estimate"});const deleted=Array.isArray(data.deletedFor)&&auth?.currentUser&&data.deletedFor.includes(auth.currentUser.uid);const expired=!!(data.expiresAt?.toMillis?.()<=Date.now());return doc.id+":"+(deleted?"deleted":"visible")+":"+(expired?"expired":"live")+":"+(data.viewOnceOpenedAt?"opened":"")+":"+(data.type==="encrypted"?(klkConfirmedRoomTimestamp(doc)===null?"pending-time":"confirmed-time"):"")}).join("\n");
+  const renderFingerprint=(cutoff||0)+"\n"+(backupForRoom?.size&&restoreAvailable?(restoreVerified?"restored-server\n":"restored-offline\n"):"")+chronologicalDocs.map(doc=>{const data=doc.data({serverTimestamps:"estimate"});const deleted=Array.isArray(data.deletedFor)&&auth?.currentUser&&data.deletedFor.includes(auth.currentUser.uid);const expired=!!(data.expiresAt?.toMillis?.()<=Date.now());return doc.id+":"+(deleted?"deleted":"visible")+":"+(expired?"expired":"live")+":"+(data.viewOnceOpenedAt?"opened":"")+":"+(data.type==="encrypted"?(klkConfirmedRoomTimestamp(doc)===null?"pending-time":"confirmed-time"):"")}).join("\n");
   if(!localRetry&&inFlightFingerprint===renderFingerprint){if(!snapshot.metadata.fromCache)lastRoomSnapshot=snapshot;syncRoomMetadata(snapshot);return;}
   if(!localRetry&&inFlightFingerprint===null&&lastRenderedFingerprint===renderFingerprint){syncRoomMetadata(snapshot);return;}
   if(roomRetryTimer){clearTimeout(roomRetryTimer);roomRetryTimer=null;}
@@ -6785,7 +6865,7 @@ function loadMessages(retryAttempt=0) {
   const nextExpiry=snapshot.docs.map(doc=>doc.data().expiresAt).filter(value=>value&&typeof value.toDate==="function").map(value=>value.toDate().getTime()).filter(time=>time>Date.now()).sort((a,b)=>a-b)[0];
   if(nextExpiry)disappearingExpiryTimer=setTimeout(()=>{if(activeConversationId===conversationId&&loadEpoch===klkMessagesLoadEpoch&&lastRoomSnapshot)void renderRoomSnapshot(lastRoomSnapshot,true);},Math.min(nextExpiry-Date.now()+250,2147483000));
   const nextRecords=new Map();
-  const recovered=restoreVerified?backupForRoom:null;
+  const recovered=restoreAvailable?backupForRoom:null;
   const recoveredScope=()=>auth.currentUser===roomOwner&&activeConversationId===conversationId
    &&loadEpoch===klkMessagesLoadEpoch&&klkRoomVisible(conversationId)&&klkDurableUnlocked()
    &&klkRestoredChatsFor(readOwner).get(conversationId)?.messages===recovered
@@ -6810,7 +6890,8 @@ function loadMessages(retryAttempt=0) {
    const old=existingNodes.get(doc.id),cached=window.klkDecryptedMessageCache.get(conversationId+":"+doc.id);
    const fp=JSON.stringify({uid:raw.uid,deviceId:raw.deviceId,encryptionVersion:raw.encryptionVersion,encryptedContent:raw.encryptedContent,attachmentStoragePath:raw.attachmentStoragePath});
    const prior=existingRecords.get(doc.id);const valid=prior?.conversationId===conversationId&&(!prior.data?.localMediaUrl||klkEncryptedMediaObjectUrls.has(prior.data.localMediaUrl));
-   const rawFingerprint=klkMessageContentFingerprint(raw);const reuse=old&&!old.dataset.klkMediaFailed&&valid&&(raw.type==="encrypted"?cached?.fingerprint===fp:prior.rawFingerprint===rawFingerprint);
+   const useOfflineCopy=!navigator.onLine&&prior?.data?.klkDeferredAttachment&&recovered?.has(doc.id);
+   const rawFingerprint=klkMessageContentFingerprint(raw);const reuse=old&&!old.dataset.klkMediaFailed&&!useOfflineCopy&&valid&&(raw.type==="encrypted"?cached?.fingerprint===fp:prior.rawFingerprint===rawFingerprint);
    if(reuse){
     klkStampMessageDate(old,klkRoomOrderTime(doc.data({serverTimestamps:"estimate"})));slots.set(doc.id,old);desiredNodes.push(old);reusedIds.add(doc.id);
     const data={...prior.data,createdAt:raw.createdAt,readBy:raw.readBy,expiresAt:raw.expiresAt,deletedFor:raw.deletedFor};nextRecords.set(doc.id,{ref:doc.ref,data,conversationId,rawFingerprint});
@@ -6826,7 +6907,7 @@ function loadMessages(retryAttempt=0) {
     slots.set(doc.id,slot);desiredNodes.push(slot);
    }
   }
-  if(recovered?.size){
+  if(restoreVerified&&recovered?.size){
    const liveIds=new Set(snapshot.docs.map(doc=>doc.id));
    for(const message of recovered.values()){
     if(!liveIds.has(message.sourceId)&&!klkHiddenByChatClear(readOwner,conversationId,klkDateValue(message.at)?.getTime(),cutoff))desiredNodes.push(klkRecoveredRoomNode(message,recoveredScope));
@@ -6835,7 +6916,8 @@ function loadMessages(retryAttempt=0) {
     ||klkChronologyIdCompare(a.dataset.klkRestored||a.dataset.messageId||a.dataset.klkLoadingMessage,b.dataset.klkRestored||b.dataset.messageId||b.dataset.klkLoadingMessage));
   }
   const pendingNodes=[...klkPendingMedia.values()].filter(entry=>entry.uid===readOwner&&entry.conversationId===conversationId&&entry.node.parentNode===pane&&!klkHiddenByChatClear(readOwner,conversationId,Number(entry.node.dataset.klkDateStamp),cutoff)).map(entry=>entry.node);
-  klkReconcileRoomNodes(pane,desiredNodes,pendingNodes);for(const doc of readReceipts){alertRenderedMessage(doc);acknowledgeRenderedMessage(doc);}klkRestorePendingMedia(conversationId);
+  klkReconcileRoomNodes(pane,desiredNodes,pendingNodes);
+  for(const doc of readReceipts){alertRenderedMessage(doc);acknowledgeRenderedMessage(doc);}klkRestorePendingMedia(conversationId);
   if(!desiredNodes.length&&!pane.querySelector(".msg")){
    pane.textContent="Todavía no hay mensajes. ¡Envía el primero!";
    klkEnsureChatEncryptionNote(pane);
@@ -6889,10 +6971,13 @@ function loadMessages(retryAttempt=0) {
     const engine=window.klkE2EECryptoEngine;
     const restoreFromCopy=async()=>{
      const record=recovered?.get(doc.id);
-     if(!record||doc.metadata.fromCache||doc.metadata.hasPendingWrites||!recoveredScope())return false;
+     if(!record||doc.metadata.hasPendingWrites||!recoveredScope())return false;
+     // Offline recovery still requires the exact encrypted source already on this phone.
+     const sourceAvailable=()=>!doc.metadata.fromCache||!navigator.onLine;
+     if(!sourceAvailable())return false;
      const {recoveredRecordMatches}=await import("./klk-backup-source-proof.mjs");
-     if(!await recoveredRecordMatches({record,owner:readOwner,cid:conversationId,id:doc.id,data:rawMessageData,at:klkConfirmedRoomTimestamp(doc)})||!current()||!recoveredScope())return false;
-     renderedMessages.append(klkRecoveredRoomNode(record,recoveredScope));
+     if(!await recoveredRecordMatches({record,owner:readOwner,cid:conversationId,id:doc.id,data:rawMessageData,at:klkConfirmedRoomTimestamp(doc)})||!current()||!recoveredScope()||!sourceAvailable())return false;
+     renderedMessages.append(klkRecoveredRoomNode(record,()=>recoveredScope()&&sourceAvailable()));
      return true;
     };
     if(!encryptedDeviceSetCurrent||!engine){if(await restoreFromCopy())return;pendingEncryptedCount++;preserveSlot=!!rawMessageData.attachmentStoragePath;return;}
@@ -6944,6 +7029,8 @@ function loadMessages(retryAttempt=0) {
        data={...data,type:"audio",storagePath:path,conversationId,mimeType:deferredMime,fileName:deferredName,size:attachmentMeta.size,duration:attachmentMeta.duration,localMediaUrl:attachmentUrl};
       }else if(!isVoiceNote&&!deferredMime.startsWith("image/")&&!klkExplicitMediaRequests.has(requestKey)&&
        !klkRoomAutoCacheAllowed(data,activeConversationPeerUid,readOwner,deferredMime,deferredName)){
+       if(!navigator.onLine&&await restoreFromCopy())return;
+       if(!current())return;
        const thumbnail=attachmentMeta.thumbnail;
        data={...data,type:deferredMime.startsWith("audio/")?"audio":"file",storagePath:path,conversationId,mimeType:deferredMime,fileName:deferredName,size:attachmentMeta.size,caption:typeof attachmentMeta.caption==="string"?attachmentMeta.caption.slice(0,500):"",klkDeferredAttachment:true,klkThumbnail:typeof thumbnail==="string"&&thumbnail.length<=9000&&/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(thumbnail)?thumbnail:""};
       }else{
@@ -7236,17 +7323,36 @@ const meta=document.createElement("div");meta.className="messageMeta";
  };
  klkCountQuotaActivity("historySubscriptions",1);
  const history=Number.isFinite(roomClearBefore)?messagesCollection().where("createdAt",">",firebase.firestore.Timestamp.fromMillis(roomClearBefore)):messagesCollection();
+ const historyScope=()=>auth.currentUser===roomOwner&&activeConversationId===conversationId&&loadEpoch===klkMessagesLoadEpoch;
+ const nativeHistoryAllowed=()=>historyScope()&&nativeHistoryEnabled&&!klkIsPrivateChat(activeConversationPeerUid)&&!blockedUsers.has(activeConversationPeerUid);
  const recent=conversationListenersOwnerUid===readOwner?conversationSubscriptions.get(conversationId)?.recentHistory:null;
- if(!hasRenderedConversation&&recent&&!recent.empty&&!blockedUsers.has(activeConversationPeerUid)&&!klkIsPrivateChat(activeConversationPeerUid)){
+ if((navigator.onLine||!nativeHistoryAllowed())&&!hasRenderedConversation&&recent&&!recent.empty&&!blockedUsers.has(activeConversationPeerUid)&&!klkIsPrivateChat(activeConversationPeerUid)){
   const docs=recent.docs.filter(doc=>!Number.isFinite(roomClearBefore)||klkRoomOrderMillis(doc.data({serverTimestamps:"estimate"}))>roomClearBefore);
   if(docs.length)void renderRoomSnapshot({docs,empty:false,metadata:{fromCache:true,hasPendingWrites:recent.metadata.hasPendingWrites},docChanges:()=>[]},false,true);
  }
- unsubscribe=history.orderBy("createdAt","desc").limit(100).onSnapshot({includeMetadataChanges:true},snapshot=>void renderRoomSnapshot(snapshot), error => {
+ unsubscribe=history.orderBy("createdAt","desc").limit(historyLimit).onSnapshot({includeMetadataChanges:true},snapshot=>{
+  if(!historyScope())return;
+  if(nativeHistoryAllowed()&&!snapshot.metadata.fromCache&&!snapshot.metadata.hasPendingWrites){
+   try{localStorage.setItem(historyKey,String(historyLimit));}catch(_){}
+   klkStoreNativeHistory(readOwner,conversationId,snapshot,nativeHistoryAllowed);
+  }
+  if(nativeHistoryAllowed()&&!navigator.onLine&&snapshot.metadata.fromCache&&snapshot.empty&&!nativeHistoryRequested){
+   nativeHistoryRequested=true;
+   const valid=()=>nativeHistoryAllowed()&&!navigator.onLine&&!lastRoomSnapshot;
+   void klkReadNativeHistory(readOwner,conversationId,valid,historyLimit).then(local=>{
+    if(local&&valid())void renderRoomSnapshot(local);
+   });
+  }
+  void renderRoomSnapshot(snapshot);
+ },error => {
   if(auth.currentUser?.uid!==readOwner||activeConversationId!==conversationId||loadEpoch!==klkMessagesLoadEpoch)return;
   if(roomRetryTimer){clearTimeout(roomRetryTimer);roomRetryTimer=null;}
   const disconnected=klkConnectionInterrupted(error);
+  if(nativeHistoryEnabled&&["permission-denied","unauthenticated"].includes(error?.code)){
+   void klkCipherDiskJob(()=>klkNativeChatCache(readOwner,"delete","history:"+conversationId));
+  }
   if(disconnected||klkChatRetryable(error)){
-   const reconnect=()=>{if(auth.currentUser?.uid===readOwner&&loadEpoch===klkMessagesLoadEpoch&&klkRoomVisible(conversationId)&&(!klkIsPrivateChat(activeConversationPeerUid)||klkPrivateUnlocked()))loadMessages(retryAttempt+1);};
+   const reconnect=()=>{if(auth.currentUser?.uid===readOwner&&loadEpoch===klkMessagesLoadEpoch&&klkRoomVisible(conversationId)&&(!klkIsPrivateChat(activeConversationPeerUid)||klkPrivateUnlocked()))loadMessages(retryAttempt+1,historyLimit);};
    setTimeout(reconnect,klkChatRetryDelay(retryAttempt));klkResumeRoomAttachments=reconnect;
   }else{
    ++messagesRenderGeneration;lastRoomSnapshot=null;klkResumeRoomAttachments=null;
@@ -8766,28 +8872,33 @@ function klkStopVoiceForSend(recorder,withFeedback=true){
  if(withFeedback)klkVoiceReleaseFeedback.add(recorder);
  try{recorder.stop();return true;}catch(error){klkVoiceReleaseFeedback.delete(recorder);throw error;}
 }
-async function playVoiceFeedbackSound(kind){
+async function playVoiceFeedbackSound(kind,playBefore=Infinity){
  try{
-  if(window.klkVoiceSoundsEnabled?.()===false)return;
+  if(window.klkVoiceSoundsEnabled?.()===false)return false;
   const AudioContextClass=window.AudioContext||window.webkitAudioContext;
-  if(!AudioContextClass)return;
+  if(!AudioContextClass)return false;
   if(!voiceFeedbackAudioContext)voiceFeedbackAudioContext=new AudioContextClass();
   const context=voiceFeedbackAudioContext;
   if(context.state==="suspended")await context.resume();
+  if(context.state!=="running"||Date.now()>playBefore)return false;
   const patterns={
-   press:[{frequency:520,at:0,duration:.055}],
+   press:[{frequency:1040,endFrequency:760,at:0,duration:.065}],
    release:[{frequency:587.33,at:0,duration:.085},{frequency:880,at:.075,duration:.115},{frequency:1174.66,at:.15,duration:.075}],
    sent:[{frequency:740,at:0,duration:.065},{frequency:980,at:.085,duration:.075}]
   };
+  const now=context.currentTime;
   (patterns[kind]||[]).forEach(tone=>{
    const oscillator=context.createOscillator(),gain=context.createGain();
-   const start=context.currentTime+tone.at,end=start+tone.duration;
+   const start=now+tone.at,end=start+tone.duration;
    oscillator.type="sine";oscillator.frequency.setValueAtTime(tone.frequency,start);
-   gain.gain.setValueAtTime(.0001,start);gain.gain.exponentialRampToValueAtTime(kind==="release"?(tone.frequency>1000?.026:.075):kind==="sent"?.075:.055,start+.012);gain.gain.exponentialRampToValueAtTime(.0001,end);
+   if(tone.endFrequency)oscillator.frequency.exponentialRampToValueAtTime(tone.endFrequency,end);
+   const peak=kind==="press"?.32:kind==="release"&&tone.frequency>1000?.026:.075;
+   gain.gain.setValueAtTime(.0001,start);gain.gain.exponentialRampToValueAtTime(peak,start+(kind==="press"?.006:.012));gain.gain.exponentialRampToValueAtTime(.0001,end);
    oscillator.connect(gain);gain.connect(context.destination);
    oscillator.start(start);oscillator.stop(end+.015);
   });
- }catch(error){console.debug("Sonido de nota de voz no disponible:",error);}
+  return true;
+ }catch(error){console.debug("Sonido de nota de voz no disponible:",error);return false;}
 }
 function formatVoiceTime(totalSeconds) {
  const safe=Math.max(0,Math.floor(totalSeconds));
@@ -8858,7 +8969,9 @@ async function startVoiceHold(scope) {
  }
  voiceStartPending=true;
  try{
+  const pressFeedback=playVoicePressFeedback();
   const stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,sampleRate:{ideal:48000},channelCount:{ideal:1}}});
+  await pressFeedback;
   if((!voiceHoldActive&&!klkVoiceLocked)||!klkVoiceScopeValid(scope,true)){stream.getTracks().forEach(track=>track.stop());voiceHoldActive=false;klkVoiceLocked=false;$("klkVoiceLockControls").hidden=true;stopVoiceTimer();return;}
   audioStream=stream;
   const mimeType=["audio/webm;codecs=opus","audio/webm","audio/mp4"].find(type=>MediaRecorder.isTypeSupported(type))||"";
@@ -8910,12 +9023,30 @@ async function startVoiceHold(scope) {
   audioStream=null;mediaRecorder=null;$("recordAudio").disabled=false;
  }finally{voiceStartPending=false;}
 }
-function vibrateVoicePress(){
- const nativeFeedback=window.Capacitor?.Plugins?.KlkChatAudioNotification;
- const fallback=()=>navigator.vibrate?.(18);
- if(window.Capacitor?.isNativePlatform?.()&&nativeFeedback?.voicePress){
-  void nativeFeedback.voicePress().catch(fallback);
- }else fallback();
+async function playVoicePressFeedback(){
+ const soundEnabled=window.klkVoiceSoundsEnabled?.()!==false;
+ const playBefore=Date.now()+55;
+ const playWeb=()=>soundEnabled&&Date.now()<=playBefore&&playVoiceFeedbackSound("press",playBefore);
+ const useWebFeedback=()=>{
+  try{navigator.vibrate?.(18);}catch(_){}
+  return playWeb();
+ };
+ let feedback;
+ try{
+  const native=klkChatAudioNative();
+  feedback=native?.voicePress
+   ? native.voicePress({soundUntil:soundEnabled?playBefore:0}).then(result=>result?.played||playWeb(),useWebFeedback)
+   : useWebFeedback();
+ }catch(_){feedback=useWebFeedback();}
+ if(!soundEnabled)return;
+ // Give the cue time to finish, with a deadline for stalled audio or bridge calls.
+ let timeout;
+ try{
+  await Promise.race([
+   new Promise(resolve=>{timeout=setTimeout(resolve,160);}),
+   Promise.resolve(feedback).then(played=>played&&new Promise(resolve=>setTimeout(resolve,95)))
+  ]);
+ }finally{clearTimeout(timeout);}
 }
 function beginVoiceHold(event){
  if(event.cancelable)event.preventDefault();
@@ -8930,10 +9061,8 @@ function beginVoiceHold(event){
  voiceButton.setPointerCapture(event.pointerId);
  clearTimeout(klkVoiceTrashTimeout);$("klkVoiceTrash").hidden=true;
  voiceButton.classList.add("voiceStarting");
- vibrateVoicePress();
  $("recordStatus").textContent="";
  void startVoiceHold(scope);
- void playVoiceFeedbackSound("press");
 }
 function discardVoiceHold(animate=false){
  klkVoiceDiscard=true;klkVoiceLocked=false;voiceHoldActive=false;klkVoicePointer=null;
