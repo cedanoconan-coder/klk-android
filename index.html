@@ -15,6 +15,7 @@
 <title>KLK Familia - Chat familiar</title>
 <style id="klk-no-native-video-placeholder">
 video::-webkit-media-controls-overlay-play-button,video::-webkit-media-controls-start-playback-button{display:none!important}
+.klkChatOffline .klkOlderMessages{display:none}
 </style>
 <style id="klk-no-native-image-placeholder">
 img[data-klk-photo-state="pending"],img[data-klk-photo-state="error"]{opacity:0!important}
@@ -5695,7 +5696,7 @@ function klkStoreNativeHistory(owner,room,snapshot,valid) {
   });
  });
 }
-async function klkReadNativeHistory(owner,room,valid) {
+async function klkReadNativeHistory(owner,room,valid,limit=100) {
  return klkCipherDiskJob(async()=>{
   if(!valid())return null;
   const conversation=db.collection("conversations").doc(room);
@@ -5706,7 +5707,7 @@ async function klkReadNativeHistory(owner,room,valid) {
   if(!result?.data||!valid())return null;
   const bytes=Uint8Array.from(atob(result.data),char=>char.charCodeAt(0));
   const archive=JSON.parse(new TextDecoder().decode(bytes));
-  if(archive.version!==1||!Array.isArray(archive.records)||archive.records.length>100)return null;
+  if(archive.version!==1||!Array.isArray(archive.records)||archive.records.length>limit)return null;
   const metadata={fromCache:true,hasPendingWrites:false};
   const docs=archive.records.map(({id,data})=>{
    if(!/^[A-Za-z0-9_-]{1,128}$/.test(id)||!members.includes(data.uid))throw Error("Historial local no válido.");
@@ -6572,7 +6573,15 @@ function klkUpdateRoomMessageTime(time,value){
  const label=formatMessageTime(value);
  if(time.textContent!==label)time.textContent=label;
 }
-function loadMessages(retryAttempt=0) {
+const KLK_DIRECT_HISTORY_PAGE=100;
+function klkDirectHistoryLimit(key){
+ try{
+  const value=Number(localStorage.getItem(key));
+  if(Number.isSafeInteger(value)&&value>=KLK_DIRECT_HISTORY_PAGE&&value%KLK_DIRECT_HISTORY_PAGE===0)return value;
+ }catch(_){}
+ return KLK_DIRECT_HISTORY_PAGE;
+}
+function loadMessages(retryAttempt=0,requestedLimit=null) {
  retryAttempt=Number.isInteger(retryAttempt)?retryAttempt:0;
  const loadEpoch=++klkMessagesLoadEpoch;++messagesRenderGeneration;klkResumeRoomAttachments=null;
  if (messagesLoadingTimeout) clearTimeout(messagesLoadingTimeout);
@@ -6583,8 +6592,22 @@ function loadMessages(retryAttempt=0) {
  const roomClearBefore=klkChatClearMarker(auth.currentUser?.uid,conversationId)?.before;
  let lastRenderedFingerprint=null,inFlightFingerprint=null,lastRoomSnapshot=null,localRetryCount=0,roomRetryTimer=null,attachmentRetryRequested=false,roomHasPending=false,deferredCacheSnapshot=null;
  let nativeHistoryRequested=false;
+ const nativePlatform=window.Capacitor;
+ const nativeHistoryEnabled=nativePlatform?.isNativePlatform?.()&&nativePlatform.getPlatform?.()==="android"
+  &&!!nativePlatform.Plugins?.KlkScreenProtection?.chatMediaCache;
  const pane=$("messages");
  const roomOwner=auth.currentUser, readOwner=roomOwner?.uid, readPending=new Set(), pendingRoomAlerts=new Set();
+ const historyKey="klk-direct-history:"+JSON.stringify([readOwner,conversationId]);
+ const expandableHistory=nativeHistoryEnabled&&!klkIsPrivateChat(activeConversationPeerUid);
+ const historyLimit=expandableHistory?(requestedLimit??klkDirectHistoryLimit(historyKey)):KLK_DIRECT_HISTORY_PAGE;
+ const olderMessages=document.createElement("button");
+ olderMessages.type="button";olderMessages.className="secondary klkOlderMessages";olderMessages.textContent="Ver mensajes anteriores";
+ olderMessages.onclick=()=>{
+  if(!navigator.onLine||auth.currentUser!==roomOwner||loadEpoch!==klkMessagesLoadEpoch||!klkRoomVisible(conversationId))return;
+  olderMessages.disabled=true;
+  klkUnpinLatest();
+  loadMessages(0,historyLimit+KLK_DIRECT_HISTORY_PAGE);
+ };
  klkReadSyncedChatClear(readOwner,conversationId);
  function makeBackupRecoveryButton(doc,raw){
   // Never offer recovery from a copy for temporary/deleted/one-time messages.
@@ -6670,6 +6693,10 @@ function loadMessages(retryAttempt=0) {
  }, 15000);
  function syncRoomMetadata(snapshot){
    const pane=$("messages");
+   if(expandableHistory&&!blockedUsers.has(activeConversationPeerUid)&&!snapshot.metadata.fromCache&&snapshot.docs.length===historyLimit){
+    olderMessages.disabled=false;
+    if(olderMessages.parentNode!==pane)pane.prepend(olderMessages);
+   }else olderMessages.remove();
    const messageElements=new Map(Array.from(pane.querySelectorAll(".msg[data-message-id]"),node=>[node.dataset.messageId,node]));
    for(const doc of snapshot.docs){
     const data=doc.data({serverTimestamps:"estimate"});
@@ -6783,7 +6810,8 @@ function loadMessages(retryAttempt=0) {
     ||klkChronologyIdCompare(a.dataset.klkRestored||a.dataset.messageId||a.dataset.klkLoadingMessage,b.dataset.klkRestored||b.dataset.messageId||b.dataset.klkLoadingMessage));
   }
   const pendingNodes=[...klkPendingMedia.values()].filter(entry=>entry.uid===readOwner&&entry.conversationId===conversationId&&entry.node.parentNode===pane&&!klkHiddenByChatClear(readOwner,conversationId,Number(entry.node.dataset.klkDateStamp),cutoff)).map(entry=>entry.node);
-  klkReconcileRoomNodes(pane,desiredNodes,pendingNodes);for(const doc of readReceipts){alertRenderedMessage(doc);acknowledgeRenderedMessage(doc);}klkRestorePendingMedia(conversationId);
+  klkReconcileRoomNodes(pane,desiredNodes,pendingNodes);
+  for(const doc of readReceipts){alertRenderedMessage(doc);acknowledgeRenderedMessage(doc);}klkRestorePendingMedia(conversationId);
   if(!desiredNodes.length&&!pane.querySelector(".msg")){
    pane.textContent="Todavía no hay mensajes. ¡Envía el primero!";
    klkEnsureChatEncryptionNote(pane);
@@ -7190,17 +7218,17 @@ const meta=document.createElement("div");meta.className="messageMeta";
  klkCountQuotaActivity("historySubscriptions",1);
  const history=Number.isFinite(roomClearBefore)?messagesCollection().where("createdAt",">",firebase.firestore.Timestamp.fromMillis(roomClearBefore)):messagesCollection();
  const historyScope=()=>auth.currentUser===roomOwner&&activeConversationId===conversationId&&loadEpoch===klkMessagesLoadEpoch;
- const nativePlatform=window.Capacitor;
- const nativeHistoryEnabled=nativePlatform?.isNativePlatform?.()&&nativePlatform.getPlatform?.()==="android"
-  &&!!nativePlatform.Plugins?.KlkScreenProtection?.chatMediaCache;
  const nativeHistoryAllowed=()=>historyScope()&&nativeHistoryEnabled&&!klkIsPrivateChat(activeConversationPeerUid)&&!blockedUsers.has(activeConversationPeerUid);
- unsubscribe=history.orderBy("createdAt","desc").limit(100).onSnapshot({includeMetadataChanges:true},snapshot=>{
+ unsubscribe=history.orderBy("createdAt","desc").limit(historyLimit).onSnapshot({includeMetadataChanges:true},snapshot=>{
   if(!historyScope())return;
-  if(nativeHistoryAllowed()&&!snapshot.metadata.fromCache)klkStoreNativeHistory(readOwner,conversationId,snapshot,nativeHistoryAllowed);
+  if(nativeHistoryAllowed()&&!snapshot.metadata.fromCache&&!snapshot.metadata.hasPendingWrites){
+   try{localStorage.setItem(historyKey,String(historyLimit));}catch(_){}
+   klkStoreNativeHistory(readOwner,conversationId,snapshot,nativeHistoryAllowed);
+  }
   if(nativeHistoryAllowed()&&!navigator.onLine&&snapshot.metadata.fromCache&&snapshot.empty&&!nativeHistoryRequested){
    nativeHistoryRequested=true;
    const valid=()=>nativeHistoryAllowed()&&!navigator.onLine&&!lastRoomSnapshot;
-   void klkReadNativeHistory(readOwner,conversationId,valid).then(local=>{
+   void klkReadNativeHistory(readOwner,conversationId,valid,historyLimit).then(local=>{
     if(local&&valid())void renderRoomSnapshot(local);
    });
   }
@@ -7213,7 +7241,7 @@ const meta=document.createElement("div");meta.className="messageMeta";
    void klkCipherDiskJob(()=>klkNativeChatCache(readOwner,"delete","history:"+conversationId));
   }
   if(disconnected||klkChatRetryable(error)){
-   const reconnect=()=>{if(auth.currentUser?.uid===readOwner&&loadEpoch===klkMessagesLoadEpoch&&klkRoomVisible(conversationId)&&(!klkIsPrivateChat(activeConversationPeerUid)||klkPrivateUnlocked()))loadMessages(retryAttempt+1);};
+   const reconnect=()=>{if(auth.currentUser?.uid===readOwner&&loadEpoch===klkMessagesLoadEpoch&&klkRoomVisible(conversationId)&&(!klkIsPrivateChat(activeConversationPeerUid)||klkPrivateUnlocked()))loadMessages(retryAttempt+1,historyLimit);};
    setTimeout(reconnect,klkChatRetryDelay(retryAttempt));klkResumeRoomAttachments=reconnect;
   }else{
    ++messagesRenderGeneration;lastRoomSnapshot=null;klkResumeRoomAttachments=null;
