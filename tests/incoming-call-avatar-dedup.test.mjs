@@ -154,3 +154,93 @@ test("history batches renders, loads attached avatars and reuses unchanged rows"
  schedule();
  assert.equal(frames.length,0);
 });
+
+test("a failed history thumbnail retries in the same row and stops on success",async()=>{
+ const children=[],frames=[],timers=[];
+ const makeNode=()=>({children:[],isConnected:true,classList:{add(){}},setAttribute(){},append(...nodes){this.children.push(...nodes);}});
+ const document={hidden:false,createElement:makeNode,createDocumentFragment:makeNode};
+ const list={children,replaceChildren(fragment){children.splice(0,children.length,...fragment.children);}};
+ const profile={displayName:"Ana",photoPath:"avatars/ana/photo.jpg"};
+ const people=new Map([["ana",profile]]);
+ const history=new Map([["call",{id:"call",data:{callerUid:"me",calleeUid:"ana",createdAt:100}}]]);
+ let now=1000,attempts=0;
+ const fakeDate=class extends Date {static now(){return now;}};
+ const source=calls.slice(calls.indexOf(" function formatCallTime("),calls.indexOf(" let callHistoryOwner=null;"));
+ const {render,retry}=new Function("document","window","callHome","requestAnimationFrame","$","callPeople","paintCallPhoto","navigator","setTimeout","Date",source+`
+  const currentUid="me",callProfileEpoch=0;
+  const isCallContactAccepted=uid=>callPeople.has(uid);
+  return {render:renderCallContacts,retry:retryFailedCallPhotos};
+ `)(document,{auth:{currentUser:{uid:"me"}},klkCallHistory:history},{dataset:{klkTab:"calls"}},fn=>frames.push(fn),()=>list,people,
+  async(avatar,_,uid,current)=>{assert.equal(uid,"ana");assert.ok(current());attempts++;return attempts===1?"retry":"loaded";},
+  {onLine:true},fn=>timers.push(fn),fakeDate);
+ render();await new Promise(setImmediate);
+ const row=children[0];
+ assert.equal(attempts,1);assert.equal(timers.length,1);
+ render();await new Promise(setImmediate);assert.equal(attempts,1);
+ now+=12000;timers.shift()();await new Promise(setImmediate);
+ assert.equal(attempts,2);assert.equal(children[0],row);
+ retry();render();await new Promise(setImmediate);assert.equal(attempts,2);
+});
+
+test("temporary media failure uses authorized cached pixels but permission denial never does",async()=>{
+ const source=photoLoader;
+ const make=(status)=>{
+  let reads=0;
+  const doc={createElement:()=>({style:{},set src(url){this.url=url;queueMicrotask(()=>this.onload());}})};
+  const node={replaceChildren(image){this.url=image.url;}};
+  const fn=new Function("window","document","navigator",source+"return paintCallPhoto;")({
+   klkResolveProfilePhoto:async()=>{throw Object.assign(Error("storage"),{status});},
+   klkReadCallCachedPhoto:async()=>{reads++;return "blob:authorized";}
+  },doc,{onLine:true});
+  return {fn,node,reads:()=>reads};
+ };
+ const profile={photoPath:"avatars/ana/photo.jpg"};
+ const transient=make(503);assert.equal(await transient.fn(transient.node,profile,"ana",()=>true),"loaded");
+ assert.equal(transient.node.url,"blob:authorized");assert.equal(transient.reads(),1);
+ const denied=make(403);assert.equal(await denied.fn(denied.node,profile,"ana",()=>true),"blocked");
+ assert.equal(denied.reads(),0);
+ assert.equal(await denied.fn(denied.node,{photoPath:"avatars/bob/photo.jpg"},"ana",()=>true),"blocked");
+});
+
+test("active call keeps the same loaded image through unrelated profile refreshes",async()=>{
+ const source=calls.slice(calls.indexOf(" let klkPeerUid=null;"),calls.indexOf(" // Local preview only:"));
+ let renders=0,finish;
+ const profile={displayName:"Ana",photoPath:"avatars/ana/photo.jpg"};
+ const node={textContent:""};
+ const fn=new Function("window","$","overlay","callPeople","paintCallPhoto","navigator","CALL_PHOTO_RETRY_MS",source+`
+  const currentUid="me";klkPeerUid="ana";return klkCallAvatar;
+ `)({auth:{currentUser:{uid:"me"}}},()=>node,{classList:{contains:()=>true}},new Map([["ana",profile]]),
+  async()=>{renders++;await new Promise(resolve=>{finish=resolve;});node.textContent="photo";return "loaded";},
+  {onLine:true},12000);
+ const task=fn("ana");fn("ana");assert.equal(renders,1);finish();await task;
+ fn("ana");assert.equal(renders,1);assert.equal(node.textContent,"photo");
+});
+
+test("local thumbnail fallback verifies matching current account and grant",()=>{
+ const source=html.slice(html.indexOf("window.klkReadCallCachedPhoto="),html.indexOf("window.klkResolveProfilePhoto ="));
+ const auth={currentUser:{uid:"me"}},window={};
+ const requests=[];
+ new Function("window","auth","klkProfileGrant","klkReadCachedAvatarForDisplay",source)(
+  window,auth,(owner,peer,p)=>owner==="me"&&peer==="ana"&&p.directoryVisible===true,
+  (owner,path)=>{requests.push([owner,path]);return "blob:authorized";});
+ const profile={photoPath:"avatars/ana/photo.jpg",directoryVisible:true};
+ assert.equal(window.klkReadCallCachedPhoto("ana",profile),"blob:authorized");
+ assert.equal(window.klkReadCallCachedPhoto("ana",{...profile,directoryVisible:false}),"");
+ assert.equal(window.klkReadCallCachedPhoto("bob",profile),"");
+ auth.currentUser={uid:"other"};assert.equal(window.klkReadCallCachedPhoto("ana",profile),"");
+ assert.deepEqual(requests,[["me","avatars/ana/photo.jpg"]]);
+});
+
+test("memory-cached profile pixels retry native cache after registration and deduplicate successful writes",async()=>{
+ const source=html.match(/const klkNativeAvatarWrites=[^\n]+/)?.[0]+"\n"+html.slice(html.indexOf("async function klkCacheNativeCallAvatar("),html.indexOf("async function klkGetProfileImage("));
+ const auth={currentUser:{uid:"me"}};
+ let attempts=0,decodes=0;
+ const bridge={cacheAvatar:async()=>{attempts++;if(attempts===1)throw Error("Native account not registered yet");}};
+ const cache=new Function("auth","klkNativeCallBridge","klkAvatarEpoch","createImageBitmap","klkNativeAvatarThumbnail",source+"return klkCacheNativeCallAvatar;")(
+  auth,()=>bridge,0,async()=>{decodes++;return {width:100,height:100,close(){}};},()=>"jpeg");
+ const blob=new Blob(["pixels"]),path="avatars/ana/photo.jpg";
+ await cache("me",path,blob);await cache("me",path,blob);await cache("me",path,blob);
+ assert.equal(attempts,2);assert.equal(decodes,2);
+ auth.currentUser={uid:"other"};await cache("me",path,blob);assert.equal(attempts,2);
+ assert.match(html,/if\(prior&&!force&&prior\.until>Date\.now\(\)\).*void klkCacheNativeCallAvatar\(uid,path,prior\.blob\)/);
+});

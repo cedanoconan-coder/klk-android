@@ -5869,6 +5869,7 @@ function klkForgetCipherBlob(path,conversationId){
 }
 // Previously authorized profile pixels are cached by viewer, for bounded offline access only.
 const klkAvatarBytes=new Map(),klkAvatarPending=new Map();
+const klkNativeAvatarWrites=new Map(),klkNativeAvatarPending=new Set();
 let klkAvatarCacheBytes=0,klkAvatarEpoch=0;
 const KLK_OFFLINE_AVATAR_TTL=7*24*60*60*1000;
 const KLK_OFFLINE_AVATAR_PREFIX="klk-offline-avatars-v1-";
@@ -5920,7 +5921,7 @@ function klkForgetOfflineAvatar(uid,path){
  ++klkAvatarEpoch;
  const key=uid+"|"+path,entry=klkAvatarBytes.get(key);
  if(entry){URL.revokeObjectURL(entry.url);klkAvatarCacheBytes-=entry.size;klkAvatarBytes.delete(key);}
- klkAvatarPending.delete(key);
+ klkAvatarPending.delete(key);klkNativeAvatarWrites.delete(key);
  if(auth?.currentUser?.uid===uid){for(const item of conversationCache.values())if(item.profilePhotoPath===path)item.photoUrl=null;scheduleConversationRender();if(conversationCache.get(activeConversationId)?.profilePhotoPath===path){const avatar=$("roomAvatar");if(avatar)avatar.removeAttribute("src");}}
  void klkAvatarDiskJob(async()=>{if(globalThis.caches){const store=await caches.open(klkAvatarDiskName(uid));await store.delete(klkAvatarDiskKey(path));}});
 }
@@ -5931,11 +5932,11 @@ function klkRememberAvatarBytes(key,blob,signed,until){
   const oldest=klkAvatarBytes.keys().next().value;if(!oldest)break;
   const entry=klkAvatarBytes.get(oldest);klkAvatarBytes.delete(oldest);klkAvatarCacheBytes-=entry.size;URL.revokeObjectURL(entry.url);
  }
- const url=URL.createObjectURL(blob);klkAvatarBytes.set(key,{url,signed,size:blob.size,until});klkAvatarCacheBytes+=blob.size;return url;
+ const url=URL.createObjectURL(blob);klkAvatarBytes.set(key,{url,signed,size:blob.size,until,blob});klkAvatarCacheBytes+=blob.size;return url;
 }
 function klkClearAvatarCache(){
  for(const entry of klkAvatarBytes.values())URL.revokeObjectURL(entry.url);
- klkAvatarBytes.clear();klkAvatarPending.clear();klkAvatarCacheBytes=0;++klkAvatarEpoch;
+ klkAvatarBytes.clear();klkAvatarPending.clear();klkNativeAvatarWrites.clear();klkAvatarCacheBytes=0;++klkAvatarEpoch;
  try{for(let i=localStorage.length-1;i>=0;i--){const key=localStorage.key(i);if(key?.startsWith("klk-profile-grant-v1:"))localStorage.removeItem(key);}}catch{}
  void klkAvatarDiskJob(async()=>{if(globalThis.caches)for(const name of await caches.keys())if(name.startsWith(KLK_OFFLINE_AVATAR_PREFIX))await caches.delete(name);});
 }
@@ -5950,15 +5951,24 @@ function klkNativeAvatarThumbnail(source,width,height){
  return canvas.toDataURL("image/jpeg",.72).split(",")[1]||"";
 }
 async function klkCacheNativeCallAvatar(owner,path,blob){
- const bridge=klkNativeCallBridge();
- if(!bridge?.cacheAvatar||auth?.currentUser?.uid!==owner)return;
+ const bridge=klkNativeCallBridge(),user=auth?.currentUser,epoch=klkAvatarEpoch,key=owner+"|"+path;
+ const valid=()=>auth?.currentUser===user&&user?.uid===owner&&epoch===klkAvatarEpoch;
+ if(!bridge?.cacheAvatar||!blob||!valid()||klkNativeAvatarPending.has(key)||
+  (klkNativeAvatarWrites.get(key)||0)>Date.now())return;
+ klkNativeAvatarPending.add(key);
  let bitmap;
  try{
   bitmap=await createImageBitmap(blob);
-  if(auth?.currentUser?.uid!==owner)return;
+  if(!valid())return;
   const image=klkNativeAvatarThumbnail(bitmap,bitmap.width,bitmap.height);
-  if(image&&auth?.currentUser?.uid===owner)await bridge.cacheAvatar({owner,path,image});
- }catch{}finally{bitmap?.close();}
+  if(image&&valid()){
+   await bridge.cacheAvatar({owner,path,image});
+   if(valid()){
+    klkNativeAvatarWrites.set(key,Date.now()+30*60*1000);
+    while(klkNativeAvatarWrites.size>128)klkNativeAvatarWrites.delete(klkNativeAvatarWrites.keys().next().value);
+   }
+  }
+ }catch{}finally{bitmap?.close();klkNativeAvatarPending.delete(key);}
 }
 async function klkGetProfileImage(path,force=false){
  const user=auth?.currentUser,uid=user?.uid,epoch=klkAvatarEpoch;
@@ -5973,7 +5983,7 @@ async function klkGetProfileImage(path,force=false){
  try{signed=await getMediaUrl(path,null,null,force);}catch(error){if(error?.status===403)klkForgetOfflineAvatar(uid,path);throw error;}
  if(!signed||!valid())return "";
  const prior=klkAvatarBytes.get(key);
- if(prior&&!force&&prior.until>Date.now()){klkAvatarBytes.delete(key);klkAvatarBytes.set(key,prior);klkCountQuotaActivity("avatarHits",1);return prior.url;}
+ if(prior&&!force&&prior.until>Date.now()){klkAvatarBytes.delete(key);klkAvatarBytes.set(key,prior);void klkCacheNativeCallAvatar(uid,path,prior.blob);klkCountQuotaActivity("avatarHits",1);return prior.url;}
  const pendingKey=key;
  if(klkAvatarPending.has(pendingKey)){const url=await klkAvatarPending.get(pendingKey);if(valid()&&url&&url!==signed)klkCountQuotaActivity("avatarHits",1);return valid()?url:"";}
  const task=(async()=>{
@@ -6123,6 +6133,13 @@ for(const id of ["klkBillGb","klkBillRate"])document.getElementById(id)?.addEven
 klkUpdateBillEstimate();
 document.getElementById("klkDataRefresh")?.addEventListener("click",klkRenderDataUsage);
 document.getElementById("klkDataReset")?.addEventListener("click",()=>{if(auth?.currentUser?.uid!==KLK_DATA_OWNER||!confirm("¿Reiniciar las estadísticas locales?"))return;localStorage.removeItem(klkDataKey());klkRenderDataUsage();});
+// Calls may reuse recently authorized local pixels after a transient storage outage.
+window.klkReadCallCachedPhoto=(peer,profile)=>{
+ const owner=auth?.currentUser?.uid,path=profile?.photoPath;
+ if(!owner||!peer||typeof path!=="string"||!path.startsWith("avatars/"+peer+"/")||
+  !klkProfileGrant(owner,peer,profile))return "";
+ return klkReadCachedAvatarForDisplay(owner,path);
+};
 window.klkResolveProfilePhoto = (path, force = false) => klkGetProfileImage(path, force); const mediaUrlPending = new Map();
 const mediaUrlRetryAfter = new Map();
 let klkMediaQuotaUntil=0,klkStorageQuotaUntil=0;
@@ -10436,7 +10453,7 @@ function klkConfirmDeleteStatus(){
 </script>
 
 <script src="./chat-camera.js?v=252"></script>
-<script src="./calls.js?v=247"></script>
+<script src="./calls.js?v=248"></script>
 <script src="./group-calls.js?v=198" defer></script>
 <script>
 // Configuración compartida explícitamente entre scripts independientes.

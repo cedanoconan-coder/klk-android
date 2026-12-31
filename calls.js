@@ -509,6 +509,30 @@
  }
  let callHistoryFrame=null;
  const callHistoryRows=new Map();
+ const CALL_PHOTO_RETRY_MS=12000;
+ function queueCallHistoryPhoto(entry){
+  if(entry.photoPending||["loaded","blocked","empty"].includes(entry.photoState)||
+   (entry.photoState==="retry"&&(entry.photoAttempts>=2||entry.photoRetryAt>Date.now())))return;
+  entry.photoPending=true;entry.photoAttempts++;
+  const current=()=>entry.avatar.isConnected&&entry.owner===currentUid&&entry.epoch===callProfileEpoch&&
+   window.auth?.currentUser?.uid===entry.owner&&callHistoryRows.get(entry.id)===entry;
+  queueMicrotask(async()=>{
+   try{
+    entry.photoState=await paintCallPhoto(entry.avatar,entry.profile||{},entry.uid,current)||"empty";
+    if(entry.photoState==="retry"&&current()){
+     entry.photoRetryAt=Date.now()+CALL_PHOTO_RETRY_MS;
+     if(entry.photoAttempts<2&&navigator.onLine)setTimeout(()=>{
+      if(current()&&!document.hidden&&callHome?.dataset.klkTab==="calls")queueCallHistoryPhoto(entry);
+     },CALL_PHOTO_RETRY_MS);
+    }
+   }finally{entry.photoPending=false;}
+  });
+ }
+ function retryFailedCallPhotos(){
+  for(const entry of callHistoryRows.values())if(entry.photoState==="retry"&&!entry.photoPending){
+   entry.photoAttempts=0;entry.photoRetryAt=0;
+  }
+ }
  function scheduleCallHistoryRender(){
   if(callHome?.dataset.klkTab!=="calls"||callHistoryFrame!==null)return;
   callHistoryFrame=requestAnimationFrame(()=>{
@@ -534,6 +558,7 @@
    const existing=callHistoryRows.get(id);
    if(existing?.data===data&&existing.profile===profile&&existing.accepted===accepted){
     visibleRows.set(id,existing);
+    queueCallHistoryPhoto(existing);
     return;
    }
    const person=profile||{};
@@ -562,9 +587,9 @@
    again.disabled=!accepted;
    again.onclick=()=>startCall(otherUid,name,video?"video":"audio");
    row.append(again);
-   visibleRows.set(id,{row,data,profile,accepted});
-   queueMicrotask(()=>void paintCallPhoto(avatar,person,otherUid,()=>avatar.isConnected&&
-    owner===currentUid&&epoch===callProfileEpoch&&window.auth?.currentUser?.uid===owner));
+   const entry={id,row,data,profile,accepted,avatar,owner,epoch,uid:otherUid,photoAttempts:0,photoState:null,photoPending:false};
+   visibleRows.set(id,entry);
+   queueCallHistoryPhoto(entry);
   });
   const rows=Array.from(visibleRows.values(),entry=>entry.row);
   if(rows.length!==list.children.length||rows.some((row,index)=>list.children[index]!==row)){
@@ -594,9 +619,12 @@
   window.klkCallHistoryUnsubs=[a,b];
  }
  async function paintCallPhoto(node,person,uid,current){
+  if(!current())return "obsolete";
   const direct=[person.photoURL,person.photoUrl,person.avatarUrl,person.profilePhotoURL,person.profilePhoto]
    .find(url=>typeof url==="string"&&/^(https?:\/\/|blob:)/i.test(url));
   const path=typeof person.photoPath==="string"&&person.photoPath.startsWith("avatars/"+uid+"/")?person.photoPath:null;
+  if(person.photoPath&&!path)return "blocked";
+  if(!path&&!direct)return "empty";
   const tried=new Set();
   const show=url=>{
    if(!current()||!url||tried.has(url))return Promise.resolve(false);
@@ -605,33 +633,47 @@
     const image=document.createElement("img");
     image.alt="";
     image.style.cssText="width:100%;height:100%;object-fit:cover;border-radius:50%";
-    image.onload=()=>{
-     if(current())node.replaceChildren(image);
-     resolve(true);
+    const finish=success=>{
+     clearTimeout(timer);image.onload=image.onerror=null;
+     if(success&&current()){node.replaceChildren(image);resolve(true);}else resolve(false);
     };
-    image.onerror=()=>resolve(false);
+    const timer=setTimeout(()=>finish(false),8000);
+    image.onload=()=>finish(true);
+    image.onerror=()=>finish(false);
     image.src=url;
    });
   };
   if(path&&typeof window.klkResolveProfilePhoto==="function"){
    try{
-    if(await show(await window.klkResolveProfilePhoto(path))||!current())return;
-    if(navigator.onLine&&(await show(await window.klkResolveProfilePhoto(path,true))||!current()))return;
+    if(await show(await window.klkResolveProfilePhoto(path)))return "loaded";
+    if(!current())return "obsolete";
+    if(navigator.onLine&&await show(await window.klkResolveProfilePhoto(path,true)))return "loaded";
    }catch(error){
-    if([401,403,404].includes(error?.status))return;
+    if([401,403,404].includes(error?.status))return "blocked";
+    try{if(await show(await window.klkReadCallCachedPhoto?.(uid,person)))return "loaded";}catch{}
    }
   }
-  await show(direct);
+  return await show(direct)?"loaded":current()?"retry":"obsolete";
  }
  let klkPeerUid=null;
- let callAvatarRequest=0;
- function klkCallAvatar(uid){
+ let callAvatarRequest=0,callAvatarAttempt=null;
+ function klkCallAvatar(uid,{retry=false}={}){
   const node=$("callAvatar"),owner=currentUid;
   if(!node||!uid||uid!==klkPeerUid||!overlay.classList.contains("visible"))return;
+  const profile=callPeople.get(uid),prior=callAvatarAttempt;
+  const same=prior&&prior.owner===owner&&prior.uid===uid&&prior.profile===profile;
+  if(same&&(prior.pending||["loaded","blocked","empty"].includes(prior.state)||(!retry&&prior.retryAt>Date.now())))return;
   const request=++callAvatarRequest;
-  node.textContent="☎️";
+  const attempt={owner,uid,profile,pending:true,state:null,retryAt:0};
+  callAvatarAttempt=attempt;
+  if(!same)node.textContent="☎️";
   const current=()=>request===callAvatarRequest&&uid===klkPeerUid&&owner===currentUid&&window.auth?.currentUser?.uid===owner&&overlay.classList.contains("visible");
-  return paintCallPhoto(node,callPeople.get(uid)||{},uid,current);
+  return paintCallPhoto(node,profile||{},uid,current).then(state=>{
+   attempt.pending=false;attempt.state=state;attempt.retryAt=Date.now()+CALL_PHOTO_RETRY_MS;
+   if(state==="retry"&&!retry&&current()&&navigator.onLine)setTimeout(()=>{
+    if(current()&&callAvatarAttempt===attempt&&navigator.onLine)void klkCallAvatar(uid,{retry:true});
+   },CALL_PHOTO_RETRY_MS);
+  });
  }
  // Local preview only: WebRTC sends the original, unmirrored video track.
  let klkMirrorPreview=false;
@@ -794,7 +836,7 @@
  function showOverlay(name,status){
   groupAdd.hidden=true;
   klkReactionBar.style.display="none";
-  klkSetIncomingSwipe(false);$("callPeerName").textContent=name||"Contacto";klkResetVideoLayout();$("callAvatar").textContent="☎️";
+  klkSetIncomingSwipe(false);$("callPeerName").textContent=name||"Contacto";klkResetVideoLayout();callAvatarAttempt=null;$("callAvatar").textContent="☎️";
   // Keep the hang-up control available while browser permissions are pending.
   $("callStatus").textContent=status||"";
   overlay.classList.remove("klkIdentityPreview","klkIdentityActive");overlay.classList.add("visible","klkIdentityCall");overlay.classList.toggle("klkOutgoingVideoWaiting",callRole==="caller"&&callMode==="video");minimizeButton.hidden=true;klkUpdateMirrorPreview();
@@ -1170,11 +1212,16 @@
  const loadVisibleCallHistory=()=>{
   if(callHome?.dataset.klkTab!=="calls"||document.hidden||!currentUid)return;
   watchCallHistory(currentUid);
+  retryFailedCallPhotos();
   scheduleCallHistoryRender();
   hydrateCallHistoryProfiles();
  };
  if(callHome)new MutationObserver(loadVisibleCallHistory).observe(callHome,{attributes:true,attributeFilter:["data-klk-tab"]});
  document.addEventListener("visibilitychange",loadVisibleCallHistory);
+ window.addEventListener("online",()=>{
+  loadVisibleCallHistory();
+  if(klkPeerUid&&overlay.classList.contains("visible"))void klkCallAvatar(klkPeerUid,{retry:true});
+ });
  if(window.auth)window.auth.onAuthStateChanged(user=>{
   if(callHistoryOwner&&callHistoryOwner!==user?.uid)stopCallHistory();
   const nextUid=user?user.uid:null;
