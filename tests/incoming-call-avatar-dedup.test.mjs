@@ -244,3 +244,13 @@ test("memory-cached profile pixels retry native cache after registration and ded
  auth.currentUser={uid:"other"};await cache("me",path,blob);assert.equal(attempts,2);
  assert.match(html,/if\(prior&&!force&&prior\.until>Date\.now\(\)\).*void klkCacheNativeCallAvatar\(uid,path,prior\.blob\)/);
 });
+
+test("private profile revocation clears native thumbnails and push does not advertise hidden paths",()=>{
+ assert.match(server,/profile\?\.fields\?\.directoryVisible\?\.booleanValue===true&&path\.startsWith\("avatars\/"\+callerUid\+"\/"\)/);
+ assert.match(plugin,/KlkIncomingCallService\.forgetAvatar\(getContext\(\),call\.getString\("owner",""\),call\.getString\("path",""\)\)/);
+ const forget=service.slice(service.indexOf("static synchronized boolean forgetAvatar("),service.indexOf("static synchronized long[] avatarCacheInfo("));
+ assert.match(forget,/owner\.equals\(c\.getSharedPreferences/);
+ assert.match(forget,/!validAvatarPath\(path\)/);
+ assert.match(forget,/!file\.exists\(\)\|\|file\.delete\(\)/);
+ assert.match(html,/bridge\.forgetAvatar\(\{owner:uid,path\}\)/);
+});

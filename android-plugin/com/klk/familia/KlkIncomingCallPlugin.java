@@ -96,6 +96,10 @@ public class KlkIncomingCallPlugin extends Plugin {
         if(KlkIncomingCallService.cacheAvatar(getContext(),call.getString("owner",""),call.getString("path",""),call.getString("image","")))call.resolve();
         else call.reject("Miniatura no disponible");
     }
+    @PluginMethod public void forgetAvatar(PluginCall call){
+        if(KlkIncomingCallService.forgetAvatar(getContext(),call.getString("owner",""),call.getString("path","")))call.resolve();
+        else call.reject("No se pudo eliminar la miniatura");
+    }
     @PluginMethod public void dismiss(PluginCall call){
         String id=call.getString("callId","");
         if(!id.isEmpty())KlkIncomingCallService.cancel(getContext(),id);call.resolve();

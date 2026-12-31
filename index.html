@@ -5922,6 +5922,9 @@ function klkForgetOfflineAvatar(uid,path){
  const key=uid+"|"+path,entry=klkAvatarBytes.get(key);
  if(entry){URL.revokeObjectURL(entry.url);klkAvatarCacheBytes-=entry.size;klkAvatarBytes.delete(key);}
  klkAvatarPending.delete(key);klkNativeAvatarWrites.delete(key);
+ // Native call notifications must not retain a thumbnail after profile revocation.
+ const bridge=typeof klkNativeCallBridge==="function"?klkNativeCallBridge():null;
+ if(auth?.currentUser?.uid===uid&&bridge?.forgetAvatar)void bridge.forgetAvatar({owner:uid,path}).catch(()=>{});
  if(auth?.currentUser?.uid===uid){for(const item of conversationCache.values())if(item.profilePhotoPath===path)item.photoUrl=null;scheduleConversationRender();if(conversationCache.get(activeConversationId)?.profilePhotoPath===path){const avatar=$("roomAvatar");if(avatar)avatar.removeAttribute("src");}}
  void klkAvatarDiskJob(async()=>{if(globalThis.caches){const store=await caches.open(klkAvatarDiskName(uid));await store.delete(klkAvatarDiskKey(path));}});
 }
@@ -8929,12 +8932,22 @@ function klkAnimateVoiceDiscard(origin=$("recordAudio").getBoundingClientRect())
  const note=trash.querySelector(".trashNote");
  const lid=trash.querySelector(".trashLid");
  klkVoiceTrashAnimation=new AbortController();
- const options={signal:klkVoiceTrashAnimation.signal};
- note.addEventListener("animationend",event=>{
-  if(event.animationName==="klkTrashNote"&&auth?.currentUser===user&&activeConversationId===conversation)playDeleteSound();
- },{...options,once:true});
- lid.addEventListener("animationend",klkHideVoiceTrash,{...options,once:true});
- note.addEventListener("animationcancel",klkHideVoiceTrash,{...options,once:true});
+ const animation=klkVoiceTrashAnimation,options={signal:animation.signal};
+ let played=false;
+ const playAfterDrop=()=>{
+  if(played||animation.signal.aborted||auth?.currentUser!==user||activeConversationId!==conversation)return;
+  played=true;playDeleteSound();
+ };
+ note?.addEventListener("animationend",event=>{if(event.animationName==="klkTrashNote")playAfterDrop();},options);
+ lid?.addEventListener("animationend",event=>{if(event.animationName==="klkTrashLid")klkHideVoiceTrash();},options);
+ note?.addEventListener("animationcancel",event=>{if(event.animationName==="klkTrashNote")klkHideVoiceTrash();},options);
+ // A detached or interrupted WebView animation can omit animationend. Clean up
+ // even then; play only if the specific moving note actually finished.
+ klkVoiceTrashTimeout=setTimeout(()=>{
+  if(klkVoiceTrashAnimation!==animation||animation.signal.aborted)return;
+  try{if(note?.getAnimations?.().some(a=>a.animationName==="klkTrashNote"&&a.playState==="finished"))playAfterDrop();}catch{}
+  klkHideVoiceTrash();
+ },1000);
 }
 let voiceStartPending = false;
 let voiceTimerInterval = null;
@@ -9153,13 +9166,13 @@ async function playVoicePressFeedback(){
  }catch(_){feedback=useWebFeedback();}
  if(!soundEnabled)return;
  // Give the cue time to finish, with a deadline for stalled audio or bridge calls.
- let timeout,tail;
+ let timeout,tail,done=false;
  try{
   await Promise.race([
    new Promise(resolve=>{timeout=setTimeout(resolve,135);}),
-   Promise.resolve(feedback).then(played=>played&&new Promise(resolve=>tail=setTimeout(resolve,75)))
+   Promise.resolve(feedback).then(played=>played&&!done&&new Promise(resolve=>tail=setTimeout(resolve,75)))
   ]);
- }finally{clearTimeout(timeout);clearTimeout(tail);}
+ }finally{done=true;clearTimeout(timeout);clearTimeout(tail);}
 }
 function beginVoiceHold(event){
  if(event.cancelable)event.preventDefault();

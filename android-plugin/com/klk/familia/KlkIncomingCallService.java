@@ -46,6 +46,11 @@ public class KlkIncomingCallService extends MessagingService {
     static synchronized void clearAvatars(Context c){
         File[] files=avatarDir(c).listFiles();if(files!=null)for(File f:files)f.delete();
     }
+    static synchronized boolean forgetAvatar(Context c,String owner,String path){
+        if(owner.isEmpty()||!owner.equals(c.getSharedPreferences("klk_incoming_call",0).getString("uid",""))||!validAvatarPath(path))return false;
+        File file=avatarFile(c,path);
+        return !file.exists()||file.delete();
+    }
     // Only the disposable, bounded call thumbnail directory is inspected or cleared.
     static synchronized long[] avatarCacheInfo(Context c, boolean clear){
         File dir=avatarDir(c); File[] files=dir.listFiles();

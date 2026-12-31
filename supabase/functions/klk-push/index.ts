@@ -197,7 +197,7 @@ Deno.serve(async (request: Request) => {
       const profile=cancel?null:await firestoreGet(accessToken,`publicProfiles/${encodeURIComponent(callerUid)}`);
       const callerName=(stringField(profile,"displayName")||"Un contacto").slice(0,80);
       const path=stringField(profile,"photoPath");
-      const callerPhotoPath=path.startsWith("avatars/"+callerUid+"/")&&/^avatars\/[A-Za-z0-9_-]{1,128}\/[A-Za-z0-9_-]{1,64}\.[A-Za-z0-9]{1,8}$/.test(path)?path:"";
+      const callerPhotoPath=profile?.fields?.directoryVisible?.booleanValue===true&&path.startsWith("avatars/"+callerUid+"/")&&/^avatars\/[A-Za-z0-9_-]{1,128}\/[A-Za-z0-9_-]{1,64}\.[A-Za-z0-9]{1,8}$/.test(path)?path:"";
       // Reserve one send per call and event. Firestore creates the document atomically;
       // clients cannot write this server-only collection under the existing default deny.
       if(!tokens.length)return reply(200,{ok:true,sent:0,registered:0},origin);
