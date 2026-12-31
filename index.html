@@ -10961,6 +10961,7 @@ if ("serviceWorker" in navigator) window.addEventListener("load", async () => { 
  function effectiveTheme(){return prefs.theme==="system"?(window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"):prefs.theme;}
  function apply(){
   const root=document.documentElement, dark=effectiveTheme()==="dark", accent=accents[prefs.accent]||accents[defaults.accent];
+  root.dataset.accent=prefs.accent in accents?prefs.accent:defaults.accent;
   root.dataset.theme=dark?"dark":"light";root.dataset.density=prefs.density==="compact"?"compact":"comfortable";root.dataset.liveWallpaper=["aurora","ocean","neon"].includes(prefs.liveWallpaper)?prefs.liveWallpaper:"off";root.lang=["en","fr"].includes(prefs.language)?prefs.language:"es";
   root.style.setProperty("--klk-accent",dark?accent[0]:accent[0]);root.style.setProperty("--klk-soft",dark?accent[0]+"33":accent[1]);
   const wallpapers={pattern:"radial-gradient(#c9d2d0 0.7px,transparent 0.7px)",plain:"none",gradient:"linear-gradient(135deg,rgba(7,94,84,.10),rgba(120,150,180,.12))",blue:"radial-gradient(circle at 15% 20%,rgba(80,160,230,.18) 0 2px,transparent 3px),linear-gradient(135deg,#eaf5ff,#f7fbff)",sunset:"linear-gradient(135deg,rgba(255,174,120,.22),rgba(194,145,230,.20),rgba(255,225,170,.20))",hearts:"radial-gradient(circle at 20% 25%,rgba(220,90,130,.12) 0 5px,transparent 6px),radial-gradient(circle at 75% 70%,rgba(220,90,130,.10) 0 5px,transparent 6px)",nature:"radial-gradient(circle at 20% 30%,rgba(70,150,95,.15) 0 3px,transparent 4px),linear-gradient(135deg,#edf7ed,#f8fbf4)",night:"radial-gradient(circle at 20% 25%,rgba(170,180,255,.18) 0 1px,transparent 2px),linear-gradient(135deg,#26334d,#34445e)"};
@@ -15180,5 +15181,17 @@ html[data-density="comfortable"] body #chat.room-open #messages>.msg.klkTextBubb
 #klkRestoreOffer button{min-height:44px}
 #settingsPanel.klkScopedSettings:has(>#klkRecoverySettings.klkScopedGroup) #settingsStatus{display:none!important}
 #settingsPanel.klkScopedSettings:has(>#klkRecoverySettings.klkScopedGroup) .settingsHeader p{display:none!important}
+</style>
+
+<style id="klk-white-appearance">
+html[data-theme="light"][data-accent="white"] :is(#settingsPanel.klkScopedSettings,#toolsPanel){
+ --kt-purple:#3d4650;--kt-tint:#fff;--kt-bg:#fff;--kt-line:#dce0e4;--kt-ink:#20242a;--kt-muted:#58616a;--kt-card:#fff;
+}
+html[data-theme="light"][data-accent="white"] #settingsPanel.klkScopedSettings .settingRow>input[type=checkbox][role=switch]:checked{
+ background:var(--klk-accent)!important;
+}
+html[data-theme="light"][data-accent="white"] #chat.profile-open #homeProfilePanel :is(.klkOwnCover,.klkOwnActions button,.klkOwnPrivacy,#profileChangeCover,.profilePhotoActionBelow){
+ background:#fff!important;color:var(--klk-accent)!important;border:1px solid #dce0e4!important;
+}
 </style>
 </body></html>
