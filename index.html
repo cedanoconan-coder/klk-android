@@ -9066,8 +9066,8 @@ async function startVoiceHold(scope) {
  voiceStartPending=true;
  try{
   const pressFeedback=playVoicePressFeedback();
-  const stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,sampleRate:{ideal:48000},channelCount:{ideal:1}}});
-  await pressFeedback;
+  const stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:{ideal:1}}});
+  if((voiceHoldActive||klkVoiceLocked)&&klkVoiceScopeValid(scope,true))await pressFeedback;
   if((!voiceHoldActive&&!klkVoiceLocked)||!klkVoiceScopeValid(scope,true)){stream.getTracks().forEach(track=>track.stop());voiceHoldActive=false;klkVoiceLocked=false;$("klkVoiceLockControls").hidden=true;stopVoiceTimer();return;}
   audioStream=stream;
   const mimeType=["audio/webm;codecs=opus","audio/webm","audio/mp4"].find(type=>MediaRecorder.isTypeSupported(type))||"";
@@ -9136,13 +9136,13 @@ async function playVoicePressFeedback(){
  }catch(_){feedback=useWebFeedback();}
  if(!soundEnabled)return;
  // Give the cue time to finish, with a deadline for stalled audio or bridge calls.
- let timeout;
+ let timeout,tail;
  try{
   await Promise.race([
-   new Promise(resolve=>{timeout=setTimeout(resolve,160);}),
-   Promise.resolve(feedback).then(played=>played&&new Promise(resolve=>setTimeout(resolve,95)))
+   new Promise(resolve=>{timeout=setTimeout(resolve,135);}),
+   Promise.resolve(feedback).then(played=>played&&new Promise(resolve=>tail=setTimeout(resolve,75)))
   ]);
- }finally{clearTimeout(timeout);}
+ }finally{clearTimeout(timeout);clearTimeout(tail);}
 }
 function beginVoiceHold(event){
  if(event.cancelable)event.preventDefault();

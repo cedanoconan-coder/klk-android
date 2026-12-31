@@ -67,7 +67,7 @@ test("the press cue prefers Android sound, falls back to Web Audio, and honors m
   {vibrate:ms=>vibrations.push(ms)},
   ()=>({voicePress:async ({soundUntil})=>{nativeDeadlines.push(soundUntil);return {played};}}),
   async kind=>{webCues.push(kind);return true;},
-  (callback,delay)=>delay===95?queueMicrotask(callback):0,
+  (callback,delay)=>delay===75?queueMicrotask(callback):0,
   ()=>{}
  );
  await press();
