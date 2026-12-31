@@ -1732,19 +1732,22 @@ html body #chat.room-open #klkRoomMorePanel button:is([data-room-action="clear"]
 </style>
 <style>
 #chatsList .personAvatar[data-status-ring],
-#peopleList .personAvatar[data-status-ring]{cursor:pointer}
+#peopleList .personAvatar[data-status-ring],
+:is(#roomAvatar,#contactProfilePhoto)[data-status-ring]{cursor:pointer}
 #chatsList .personAvatar[data-status-ring="new"],
-#peopleList .personAvatar[data-status-ring="new"]{
+#peopleList .personAvatar[data-status-ring="new"],
+:is(#roomAvatar,#contactProfilePhoto)[data-status-ring="new"]{
  outline:2px solid #21bc76;outline-offset:2px;
  box-shadow:0 0 9px 2px #22c88580;
 }
 #chatsList .personAvatar[data-status-ring="seen"],
-#peopleList .personAvatar[data-status-ring="seen"]{
+#peopleList .personAvatar[data-status-ring="seen"],
+:is(#roomAvatar,#contactProfilePhoto)[data-status-ring="seen"]{
  outline:2px solid var(--klk-muted,#77858a);outline-offset:2px;
 }
 </style>
 <style>
-#contactProfilePanel #contactProfileCover{display:block;width:100%;height:clamp(130px,42vw,260px);object-fit:cover}
+#contactProfilePanel #contactProfileCover:not([hidden]){display:block;width:100%;height:clamp(130px,42vw,260px);object-fit:cover}
 #contactProfileCover:not([hidden]) + .contactProfileHero{margin-top:-46px;background:linear-gradient(transparent 0 46px,var(--klk-surface) 46px)}
 #contactProfilePanel .contactOptions{margin:6px auto 16px;max-width:760px;padding-inline:12px}
 #contactProfilePanel .contactOptions>summary{display:flex;align-items:center;justify-content:space-between;cursor:pointer;min-height:48px;margin:0 0 6px;padding:0 16px;border:1px solid var(--klk-line);border-radius:15px;background:var(--klk-soft);color:var(--klk-text);font-weight:700;list-style:none}
@@ -4388,6 +4391,7 @@ function closeContactProfile(){
  panel.hidden=true;
  panel.style.display="none";
  activeContactProfileUid=null;
+ window.klkPaintContactStatus?.($("contactProfilePhoto"));
  contactProfileEpoch++;
  $("contactGroupDialog")?.close();
 }
@@ -4406,6 +4410,7 @@ async function openContactProfile(uid,person,returnTo="people",refresh=false){
  $("contactBlockButton").onclick=null;
  panel.hidden=false;
  panel.style.display="block";
+ window.klkPaintContactStatus?.($("contactProfilePhoto"));
  const cover=$("contactProfileCover");
  cover.hidden=true;
  cover.removeAttribute("src");
@@ -5743,9 +5748,10 @@ async function respondToContactRequest() {
  $("chatStatus").textContent="klk ya no utiliza solicitudes de amistad.";
 }
 async function updateRoomAvatar(otherUid) {
- const avatar=$("roomAvatar"); if(!avatar)return;
+ const avatar=$("roomAvatar"); if(!avatar||otherUid!==activeConversationPeerUid)return;
  const fallback="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 64 64%27%3E%3Crect width=%2764%27 height=%2764%27 rx=%2732%27 fill=%27%23e8efec%27/%3E%3Ctext x=%2732%27 y=%2743%27 text-anchor=%27middle%27 font-size=%2732%27%3E%F0%9F%91%A4%3C/text%3E%3C/svg%3E";
  avatar.src=conversationCache.get(activeConversationId)?.photoUrl||fallback; avatar.alt="Foto de perfil del contacto";
+ window.klkPaintContactStatus?.(avatar);
  const owner=auth?.currentUser?.uid,room=activeConversationId,entry=conversationSubscriptions.get(room);
  const person=klkChatProfile(entry,otherUid);
  if(!person)return;
@@ -9846,9 +9852,10 @@ klkInstallJumpLatest();
   return klkSeenStories;
  }
  let klkRingAccount=null;
- const klkContactStatusSelector="#chatsList [data-status-contact],#peopleList [data-status-contact]";
+ const klkContactStatusSelector="#chatsList [data-status-contact],#peopleList [data-status-contact],#roomAvatar,#contactProfilePhoto";
  function klkLiveContactStatuses(avatar,account){
-  const contact=avatar.dataset.statusContact;
+  const contact=avatar.id==="roomAvatar"?activeConversationPeerUid
+   :avatar.id==="contactProfilePhoto"?activeContactProfileUid:avatar.dataset.statusContact;
   if(!contact||!account||account!==klkRingAccount||contact===account||blockedUsers.has(contact))return [];
   return klkSeenCards.get(contact)?.group.filter(klkStatusLive)||[];
  }
