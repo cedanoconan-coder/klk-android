@@ -4764,6 +4764,8 @@ function renderPeople() {
    const overlay=$("usersOverlay");overlay?.classList.remove("open");overlay?.setAttribute("aria-hidden","true");
    void openContactProfile(uid,person,"people");
   });
+  const filter = ($("usersOverlaySearch")?.value || "").trim().toLocaleLowerCase();
+  if (filter && !name.textContent.toLocaleLowerCase().includes(filter)) row.style.display = "none";
   row.append(head); list.append(row);
  }
  syncConversationListeners();
@@ -5481,6 +5483,14 @@ function klkWatchChatProfile(id,uid,entry,owner){
   const oldPath=entry.profile?.photoPath;
   if(oldPath&&oldPath!==profile?.photoPath)klkForgetOfflineAvatar(owner,oldPath);
   entry.profile=profile;
+  const contact=peopleCache.get(uid);
+  if(contact && !profile && oldPath){
+   peopleCache.set(uid,{displayName:contact.displayName});
+   renderPeople();
+  }else if(contact && profile && contact.photoPath!==profile.photoPath){
+   peopleCache.set(uid,profile);
+   renderPeople();
+  }
   window.klkRefreshCallContacts?.();
   const cached=conversationCache.get(id);
   if(cached){klkApplyConversationProfile(id,cached,profile);scheduleConversationRender();}
@@ -5700,7 +5710,7 @@ async function klkReadContactProfile(uid,ownerUid){
  while(klkProfileReads.size>256)klkProfileReads.delete(klkProfileReads.keys().next().value);
  try{return await promise;}catch(error){if(klkProfileReads.get(key)===entry)klkProfileReads.delete(key);throw error;}
 }
-function loadPeople(force=false) {
+function loadPeople(force=false,preserveList=false) {
  loadBlockedUsers();
  const user=auth&&auth.currentUser;
  if(!force&&peopleUnsubscribe&&peopleListenerOwner===user?.uid)return;
@@ -5710,7 +5720,7 @@ function loadPeople(force=false) {
  // QR contacts are scoped to the signed-in user's own members subcollection.
  // Never populate the Chats contact list from the global public directory.
  if(peopleListenerOwner!==user.uid)peopleCache.clear();
- $("peopleList").textContent="Cargando tus contactos...";
+ if(!preserveList)$("peopleList").textContent="Cargando tus contactos...";
  const ownerUid=user.uid;peopleListenerOwner=ownerUid;
  let generation=0;
  peopleUnsubscribe=db.collection("qrContacts").doc(ownerUid).collection("members").onSnapshot(async snapshot=>{
@@ -11380,6 +11390,7 @@ document.querySelectorAll(".homeBottom button").forEach(button=>button.addEventL
   overlay.classList.add("open");overlay.setAttribute("aria-hidden","false");
   // Opening contacts should not summon the keyboard before the user searches.
   window.$("usersOverlayAddContact")?.focus({preventScroll:true});
+  if(navigator.onLine && auth?.currentUser)loadPeople(true,true);
  });
  window.$("closeUsersOverlay").addEventListener("click",close);
  window.$("usersOverlayInvite").addEventListener("click",()=>{
