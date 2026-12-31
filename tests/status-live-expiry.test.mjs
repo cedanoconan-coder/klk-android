@@ -11,7 +11,7 @@ function scenario(){
  const timers=new Map(), cards=new Map(), feed={children:[],querySelector(){return null},append(p){this.children.push(p)}};
  const viewer={classList:{contains(c){return c==="visible"}}};
  const handlers={};
- const ctx=vm.createContext({Date:{now:()=>now},Map,Math,window:{auth:{currentUser:{uid:"me"}},addEventListener(k,f){handlers[k]=f}},document:{hidden:false,addEventListener(k,f){handlers[k]=f},createElement(){return {}}},$:id=>id==="statusesFeed"?feed:id==="statusViewer"?viewer:{click(){closed++}},setTimeout(f,delay){const id=++serial;timers.set(id,{f,delay});return id},clearTimeout(id){timers.delete(id)},klkSeenCards:cards,age:()=>"ahora",klkPaintSeenCard(){},klkViewerIndex:0,klkAdjacentStoryIndex:()=>next,renderViewerAt(i){next=i}});
+ const ctx=vm.createContext({Date:{now:()=>now},Map,Math,window:{auth:{currentUser:{uid:"me"}},addEventListener(k,f){handlers[k]=f}},document:{hidden:false,addEventListener(k,f){handlers[k]=f},createElement(){return {}}},$:id=>id==="statusesFeed"?feed:id==="statusViewer"?viewer:{click(){closed++}},setTimeout(f,delay){const id=++serial;timers.set(id,{f,delay});return id},clearTimeout(id){timers.delete(id)},klkSeenCards:cards,age:()=>"ahora",klkPaintSeenCard(){},klkPaintContactStatusRings(){},klkViewerIndex:0,klkAdjacentStoryIndex:()=>next,renderViewerAt(i){next=i}});
  const api=vm.runInContext(html.slice(start,end)+`;({live:klkStatusLive,prune:klkPruneExpiredStatuses,arm:klkArmViewerExpiry,clear:klkClearViewerExpiry,setItems(items){klkStatusFeedItems=items},getItems(){return klkStatusFeedItems}})`,ctx);
  const item=(id,expiry)=>({id,uid:"other",expiresAt:{toMillis:()=>expiry}});
  return {api,feed,cards,timers,item,handlers,advance(t){now=t},closed:()=>closed};
@@ -98,4 +98,20 @@ test("view photos queue only visible rows and abort outstanding work on close",a
  assert.deepEqual(calls,[2,3,4]);
  request.abort();release();await new Promise(resolve=>setImmediate(resolve));
  assert.ok(disconnected);assert.deepEqual(calls,[2,3,4]);
+});
+
+test("contact rings change from new to seen and disappear on expiry or account change",()=>{
+ const start=html.indexOf(" let klkRingAccount=");
+ const end=html.indexOf(" function klkPaintSeenCard",start);
+ const avatar={dataset:{statusContact:"peer"},alt:"Foto",setAttribute(){},removeAttribute(){}};
+ const seen=new Set(),blocked=new Set(),status={id:"story",live:true};
+ const auth={currentUser:{uid:"owner"}};
+ const ctx={window:{auth},blockedUsers:blocked,klkSeenCards:new Map([["peer",{group:[status]}]]),
+  klkStatusLive:item=>item.live,klkSeenFor:()=>seen,klkSeenKey:item=>item.id};
+ const paint=vm.runInNewContext(html.slice(start,end)+';klkRingAccount="owner";klkPaintContactStatus',ctx);
+ paint(avatar);assert.equal(avatar.dataset.statusRing,"new");
+ seen.add(status.id);paint(avatar);assert.equal(avatar.dataset.statusRing,"seen");
+ blocked.add("peer");paint(avatar);assert.equal(avatar.dataset.statusRing,undefined);
+ blocked.clear();status.live=false;paint(avatar);assert.equal(avatar.dataset.statusRing,undefined);
+ status.live=true;auth.currentUser={uid:"different"};paint(avatar);assert.equal(avatar.dataset.statusRing,undefined);
 });

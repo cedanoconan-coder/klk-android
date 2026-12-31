@@ -1730,6 +1730,17 @@ html body #chat.room-open #klkRoomMorePanel button:is([data-room-action="clear"]
 #profileContactPreview p{white-space:pre-wrap;overflow-wrap:anywhere}
 #homeProfilePanel .klkOwnPrivacy + .klkOwnPrivacy{margin-top:8px}
 </style>
+<style>
+#chatsList .personAvatar[data-status-ring="new"],
+#peopleList .personAvatar[data-status-ring="new"]{
+ outline:2px solid #21bc76;outline-offset:2px;
+ box-shadow:0 0 9px 2px #22c88580;
+}
+#chatsList .personAvatar[data-status-ring="seen"],
+#peopleList .personAvatar[data-status-ring="seen"]{
+ outline:2px solid var(--klk-muted,#77858a);outline-offset:2px;
+}
+</style>
 </head>
 <body>
 
@@ -4657,6 +4668,8 @@ function renderPeople() {
   const info = document.createElement("span"); info.className = "contactDirectoryName";
   const name = document.createElement("strong"); name.textContent = person.displayName || person.email || "Miembro";
   info.append(name); head.append(avatar,info);
+  avatar.dataset.statusContact=uid;
+  window.klkPaintContactStatus?.(avatar);
   klkRetryProfileImage(avatar,person.photoPath);
   resolveContactPhoto(person).then(url => { if (url && avatar.isConnected) avatar.src = url; }).catch(error => console.warn("Foto de contacto no disponible:", error));
   head.addEventListener("click",()=>{
@@ -5239,6 +5252,8 @@ function renderConversations() {
   const name=document.createElement("strong");name.textContent=item.name;
   const preview=document.createElement("small");preview.textContent=prefs[item.uid]?.private?"Chat protegido":item.preview||"Conversación privada";
   info.append(name,preview);row.append(avatar,info);
+  avatar.dataset.statusContact=item.uid;
+  window.klkPaintContactStatus?.(avatar);
   const meta=document.createElement("span");meta.className="klkChatMeta";if(item.time){const time=document.createElement("time");time.textContent=item.time;meta.append(time);}if(item.unreadCount>0){const badge=document.createElement("span");badge.className="klkUnreadBadge";badge.textContent=item.unreadCount>99?"99+":String(item.unreadCount);badge.setAttribute("aria-label",item.unreadCount+" mensajes sin leer");meta.append(badge);row.classList.add("klkHasUnread");}row.append(meta);
   row.dataset.chatUid=item.uid;
   if(klkSelectedChats.has(item.uid))row.classList.add("klkChatSelected");
@@ -9725,6 +9740,7 @@ klkInstallJumpLatest();
    const deadline=Math.min(...klkStatusFeedItems.map(item=>item.expiresAt.toMillis()));
    klkFeedExpiryTimer=setTimeout(klkPruneExpiredStatuses,Math.max(0,deadline-Date.now()));
   }
+  klkPaintContactStatusRings();
   klkExpireViewer();
  }
  document.addEventListener("visibilitychange",()=>{if(!document.hidden)klkPruneExpiredStatuses();});
@@ -9741,6 +9757,29 @@ klkInstallJumpLatest();
   for(const [key,expires] of klkSeenStories)if(expires<=Date.now())klkSeenStories.delete(key);
   return klkSeenStories;
  }
+ let klkRingAccount=null;
+ const klkContactStatusSelector="#chatsList [data-status-contact],#peopleList [data-status-contact]";
+ function klkPaintContactStatus(avatar){
+  const account=window.auth?.currentUser?.uid,contact=avatar.dataset.statusContact;
+  const live=account&&account===klkRingAccount&&contact!==account&&!blockedUsers.has(contact)
+   ? klkSeenCards.get(contact)?.group.filter(klkStatusLive) : null;
+  if(!live?.length){
+   delete avatar.dataset.statusRing;
+   delete avatar.dataset.statusDescription;
+  }else{
+   const seen=klkSeenFor(account);
+   const unread=live.some(item=>!seen.has(klkSeenKey(item)));
+   avatar.dataset.statusRing=unread?"new":"seen";
+   avatar.dataset.statusDescription=unread?"Estado nuevo":"Estado visto";
+  }
+  const description=avatar.dataset.statusDescription;
+  if(description)avatar.setAttribute("aria-label",avatar.alt+", "+description);
+  else avatar.removeAttribute("aria-label");
+ }
+ function klkPaintContactStatusRings(){
+  document.querySelectorAll(klkContactStatusSelector).forEach(klkPaintContactStatus);
+ }
+ window.klkPaintContactStatus=klkPaintContactStatus;
  function klkPaintSeenCard(entry,uid){
   if(!entry||!uid||entry.group[0].uid===uid)return;
   const seen=klkSeenFor(uid),{group,avatar,desc,card,title,baseDesc}=entry;
@@ -9768,6 +9807,7 @@ klkInstallJumpLatest();
    try{localStorage.setItem("klk-status-seen-v1:"+uid,JSON.stringify([...seen]));}catch(_){}
   }
   klkPaintSeenCard(klkSeenCards.get(item.uid),uid);
+  klkPaintContactStatusRings();
  }
 
  window.__klkStatusAdvanceTimer=null;
@@ -10089,30 +10129,36 @@ function klkConfirmDeleteStatus(){
     const user=window.auth?.currentUser;if(!user||user.uid===item.uid)return;
     if(!navigator.onLine){note.textContent="Conéctate para responder al estado.";return;}
     if(isReaction){setReactions(false);animateReaction(text);}else hold();
-    busy=true;send.disabled=true;input.disabled=true;toggle.disabled=true;reactions.querySelectorAll("button").forEach(b=>b.disabled=true);note.textContent="";
+    busy=true;send.disabled=true;input.disabled=true;toggle.disabled=true;reactions.querySelectorAll("button").forEach(b=>b.disabled=true);note.textContent="Enviando…";
     const same=()=>window.auth?.currentUser?.uid===user.uid;
     try{
-     const fresh=await statusCollection(item).doc(item.id).get({source:"server"});
+     const members=[user.uid,item.uid].sort(),cid=members.join("__"),conversation=window.db.collection("conversations").doc(cid);
+     const [fresh,blocked,existing]=await Promise.all([
+      statusCollection(item).doc(item.id).get({source:"server"}),
+      isUserBlockedEitherWay(item.uid),
+      conversation.get({source:"server"})
+     ]);
      const story=fresh.data();
      if(!same()||!fresh.exists||story?.uid!==item.uid||!(story.expiresAt?.toMillis?.()>Date.now()))throw Error("Este estado ya no está disponible.");
-     if(await isUserBlockedEitherWay(item.uid))throw Error("No puedes responder a este contacto.");
-     const members=[user.uid,item.uid].sort(),cid=members.join("__"),conversation=window.db.collection("conversations").doc(cid);
-     const existing=await conversation.get({source:"server"});
-     if(!same())throw Error("La sesión cambió.");
+     if(blocked)throw Error("No puedes responder a este contacto.");
+     if(!isReaction&&!current())return;
      if(!existing.exists)await conversation.set({members,createdAt:firebase.firestore.FieldValue.serverTimestamp()});
-     const settings=await disappearingSettingsRef(cid).get({source:"server"});
-     const duration=Number(settings.data()?.durationHours)||0;
+     if(!same()||(!isReaction&&!current()))return;
      const caption=String(story.text||"").slice(0,150);
      const kind=story.type==="video"?"Video":story.type==="image"?"Foto":"Texto";
      const quote={id:"status:"+item.id,conversationId:cid,uid:item.uid,name:"Estado · "+(item.displayName||"Contacto"),...(story.type==="image"?{mediaKind:"image"}:{}),text:(kind+(caption?" · "+caption:"")).slice(0,180)};
-     const encrypted=await klkEncryptDmMessage(cid,{type:"text",text:text.trim(),replyTo:quote});
+     const [encrypted,settings]=await Promise.all([
+      klkEncryptDmMessage(cid,{type:"text",text:text.trim(),replyTo:quote}),
+      disappearingSettingsRef(cid).get({source:"server"})
+     ]);
+     const duration=Number(settings.data()?.durationHours)||0;
      if(!same()||(!isReaction&&!current())||encrypted?.type!=="encrypted"||encrypted.uid!==user.uid)throw Error("No se pudo preparar una respuesta segura.");
      const [latest,blockedNow]=await Promise.all([statusCollection(item).doc(item.id).get({source:"server"}),isUserBlockedEitherWay(item.uid)]);
      if(!same()||(!isReaction&&!current())||blockedNow||!latest.exists||latest.data()?.uid!==item.uid||!(latest.data()?.expiresAt?.toMillis?.()>Date.now()))throw Error("El estado ya no está disponible.");
      const message=conversation.collection("messages").doc();
      await message.set({...encrypted,createdAt:firebase.firestore.FieldValue.serverTimestamp(),...([24,168,2160].includes(duration)?{expiresAt:firebase.firestore.Timestamp.fromMillis(Date.now()+duration*3600000)}:{})});
      if(same())void sendKlkPushForMessage(cid,message.id);
-     if(current()&&!isReaction){input.value="";note.textContent="";}
+     if(current()){if(!isReaction)input.value="";note.textContent=isReaction?"Reacción enviada":"Respuesta enviada";}
     }catch(error){if(current())note.textContent=error.message||"No se pudo enviar la respuesta.";else if(isReaction&&same())alert("No se pudo enviar la reacción. Inténtalo de nuevo.");}
     finally{busy=false;if(current()){send.disabled=false;input.disabled=false;toggle.disabled=false;reactions.querySelectorAll("button").forEach(b=>b.disabled=false);resume();}}
    }
@@ -10525,7 +10571,7 @@ function klkConfirmDeleteStatus(){
  $("closeStatusViewer").addEventListener("click",()=>{closeStatusViews(false);klkClearViewerExpiry();klkClearStoryWarm();klkFlowStoryTransition.cleanup?.();$("statusViewer").querySelectorAll(".klkStoryRetainedFrame").forEach(n=>n.remove());klkDropStoryDrag(klkStoryGesture);++klkViewerEpoch;klkStoryGesture=null;klkStopAdvance();klkVideoWaiting=false;$("statusViewerContent").querySelectorAll("audio,video").forEach(media=>{media.pause();media.removeAttribute("src");media.load()});$("statusViewer").classList.remove("visible","klkViewsDesign");});
  $("statusViewer").addEventListener("click",e=>{if(e.target===$("statusViewer"))$("closeStatusViewer").click();});
  window.addEventListener("online",()=>{const viewer=$("statusViewer");if(!viewer.classList.contains("visible")||!klkStatusLive(currentStatuses[klkViewerIndex]))return;viewer.querySelector("button[data-klk-network-retry]:not([hidden])")?.click();});
- let klkStatusRefreshFlight=null,klkStatusRefreshSession=0;
+ let klkStatusRefreshFlight=null,klkStatusRefreshSession=0,lastContactStatusRefresh=0;
  function refresh(force=false){
   const user=window.auth?.currentUser;if(!user)return Promise.resolve();
   const session=klkStatusRefreshSession,active=klkStatusRefreshFlight;
@@ -10534,11 +10580,23 @@ function klkConfirmDeleteStatus(){
    // A publication/deletion must be reflected even if an older read is running.
    return active.promise.then(()=>{if(session===klkStatusRefreshSession&&window.auth?.currentUser?.uid===user.uid)return refresh();});
   }
+  lastContactStatusRefresh=Date.now();
   const flight={uid:user.uid,session,promise:null};
   klkStatusRefreshFlight=flight;
   flight.promise=Promise.resolve().then(()=>{if(session===klkStatusRefreshSession&&window.auth?.currentUser?.uid===user.uid)return klkFetchStatusFeed();}).finally(()=>{if(klkStatusRefreshFlight===flight)klkStatusRefreshFlight=null;});
   return flight.promise;
  }
+ function klkRefreshContactStatuses(){
+  const home=$("homeView"),chat=$("chat");
+  if(!window.auth?.currentUser||!navigator.onLine||document.hidden||chat?.classList.contains("room-open")||chat?.classList.contains("profile-open"))return;
+  if(!["chats","contacts"].includes(home?.dataset.klkTab)&&!$("usersOverlay")?.classList.contains("open"))return;
+  const now=Date.now();
+  if(now-lastContactStatusRefresh<120000)return;
+  void refresh();
+ }
+ window.setInterval(klkRefreshContactStatuses,30000);
+ window.addEventListener("online",klkRefreshContactStatuses);
+ document.addEventListener("visibilitychange",klkRefreshContactStatuses);
  async function klkFetchStatusFeed(){const user=window.auth&&window.auth.currentUser,feed=$("statusesFeed");if(!user||!feed)return;const epoch=++klkStatusRefreshEpoch;const current=()=>epoch===klkStatusRefreshEpoch&&window.auth?.currentUser?.uid===user.uid;if(!feed.children.length)feed.innerHTML='<p class="hint">Cargando estados...</p>';try{
   // Firestore rules require each query to target one authorized author.
   const allowedAuthors=new Set([user.uid]);
@@ -10588,6 +10646,7 @@ function klkConfirmDeleteStatus(){
   }
   if(!current())return;
   klkSeenCards.clear();for(const [owner,entry] of nextCards){klkSeenCards.set(owner,entry);klkPaintSeenCard(entry,user.uid);}
+  klkRingAccount=user.uid;
   klkStatusFeedItems=orderedGroups.flat();feed.replaceChildren(nextFeed);
   klkPruneExpiredStatuses();
  }catch(e){console.error(e);if(!current())return;if(klkSeenCards.size){klkPruneExpiredStatuses();return;}const p=document.createElement("p");p.className="hint";p.textContent="No se pudieron actualizar los estados. Inténtalo de nuevo.";feed.replaceChildren(p);}}
@@ -10683,7 +10742,7 @@ function klkConfirmDeleteStatus(){
    $("statusText").value="";$("statusPhoto").value="";window.klkStatusEditedFiles=[];window.klkStatusPhotoCaptions=null;document.dispatchEvent(new Event("klk-status-published"));resetPrivacy();$("statusFeedback").textContent="";closeStatusComposer();void refresh(true).catch(error=>console.warn("No se pudo actualizar Novedades",error));
   }catch(e){console.error(e);$("statusFeedback").textContent="No se pudo publicar: "+(e.message||"revisa las reglas y el servicio de archivos.");}finally{btn.disabled=false;$("statusPrivacyButton").disabled=false;}
  }
- $("publishStatus").addEventListener("click",()=>{if(!$("statusText").value.trim()&&!$("statusPhoto").files?.length&&!window.klkStatusEditedFiles?.length){$("statusFeedback").textContent="Escribe algo o selecciona una foto o video.";return;}const files=window.klkStatusEditedFiles?.length?window.klkStatusEditedFiles:Array.from($("statusPhoto").files||[]);if(files.length){openFinalReview(files);return;}if(statusReplacement){publishReplacement();return;}void openPrivacy(true);});if(window.auth)window.auth.onAuthStateChanged(user=>{if(klkStatusCacheOwner&&klkStatusCacheOwner!==user?.uid)void klkStatusCache?.clear(klkStatusCacheOwner);klkStatusCacheOwner=user?.uid||null;if(klkStatusCacheOwner)void klkStatusCache?.prune(klkStatusCacheOwner);closeMyStatuses();myStatusViewCounts.clear();myStatusVideoFrames.clear();if(statusReplacement)closeStatusComposer();resetPrivacy();clearTimeout(klkFeedExpiryTimer);klkFeedExpiryTimer=null;++klkStatusRefreshEpoch;++klkStatusRefreshSession;klkStatusRefreshFlight=null;currentStatuses=[];klkStatusFeedItems=[];klkSeenCards.clear();klkSeenFor(user?.uid||null);$("statusesFeed").replaceChildren();$("closeStatusViewer").click();if(user)refresh();else $("statusesFeed").innerHTML='<p class="hint">Inicia sesión para ver estados.</p>';});window.klkRenderStatuses=refresh;
+ $("publishStatus").addEventListener("click",()=>{if(!$("statusText").value.trim()&&!$("statusPhoto").files?.length&&!window.klkStatusEditedFiles?.length){$("statusFeedback").textContent="Escribe algo o selecciona una foto o video.";return;}const files=window.klkStatusEditedFiles?.length?window.klkStatusEditedFiles:Array.from($("statusPhoto").files||[]);if(files.length){openFinalReview(files);return;}if(statusReplacement){publishReplacement();return;}void openPrivacy(true);});if(window.auth)window.auth.onAuthStateChanged(user=>{if(klkStatusCacheOwner&&klkStatusCacheOwner!==user?.uid)void klkStatusCache?.clear(klkStatusCacheOwner);klkStatusCacheOwner=user?.uid||null;if(klkStatusCacheOwner)void klkStatusCache?.prune(klkStatusCacheOwner);closeMyStatuses();myStatusViewCounts.clear();myStatusVideoFrames.clear();if(statusReplacement)closeStatusComposer();resetPrivacy();clearTimeout(klkFeedExpiryTimer);klkFeedExpiryTimer=null;++klkStatusRefreshEpoch;++klkStatusRefreshSession;klkStatusRefreshFlight=null;currentStatuses=[];klkStatusFeedItems=[];klkSeenCards.clear();klkRingAccount=null;klkPaintContactStatusRings();klkSeenFor(user?.uid||null);$("statusesFeed").replaceChildren();$("closeStatusViewer").click();if(user)refresh();else $("statusesFeed").innerHTML='<p class="hint">Inicia sesión para ver estados.</p>';});window.klkRenderStatuses=refresh;
 })();
 </script>
 
