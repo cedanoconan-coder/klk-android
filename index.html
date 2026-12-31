@@ -1788,7 +1788,7 @@ html body #chat.room-open #klkRoomMorePanel button:is([data-room-action="clear"]
 
  
 <section id="homeProfilePanel" aria-label="Mi perfil y configuración">
- <div class="klkProfileTopbar"><button id="profileClose" class="secondary" type="button" aria-label="Volver">‹</button><h2>Mi perfil</h2><button id="profileSettingsShortcut" type="button" aria-label="Cuenta y ajustes">⚙</button></div>
+ <div class="klkProfileTopbar"><button id="profileClose" class="secondary" type="button" aria-label="Volver">‹</button><h2 id="ownProfileTitle">Mi perfil</h2><button id="profileSettingsShortcut" type="button" aria-label="Cuenta y ajustes">⚙</button></div>
  <div class="profileIdentityCard">
   <div class="klkOwnCover"><img id="profileCoverPhoto" alt="Foto de portada" hidden><button id="profileChangeCover" type="button" aria-label="Cambiar foto de portada">📷</button><input id="profileCoverInput" type="file" accept="image/*" hidden></div>
   <div class="profileHero">
@@ -1858,7 +1858,7 @@ html body #chat.room-open #klkRoomMorePanel button:is([data-room-action="clear"]
 <p class="hint">Umbrales recomendados para la próxima cuota: 3 GB (60 %), 4 GB (80 %), 4.5 GB (90 %). Son referencias, no alertas automáticas.</p>
 </div><p class="hint">Los contadores de arriba son solo de este dispositivo y no incluyen el tráfico de otros usuarios, videos, llamadas ni todo el tráfico facturable. Para cifras oficiales y actuales, consulta Supabase.</p><button id="klkDataRefresh" type="button" class="secondary">Actualizar</button><button id="klkDataReset" type="button" class="secondary">Reiniciar contador local</button><a href="https://supabase.com/dashboard/org/nnaozqsizqyggbndfciq/usage" target="_blank" rel="noopener noreferrer">Consumo oficial de Supabase ↗</a></div></details>
  <details id="profileAccountSettings" class="profileSettingsAccordion"><summary><span class="profileSettingsIcon">⚙️</span><span><strong>Cuenta y ajustes</strong><small>Consulta y modifica tu información</small></span><b class="profileSettingsChevron">⌄</b></summary><div class="profileSettingsBody">
-  <details class="profileSubmenu" open><summary><span>👤 Información de la cuenta</span><b>⌄</b></summary><div class="profileSubmenuBody">
+  <details id="profileAccountInfo" class="profileSubmenu"><summary><span>👤 Información de la cuenta</span><b>⌄</b></summary><div class="profileSubmenuBody">
    <div class="profileAccountEmail"><small>Correo de la cuenta</small><strong id="profileAccountEmail">Cargando...</strong></div>
    <div class="klkProfileInfoCard">
     <div class="klkProfileSectionTitle">EDITAR PERFIL</div>
@@ -4182,6 +4182,7 @@ async function openKlkProfilePanel(){
  klkPushView("profile");
  $("chat").classList.add("profile-open");
  panel.style.display="block";
+ showOwnProfileSection("overview");
  $("profilePanelName").textContent=user.displayName||"Miembro de KLK";
  $("profileAccountEmail").textContent=user.email||"Correo no disponible";
  $("profileNameInput").value=user.displayName||"";
@@ -4224,23 +4225,26 @@ async function openKlkProfilePanel(){
   if(current())$("profileCoverStatus").textContent="No se pudo cargar tu perfil.";
  }
 }
-$("profileSettingsShortcut").onclick=()=>{
- const settings=$("profileAccountSettings");
- settings.open=true;
- settings.scrollIntoView({block:"start"});
-};
-$("profileEditShortcut").onclick=()=>{
- $("profileSettingsShortcut").click();
- const name=$("profileNameInput");
- name.closest("details").open=true;
- name.focus();
-};
-$("profilePrivacyShortcut").onclick=()=>{
- $("profileAccountSettings").open=true;
- const privacy=$("profilePrivacySettings");
- privacy.open=true;
- privacy.scrollIntoView({block:"start"});
-};
+function showOwnProfileSection(section){
+ const panel=$("homeProfilePanel");
+ const account=$("profileAccountSettings");
+ const title=$("ownProfileTitle");
+ panel.dataset.section=section;
+ title.textContent={overview:"Mi perfil",settings:"Cuenta y ajustes",edit:"Editar perfil",privacy:"Privacidad del perfil"}[section];
+ account.open=section!=="overview";
+ account.querySelectorAll(".profileSettingsBody > .profileSubmenu").forEach(item=>{
+  item.open=(section==="edit"&&item.id==="profileAccountInfo")||(section==="privacy"&&item.id==="profilePrivacySettings");
+ });
+ panel.scrollIntoView({block:"start"});
+ $("profileClose").focus({preventScroll:true});
+}
+$("profileSettingsShortcut").onclick=()=>showOwnProfileSection("settings");
+$("profileEditShortcut").onclick=()=>showOwnProfileSection("edit");
+$("profilePrivacyShortcut").onclick=()=>showOwnProfileSection("privacy");
+function goBackFromOwnProfile(){
+ if($("homeProfilePanel").dataset.section!=="overview"){showOwnProfileSection("overview");return;}
+ closeKlkProfilePanel();
+}
 $("profileShareShortcut").onclick=()=>{
  const uid=auth?.currentUser?.uid;
  if(!uid||typeof window.klkContactShareLink!=="function")return;
@@ -4343,7 +4347,7 @@ $("profileCoverInput").onchange=async(event)=>{
  }
 };
 function closeKlkProfilePanel(){ownProfileView++;$("profileContactPreview").close();$("profileShareDialog").close();const panel=$("homeProfilePanel");$("chat").classList.remove("profile-open");if(panel)panel.style.display="none";["homeSearch","homeStatus"].forEach(id=>{const el=$(id);if(el)el.style.display="";});document.querySelectorAll(".homeFilters").forEach(el=>el.style.display="");const active=document.querySelector('.homeFilters button.active');const filter=active?active.dataset.filter:"chats";$("chatsPanel").style.display=filter==="chats"?"block":"none";$("requestsPanel").style.display=filter==="requests"?"block":"none";$("peopleList").style.display=filter==="people"?"block":"none";}
-$("profileClose").addEventListener("click",closeKlkProfilePanel);$("profileChangePhoto").addEventListener("click",()=>$("profilePhotoInput").click());
+$("profileClose").addEventListener("click",goBackFromOwnProfile);$("profileChangePhoto").addEventListener("click",()=>$("profilePhotoInput").click());
 $("profileSave").addEventListener("click",async()=>{const user=auth&&auth.currentUser;if(!user)return;const name=$("profileNameInput").value.trim();if(name.length<2){$("profileStatus").textContent="Escribe un nombre de al menos 2 caracteres.";return;}const button=$("profileSave");button.disabled=true;$("profileStatus").textContent="Guardando perfil...";try{await user.updateProfile({displayName:name});const about=$("profileAboutInput").value.trim();const mood=$("profileMoodSelect").value,directoryVisible=$("profileDirectoryVisible").checked,updatedAt=firebase.firestore.FieldValue.serverTimestamp();await db.collection("users").doc(user.uid).set({uid:user.uid,email:user.email||"",displayName:name,about,mood,directoryVisible,updatedAt},{merge:true});await db.collection("publicProfiles").doc(user.uid).set({uid:user.uid,displayName:name,about,mood,directoryVisible,updatedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true});try{localStorage.setItem("klk-profile-about",about);}catch(e){}$("myMoodEmoji").textContent=$("profileMoodSelect").value.split(" ")[0];$("myMoodLabel").textContent=$("profileMoodSelect").value;$("profilePanelName").textContent=name;renderOwnProfileBio(about);$("profileStatus").textContent="Perfil actualizado correctamente.";}catch(error){$("profileStatus").textContent="No se pudo guardar: "+(error.message||"inténtalo de nuevo");}finally{button.disabled=false;}});
 $("profileAboutInput").value=localStorage.getItem("klk-profile-about")||"¡Hola! Estoy usando klk.";$("profileAboutInput").addEventListener("change",()=>{try{localStorage.setItem("klk-profile-about",$("profileAboutInput").value.trim());$("profileStatus").textContent="Tu información se guardó en este teléfono.";}catch(e){$("profileStatus").textContent="No se pudo guardar esta información.";}});
 $("profilePassword").addEventListener("click",async()=>{const user=auth&&auth.currentUser;if(!user||!user.email)return;$("profileStatus").textContent="Enviando enlace de cambio de contraseña...";try{await auth.sendPasswordResetEmail(user.email);$("profileStatus").textContent="Enviamos un enlace seguro a tu correo de acceso.";}catch(error){$("profileStatus").textContent="No se pudo enviar el correo: "+(error.message||"inténtalo más tarde");}});
@@ -11281,7 +11285,7 @@ window.addEventListener("popstate",()=>{
  const settings=window.$("settingsPanel"),contact=window.$("contactProfilePanel"),profile=window.$("homeProfilePanel");
  if(settings&&settings.style.display==="block"){settings.style.display="none";return;}
  if(contact&&!contact.hidden&&contact.style.display!=="none"){closeContactProfile();return;}
- if(profile&&profile.style.display==="block"){closeKlkProfilePanel();return;}
+ if(profile&&profile.style.display==="block"){goBackFromOwnProfile();return;}
  if(window.$("chat")&&window.$("chat").classList.contains("room-open")){window.$("backToChats").click();return;}
 });
 
@@ -15193,5 +15197,22 @@ html[data-theme="light"][data-accent="white"] #settingsPanel.klkScopedSettings .
 html[data-theme="light"][data-accent="white"] #chat.profile-open #homeProfilePanel :is(.klkOwnCover,.klkOwnActions button,.klkOwnPrivacy,#profileChangeCover,.profilePhotoActionBelow){
  background:#fff!important;color:var(--klk-accent)!important;border:1px solid #dce0e4!important;
 }
+</style>
+
+<style id="klk-own-profile-navigation">
+#chat.profile-open #homeView:has(>#homeProfilePanel)>:not(#homeProfilePanel),
+#chat.profile-open #homeProfilePanel[data-section="overview"]>:is(#profileAccountSettings,#klkDataPanel,#klkAdminRegistrationLink,#profileCoverVisibility),
+#chat.profile-open #homeProfilePanel[data-section="settings"]>:not(.klkProfileTopbar,#profileAccountSettings,#klkDataPanel,#klkAdminRegistrationLink),
+#chat.profile-open #homeProfilePanel[data-section="edit"]>:not(.klkProfileTopbar,#profileAccountSettings),
+#chat.profile-open #homeProfilePanel[data-section="privacy"]>:not(.klkProfileTopbar,#profileAccountSettings,#profileCoverVisibility,#profileCoverStatus),
+#chat.profile-open #profileAccountSettings>summary,
+#chat.profile-open #homeProfilePanel:is([data-section="edit"],[data-section="privacy"]) #profileSettingsShortcut,
+#chat.profile-open #homeProfilePanel[data-section="edit"] .profileSettingsBody>.profileSubmenu:not(#profileAccountInfo),
+#chat.profile-open #homeProfilePanel[data-section="privacy"] .profileSettingsBody>.profileSubmenu:not(#profilePrivacySettings),
+#chat.profile-open #homeProfilePanel[data-section="edit"] #profileAccountInfo>summary,
+#chat.profile-open #homeProfilePanel[data-section="privacy"] #profilePrivacySettings>summary{
+ display:none!important;
+}
+#chat.profile-open #homeProfilePanel>.klkProfileTopbar{position:sticky;top:0;z-index:5}
 </style>
 </body></html>
