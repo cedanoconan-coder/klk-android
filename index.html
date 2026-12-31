@@ -453,17 +453,21 @@ body:has(#chat.room-open) main{padding:0!important;margin:0!important;max-width:
 #klkVoiceTrash .trashNote{transform-box:fill-box;transform-origin:center;animation:klkTrashNote 760ms both}
 @keyframes klkTrashLid{
  0%,39%,100%{transform:rotate(0)}
- 67%,84%{transform:rotate(-60deg)}
+ 64%{transform:rotate(-69deg)}
+ 76%,84%{transform:rotate(-60deg)}
+ 94%{transform:rotate(5deg)}
 }
 @keyframes klkTrashFlight{
- from{transform:translateX(var(--klk-note-start-x))}
- to{transform:translateX(0)}
+ 0%{transform:translateX(var(--klk-note-start-x));animation-timing-function:cubic-bezier(.25,.08,.35,1)}
+ 70%{transform:translateX(calc(var(--klk-note-start-x) * .12));animation-timing-function:ease-out}
+ 100%{transform:translateX(0)}
 }
 @keyframes klkTrashNote{
- 0%{transform:translateY(var(--klk-note-start-y)) scale(1.35);animation-timing-function:cubic-bezier(.2,.55,.45,1)}
- 46%{transform:translateY(-66px) rotate(-12deg) scale(1.35);animation-timing-function:cubic-bezier(.5,0,.7,1);opacity:1}
- 86%{transform:translateY(-14px) rotate(-6deg) scale(1);animation-timing-function:ease-out;opacity:1}
- 100%{transform:translateY(7px) scale(.4);opacity:0}
+ 0%{transform:translateY(var(--klk-note-start-y)) rotate(8deg) scale(1.5);opacity:1;animation-timing-function:cubic-bezier(.17,.6,.36,1)}
+ 36%{transform:translateY(-76px) rotate(-19deg) scale(2.35);opacity:1;animation-timing-function:ease-in-out}
+ 56%{transform:translateY(-67px) rotate(-8deg) scale(2.15);opacity:1;animation-timing-function:cubic-bezier(.52,.02,.85,.62)}
+ 85%{transform:translateY(-15px) rotate(9deg) scale(1.05);opacity:1;animation-timing-function:ease-out}
+ 100%{transform:translateY(6px) rotate(0) scale(.28);opacity:0}
 }
 @media(prefers-reduced-motion:reduce){#klkVoiceTrash .trashLid,#klkVoiceTrash .trashFlight,#klkVoiceTrash .trashNote{animation:none}#klkVoiceTrash .trashFlight{display:none}}
 html body #chat.room-open .composer:has(#klkVoiceRecording:not([hidden])) :is(.messageInputShell,#stickersToggle,#send){display:none!important}
@@ -2038,7 +2042,12 @@ html body #chat.room-open #klkRoomMorePanel button:is([data-room-action="clear"]
  <span id="klkVoiceTrash" aria-hidden="true" hidden>
   <svg viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
    <path class="trashLid" d="M5 8h18m-12 0V5h6v3"/>
-   <g class="trashFlight"><path class="trashNote" d="M14 12V8l4 1m-4 3a2 1.5 0 1 1-2-1.5A2 1.5 0 0 1 14 12Z"/></g>
+   <g class="trashFlight">
+    <g class="trashNote">
+     <circle cx="14" cy="11" r="8" fill="#742eaa" stroke="none"/>
+     <path d="M13 13V7l4.5 1.4M13 13a2 1.5 0 1 1-2-1.5A2 1.5 0 0 1 13 13Z" stroke="#fff" stroke-width="1.5"/>
+    </g>
+   </g>
    <path d="m7 11 1 13h12l1-13M12 15v5m4-5v5"/>
   </svg>
  </span>
