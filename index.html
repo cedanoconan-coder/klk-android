@@ -1731,6 +1731,8 @@ html body #chat.room-open #klkRoomMorePanel button:is([data-room-action="clear"]
 #homeProfilePanel .klkOwnPrivacy + .klkOwnPrivacy{margin-top:8px}
 </style>
 <style>
+#chatsList .personAvatar[data-status-ring],
+#peopleList .personAvatar[data-status-ring]{cursor:pointer}
 #chatsList .personAvatar[data-status-ring="new"],
 #peopleList .personAvatar[data-status-ring="new"]{
  outline:2px solid #21bc76;outline-offset:2px;
@@ -9845,11 +9847,27 @@ klkInstallJumpLatest();
  }
  let klkRingAccount=null;
  const klkContactStatusSelector="#chatsList [data-status-contact],#peopleList [data-status-contact]";
+ function klkLiveContactStatuses(avatar,account){
+  const contact=avatar.dataset.statusContact;
+  if(!contact||!account||account!==klkRingAccount||contact===account||blockedUsers.has(contact))return [];
+  return klkSeenCards.get(contact)?.group.filter(klkStatusLive)||[];
+ }
+ function klkFirstUnseenStatus(live,account){
+  const seen=klkSeenFor(account);
+  return live.find(item=>!seen.has(klkSeenKey(item)))||live[0];
+ }
+ window.klkOpenContactStatus=avatar=>{
+  const account=window.auth?.currentUser?.uid;
+  const live=klkLiveContactStatuses(avatar,account);
+  if(!live.length)return false;
+  const first=klkFirstUnseenStatus(live,account);
+  void view(first);
+  return true;
+ };
  function klkPaintContactStatus(avatar){
-  const account=window.auth?.currentUser?.uid,contact=avatar.dataset.statusContact;
-  const live=account&&account===klkRingAccount&&contact!==account&&!blockedUsers.has(contact)
-   ? klkSeenCards.get(contact)?.group.filter(klkStatusLive) : null;
-  if(!live?.length){
+  const account=window.auth?.currentUser?.uid;
+  const live=klkLiveContactStatuses(avatar,account);
+  if(!live.length){
    delete avatar.dataset.statusRing;
    delete avatar.dataset.statusDescription;
   }else{
@@ -10727,7 +10745,7 @@ function klkConfirmDeleteStatus(){
    else void (async()=>{try{let profile=cachedProfile;if(item.uid===user.uid&&!profile)profile=await klkReadContactProfile(user.uid,user.uid);if(!current())return;const url=profile&&(profile.photoURL||profile.photoUrl||profile.avatarUrl)||(profile?.photoPath?await klkGetProfileImage(profile.photoPath):"");paintAvatar(url);}catch(e){console.debug("Foto de perfil de estado no disponible",e);}})();
    const body=document.createElement("div");body.className="statusCardBody";const title=document.createElement("strong");title.textContent=(item.uid===user.uid?"Mi estado":item.displayName||"Contacto");
    const desc=document.createElement("p");desc.textContent=age(preview.createdAt)+(group.length>1?" · "+group.length+" estados":"");body.append(title,desc);card.append(avatar,body);
-   card.setAttribute("role","button");card.tabIndex=0;card.setAttribute("aria-label","Ver estados de "+title.textContent);const firstToView=()=>{const live=group.filter(klkStatusLive);return item.uid===user.uid?live[0]:live.find(s=>!klkSeenFor(user.uid).has(klkSeenKey(s)))||live[0];};const openCard=()=>item.uid===user.uid?showMyStatuses(group):void view(firstToView());card.onclick=openCard;card.onkeydown=e=>{if(e.target===card&&(e.key==="Enter"||e.key===" ")){e.preventDefault();openCard();}};const entry={group,avatar,desc,card,title,baseDesc:desc.textContent};nextCards.set(item.uid,entry);klkPaintSeenCard(entry,user.uid);
+   card.setAttribute("role","button");card.tabIndex=0;card.setAttribute("aria-label","Ver estados de "+title.textContent);const firstToView=()=>{const live=group.filter(klkStatusLive);return item.uid===user.uid?live[0]:klkFirstUnseenStatus(live,user.uid);};const openCard=()=>item.uid===user.uid?showMyStatuses(group):void view(firstToView());card.onclick=openCard;card.onkeydown=e=>{if(e.target===card&&(e.key==="Enter"||e.key===" ")){e.preventDefault();openCard();}};const entry={group,avatar,desc,card,title,baseDesc:desc.textContent};nextCards.set(item.uid,entry);klkPaintSeenCard(entry,user.uid);
    nextFeed.append(card);
   }
   if(!current())return;
@@ -11530,7 +11548,7 @@ document.querySelectorAll("[data-tool-action]").forEach(button=>button.addEventL
   const image=event.target.closest&&event.target.closest("#myProfilePhoto,#profilePanelPhoto,#contactProfilePhoto,#roomAvatar,.personAvatar");
   if(!image)return;
   event.preventDefault();event.stopPropagation();event.stopImmediatePropagation();
-  openViewer(image);
+  if(!window.klkOpenContactStatus?.(image))openViewer(image);
  },true);
  closeButton.addEventListener("click",closeViewer);
  let klkTouchY=null;
@@ -12348,7 +12366,7 @@ body.klk-custom-accent #chat header,body.klk-custom-accent #chat .topbar,body.kl
 <script id="klk-dimmer-js">(function(){'use strict';const key='klk-screen-dimmer-v1';function init(){const toggle=document.getElementById('klkDimmerEnabled'),range=document.getElementById('klkDimmerRange'),output=document.getElementById('klkDimmerValue');if(!toggle||!range||!output)return;const shade=document.createElement('div');shade.id='klkScreenDimmer';shade.setAttribute('aria-hidden','true');document.body.appendChild(shade);let saved={enabled:false,level:30};try{const x=JSON.parse(localStorage.getItem(key)||'null');if(x&&typeof x==='object')saved={enabled:x.enabled===true,level:Math.max(0,Math.min(60,Number(x.level)||0))}}catch(e){}toggle.checked=saved.enabled;range.value=String(saved.level);function update(){const level=Math.max(0,Math.min(60,Number(range.value)||0));range.disabled=!toggle.checked;output.textContent=toggle.checked?level+'%':'Apagado';shade.style.opacity=toggle.checked?String(level/100):'0';try{localStorage.setItem(key,JSON.stringify({enabled:toggle.checked,level}))}catch(e){}}toggle.addEventListener('change',update);range.addEventListener('input',update);update()}if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init()})();</script>
 
 <style id="klk-contact-zoom-css">#contactProfilePhoto,#roomAvatar,.personAvatar,.contactProfileHero img{cursor:zoom-in}#klkContactZoom{position:fixed;inset:0;z-index:2147483647;background:rgba(0,0,0,.94);display:none;align-items:center;justify-content:center;padding:65px 16px 35px;box-sizing:border-box}#klkContactZoom.open{display:flex}#klkContactZoom img{max-width:100%;max-height:100%;object-fit:contain;border-radius:8px}#klkContactZoom button{position:absolute;right:16px;top:max(16px,env(safe-area-inset-top));border:0;border-radius:50%;width:46px;height:46px;background:#ffffff30;color:#fff;font-size:30px}</style>
-<script id="klk-contact-zoom-js">(function(){function init(){const overlay=document.createElement('div');overlay.id='klkContactZoom';overlay.setAttribute('role','dialog');overlay.setAttribute('aria-modal','true');overlay.setAttribute('aria-label','Foto de contacto ampliada');const image=document.createElement('img');image.alt='Foto de perfil ampliada';const close=document.createElement('button');close.type='button';close.textContent='×';close.setAttribute('aria-label','Cerrar foto');overlay.append(image,close);document.body.appendChild(overlay);let prior=null;function hide(){overlay.classList.remove('open');image.removeAttribute('src');if(prior&&prior.focus)prior.focus()}function show(photo){const src=photo.currentSrc||photo.src;if(!src||src.startsWith('data:image/svg')||src.includes('placeholder'))return;prior=document.activeElement;image.src=src;overlay.classList.add('open');close.focus()}document.addEventListener('click',e=>{const photo=e.target.closest&&e.target.closest('#contactProfilePhoto,#roomAvatar,.personAvatar,.contactProfileHero img');if(photo&&photo.tagName==='IMG'){e.preventDefault();e.stopPropagation();show(photo)}},true);close.addEventListener('click',hide);overlay.addEventListener('click',e=>{if(e.target===overlay)hide()});document.addEventListener('keydown',e=>{if(e.key==='Escape'&&overlay.classList.contains('open'))hide()})}if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init()})();</script>
+<script id="klk-contact-zoom-js">(function(){function init(){const overlay=document.createElement('div');overlay.id='klkContactZoom';overlay.setAttribute('role','dialog');overlay.setAttribute('aria-modal','true');overlay.setAttribute('aria-label','Foto de contacto ampliada');const image=document.createElement('img');image.alt='Foto de perfil ampliada';const close=document.createElement('button');close.type='button';close.textContent='×';close.setAttribute('aria-label','Cerrar foto');overlay.append(image,close);document.body.appendChild(overlay);let prior=null;function hide(){overlay.classList.remove('open');image.removeAttribute('src');if(prior&&prior.focus)prior.focus()}function show(photo){const src=photo.currentSrc||photo.src;if(!src||src.startsWith('data:image/svg')||src.includes('placeholder'))return;prior=document.activeElement;image.src=src;overlay.classList.add('open');close.focus()}document.addEventListener('click',e=>{const photo=e.target.closest&&e.target.closest('#contactProfilePhoto,#roomAvatar,.personAvatar,.contactProfileHero img');if(photo&&photo.tagName==='IMG'){e.preventDefault();e.stopImmediatePropagation();if(!window.klkOpenContactStatus?.(photo))show(photo)}},true);close.addEventListener('click',hide);overlay.addEventListener('click',e=>{if(e.target===overlay)hide()});document.addEventListener('keydown',e=>{if(e.key==='Escape'&&overlay.classList.contains('open'))hide()})}if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init()})();</script>
 
 <style id="klk-multi-status-css">#klkStatusEditor{display:none;position:fixed;inset:0;z-index:99990;background:#111;color:#fff;overflow:auto;padding:18px;box-sizing:border-box}#klkStatusEditor.open{display:block}#klkStatusEditor .klkEditTop{display:flex;justify-content:space-between;align-items:center;gap:12px}#klkStatusEditor button{width:auto;background:#7751bb;color:#fff;border:0;border-radius:12px;padding:10px 14px}#klkStatusEditor .klkEditPreview{display:block;width:100%;max-height:48vh;object-fit:contain;margin:14px auto;background:#222}#klkStatusEditor .klkEditStrip{display:flex;gap:8px;overflow-x:auto;padding:12px 0}#klkStatusEditor .klkEditStrip button{padding:3px;background:transparent;border:2px solid transparent}#klkStatusEditor .klkEditStrip button.active{border-color:#b39aff}#klkStatusEditor .klkEditStrip img{width:55px;height:60px;object-fit:cover}#klkStatusEditor .klkEditControls{display:flex;gap:8px;flex-wrap:wrap;align-items:center}#klkStatusEditor input[type=text]{width:100%;padding:12px;border-radius:10px;margin:10px 0;background:#fff;color:#111}#klkStatusEditor .klkEditBottom{display:flex;justify-content:space-between;margin-top:15px}</style>
 <script id="klk-status-video-export">
