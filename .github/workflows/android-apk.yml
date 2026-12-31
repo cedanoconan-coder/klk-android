@@ -28,7 +28,7 @@ jobs:
       - name: Configurar Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: '24'
 
       - name: Configurar Java
         uses: actions/setup-java@v4
@@ -63,8 +63,14 @@ jobs:
       - name: Probar configuración de repositorios Gradle
         run: python3 tests/test-android-gradle-config.py
 
+      - name: Bloquear dependencias críticas y altas antes de instalar
+        run: npm audit --audit-level=high --ignore-scripts
+
       - name: Instalar dependencias
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
+
+      - name: Probar defensas de seguridad KLK
+        run: node --test tests/security-hardening.test.mjs tests/room-media-controls.test.mjs tests/account-lifecycle-isolation.test.mjs tests/assistant-budget.test.mjs
 
       - name: Preparar motor E2EE aislado
         run: bash scripts/prepare-e2ee-prototype.sh
@@ -86,13 +92,18 @@ jobs:
           fi
           node tests/run-encrypted-media-browser.mjs
           node tests/run-encrypted-media-browser.mjs status-view-avatars
+          node tests/run-encrypted-media-browser.mjs room-recovery-browser
+          node tests/run-encrypted-media-browser.mjs backup-simple-browser
+          node tests/run-encrypted-media-browser.mjs backup-buttons-browser
+          node tests/run-encrypted-media-browser.mjs room-media-controls-browser
+          node --test tests/sound-stickers.test.mjs tests/beard-camera-enable.test.mjs tests/beard-styles.test.mjs tests/beard-webgl-camera.test.mjs
 
       - name: Probar exportación de documentos escaneados
         run: node --test tests/document-scan.test.mjs tests/document-edges.test.mjs
       - name: Probar estabilidad del historial y reproducción de medios
         run: node --test tests/chat-history-stability.test.mjs tests/encrypted-media-reception-workers.test.mjs
       - name: Probar deduplicación y privacidad de llamadas entrantes
-        run: node --check calls.js && node --test tests/incoming-call-avatar-dedup.test.mjs tests/call-camera-switch.test.mjs tests/android-registration-install.test.mjs
+        run: node --check calls.js && node --test tests/incoming-call-avatar-dedup.test.mjs tests/call-camera-switch.test.mjs tests/android-registration-install.test.mjs tests/direct-push-guard.test.mjs
       - name: Probar transiciones KLK Flow 3D
         run: node --test tests/status-flow-3d.test.mjs tests/status-live-expiry.test.mjs tests/status-camera-landscape.test.mjs tests/chat-composer-resize.test.mjs tests/chat-compact-composer.test.mjs tests/room-scroll-continuity.test.mjs tests/room-date-render-performance.test.mjs
       - name: Probar rutas de notificaciones y resistencia de red
@@ -120,8 +131,20 @@ jobs:
       - name: Validar scripts de actualización Android
         run: bash -n scripts/verify-upgrade-pair.sh && bash -n scripts/test-android-upgrade.sh && bash -n scripts/gradle-download-retry.sh && bash -n scripts/run-android-upgrade-emulator.sh && bash scripts/test-android-sdk-discovery.sh
 
+      - name: Configurar Java 25 para el emulador de Firestore
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 25
+
       - name: Probar reglas de seguridad de Firestore
         run: npm run test:rules
+
+      - name: Restaurar Java 21 para la compilación Android
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
 
       - name: Generar iconos oficiales KLK
         run: |

@@ -5,11 +5,13 @@ on:
     branches: [main]
     paths:
       - 'firestore.rules'
+      - 'storage.rules'
       - 'tests/**'
       - '.github/workflows/firestore-rules-tests.yml'
   pull_request:
     paths:
       - 'firestore.rules'
+      - 'storage.rules'
       - 'tests/**'
       - 'package.json'
       - 'package-lock.json'
@@ -27,17 +29,22 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '24'
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '21'
-      - run: npm install --no-package-lock
+          java-version: '25'
+      - run: npm ci --no-audit --no-fund
       - name: Test Firestore rules against emulator
         run: npm run test:rules
 
-      - name: Probar registro y recuperación con Auth y Firestore
-        run: npx firebase emulators:exec --only auth,firestore --project demo-klk "node --test tests/market-auth-lifecycle.test.mjs"
+      - name: Test Storage rules against emulator
+        run: npm run test:storage-rules
+
+      - name: Instalar dependencias bloqueadas de Functions para validar sesiones
+        run: npm ci --prefix functions --ignore-scripts --no-audit --no-fund
+      - name: Probar registro, recuperación y revocación con Auth y Firestore
+        run: npx firebase emulators:exec --only auth,firestore --project demo-klk "node --test --test-concurrency=1 tests/market-auth-lifecycle.test.mjs tests/account-security-emulator.mjs"
 
       - name: Test formato de respaldo cifrado por bloques
         run: node --test tests/klk-full-backup-format.test.mjs tests/klk-backup-integrity.test.mjs tests/klk-backup-schedule.test.mjs tests/klk-chat-archive.test.mjs

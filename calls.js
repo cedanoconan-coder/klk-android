@@ -455,7 +455,8 @@
  function updateCallPeople(){
   callPeople=new Map(callConversationPeople);
   for(const [peerUid,profile] of callDirectoryPeople)if(window.klkGetCallKnownProfile?.(currentUid,peerUid)===undefined)callPeople.set(peerUid,profile);
-  renderCallContacts();
+  scheduleCallHistoryRender();
+  if(klkPeerUid&&overlay.classList.contains("visible"))void klkCallAvatar(klkPeerUid);
  }
  // Read only the profile of a real call participant. Never subscribe to the public directory.
  async function readCallProfile(uid,{fresh=false}={}){
@@ -506,42 +507,75 @@
   const seconds=Math.max(0,Math.floor((end-start)/1000));
   return Math.floor(seconds/60)+" min "+(seconds%60)+" s";
  }
+ let callHistoryFrame=null;
+ const callHistoryRows=new Map();
+ const CALL_PHOTO_RETRY_MS=12000;
+ function queueCallHistoryPhoto(entry){
+  if(entry.photoPending||["loaded","blocked","empty"].includes(entry.photoState)||
+   (entry.photoState==="retry"&&(entry.photoAttempts>=2||entry.photoRetryAt>Date.now())))return;
+  entry.photoPending=true;entry.photoAttempts++;
+  const current=()=>entry.avatar.isConnected&&entry.owner===currentUid&&entry.epoch===callProfileEpoch&&
+   window.auth?.currentUser?.uid===entry.owner&&callHistoryRows.get(entry.id)===entry;
+  queueMicrotask(async()=>{
+   try{
+    entry.photoState=await paintCallPhoto(entry.avatar,entry.profile||{},entry.uid,current)||"empty";
+    if(entry.photoState==="retry"&&current()){
+     entry.photoRetryAt=Date.now()+CALL_PHOTO_RETRY_MS;
+     if(entry.photoAttempts<2&&navigator.onLine)setTimeout(()=>{
+      if(current()&&!document.hidden&&callHome?.dataset.klkTab==="calls")queueCallHistoryPhoto(entry);
+     },CALL_PHOTO_RETRY_MS);
+    }
+   }finally{entry.photoPending=false;}
+  });
+ }
+ function retryFailedCallPhotos(){
+  for(const entry of callHistoryRows.values())if(entry.photoState==="retry"&&!entry.photoPending){
+   entry.photoAttempts=0;entry.photoRetryAt=0;
+  }
+ }
+ function scheduleCallHistoryRender(){
+  if(callHome?.dataset.klkTab!=="calls"||callHistoryFrame!==null)return;
+  callHistoryFrame=requestAnimationFrame(()=>{
+   callHistoryFrame=null;
+   if(callHome?.dataset.klkTab==="calls")renderCallContacts();
+  });
+ }
  function renderCallContacts(){
   const list=$("callContacts"); if(!list)return;
-  list.innerHTML="";
-  if(!window.auth||!window.auth.currentUser){list.textContent="Inicia sesión para consultar tu historial de llamadas.";return;}
+  if(!currentUid||window.auth?.currentUser?.uid!==currentUid){list.textContent="Inicia sesión para consultar tu historial de llamadas.";return;}
   const entries=[...(window.klkCallHistory||new Map()).values()].sort((a,b)=>{
    const av=a.data.createdAt&&(a.data.createdAt.toMillis?a.data.createdAt.toMillis():new Date(a.data.createdAt).getTime())||0;
    const bv=b.data.createdAt&&(b.data.createdAt.toMillis?b.data.createdAt.toMillis():new Date(b.data.createdAt).getTime())||0;
    return bv-av;
   });
-  if(!entries.length){const empty=document.createElement("p");empty.className="hint";empty.textContent="Todavía no tienes llamadas. Aquí aparecerán tus llamadas de voz y videollamadas.";list.append(empty);return;}
+  if(!entries.length){callHistoryRows.clear();const empty=document.createElement("p");empty.className="hint";empty.textContent="Todavía no tienes llamadas. Aquí aparecerán tus llamadas de voz y videollamadas.";list.replaceChildren(empty);return;}
+  const visibleRows=new Map();
   entries.forEach(({id,data})=>{
    const outgoing=data.callerUid===currentUid;
    const otherUid=outgoing?data.calleeUid:data.callerUid;
-   const person=callPeople.get(otherUid)||{};
+   const profile=callPeople.get(otherUid);
+   const accepted=isCallContactAccepted(otherUid);
+   const existing=callHistoryRows.get(id);
+   if(existing?.data===data&&existing.profile===profile&&existing.accepted===accepted){
+    visibleRows.set(id,existing);
+    queueCallHistoryPhoto(existing);
+    return;
+   }
+   const person=profile||{};
    const name=person.displayName||person.email||"Contacto";
    const row=document.createElement("div");row.className="callContact callHistoryItem";
    const avatar=document.createElement("div");avatar.className="klkCallAvatar";
-   const avatarUrl=person.photoURL||person.photoUrl||person.avatarUrl||person.profilePhotoURL||person.profilePhoto||"";
-   if(avatarUrl&&(avatarUrl.startsWith("https://")||avatarUrl.startsWith("http://"))){const photo=document.createElement("img");photo.src=avatarUrl;photo.alt="";photo.onerror=()=>{photo.remove();avatar.textContent=(name||"?").slice(0,1).toUpperCase();};avatar.append(photo);}
-   else if(person.photoPath&&typeof window.klkResolveProfilePhoto==="function"){
-    avatar.textContent=(name||"?").slice(0,1).toUpperCase();
-    const path=person.photoPath;
-    window.klkResolveProfilePhoto(path).then(url=>{
-     if(!url||!avatar.isConnected)return;
-     const photo=document.createElement("img");photo.src=url;photo.alt="Foto de "+name;
-     photo.onerror=()=>photo.remove();avatar.replaceChildren(photo);
-    }).catch(error=>console.warn("No se pudo cargar la foto del contacto en llamadas",error));
-   }
-   else avatar.textContent=(name||"?").slice(0,1).toUpperCase();
+   avatar.textContent=name.slice(0,1).toUpperCase();
+   const owner=currentUid;
+   const epoch=callProfileEpoch;
    const info=document.createElement("div");info.className="callContactInfo";
    const title=document.createElement("strong");title.textContent=name;
    const status=document.createElement("small");
    const missed=!outgoing&&!data.connectedAt;
    const outcome=missed?"Perdida":outgoing&&!data.connectedAt?(data.status==="rejected"?"Rechazada":"Sin respuesta"):outgoing?"Realizada":"Recibida";
    const arrow=document.createElement("span");arrow.className="klkCallArrow"+(missed?" missed":"");arrow.textContent=outgoing?"↗":"↙";
-   const time=document.createElement("span");time.textContent=formatCallTime(data.createdAt)+(callDuration(data)?" · "+callDuration(data):"");
+   const duration=callDuration(data);
+   const time=document.createElement("span");time.textContent=formatCallTime(data.createdAt)+(duration?" · "+duration:"");
    status.append(arrow,time);
    if(missed){status.classList.add("callMissed");title.classList.add("callMissedName");}
    info.append(title,status);row.append(avatar,info);
@@ -550,13 +584,27 @@
    again.innerHTML=video?'<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="5" width="14" height="14" rx="2"/><path d="m16.5 10 5-3v10l-5-3z"/></svg>':'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.6 3.5 10 7.2 8.2 10c1.2 2.4 3.3 4.5 5.7 5.7l2.8-1.8 3.7 3.4-2.1 3.3c-.5.8-1.5 1.1-2.4.8C9.5 20.2 3.8 14.5 2.6 7.4c-.2-.9 0-1.8.8-2.3z"/></svg>';
    again.title=video?"Volver a hacer videollamada":"Volver a llamar";
    again.setAttribute("aria-label",again.title+" a "+name);
-   again.disabled=!isCallContactAccepted(otherUid);
+   again.disabled=!accepted;
    again.onclick=()=>startCall(otherUid,name,video?"video":"audio");
-   row.append(again);list.append(row);
+   row.append(again);
+   const entry={id,row,data,profile,accepted,avatar,owner,epoch,uid:otherUid,photoAttempts:0,photoState:null,photoPending:false};
+   visibleRows.set(id,entry);
+   queueCallHistoryPhoto(entry);
   });
+  const rows=Array.from(visibleRows.values(),entry=>entry.row);
+  if(rows.length!==list.children.length||rows.some((row,index)=>list.children[index]!==row)){
+   const fragment=document.createDocumentFragment();
+   for(const row of rows)fragment.append(row);
+   list.replaceChildren(fragment);
+  }
+  callHistoryRows.clear();
+  for(const [id,entry] of visibleRows)callHistoryRows.set(id,entry);
  }
  let callHistoryOwner=null;
  function stopCallHistory(){
+  if(callHistoryFrame!==null)cancelAnimationFrame(callHistoryFrame);
+  callHistoryFrame=null;
+  callHistoryRows.clear();
   if(window.klkCallHistoryUnsubs)window.klkCallHistoryUnsubs.forEach(stop=>stop());
   window.klkCallHistoryUnsubs=[];window.klkCallHistory=new Map();callHistoryOwner=null;
  }
@@ -564,14 +612,69 @@
   if(!uid||window.auth?.currentUser?.uid!==uid||callHistoryOwner===uid)return;
   stopCallHistory();callHistoryOwner=uid;
   const history=new Map();window.klkCallHistory=history;
-  const render=()=>{renderCallContacts();hydrateCallHistoryProfiles();};
-  const handle=snapshot=>{if(callHistoryOwner!==uid||window.auth?.currentUser?.uid!==uid)return;snapshot.docChanges().forEach(change=>{const doc=change.doc;if(change.type==="removed")history.delete(doc.id);else history.set(doc.id,{id:doc.id,data:doc.data()});});render();};
+  const render=()=>{scheduleCallHistoryRender();hydrateCallHistoryProfiles();};
+  const handle=snapshot=>{if(window.klkCallHistory!==history||window.auth?.currentUser?.uid!==uid)return;snapshot.docChanges().forEach(change=>{const doc=change.doc;if(change.type==="removed")history.delete(doc.id);else history.set(doc.id,{id:doc.id,data:doc.data()});});render();};
   const a=window.db.collection("calls").where("callerUid","==",uid).onSnapshot(handle,error=>{console.error("Historial de llamadas realizadas:",error);setStatus("No se pudo cargar el historial: "+error.message);});
   const b=window.db.collection("calls").where("calleeUid","==",uid).onSnapshot(handle,error=>{console.error("Historial de llamadas recibidas:",error);setStatus("No se pudo cargar el historial: "+error.message);});
   window.klkCallHistoryUnsubs=[a,b];
  }
+ async function paintCallPhoto(node,person,uid,current){
+  if(!current())return "obsolete";
+  const direct=[person.photoURL,person.photoUrl,person.avatarUrl,person.profilePhotoURL,person.profilePhoto]
+   .find(url=>typeof url==="string"&&/^(https?:\/\/|blob:)/i.test(url));
+  const path=typeof person.photoPath==="string"&&person.photoPath.startsWith("avatars/"+uid+"/")?person.photoPath:null;
+  if(person.photoPath&&!path)return "blocked";
+  if(!path&&!direct)return "empty";
+  const tried=new Set();
+  const show=url=>{
+   if(!current()||!url||tried.has(url))return Promise.resolve(false);
+   tried.add(url);
+   return new Promise(resolve=>{
+    const image=document.createElement("img");
+    image.alt="";
+    image.style.cssText="width:100%;height:100%;object-fit:cover;border-radius:50%";
+    const finish=success=>{
+     clearTimeout(timer);image.onload=image.onerror=null;
+     if(success&&current()){node.replaceChildren(image);resolve(true);}else resolve(false);
+    };
+    const timer=setTimeout(()=>finish(false),8000);
+    image.onload=()=>finish(true);
+    image.onerror=()=>finish(false);
+    image.src=url;
+   });
+  };
+  if(path&&typeof window.klkResolveProfilePhoto==="function"){
+   try{
+    if(await show(await window.klkResolveProfilePhoto(path)))return "loaded";
+    if(!current())return "obsolete";
+    if(navigator.onLine&&await show(await window.klkResolveProfilePhoto(path,true)))return "loaded";
+   }catch(error){
+    if([401,403,404].includes(error?.status))return "blocked";
+    try{if(await show(await window.klkReadCallCachedPhoto?.(uid,person)))return "loaded";}catch{}
+   }
+  }
+  return await show(direct)?"loaded":current()?"retry":"obsolete";
+ }
  let klkPeerUid=null;
- async function klkCallAvatar(uid){const node=$("callAvatar");if(!node)return;node.textContent="☎️";const person=callPeople.get(uid)||{};let url=person.photoURL||person.photoUrl||person.avatarUrl||person.profilePhotoURL||person.profilePhoto||"";if(person.photoPath&&typeof window.klkResolveProfilePhoto==="function"){try{url=await window.klkResolveProfilePhoto(person.photoPath)||url}catch(e){console.warn("Foto de llamada:",e)}}if(uid!==klkPeerUid||!overlay.classList.contains("visible"))return;if(typeof url==="string"&&/^(https?:\/\/|blob:)/i.test(url)){const img=document.createElement("img");img.src=url;img.alt="Foto del contacto";img.style.cssText="width:100%;height:100%;object-fit:cover;border-radius:50%";img.onerror=()=>{img.remove();node.textContent="☎️"};node.replaceChildren(img)}}
+ let callAvatarRequest=0,callAvatarAttempt=null;
+ function klkCallAvatar(uid,{retry=false}={}){
+  const node=$("callAvatar"),owner=currentUid;
+  if(!node||!uid||uid!==klkPeerUid||!overlay.classList.contains("visible"))return;
+  const profile=callPeople.get(uid),prior=callAvatarAttempt;
+  const same=prior&&prior.owner===owner&&prior.uid===uid&&prior.profile===profile;
+  if(same&&(prior.pending||["loaded","blocked","empty"].includes(prior.state)||(!retry&&prior.retryAt>Date.now())))return;
+  const request=++callAvatarRequest;
+  const attempt={owner,uid,profile,pending:true,state:null,retryAt:0};
+  callAvatarAttempt=attempt;
+  if(!same)node.textContent="☎️";
+  const current=()=>request===callAvatarRequest&&uid===klkPeerUid&&owner===currentUid&&window.auth?.currentUser?.uid===owner&&overlay.classList.contains("visible");
+  return paintCallPhoto(node,profile||{},uid,current).then(state=>{
+   attempt.pending=false;attempt.state=state;attempt.retryAt=Date.now()+CALL_PHOTO_RETRY_MS;
+   if(state==="retry"&&!retry&&current()&&navigator.onLine)setTimeout(()=>{
+    if(current()&&callAvatarAttempt===attempt&&navigator.onLine)void klkCallAvatar(uid,{retry:true});
+   },CALL_PHOTO_RETRY_MS);
+  });
+ }
  // Local preview only: WebRTC sends the original, unmirrored video track.
  let klkMirrorPreview=false;
  const klkMirrorButton=document.createElement("button");
@@ -733,10 +836,11 @@
  function showOverlay(name,status){
   groupAdd.hidden=true;
   klkReactionBar.style.display="none";
-  klkSetIncomingSwipe(false);$("callPeerName").textContent=name||"Contacto";klkResetVideoLayout();klkCallAvatar(klkPeerUid);
+  klkSetIncomingSwipe(false);$("callPeerName").textContent=name||"Contacto";klkResetVideoLayout();callAvatarAttempt=null;$("callAvatar").textContent="☎️";
   // Keep the hang-up control available while browser permissions are pending.
   $("callStatus").textContent=status||"";
   overlay.classList.remove("klkIdentityPreview","klkIdentityActive");overlay.classList.add("visible","klkIdentityCall");overlay.classList.toggle("klkOutgoingVideoWaiting",callRole==="caller"&&callMode==="video");minimizeButton.hidden=true;klkUpdateMirrorPreview();
+  void klkCallAvatar(klkPeerUid);
   $("answerCall").hidden=true;$("rejectCall").hidden=true;$("muteCall").hidden=true;$("cameraCall").hidden=true;$("switchCameraCall").hidden=true;$("endCall").hidden=false;
   $("callAvatar").style.display="grid";$("remoteVideo").style.display="none";$("localVideo").style.display="none";
   $("remoteAudio").srcObject=null;$("remoteVideo").srcObject=null;$("remoteVideo").muted=true;$("localVideo").srcObject=null;
@@ -997,7 +1101,7 @@
    const person=callPeople.get(data.callerUid)||{};
    klkPeerUid=data.callerUid;showOverlay(person.displayName||person.email||"Llamada entrante",callMode==="video"?"Videollamada entrante":"Llamada de voz entrante");
    if(window.klkStartIncomingCallSound)window.klkStartIncomingCallSound();
-   if(!person.displayName||person.displayName==="Contacto")void readCallProfile(data.callerUid).then(profile=>{if(profile&&(incomingCall?.ref.id===doc.id||callRef?.id===doc.id)&&klkPeerUid===data.callerUid&&currentUid===uid){$("callPeerName").textContent=profile.displayName||"Llamada entrante";void klkCallAvatar(data.callerUid);}});
+   if(!person.displayName||person.displayName==="Contacto"||!callPeople.has(data.callerUid))void readCallProfile(data.callerUid).then(profile=>{if(profile&&(incomingCall?.ref.id===doc.id||callRef?.id===doc.id)&&klkPeerUid===data.callerUid&&currentUid===uid){$("callPeerName").textContent=profile.displayName||"Llamada entrante";void klkCallAvatar(data.callerUid);}});
    $("answerCall").hidden=false;$("rejectCall").hidden=false;klkSetIncomingSwipe(true);
    $("answerCall").textContent="Responder";$("rejectCall").textContent="Rechazar";
    if(navigator.vibrate)navigator.vibrate([250,120,250]);
@@ -1105,8 +1209,19 @@
   if($("callsPanel"))$("callsPanel").style.display="none";
  }));
  const callHome=$("homeView");
- const loadVisibleCallHistory=()=>{if(callHome?.dataset.klkTab==="calls"&&currentUid){watchCallHistory(currentUid);hydrateCallHistoryProfiles();}};
+ const loadVisibleCallHistory=()=>{
+  if(callHome?.dataset.klkTab!=="calls"||document.hidden||!currentUid)return;
+  watchCallHistory(currentUid);
+  retryFailedCallPhotos();
+  scheduleCallHistoryRender();
+  hydrateCallHistoryProfiles();
+ };
  if(callHome)new MutationObserver(loadVisibleCallHistory).observe(callHome,{attributes:true,attributeFilter:["data-klk-tab"]});
+ document.addEventListener("visibilitychange",loadVisibleCallHistory);
+ window.addEventListener("online",()=>{
+  loadVisibleCallHistory();
+  if(klkPeerUid&&overlay.classList.contains("visible"))void klkCallAvatar(klkPeerUid,{retry:true});
+ });
  if(window.auth)window.auth.onAuthStateChanged(user=>{
   if(callHistoryOwner&&callHistoryOwner!==user?.uid)stopCallHistory();
   const nextUid=user?user.uid:null;

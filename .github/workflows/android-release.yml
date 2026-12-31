@@ -14,19 +14,15 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '24'
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
+      - name: Bloquear dependencias críticas y altas antes de instalar
+        run: npm audit --audit-level=high --ignore-scripts
       - name: Instalar dependencias de Node
-        run: |
-          if [ -f package-lock.json ]; then
-            npm ci --no-audit --no-fund
-          else
-            echo 'package-lock.json ausente; usando npm install para esta compilación'
-            npm install --no-audit --no-fund
-          fi
+        run: npm ci --no-audit --no-fund
       - name: Preparar motor E2EE aislado
         run: bash scripts/prepare-e2ee-prototype.sh
       - name: Empaquetar SDK locales para arranque offline

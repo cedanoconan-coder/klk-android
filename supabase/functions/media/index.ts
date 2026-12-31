@@ -1,3 +1,4 @@
+import { readJsonObject, firebaseJwtOptions, validFirebaseUid, createRateGuard, recentFirebaseAuth, isRasterImageMime, isActiveWebMime, distributedUploadBudget, verifyLiveFirebaseAccount, hasFirebaseSecondFactor } from "../_shared/request-security.mjs";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { createRemoteJWKSet, jwtVerify } from "npm:jose@5";
 
@@ -19,6 +20,10 @@ try {
   // Older projects may expose only the legacy service-role environment variable.
 }
 const BUCKET = "Chat-media";
+const FIREBASE_WEB_API_KEY = Deno.env.get("FIREBASE_WEB_API_KEY") ?? "";
+const REQUIRE_ADMIN_MFA = Deno.env.get("KLK_REQUIRE_ADMIN_MFA") === "true";
+const DISTRIBUTED_UPLOAD_BUDGET = Deno.env.get("KLK_DISTRIBUTED_UPLOAD_BUDGET") === "true";
+const allowUploadTicket = createRateGuard({limit:120, windowMs:60000});
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 const MAX_STATUS_VIDEO_BYTES = 50 * 1024 * 1024;
 const MAX_AUDIO_BYTES = 20 * 1024 * 1024;
@@ -33,18 +38,15 @@ function reply(status: number, body: Record<string, unknown>) {
   return new Response(JSON.stringify(body), { status, headers: corsHeaders });
 }
 
-async function verifyFirebaseUser(request: Request): Promise<string | null> {
+async function verifyFirebaseUser(request: Request): Promise<{uid:string;authTime:number;secondFactor:boolean} | null> {
   const header = request.headers.get("Authorization") ?? "";
   const token = header.startsWith("Bearer ") ? header.slice(7) : "";
-  if (!token || !PROJECT_ID) return null;
+  if (!token || token.length > 16384 || !PROJECT_ID) return null;
 
   try {
-    const { payload } = await jwtVerify(token, firebaseKeys, {
-      issuer: `https://securetoken.google.com/${PROJECT_ID}`,
-      audience: PROJECT_ID,
-    });
-    if (typeof payload.sub !== "string" || !payload.sub) return null;
-    return payload.sub;
+    const { payload } = await jwtVerify(token, firebaseKeys, firebaseJwtOptions(PROJECT_ID));
+    if (!validFirebaseUid(payload.sub) || typeof payload.auth_time !== "number") return null;
+    return {uid:payload.sub as string,authTime:payload.auth_time,secondFactor:hasFirebaseSecondFactor(payload.firebase)};
   } catch {
     return null;
   }
@@ -148,14 +150,15 @@ Deno.serve(async (request) => {
     return reply(500, { error: "Faltan secretos de configuración del servicio." });
   }
 
-  const uid = await verifyFirebaseUser(request);
-  if (!uid) return reply(401, { error: "Sesión de Firebase no válida." });
+  const identity = await verifyFirebaseUser(request);
+  if (!identity) return reply(401, { error: "Sesión de Firebase no válida." });
+  const uid = identity.uid;
   const authHeader = request.headers.get("Authorization") ?? "";
   const firebaseToken = authHeader.startsWith("Bearer ") ? authHeader.slice(7) : "";
 
-  let body: { action?: string; type?: string; size?: number; mimeType?: string; path?: string; conversationId?: string; statusId?: string; encrypted?: boolean; viewOnce?: boolean; messageId?: string };
+  let body: { action?: string; type?: string; size?: number; mimeType?: string; path?: string; conversationId?: string; statusId?: string; encrypted?: boolean; viewOnce?: boolean; messageId?: string; targetUid?: string };
   try {
-    body = await request.json();
+    body = await readJsonObject(request, 16 * 1024);
   } catch {
     return reply(400, { error: "Solicitud inválida." });
   }
@@ -165,10 +168,15 @@ Deno.serve(async (request) => {
   });
 
   if (body.action === "delete-own-account-media" || body.action === "delete-account-media-admin") {
+    if (!recentFirebaseAuth(identity.authTime)) return reply(403, { error: "Confirma tu identidad de nuevo antes de eliminar archivos." });
     // Admin deletion is limited to the fixed primary admin identity. Never touch shared dm/ or once/ objects.
     const targetUid = body.action === "delete-own-account-media" ? uid : (typeof body.targetUid === "string" ? body.targetUid : "");
     const primaryAdminUid = "BMJ63X7P9oSvv9NuxtNogZ20FIH2";
     if (body.action === "delete-account-media-admin" && (uid !== primaryAdminUid || !/^[A-Za-z0-9_-]{1,128}$/.test(targetUid) || targetUid === primaryAdminUid)) return reply(403, { error: "Operación administrativa no autorizada." });
+    if (targetUid === primaryAdminUid || (body.action === "delete-account-media-admin" && REQUIRE_ADMIN_MFA && !identity.secondFactor)) return reply(403, { error: "Operación administrativa no autorizada." });
+    const live = await verifyLiveFirebaseAccount({apiKey:FIREBASE_WEB_API_KEY, token:firebaseToken, uid, authTime:identity.authTime});
+    if (live === "denied") return reply(401, { error: "Tu sesión ya no es válida." });
+    if (live !== "allowed") return reply(503, { error: "No se pudo verificar la sesión. Inténtalo más tarde." });
     const prefixes = ["avatars/" + targetUid + "/", "covers/" + targetUid + "/", "statuses/" + targetUid + "/", targetUid + "/"];
     let removed = 0;
     for (const prefix of prefixes) {
@@ -188,15 +196,16 @@ Deno.serve(async (request) => {
 
   try {
   if (body.action === "create-upload") {
+    if (!allowUploadTicket(uid)) return reply(429, { error: "Demasiadas solicitudes de carga. Inténtalo en un minuto." });
     const type = body.type;
     const size = Number(body.size);
     const mimeType = typeof body.mimeType === "string" ? body.mimeType.toLowerCase() : "";
-    const isImage = type === "image" && mimeType.startsWith("image/");
+    const isImage = type === "image" && isRasterImageMime(mimeType);
     const isAudio = type === "audio" && mimeType.startsWith("audio/");
-    const isFile = type === "file" && mimeType.length > 0 && mimeType.length <= 128;
-    const isAvatar = type === "avatar" && mimeType.startsWith("image/");
-    const isCover = type === "cover" && mimeType.startsWith("image/");
-    const isStatus = type === "status" && mimeType.startsWith("image/");
+    const isFile = type === "file" && mimeType.length > 0 && mimeType.length <= 128 && !isActiveWebMime(mimeType);
+    const isAvatar = type === "avatar" && isRasterImageMime(mimeType);
+    const isCover = type === "cover" && isRasterImageMime(mimeType);
+    const isStatus = type === "status" && isRasterImageMime(mimeType);
     const isStatusVideo = type === "status" && mimeType.startsWith("video/");
     const isStatusAudio = type === "status-audio" && mimeType.startsWith("audio/");
     if ((!isImage && !isAudio && !isAvatar && !isCover && !isStatus && !isStatusVideo && !isStatusAudio && !isFile) || !Number.isSafeInteger(size) || size <= 0) {
@@ -233,6 +242,9 @@ Deno.serve(async (request) => {
     } else {
       path = `${uid}/${crypto.randomUUID()}.${extension}`;
     }
+    const budget = await distributedUploadBudget({enabled:DISTRIBUTED_UPLOAD_BUDGET,uid,rpc:(name:string,args:Record<string,string>)=>admin.rpc(name,args)});
+    if (budget === "denied") return reply(429, {error:"Demasiadas solicitudes de carga. Inténtalo en un minuto."});
+    if (budget === "unavailable") return reply(503, {error:"Protección de cargas temporalmente no disponible."});
     const { data, error } = await admin.storage.from(BUCKET).createSignedUploadUrl(path);
     if (error || !data) {
       console.error("No se pudo crear la carga firmada:", error);

@@ -19,6 +19,10 @@ echo "APK signing certificate matches permanent certificate."
 badging="$("$(dirname "$build_tools")/aapt" dump badging "$apk")"
 printf '%s\n' "$badging" | head -n 12 || true
 printf '%s\n' "$badging" | grep -q "^package: name='com.klk.familia' "
+if grep -q '^application-debuggable' <<< "$badging"; then
+  echo "::error::A debuggable APK must never be accepted as a release"
+  exit 1
+fi
 python3 - "$apk" <<'PY'
 import json,sys,zipfile
 with zipfile.ZipFile(sys.argv[1]) as z:
