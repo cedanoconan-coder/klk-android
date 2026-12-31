@@ -1741,6 +1741,16 @@ html body #chat.room-open #klkRoomMorePanel button:is([data-room-action="clear"]
  outline:2px solid var(--klk-muted,#77858a);outline-offset:2px;
 }
 </style>
+<style>
+#contactProfilePanel #contactProfileCover{display:block;width:100%;height:clamp(130px,42vw,260px);object-fit:cover}
+#contactProfileCover:not([hidden]) + .contactProfileHero{margin-top:-46px;background:linear-gradient(transparent 0 46px,var(--klk-surface) 46px)}
+#contactProfilePanel .contactOptions{margin:6px auto 16px;max-width:760px;padding-inline:12px}
+#contactProfilePanel .contactOptions>summary{display:flex;align-items:center;justify-content:space-between;cursor:pointer;min-height:48px;margin:0 0 6px;padding:0 16px;border:1px solid var(--klk-line);border-radius:15px;background:var(--klk-soft);color:var(--klk-text);font-weight:700;list-style:none}
+#contactProfilePanel .contactOptions>summary::-webkit-details-marker{display:none}
+.contactOptions>summary span:last-child{transform:rotate(90deg)}
+.contactOptions[open]>summary span:last-child{transform:rotate(-90deg)}
+#profileCoverVisibility{display:block;width:100%;margin-top:8px}
+</style>
 </head>
 <body>
 
@@ -1804,6 +1814,7 @@ html body #chat.room-open #klkRoomMorePanel button:is([data-room-action="clear"]
   <form method="dialog"><button type="submit">Cerrar</button></form>
  </dialog>
  <button id="profilePrivacyShortcut" class="profileAction klkOwnPrivacy" type="button"><span>Privacidad del perfil</span><b aria-hidden="true">›</b></button>
+ <button id="profileCoverVisibility" class="secondary" type="button" hidden></button>
  <p id="profileCoverStatus" class="hint" role="status"></p>
  <dialog id="profileShareDialog" aria-labelledby="profileShareTitle">
   <h3 id="profileShareTitle">Compartir perfil</h3>
@@ -2028,6 +2039,7 @@ html body #chat.room-open #klkRoomMorePanel button:is([data-room-action="clear"]
 
 <section id="contactProfilePanel" class="contactProfilePanel" aria-label="Perfil del contacto" hidden>
 <div class="contactProfileTop"><button id="contactProfileBack" class="secondary" type="button" aria-label="Volver">‹</button><strong id="contactProfileHeading">Info. del contacto</strong></div>
+<img id="contactProfileCover" alt="Foto de portada del contacto" hidden>
 <div class="contactProfileHero"><img id="contactProfilePhoto" alt="Foto del contacto"><h2 id="contactProfileName">Contacto</h2><div id="contactProfileMood" class="contactProfileMood" hidden></div><p id="contactProfileAbout">Miembro de klk</p></div>
 <div class="contactProfileActions">
 <button id="contactProfileMessage" type="button"><span><svg viewBox="0 0 24 24" width="29" height="29" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8A8.5 8.5 0 0 1 12.5 3H13a8.5 8.5 0 0 1 8 8v.5Z"/></svg></span><span>Mensaje</span></button>
@@ -2035,7 +2047,9 @@ html body #chat.room-open #klkRoomMorePanel button:is([data-room-action="clear"]
 <button id="contactProfileVideo" type="button"><span><svg viewBox="0 0 24 24" width="29" height="29" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="13" height="14" rx="2"/><path d="m16 10 5-3v10l-5-3"/></svg></span><span>Video</span></button>
 <button id="contactProfileShare" type="button"><span><svg viewBox="0 0 24 24" width="29" height="29" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.7 10.7 6.6-4.4M8.7 13.3l6.6 4.4"/></svg></span><span>Compartir</span></button>
 </div>
+<details id="contactOptions" class="contactOptions"><summary><span>Más opciones</span><span aria-hidden="true">›</span></summary>
 <div class="contactProfileSection"><button id="roomMediaToggle" type="button" hidden></button><button id="contactMediaGalleryButton" class="profileAction contactOption" type="button"><span class="contactOptionIcon" aria-hidden="true">▤</span><span><strong>Archivos compartidos</strong><small>Fotos, videos y documentos</small></span><span aria-hidden="true">›</span></button><div class="contactMediaTabs"><button type="button" data-media-tab="image">Fotos</button><button type="button" data-media-tab="document">Documentos</button><button type="button" data-media-tab="all">Todo</button></div><p id="contactSharedMedia" class="hint" role="status" aria-live="polite"></p><button id="contactNotifications" class="profileAction contactOption" type="button" aria-pressed="false"><span class="contactOptionIcon" aria-hidden="true">♧</span><span><strong>Notificaciones</strong><small></small></span><span aria-hidden="true">›</span></button><button id="contactChatEncryption" class="profileAction contactOption" type="button" hidden><span class="contactOptionIcon" aria-hidden="true">♙</span><span><strong>Cifrado</strong><small>Consultar seguridad y verificar identidad.</small></span><span aria-hidden="true">›</span></button><button id="contactTemporary" class="profileAction contactOption" type="button" hidden><span class="contactOptionIcon" aria-hidden="true">◷</span><span><strong>Mensajes temporales</strong><small>Configurar la duración de los mensajes.</small></span><span aria-hidden="true">›</span></button></div><div class="contactProfileSection"><button id="contactPrivate" class="profileAction contactOption" type="button" aria-pressed="false"><span class="contactOptionIcon" aria-hidden="true">◉</span><span><strong>Restringir chat</strong><small>Protege el chat con el acceso de Chats privados.</small></span><span aria-hidden="true">›</span></button><button id="contactTranslate" class="profileAction contactOption" type="button"><span class="contactOptionIcon" aria-hidden="true">文</span><span><strong>Traducir mensajes</strong><small>Selecciona el texto que quieres traducir.</small></span><span aria-hidden="true">›</span></button><button id="contactGroups" class="profileAction contactOption" type="button"><span class="contactOptionIcon" aria-hidden="true">♧</span><span><strong>Añadir a grupos</strong><small>Invitar a este contacto a un grupo que administras.</small></span><span aria-hidden="true">›</span></button><button id="contactFavorite" class="profileAction contactOption" type="button" aria-pressed="false"><span class="contactOptionIcon" aria-hidden="true">♡</span><span><strong>Añadir a favoritos</strong><small>Accede rápido a este chat.</small></span><span aria-hidden="true">›</span></button></div><div class="contactProfileSection contactDanger" id="contactSafetySection"><button id="contactClearChat" class="profileAction contactOption" type="button" hidden><span class="contactOptionIcon" aria-hidden="true">⌫</span><span><strong>Vaciar chat</strong><small>Eliminar los mensajes solo para mí.</small></span><span aria-hidden="true">›</span></button><button id="contactBlockButton" class="profileAction contactOption" type="button"><span class="contactOptionIcon" aria-hidden="true">⊘</span><span><strong>Bloquear contacto</strong><small>Esta persona no podrá enviarte mensajes ni llamarte.</small></span><span aria-hidden="true">›</span></button><p id="contactBlockStatus" class="hint" role="status" aria-live="polite"></p><button id="contactReportButton" class="profileAction contactOption" type="button"><span class="contactOptionIcon" aria-hidden="true">⚑</span><span><strong>Reportar cuenta</strong><small>Enviar una denuncia privada al equipo de KLK.</small></span><span aria-hidden="true">›</span></button><p id="contactReportStatus" class="hint" role="status" aria-live="polite"></p></div>
+</details>
 <p id="contactProfileStatus" class="hint" role="status" aria-live="polite"></p></section>
 <section id="callOverlay" aria-label="Llamada"><button id="klkMinimizeCall" type="button" hidden aria-label="Minimizar videollamada">↙ Minimizar</button><div><p id="callStatus">Preparando llamada...</p><h2 id="callPeerName">Contacto</h2></div><div id="callVideoStage"><div id="callAvatar">☎️</div><video id="remoteVideo" autoplay playsinline></video><video id="localVideo" autoplay muted playsinline></video><audio id="remoteAudio" autoplay></audio></div><div id="klkIncomingSwipe" hidden><div class="klkSwipeTrack"><div class="klkSwipeHint">Desliza hacia la derecha para responder</div><div id="klkSwipeHandle" role="button" tabindex="0" aria-label="Desliza hacia arriba para responder">☎</div><div class="klkSwipeArrow">→</div></div></div><div id="callControls"><button id="answerCall" type="button" hidden>Responder</button><button id="rejectCall" type="button" hidden>Rechazar</button><button id="muteCall" type="button" hidden>Silenciar</button><button id="cameraCall" type="button" hidden>Apagar cámara</button><button id="switchCameraCall" type="button" hidden>Cambiar cámara</button><button id="endCall" type="button" hidden>Finalizar</button></div></section>
 
@@ -4126,6 +4140,40 @@ function renderOwnProfileCover(url){
 }
 let ownProfileView=0;
 let ownCoverRevision=0;
+function paintCoverVisibility(coverPath,publicProfile){
+ const button=$("profileCoverVisibility");
+ const shared=Boolean(publicProfile?.coverPath);
+ button.hidden=!coverPath&&!shared;
+ button.textContent=shared?"Ocultar portada del perfil visible":"Mostrar portada en mi perfil visible";
+}
+$("profileCoverVisibility").onclick=async()=>{
+ const user=auth?.currentUser;
+ const button=$("profileCoverVisibility"),status=$("profileCoverStatus");
+ if(!user||button.disabled)return;
+ const view=ownProfileView;
+ const current=()=>view===ownProfileView&&auth.currentUser?.uid===user.uid;
+ button.disabled=true;
+ try{
+  const state=await db.runTransaction(async tx=>{
+   const privateRef=db.collection("users").doc(user.uid),publicRef=db.collection("publicProfiles").doc(user.uid);
+   const [privateSnap,publicSnap]=await Promise.all([tx.get(privateRef),tx.get(publicRef)]);
+   if(!current())throw Error("El perfil cambió.");
+   const coverPath=privateSnap.data()?.coverPath,profile=publicSnap.data();
+   if(!profile)throw Error("Guarda tu perfil antes de compartir la portada.");
+   const hide=Boolean(profile.coverPath);
+   if(!hide&&(profile.directoryVisible!==true||!coverPath?.startsWith("covers/"+user.uid+"/")))throw Error("Añade una portada y activa la visibilidad de tu perfil.");
+   const cover=hide?firebase.firestore.FieldValue.delete():coverPath;
+   tx.update(publicRef,{coverPath:cover,updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
+   return {coverPath,shared:!hide};
+  });
+  if(current()){
+   paintCoverVisibility(state.coverPath,{coverPath:state.shared?state.coverPath:""});
+   status.textContent=state.shared?"Portada visible para miembros de KLK que pueden ver tu perfil.":"Portada privada.";
+  }
+ }catch(error){
+  if(current())status.textContent=error.message||"No se pudo cambiar la visibilidad de la portada.";
+ }finally{button.disabled=false;}
+};
 async function openKlkProfilePanel(){
  const panel=$("homeProfilePanel"),user=auth?.currentUser;
  if(!panel||!user)return;
@@ -4140,6 +4188,7 @@ async function openKlkProfilePanel(){
  $("profileAboutInput").value="";
  $("profileDirectoryVisible").checked=false;
  $("profileCoverStatus").textContent="";
+ $("profileCoverVisibility").hidden=true;
  renderOwnProfileBio("");
  renderOwnProfileCover("");
  updateProfileOnlineStatus();
@@ -4159,6 +4208,9 @@ async function openKlkProfilePanel(){
   $("myMoodEmoji").textContent=mood.split(" ")[0];
   $("myMoodLabel").textContent=mood;
   renderOwnProfileBio(data.about);
+  void db.collection("publicProfiles").doc(user.uid).get({source:"server"}).then(snap=>{
+   if(current()&&coverRevision===ownCoverRevision)paintCoverVisibility(data.coverPath,snap.data());
+  }).catch(()=>{});
   const loadPhoto=async(path,render)=>{
    if(!path)return;
    const url=await getMediaUrl(path);
@@ -4265,12 +4317,22 @@ $("profileCoverInput").onchange=async(event)=>{
   const {error}=await getSupabaseClient().storage.from("Chat-media").uploadToSignedUrl(signed.path,signed.token,image,{contentType:image.type});
   if(error)throw error;
   if(auth.currentUser?.uid!==user.uid)return;
-  await db.collection("users").doc(user.uid).update({coverPath:signed.path,updatedAt:firebase.firestore.FieldValue.serverTimestamp()});
+  const shared=await db.runTransaction(async tx=>{
+   const publicRef=db.collection("publicProfiles").doc(user.uid);
+   const publicSnap=await tx.get(publicRef);
+   if(auth.currentUser?.uid!==user.uid)throw Error("La sesión cambió.");
+   const updatedAt=firebase.firestore.FieldValue.serverTimestamp();
+   tx.update(db.collection("users").doc(user.uid),{coverPath:signed.path,updatedAt});
+   const shared=Boolean(publicSnap.data()?.coverPath);
+   if(shared)tx.update(publicRef,{coverPath:signed.path,updatedAt});
+   return shared;
+  });
   ownCoverRevision++;
   if(current()){
    const url=await getMediaUrl(signed.path).catch(()=>null);
    if(current()){
     renderOwnProfileCover(url);
+    paintCoverVisibility(signed.path,{coverPath:shared?signed.path:""});
     status.textContent=url?"Portada guardada.":"Portada guardada. Vuelve a abrir el perfil para verla.";
    }
   }
@@ -4338,7 +4400,13 @@ async function openContactProfile(uid,person,returnTo="people",refresh=false){
  $("contactBlockButton").onclick=null;
  panel.hidden=false;
  panel.style.display="block";
- if(!refresh)panel.scrollTop=0;
+ const cover=$("contactProfileCover");
+ cover.hidden=true;
+ cover.removeAttribute("src");
+ if(!refresh){
+  panel.scrollTop=0;
+  $("contactOptions").open=false;
+ }
  if(!refresh)$("contactProfileHeading").textContent="Info. del contacto";
  let openingRoom=false;
  const openRoomOption=async(action)=>{
@@ -4435,6 +4503,20 @@ async function openContactProfile(uid,person,returnTo="people",refresh=false){
    if(typeof window.klkStartCall==="function")void window.klkStartCall(uid,displayName,mode);
    else status.textContent="Las llamadas todavía no están disponibles. Inténtalo de nuevo.";
   };
+ }
+ if(!localOnly&&!blockedEither){
+  void (async()=>{
+   try{
+    const profile=(await db.collection("publicProfiles").doc(uid).get({source:"server"})).data();
+    const path=profile?.coverPath;
+    if(!current()||profile?.directoryVisible!==true||typeof path!=="string"||!path.startsWith("covers/"+uid+"/"))return;
+    const url=await getMediaUrl(path);
+    if(!current()||blockedUsers.has(uid)||!url)return;
+    cover.onerror=()=>{if(current())cover.hidden=true;};
+    cover.onload=()=>{if(current()&&!blockedUsers.has(uid))cover.hidden=false;};
+    cover.src=url;
+   }catch(_){}
+  })();
  }
  if(!localOnly)void renderContactBlockButton(uid);
  $("contactProfileShare").onclick=()=>{
