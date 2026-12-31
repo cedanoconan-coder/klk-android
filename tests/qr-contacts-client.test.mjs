@@ -51,7 +51,8 @@ test("chat resolves authorized profiles outside the QR list and clears denied on
  const peopleCache=new Map(),conversationSubscriptions=new Map([["chat",entry]]),conversationCache=new Map([["chat",cached]]);
  let receive,deny,renders=0,finishPhoto,callRefreshes=0;const grants=new Map();
  const db={collection(name){assert.equal(name,"publicProfiles");return{doc(uid){assert.equal(uid,"peer");return{onSnapshot(options,success,error){assert.equal(options.includeMetadataChanges,true);receive=success;deny=error;return()=>{};}};}};}};
- const context={window:{klkRefreshCallContacts(){callRefreshes++;}},localStorage:{getItem:k=>grants.get(k)||null,setItem:(k,v)=>grants.set(k,v),removeItem:k=>grants.delete(k)},klkReadCachedAvatarForDisplay:async()=>"",klkForgetOfflineAvatar(){},peopleCache,conversationSubscriptions,conversationCache,db,auth:{currentUser:{uid:"owner"}},activeConversationId:null,activeConversationPeerUid:null,console,scheduleConversationRender(){renders++;},resolveContactPhoto(){return new Promise(resolve=>{finishPhoto=resolve;});}};
+ let directoryRenders=0;
+ const context={renderPeople(){directoryRenders++;},window:{klkRefreshCallContacts(){callRefreshes++;}},localStorage:{getItem:k=>grants.get(k)||null,setItem:(k,v)=>grants.set(k,v),removeItem:k=>grants.delete(k)},klkReadCachedAvatarForDisplay:async()=>"",klkForgetOfflineAvatar(){},peopleCache,conversationSubscriptions,conversationCache,db,auth:{currentUser:{uid:"owner"}},activeConversationId:null,activeConversationPeerUid:null,console,scheduleConversationRender(){renders++;},resolveContactPhoto(){return new Promise(resolve=>{finishPhoto=resolve;});}};
  vm.createContext(context);vm.runInContext(html.slice(start,end),context);
  context.klkWatchChatProfile("chat","peer",entry,"owner");
  receive({metadata:{fromCache:true},exists:true,data:()=>({displayName:"Cached private"})});
@@ -66,6 +67,8 @@ test("chat resolves authorized profiles outside the QR list and clears denied on
  peopleCache.set("peer",{displayName:"Nombre antiguo"});
  deny({code:"permission-denied"});
  assert.equal(grants.size,0);
+ assert.equal(directoryRenders,1);
+ assert.equal(peopleCache.get("peer").photoPath,undefined);
  assert.equal(callRefreshes,3);
  context.refreshConversationProfilesFromPeople();
  assert.equal(cached.name,"Contacto");assert.equal(cached.photoUrl,null);
