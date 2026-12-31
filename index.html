@@ -10887,7 +10887,7 @@ if ("serviceWorker" in navigator) window.addEventListener("load", async () => { 
 <script>
 (function(){
  const $=id=>document.getElementById(id);
- const defaults={sound:true,vibration:true,preview:true,messageTone:"classic",callTone:"bell",textSize:"15",theme:"light",accent:"teal",density:"comfortable",wallpaper:"pattern",liveWallpaper:"off",language:"es",bubbleStyle:"classic",outgoingColor:"green",lastSeen:true,readReceipts:true,autoDownload:false,highContrast:false,reduceMotion:false};
+ const defaults={sound:true,vibration:true,preview:true,messageTone:"classic",callTone:"bell",textSize:"15",theme:"light",accent:"white",density:"comfortable",wallpaper:"pattern",liveWallpaper:"off",language:"es",bubbleStyle:"classic",outgoingColor:"green",lastSeen:true,readReceipts:true,autoDownload:false,highContrast:false,reduceMotion:false};
  let prefs={...defaults};
  try{prefs={...defaults,...JSON.parse(localStorage.getItem("klk-settings")||"{}")};}catch(e){}
 
@@ -10960,7 +10960,7 @@ if ("serviceWorker" in navigator) window.addEventListener("load", async () => { 
  const accents={teal:["#075e54","#e3f2ed"],blue:["#1769aa","#e4f1fc"],purple:["#7046a8","#efe7fa"],rose:["#b33b65","#fae8ef"],orange:["#b45b16","#fff0df"],white:["#3d4650","#ffffff"]};
  function effectiveTheme(){return prefs.theme==="system"?(window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"):prefs.theme;}
  function apply(){
-  const root=document.documentElement, dark=effectiveTheme()==="dark", accent=accents[prefs.accent]||accents.teal;
+  const root=document.documentElement, dark=effectiveTheme()==="dark", accent=accents[prefs.accent]||accents[defaults.accent];
   root.dataset.theme=dark?"dark":"light";root.dataset.density=prefs.density==="compact"?"compact":"comfortable";root.dataset.liveWallpaper=["aurora","ocean","neon"].includes(prefs.liveWallpaper)?prefs.liveWallpaper:"off";root.lang=["en","fr"].includes(prefs.language)?prefs.language:"es";
   root.style.setProperty("--klk-accent",dark?accent[0]:accent[0]);root.style.setProperty("--klk-soft",dark?accent[0]+"33":accent[1]);
   const wallpapers={pattern:"radial-gradient(#c9d2d0 0.7px,transparent 0.7px)",plain:"none",gradient:"linear-gradient(135deg,rgba(7,94,84,.10),rgba(120,150,180,.12))",blue:"radial-gradient(circle at 15% 20%,rgba(80,160,230,.18) 0 2px,transparent 3px),linear-gradient(135deg,#eaf5ff,#f7fbff)",sunset:"linear-gradient(135deg,rgba(255,174,120,.22),rgba(194,145,230,.20),rgba(255,225,170,.20))",hearts:"radial-gradient(circle at 20% 25%,rgba(220,90,130,.12) 0 5px,transparent 6px),radial-gradient(circle at 75% 70%,rgba(220,90,130,.10) 0 5px,transparent 6px)",nature:"radial-gradient(circle at 20% 30%,rgba(70,150,95,.15) 0 3px,transparent 4px),linear-gradient(135deg,#edf7ed,#f8fbf4)",night:"radial-gradient(circle at 20% 25%,rgba(170,180,255,.18) 0 1px,transparent 2px),linear-gradient(135deg,#26334d,#34445e)"};
