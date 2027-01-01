@@ -9996,13 +9996,13 @@ klkInstallJumpLatest();
  let klkViewerIndex=0,klkViewerStarted=0,klkViewerRemaining=5000,klkViewerTotal=5000,klkViewerPaused=false,klkVideoWaiting=false,klkViewerEpoch=0,klkViewerFrame=0;
  function klkDrawProgress(){const segment=$("statusViewerMeta").querySelector(".klkStatusProgress .active");if(segment){const elapsed=klkViewerStarted?performance.now()-klkViewerStarted:0;const ratio=Math.max(0,Math.min(1,1-(klkViewerRemaining-elapsed)/Math.max(1,klkViewerTotal)));segment.style.setProperty("--klk-status-progress",String(ratio));}}
  function klkStopAdvance(){if(window.__klkStatusAdvanceTimer)clearTimeout(window.__klkStatusAdvanceTimer);window.__klkStatusAdvanceTimer=null;cancelAnimationFrame(klkViewerFrame);klkViewerFrame=0;if(klkViewerStarted){klkViewerRemaining=Math.max(0,klkViewerRemaining-(performance.now()-klkViewerStarted));klkViewerStarted=0;}klkDrawProgress();}
- function klkScheduleAdvance(){if(klkViewerStarted)return;klkDrawProgress();if(klkViewerPaused||klkVideoWaiting||!$("statusViewer").classList.contains("visible"))return;klkViewerStarted=performance.now();const epoch=klkViewerEpoch;const frame=()=>{if(epoch!==klkViewerEpoch||!klkViewerStarted)return;klkDrawProgress();klkViewerFrame=requestAnimationFrame(frame)};klkViewerFrame=requestAnimationFrame(frame);window.__klkStatusAdvanceTimer=setTimeout(()=>{if(epoch!==klkViewerEpoch)return;klkStopAdvance();klkNextStory();},klkViewerRemaining);}
+ function klkScheduleAdvance(){if(klkViewerStarted)return;klkDrawProgress();if(klkViewerPaused||klkStoryZoom?.scale>1||klkVideoWaiting||!$("statusViewer").classList.contains("visible"))return;klkViewerStarted=performance.now();const epoch=klkViewerEpoch;const frame=()=>{if(epoch!==klkViewerEpoch||!klkViewerStarted)return;klkDrawProgress();klkViewerFrame=requestAnimationFrame(frame)};klkViewerFrame=requestAnimationFrame(frame);window.__klkStatusAdvanceTimer=setTimeout(()=>{if(epoch!==klkViewerEpoch)return;klkStopAdvance();klkNextStory();},klkViewerRemaining);}
  function klkPauseViewer(){if(!$("statusViewer").classList.contains("visible")||klkViewerPaused)return;klkStopAdvance();klkViewerPaused=true;}
  function klkResumeViewer(){if(!klkViewerPaused)return;klkViewerPaused=false;klkScheduleAdvance();}
  async function klkStoryNetworkDeadline(operation,ms){let timer;try{return await Promise.race([Promise.resolve().then(operation),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error("Conexión lenta")),ms);})]);}finally{clearTimeout(timer);}}
  async function renderViewerAt(index,direction=0){
   closeStatusViews(false);
-  const item=currentStatuses[index];if(!klkStatusLive(item)){const next=klkAdjacentStoryIndex(index,1);if(next>=0)return renderViewerAt(next);$("closeStatusViewer").click();return;}klkArmViewerExpiry(item);klkDropStoryDrag(klkStoryGesture);klkStoryGesture=null;klkStopAdvance();const viewerEpoch=++klkViewerEpoch;klkViewerIndex=index;klkViewerTotal=klkViewerRemaining=5000;klkViewerPaused=false;klkVideoWaiting=item.type==="video";$("statusViewer").classList.remove("klkViewsDesign");
+  const item=currentStatuses[index];if(!klkStatusLive(item)){const next=klkAdjacentStoryIndex(index,1);if(next>=0)return renderViewerAt(next);$("closeStatusViewer").click();return;}klkArmViewerExpiry(item);klkDropStoryDrag(klkStoryGesture);klkStoryGesture=null;klkStoryZoom=null;klkStopAdvance();const viewerEpoch=++klkViewerEpoch;klkViewerIndex=index;klkViewerTotal=klkViewerRemaining=5000;klkViewerPaused=false;klkVideoWaiting=item.type==="video";$("statusViewer").classList.remove("klkViewsDesign");
   const box=$("statusViewerContent"),viewerRoot=$("statusViewer");
   klkFlowStoryTransition.cleanup?.();
   viewerRoot.querySelectorAll(".klkStoryRetainedFrame").forEach(n=>n.remove());
@@ -10112,7 +10112,7 @@ klkInstallJumpLatest();
   }else if(item.type==="image"&&(item.storagePath||item.url)){
    const img=document.createElement("img"),feedback=document.createElement("p"),retry=document.createElement("button");
    stage.classList.add("klkStoryPhoto");img.alt="Foto del estado";img.hidden=true;feedback.className="statusViewerText";feedback.hidden=true;retry.type="button";retry.textContent="Reintentar foto";retry.dataset.klkNetworkRetry="1";retry.hidden=true;
-   stage.append(img,feedback,retry);let attempts=0,loading=false,photoTimeout=null;const active=()=>viewerEpoch===klkViewerEpoch&&img.isConnected;
+   stage.append(img,feedback,retry);klkStoryZoom={img,stage,scale:1,x:0,y:0};let attempts=0,loading=false,photoTimeout=null;const active=()=>viewerEpoch===klkViewerEpoch&&img.isConnected;
    function failed(){if(!active())return;clearTimeout(photoTimeout);img.hidden=true;klkVideoWaiting=true;klkStopAdvance();storyFailed();feedback.textContent="No se pudo abrir la foto.";feedback.hidden=false;retry.hidden=false;}
    async function load(force=false){if(loading||!active())return;loading=true;attempts++;clearTimeout(photoTimeout);img.hidden=true;klkVideoWaiting=true;klkStopAdvance();retry.hidden=true;feedback.hidden=true;photoTimeout=setTimeout(failed,45000);
     try{const url=await klkStoryNetworkDeadline(()=>klkResolveStatusFile(item,force),30000);if(!active())return;if(!url)throw Error("Foto no disponible");img.src=url;}catch(e){failed();}finally{loading=false;}
@@ -10575,7 +10575,7 @@ function klkConfirmDeleteStatus(){
    list.append(retry);
   }
  }
- const klkStatusContent=$("statusViewerContent");let klkStoryGesture=null;
+ const klkStatusContent=$("statusViewerContent");let klkStoryGesture=null,klkStoryZoom=null;
  function klkDropStoryDrag(g){
   if(!g)return;
   g.face?.style.removeProperty("transform");
@@ -10657,7 +10657,47 @@ function klkConfirmDeleteStatus(){
   void renderViewerAt(index);
   return true;
  }
- function klkFinishStoryGesture(e,cancel=false){const g=klkStoryGesture;if(!g||g.id!==e.pointerId)return;klkStoryGesture=null;g.face?.style.removeProperty("transform");klkDropStoryDrag(g);if(g.epoch!==klkViewerEpoch)return;const dx=e.clientX-g.x,dy=e.clientY-g.y,elapsed=performance.now()-g.started;
+ function klkMoveStoryPhoto(g,e){
+  const previous=g.touches.get(e.pointerId);
+  if(!previous)return;
+  const point={x:e.clientX,y:e.clientY};
+  g.touches.set(e.pointerId,point);
+  const zoom=g.zoom;
+  const other=[...g.touches.entries()].find(([id])=>id!==e.pointerId)?.[1];
+  if(other){
+   const distance=Math.hypot(previous.x-other.x,previous.y-other.y);
+   const nextDistance=Math.hypot(point.x-other.x,point.y-other.y);
+   const next=distance>=4?Math.max(1,Math.min(5,zoom.scale*nextDistance/distance)):zoom.scale;
+   const {left,top,width,height}=zoom.stage.getBoundingClientRect();
+   const midX=(previous.x+other.x)/2-left-width/2;
+   const midY=(previous.y+other.y)/2-top-height/2;
+   zoom.x=midX+(zoom.x-midX)*next/zoom.scale+(point.x-previous.x)/2;
+   zoom.y=midY+(zoom.y-midY)*next/zoom.scale+(point.y-previous.y)/2;
+   zoom.scale=next;
+  }else{
+   zoom.x+=point.x-previous.x;
+   zoom.y+=point.y-previous.y;
+  }
+  const {img}=zoom;
+  const width=img.clientWidth,height=img.clientHeight;
+  const fit=Math.min(width/img.naturalWidth,height/img.naturalHeight);
+  const maxX=Math.max(0,(img.naturalWidth*fit*zoom.scale-width)/2);
+  const maxY=Math.max(0,(img.naturalHeight*fit*zoom.scale-height)/2);
+  if(zoom.scale===1){
+   zoom.x=zoom.y=0;
+   img.style.removeProperty("transform");
+  }else{
+   zoom.x=Math.max(-maxX,Math.min(maxX,zoom.x));
+   zoom.y=Math.max(-maxY,Math.min(maxY,zoom.y));
+   img.style.transform=`translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.scale})`;
+  }
+ }
+ function klkFinishStoryGesture(e,cancel=false){const g=klkStoryGesture;if(!g)return;
+  if(g.zoom){
+   if(!g.touches.delete(e.pointerId)||g.touches.size)return;
+   cancel=cancel||g.manipulatingPhoto;
+  }else if(g.id!==e.pointerId)return;
+  klkStoryGesture=null;g.face?.style.removeProperty("transform");klkDropStoryDrag(g);if(g.epoch!==klkViewerEpoch)return;const dx=e.clientX-g.x,dy=e.clientY-g.y,elapsed=performance.now()-g.started;
   if(!cancel&&Math.abs(dx)>55&&Math.abs(dx)>Math.abs(dy)*1.4){
    const direction=dx>0?-1:1,index=klkAdjacentStoryIndex(klkViewerIndex,direction,"other");
    if(index>=0){void renderViewerAt(index,direction);return;}
@@ -10665,12 +10705,46 @@ function klkConfirmDeleteStatus(){
   if(!cancel&&elapsed<350&&Math.hypot(dx,dy)<20&&klkMoveStoryWithinContact(g.left?-1:1))return;
   if(g.playingVideo&&g.video?.isConnected)g.video.play().catch(()=>{});if(g.playingAudio&&g.audio?.isConnected)g.audio.play().catch(()=>{});klkResumeViewer();
  }
- klkStatusContent.addEventListener("pointerdown",e=>{const options=$("statusViewerMeta").querySelector('.klkStoryMenuToggle[aria-expanded="true"]');if(options){options.click();return;}const stage=e.target.closest(".klkStoryStage");if(!stage||e.target.closest("button,input,textarea,a,video[controls],audio[controls]")||$("statusViewer").classList.contains("klkViewsDesign")||!e.isPrimary)return;klkFlowStoryTransition.cleanup?.();klkDropStoryDrag(klkStoryGesture);const rect=stage.getBoundingClientRect(),video=stage.querySelector("video"),audio=klkStatusContent.querySelector("audio");klkStoryGesture={face:stage.closest("[data-klk-live-face]"),width:stage.closest("[data-klk-live-face]")?.offsetWidth||rect.width,owner:window.auth?.currentUser?.uid,angle:0,id:e.pointerId,epoch:klkViewerEpoch,x:e.clientX,y:e.clientY,started:performance.now(),left:e.clientX<rect.left+rect.width*.22,video,audio,playingVideo:!!video&&!video.paused,playingAudio:!!audio&&!audio.paused};try{stage.setPointerCapture(e.pointerId)}catch(_){}klkPauseViewer();video?.pause();audio?.pause();});
- klkStatusContent.addEventListener("pointermove",e=>{const g=klkStoryGesture;if(!g||g.id!==e.pointerId||g.epoch!==klkViewerEpoch||!g.face||!g.width||klkCubeReduced())return;const dx=e.clientX-g.x,dy=e.clientY-g.y;const canMove=klkAdjacentStoryIndex(klkViewerIndex,dx<0?1:-1,"other")>=0;if(canMove&&Math.abs(dx)>12&&Math.abs(dx)>Math.abs(dy)*1.4){g.angle=Math.max(-70,Math.min(70,dx/g.width*90));klkPaintStoryDrag(g);}else{g.angle=0;klkDropStoryDrag(g);}});
+ klkStatusContent.addEventListener("pointerdown",e=>{
+  const options=$("statusViewerMeta").querySelector('.klkStoryMenuToggle[aria-expanded="true"]');
+  if(options){options.click();return;}
+  const stage=e.target.closest(".klkStoryStage");
+  if(!stage||e.target.closest("button,input,textarea,a,video[controls],audio[controls]")||$("statusViewer").classList.contains("klkViewsDesign"))return;
+  const zoom=klkStoryZoom?.stage===stage&&!klkStoryZoom.img.hidden&&klkStoryZoom.img.naturalWidth?klkStoryZoom:null;
+  const g=klkStoryGesture;
+  if(g){
+   if(e.pointerType!=="touch"||!zoom||g.zoom!==zoom||g.touches.size!==1)return;
+   g.touches.set(e.pointerId,{x:e.clientX,y:e.clientY});
+   g.manipulatingPhoto=true;
+   klkDropStoryDrag(g);
+   try{stage.setPointerCapture(e.pointerId)}catch(_){}
+   return;
+  }
+  if(!e.isPrimary||e.button!==0)return;
+  klkFlowStoryTransition.cleanup?.();
+  const rect=stage.getBoundingClientRect(),face=stage.closest("[data-klk-live-face]");
+  const video=stage.querySelector("video"),audio=klkStatusContent.querySelector("audio");
+  klkStoryGesture={
+   face,width:face?.offsetWidth||rect.width,owner:window.auth?.currentUser?.uid,angle:0,
+   id:e.pointerId,epoch:klkViewerEpoch,x:e.clientX,y:e.clientY,started:performance.now(),
+   left:e.clientX<rect.left+rect.width*.22,video,audio,
+   playingVideo:!!video&&!video.paused,playingAudio:!!audio&&!audio.paused,
+   zoom,touches:zoom?new Map([[e.pointerId,{x:e.clientX,y:e.clientY}]]):null,
+   manipulatingPhoto:zoom?.scale>1
+  };
+  try{stage.setPointerCapture(e.pointerId)}catch(_){}
+  klkPauseViewer();video?.pause();audio?.pause();
+ });
+ klkStatusContent.addEventListener("pointermove",e=>{const g=klkStoryGesture;if(!g||g.epoch!==klkViewerEpoch)return;
+  if(g.manipulatingPhoto){klkMoveStoryPhoto(g,e);return;}
+  if(g.id!==e.pointerId)return;
+  if(g.zoom)g.touches.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  if(!g.face||!g.width||klkCubeReduced())return;
+  const dx=e.clientX-g.x,dy=e.clientY-g.y;const canMove=klkAdjacentStoryIndex(klkViewerIndex,dx<0?1:-1,"other")>=0;if(canMove&&Math.abs(dx)>12&&Math.abs(dx)>Math.abs(dy)*1.4){g.angle=Math.max(-70,Math.min(70,dx/g.width*90));klkPaintStoryDrag(g);}else{g.angle=0;klkDropStoryDrag(g);}});
  klkStatusContent.addEventListener("pointerup",e=>klkFinishStoryGesture(e));klkStatusContent.addEventListener("pointercancel",e=>klkFinishStoryGesture(e,true));klkStatusContent.addEventListener("lostpointercapture",e=>klkFinishStoryGesture(e,true));
  klkStatusContent.addEventListener("keydown",e=>{if(!e.target.matches(".klkStoryStage"))return;if(["Enter"," ","ArrowRight","ArrowLeft"].includes(e.key)){e.preventDefault();klkMoveStoryWithinContact(e.key==="ArrowLeft"?-1:1);}});
 
- $("closeStatusViewer").addEventListener("click",()=>{closeStatusViews(false);klkClearViewerExpiry();klkClearStoryWarm();klkFlowStoryTransition.cleanup?.();$("statusViewer").querySelectorAll(".klkStoryRetainedFrame").forEach(n=>n.remove());klkDropStoryDrag(klkStoryGesture);++klkViewerEpoch;klkStoryGesture=null;klkStopAdvance();klkVideoWaiting=false;$("statusViewerContent").querySelectorAll("audio,video").forEach(media=>{media.pause();media.removeAttribute("src");media.load()});$("statusViewer").classList.remove("visible","klkViewsDesign");});
+ $("closeStatusViewer").addEventListener("click",()=>{closeStatusViews(false);klkClearViewerExpiry();klkClearStoryWarm();klkFlowStoryTransition.cleanup?.();$("statusViewer").querySelectorAll(".klkStoryRetainedFrame").forEach(n=>n.remove());klkDropStoryDrag(klkStoryGesture);++klkViewerEpoch;klkStoryGesture=null;klkStoryZoom=null;klkStopAdvance();klkVideoWaiting=false;$("statusViewerContent").querySelectorAll("audio,video").forEach(media=>{media.pause();media.removeAttribute("src");media.load()});$("statusViewer").classList.remove("visible","klkViewsDesign");});
  $("statusViewer").addEventListener("click",e=>{if(e.target===$("statusViewer"))$("closeStatusViewer").click();});
  window.addEventListener("online",()=>{const viewer=$("statusViewer");if(!viewer.classList.contains("visible")||!klkStatusLive(currentStatuses[klkViewerIndex]))return;viewer.querySelector("button[data-klk-network-retry]:not([hidden])")?.click();});
  let klkStatusRefreshFlight=null,klkStatusRefreshSession=0,lastContactStatusRefresh=0;
@@ -14764,6 +14838,8 @@ render();check();
 #statusViewer:not(.klkViewsDesign) .klkCubeFace #closeStatusViewer{top:10px}
 #statusViewer .klkCubeFace.klkStoryRetainedFrame{box-shadow:inset 0 0 0 1px #b98af066;pointer-events:none;user-select:none}
 #statusViewer .klkCubeFace .klkStoryStage{touch-action:pan-y}
+#statusViewer .klkCubeFace .klkStoryPhoto{touch-action:none}
+#statusViewer .klkStoryPhoto>img{-webkit-user-drag:none}
 </style>
 <style id="klk-own-status-display">
 #klkMyStatuses{position:fixed;inset:0;box-sizing:border-box;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px);border:0;background:var(--klk-bg,#fff);color:var(--klk-text,#271638)}
