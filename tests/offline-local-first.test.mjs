@@ -73,6 +73,10 @@ test("cold boot bundles all script entry points and retains authoritative profil
  const urls=Array.from(html.matchAll(/<script[^>]+src=["']([^"']+)["']/g),m=>m[1]);
  assert.ok(urls.length>10);
  for(const url of urls){assert.ok(url.startsWith("./"),url);assert.ok(sw.includes(JSON.stringify(url)),url);}
+ for(const source of [html,read("klk-status-cache.mjs"),read("klk-backup-simple.mjs")]){
+  const modules=source.matchAll(/(?:import\(["']|from\s+["'])(\.\/[^"']+\.mjs(?:\?[^"']+)?)["']/g);
+  for(const [,url] of modules)assert.ok(sw.includes(JSON.stringify(url)),url);
+ }
  assert.match(html,/if\(entry\.profile===undefined&&snapshot\.exists&&klkProfileGrant\(owner,uid,snapshot\.data\(\)\)\)apply\(snapshot\.data\(\)\)/);
  assert.match(html,/permission-denied"\|\|error\?\.code==="unauthenticated"\)\{klkProfileGrant\(owner,uid,null,true\);apply\(null\)/);
  assert.match(html,/if\(localHistory\|\|stage!=="descifrar con la clave de sala"/);
