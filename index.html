@@ -9828,6 +9828,7 @@ klkInstallJumpLatest();
    if(!group.length){entry.card.remove();klkSeenCards.delete(owner);continue;}
    entry.baseDesc=age(group[group.length-1].createdAt)+(group.length>1?" · "+group.length+" estados":"");
    entry.desc.textContent=entry.baseDesc;
+   if(owner===uid)entry.paintPreview?.();
    klkPaintSeenCard(entry,uid);
   }
   if(feed){
@@ -10735,8 +10736,7 @@ function klkConfirmDeleteStatus(){
   const items=allDocs.map(d=>({id:d.id,...d.data()})).filter(klkStatusLive).sort((a,b)=>(b.createdAt?.toMillis?.()||0)-(a.createdAt?.toMillis?.()||0));
   const statusGroups=new Map();items.forEach(status=>{if(!statusGroups.has(status.uid))statusGroups.set(status.uid,[]);statusGroups.get(status.uid).push(status);});
   for(const group of statusGroups.values())group.sort((a,b)=>(a.createdAt?.toMillis?.()||0)-(b.createdAt?.toMillis?.()||0));
-  // Photos and videos obtain a fresh authorized URL only when opened.
-   // Resolve status music only when its authorized story is opened.
+  // Contact media and status music are resolved when the story is opened.
   if(!current())return;
   const nextCards=new Map(),nextFeed=document.createDocumentFragment();
   const orderedGroups=[...statusGroups.values()].map(group=>group.filter(klkStatusLive)).filter(group=>group.length).sort((a,b)=>{const aMine=a[0].uid===user.uid,bMine=b[0].uid===user.uid;if(aMine!==bMine)return aMine?-1:1;return (b[b.length-1].createdAt?.toMillis?.()||0)-(a[a.length-1].createdAt?.toMillis?.()||0)});
@@ -10749,19 +10749,33 @@ function klkConfirmDeleteStatus(){
    const cachedProfile=typeof peopleCache!=="undefined"?peopleCache.get(item.uid):null;
    const fallbackAvatar=item.uid===user.uid?"YO":(item.displayName||"?").slice(0,1).toUpperCase();
    avatar.textContent=fallbackAvatar;
-   const paintAvatar=url=>{if(!url||!current()||!group.some(klkStatusLive))return;group.forEach(s=>s.klkAvatarUrl=url);const im=document.createElement("img");im.src=url;im.decoding="async";im.alt="Foto de perfil de "+(item.uid===user.uid?"mi cuenta":item.displayName||"contacto");im.onerror=()=>{if(current()){avatar.replaceChildren();avatar.textContent=fallbackAvatar;}};avatar.replaceChildren(im);};
+   const mine=item.uid===user.uid;
+   let thumbnailRequest,thumbnailItem;
+   const paintPreview=()=>{
+    const photo=group.findLast(status=>status.type==="image"&&klkStatusLive(status));
+    if(photo===thumbnailItem)return;
+    thumbnailRequest?.abort();
+    thumbnailItem=photo;
+    avatar.textContent=photo?"▧":fallbackAvatar;
+    if(!photo)return;
+    thumbnailRequest=new AbortController();
+    const isCurrent=status=>window.auth?.currentUser?.uid===user.uid&&card.isConnected&&thumbnailItem===status&&klkStatusLive(status);
+    void paintMyStatusThumbnail(photo,avatar,isCurrent,thumbnailRequest.signal).catch(error=>console.debug("Miniatura del estado no disponible",error));
+   };
+   const paintAvatar=url=>{if(!url||!current()||!group.some(klkStatusLive))return;group.forEach(s=>s.klkAvatarUrl=url);const im=document.createElement("img");im.src=url;im.decoding="async";im.alt="Foto de perfil de "+(item.uid===user.uid?"mi cuenta":item.displayName||"contacto");im.onerror=()=>{if(current()&&!mine)avatar.textContent=fallbackAvatar;};if(!mine)avatar.replaceChildren(im);};
    const immediateAvatar=cachedProfile&&(cachedProfile.photoURL||cachedProfile.photoUrl||cachedProfile.avatarUrl)|| (item.uid===user.uid?user.photoURL:"");
    if(immediateAvatar)paintAvatar(immediateAvatar);
    else void (async()=>{try{let profile=cachedProfile;if(item.uid===user.uid&&!profile)profile=await klkReadContactProfile(user.uid,user.uid);if(!current())return;const url=profile&&(profile.photoURL||profile.photoUrl||profile.avatarUrl)||(profile?.photoPath?await klkGetProfileImage(profile.photoPath):"");paintAvatar(url);}catch(e){console.debug("Foto de perfil de estado no disponible",e);}})();
    const body=document.createElement("div");body.className="statusCardBody";const title=document.createElement("strong");title.textContent=(item.uid===user.uid?"Mi estado":item.displayName||"Contacto");
    const desc=document.createElement("p");desc.textContent=age(preview.createdAt)+(group.length>1?" · "+group.length+" estados":"");body.append(title,desc);card.append(avatar,body);
-   card.setAttribute("role","button");card.tabIndex=0;card.setAttribute("aria-label","Ver estados de "+title.textContent);const firstToView=()=>{const live=group.filter(klkStatusLive);return item.uid===user.uid?live[0]:klkFirstUnseenStatus(live,user.uid);};const openCard=()=>item.uid===user.uid?showMyStatuses(group):void view(firstToView());card.onclick=openCard;card.onkeydown=e=>{if(e.target===card&&(e.key==="Enter"||e.key===" ")){e.preventDefault();openCard();}};const entry={group,avatar,desc,card,title,baseDesc:desc.textContent};nextCards.set(item.uid,entry);klkPaintSeenCard(entry,user.uid);
+   card.setAttribute("role","button");card.tabIndex=0;card.setAttribute("aria-label","Ver estados de "+title.textContent);const firstToView=()=>{const live=group.filter(klkStatusLive);return item.uid===user.uid?live[0]:klkFirstUnseenStatus(live,user.uid);};const openCard=()=>item.uid===user.uid?showMyStatuses(group):void view(firstToView());card.onclick=openCard;card.onkeydown=e=>{if(e.target===card&&(e.key==="Enter"||e.key===" ")){e.preventDefault();openCard();}};const entry={group,avatar,desc,card,title,baseDesc:desc.textContent,paintPreview};nextCards.set(item.uid,entry);klkPaintSeenCard(entry,user.uid);
    nextFeed.append(card);
   }
   if(!current())return;
   klkSeenCards.clear();for(const [owner,entry] of nextCards){klkSeenCards.set(owner,entry);klkPaintSeenCard(entry,user.uid);}
   klkRingAccount=user.uid;
   klkStatusFeedItems=orderedGroups.flat();feed.replaceChildren(nextFeed);
+  nextCards.get(user.uid)?.paintPreview();
   klkPruneExpiredStatuses();
  }catch(e){console.error(e);if(!current())return;if(klkSeenCards.size){klkPruneExpiredStatuses();return;}const p=document.createElement("p");p.className="hint";p.textContent="No se pudieron actualizar los estados. Inténtalo de nuevo.";feed.replaceChildren(p);}}
  async function klkCompressStatusVideo(file,progress){
