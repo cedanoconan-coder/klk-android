@@ -52,14 +52,10 @@ test("encrypted archive targeted recovery reveals only a matching message; old a
  assert.equal((await openRoomRecovery({...params,raw:old})).archive.messages.length,1);
  await assert.rejects(openRoomRecovery({...params,raw:old,liveMessage:{id,data,at}}),/vincular/);
 });
-test("live pending recovery reads once from server only on user action and checks invalidation",()=>{
+test("backup source remains verified without a live recovery action in chat",()=>{
  const index=readFileSync(new URL("../index.html",import.meta.url),"utf8");
- const flow=index.slice(index.indexOf(" function makeBackupRecoveryButton("),index.indexOf(" function retryRoomAttachments("));
- assert.ok(flow.length>100);assert.match(flow,/btn\.onclick=async/);
- assert.equal((flow.match(/doc\.ref\.get\(\{source:"server"\}\)/g)||[]).length,1);
- assert.match(flow,/fresh\.metadata\.fromCache/);assert.match(flow,/lastRoomSnapshot\.metadata\.fromCache/);
- assert.doesNotMatch(flow,/\.set\(|\.update\(|\.delete\(/);
- assert.match(index,/lastRoomSnapshot=snapshot;window\.klkValidateRecoveredHistory/);
+ assert.doesNotMatch(index,/makeBackupRecoveryButton|Recuperar de copia|openRecoveredHistory\(/);
+ assert.match(index,/id="klkRestoreOfferOpen"[^>]*data-settings-id="klkRecoverySettings"/);
  const archive=readFileSync(new URL("../klk-chat-archive.js",import.meta.url),"utf8");
  assert.match(archive,/latest\.metadata\.fromCache\|\|latest\.metadata\.hasPendingWrites/);
  assert.match(archive,/sourceBinding\(\{owner:uid,cid,id:doc.id,data:latest.data\(\),at:backupTimestampMs\(latest.data\(\)\)\}\)!==binding/);
