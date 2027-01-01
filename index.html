@@ -4140,6 +4140,11 @@ function renderOwnProfileCover(url){
  else cover.removeAttribute("src");
  cover.hidden=!url;
 }
+$("profileCoverPhoto").addEventListener("error",event=>{
+ if(event.currentTarget.hidden||$("profileChangeCover").disabled)return;
+ renderOwnProfileCover(null);
+ $("profileCoverStatus").textContent="No se pudo cargar la portada. Vuelve a abrir tu perfil para reintentar.";
+});
 let ownProfileView=0;
 let ownCoverRevision=0;
 function paintCoverVisibility(coverPath,publicProfile){
@@ -4221,7 +4226,17 @@ async function openKlkProfilePanel(){
   };
   await Promise.allSettled([
    loadPhoto(data.photoPath,url=>{if(url)$("profilePanelPhoto").src=url;}),
-   loadPhoto(data.coverPath,url=>{if(coverRevision===ownCoverRevision)renderOwnProfileCover(url);})
+   (async()=>{
+    const status=$("profileCoverStatus");
+    if(!data.coverPath){
+     if(current()&&coverRevision===ownCoverRevision&&!$("profileChangeCover").disabled)status.textContent="Toca la cámara para añadir una portada.";
+     return;
+    }
+    const url=await getMediaUrl(data.coverPath).catch(()=>null);
+    if(!current()||coverRevision!==ownCoverRevision||$("profileChangeCover").disabled)return;
+    renderOwnProfileCover(url);
+    if(!url)status.textContent="No se pudo cargar la portada. Vuelve a abrir tu perfil para reintentar.";
+   })()
   ]);
  }catch(error){
   if(current())$("profileCoverStatus").textContent="No se pudo cargar tu perfil.";
@@ -4759,7 +4774,20 @@ function renderPeople() {
   avatar.dataset.statusContact=uid;
   window.klkPaintContactStatus?.(avatar);
   klkRetryProfileImage(avatar,person.photoPath);
-  resolveContactPhoto(person).then(url => { if (url && avatar.isConnected) avatar.src = url; }).catch(error => console.warn("Foto de contacto no disponible:", error));
+  const current = () => auth?.currentUser === currentUser && avatar.isConnected;
+  const path = person.photoPath;
+  let resolvedPhoto = false;
+  if (typeof path === "string" && path.startsWith("avatars/")) {
+   void klkReadCachedAvatarForDisplay(currentUser.uid,path).then(url => {
+    if (url && current() && !resolvedPhoto) avatar.src = url;
+   }).catch(() => {});
+  }
+  resolveContactPhoto(person).then(url => {
+   if (url && current()) {
+    resolvedPhoto = true;
+    if (avatar.src !== url) avatar.src = url;
+   }
+  }).catch(error => console.warn("Foto de contacto no disponible:", error));
   head.addEventListener("click",()=>{
    const overlay=$("usersOverlay");overlay?.classList.remove("open");overlay?.setAttribute("aria-hidden","true");
    void openContactProfile(uid,person,"people");
