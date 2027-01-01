@@ -4114,8 +4114,8 @@ function loadMyProfile() {
 
   const image = $("myProfilePhoto");
   if (!image) return;
-  if (!path) { image.removeAttribute("src"); image.alt = "Sin foto de perfil"; return; }
-  try { const url=await klkGetProfileImage(path);if(auth?.currentUser?.uid!==user.uid||!url)return;klkRetryProfileImage(image,path,next=>{const panel=$("profilePanelPhoto");if(panel)panel.src=next;});image.src=url; image.alt = "Mi foto de perfil"; const panelPhoto=$("profilePanelPhoto"); if(panelPhoto) panelPhoto.src=url; }
+  if (!path) { delete image.dataset.profileOwner; image.removeAttribute("src"); image.alt = "Sin foto de perfil"; return; }
+  try { const url=await klkGetProfileImage(path);if(auth?.currentUser?.uid!==user.uid||!url)return;klkRetryProfileImage(image,path,next=>{const panel=$("profilePanelPhoto");if(panel)panel.src=next;});image.dataset.profileOwner=user.uid;image.src=url; image.alt = "Mi foto de perfil"; const panelPhoto=$("profilePanelPhoto"); if(panelPhoto) panelPhoto.src=url; }
   catch(error) { console.warn("No se pudo cargar la foto de perfil:", error); }
  }, error => showError("chatStatus", error));
 }
@@ -10802,9 +10802,11 @@ function klkConfirmDeleteStatus(){
    const fallbackAvatar=item.uid===user.uid?"YO":(item.displayName||"?").slice(0,1).toUpperCase();
    avatar.textContent=fallbackAvatar;
    const paintAvatar=url=>{if(!url||!current()||!group.some(klkStatusLive))return;group.forEach(s=>s.klkAvatarUrl=url);const im=document.createElement("img");im.src=url;im.decoding="async";im.alt="Foto de perfil de "+(item.uid===user.uid?"mi cuenta":item.displayName||"contacto");im.onerror=()=>{if(current()){avatar.replaceChildren();avatar.textContent=fallbackAvatar;}};avatar.replaceChildren(im);};
-   const immediateAvatar=cachedProfile&&(cachedProfile.photoURL||cachedProfile.photoUrl||cachedProfile.avatarUrl)|| (item.uid===user.uid?user.photoURL:"");
-   if(immediateAvatar)paintAvatar(immediateAvatar);
-   else void (async()=>{try{let profile=cachedProfile;if(item.uid===user.uid&&!profile)profile=await klkReadContactProfile(user.uid,user.uid);if(!current())return;const url=profile&&(profile.photoURL||profile.photoUrl||profile.avatarUrl)||(profile?.photoPath?await klkGetProfileImage(profile.photoPath):"");paintAvatar(url);}catch(e){console.debug("Foto de perfil de estado no disponible",e);}})();
+   if(item.uid!==user.uid){
+    const immediateAvatar=cachedProfile&&(cachedProfile.photoURL||cachedProfile.photoUrl||cachedProfile.avatarUrl);
+    if(immediateAvatar)paintAvatar(immediateAvatar);
+    else if(cachedProfile?.photoPath)void klkGetProfileImage(cachedProfile.photoPath).then(paintAvatar).catch(e=>console.debug("Foto de perfil de estado no disponible",e));
+   }
    const body=document.createElement("div");body.className="statusCardBody";const title=document.createElement("strong");title.textContent=(item.uid===user.uid?"Mi estado":item.displayName||"Contacto");
    const desc=document.createElement("p");desc.textContent=age(preview.createdAt)+(group.length>1?" · "+group.length+" estados":"");body.append(title,desc);card.append(avatar,body);
    card.setAttribute("role","button");card.tabIndex=0;card.setAttribute("aria-label","Ver estados de "+title.textContent);const firstToView=()=>{const live=group.filter(klkStatusLive);return item.uid===user.uid?live[0]:klkFirstUnseenStatus(live,user.uid);};const openCard=()=>item.uid===user.uid?showMyStatuses(group):void view(firstToView());card.onclick=openCard;card.onkeydown=e=>{if(e.target===card&&(e.key==="Enter"||e.key===" ")){e.preventDefault();openCard();}};const entry={group,avatar,desc,card,title,baseDesc:desc.textContent};nextCards.set(item.uid,entry);klkPaintSeenCard(entry,user.uid);
@@ -12181,19 +12183,37 @@ async function klkForwardEncrypted(items,status,onSuccess,options={}){
 </script>
 
 <script>
-/* Sync the real signed-in profile picture into Add status, without a placeholder photo. */
+/* Both status rows use the photo already loaded for the signed-in profile. */
 (function(){
- const sync=()=>{
-  const target=document.querySelector('.klkUpdates .myStatusPhoto');
-  if(!target)return;
-  const candidates=['#myProfilePhoto','#profilePanelPhoto'];
-  const photo=candidates.map(sel=>document.querySelector(sel)).find(el=>el && (el.currentSrc||el.getAttribute('src')) && !/^(data:image\/svg|about:blank)/i.test(el.currentSrc||el.getAttribute('src')));
-  if(!photo)return;
-  const url=photo.currentSrc||photo.getAttribute('src');
-  let img=target.querySelector('img');if(!img){target.textContent='';img=document.createElement('img');img.alt='Mi foto de perfil';target.appendChild(img)}
-  if(img.getAttribute('src')!==url)img.src=url;
- };
- document.addEventListener('DOMContentLoaded',()=>{sync();const observer=new MutationObserver(sync);['#myProfilePhoto','#profilePanelPhoto'].forEach(sel=>{const el=document.querySelector(sel);if(el)observer.observe(el,{attributes:true,attributeFilter:['src']})});document.addEventListener('visibilitychange',sync);setTimeout(sync,1200)});
+ document.addEventListener("DOMContentLoaded",()=>{
+  const photo=document.getElementById("myProfilePhoto");
+  const add=document.querySelector("#addStatusButton .myStatusPhoto");
+  const feed=document.getElementById("statusesFeed");
+  if(!photo||!add||!feed)return;
+  const sync=()=>{
+   const uid=window.auth?.currentUser?.uid;
+   const url=uid&&photo.dataset.profileOwner===uid?photo.getAttribute("src"):"";
+   const own=feed.querySelector(".klkOwnStatusCard .statusAvatar");
+   for(const [target,fallback] of [[add,"◉"],[own,"YO"]]){
+    if(!target)continue;
+    const existing=target.querySelector("img");
+    if(!url){if(existing)target.textContent=fallback;continue;}
+    if(existing?.getAttribute("src")===url)continue;
+    const img=document.createElement("img");
+    img.alt="Mi foto de perfil";
+    img.decoding="async";
+    img.onerror=()=>{if(img.parentNode===target)target.textContent=fallback;};
+    img.src=url;
+    target.replaceChildren(img);
+   }
+  };
+  const observer=new MutationObserver(sync);
+  observer.observe(photo,{attributes:true,attributeFilter:["src","data-profile-owner"]});
+  observer.observe(feed,{childList:true});
+  photo.addEventListener("load",sync);
+  window.auth?.onAuthStateChanged(sync);
+  sync();
+ });
 })();
 </script>
 
