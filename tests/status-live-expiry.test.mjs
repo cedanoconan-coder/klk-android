@@ -115,3 +115,22 @@ test("contact rings change from new to seen and disappear on expiry or account c
  blocked.clear();status.live=false;paint(avatar);assert.equal(avatar.dataset.statusRing,undefined);
  status.live=true;auth.currentUser={uid:"different"};paint(avatar);assert.equal(avatar.dataset.statusRing,undefined);
 });
+
+test("room and profile photos open only the active contact's first unseen status",()=>{
+ const start=html.indexOf(" let klkRingAccount=");
+ const end=html.indexOf(" function klkPaintSeenCard",start);
+ const seen={id:"seen",live:true},unseen={id:"unseen",live:true},viewed=[];
+ const ctx={window:{auth:{currentUser:{uid:"owner"}}},blockedUsers:new Set(),
+  activeConversationPeerUid:"peer",activeContactProfileUid:"peer",
+  klkSeenCards:new Map([["peer",{group:[seen,unseen]}]]),
+  klkStatusLive:item=>item.live,klkSeenFor:()=>new Set([seen.id]),
+  klkSeenKey:item=>item.id,view:item=>viewed.push(item.id)};
+ vm.runInNewContext(html.slice(start,end)+';klkRingAccount="owner"',ctx);
+ const open=ctx.window.klkOpenContactStatus;
+ for(const id of ["roomAvatar","contactProfilePhoto"])assert.equal(open({id}),true);
+ assert.deepEqual(viewed,["unseen","unseen"]);
+ ctx.activeConversationPeerUid="another";
+ ctx.activeContactProfileUid=null;
+ assert.equal(open({id:"roomAvatar"}),false);
+ assert.equal(open({id:"contactProfilePhoto"}),false);
+});
