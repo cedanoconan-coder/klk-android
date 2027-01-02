@@ -20,9 +20,9 @@ class Node {
   addEventListener() {}
 }
 function setup(options={}) {
-  const elements = new Map(["klkGroupModal", "klkGroupContent", "klkGroupBottom", "klkGroupTitle", "klkGroupBack"].map(id => [id, new Node(id)]));
+  const elements = new Map(["klkGroupModal", "klkGroupContent", "klkGroupBottom", "klkGroupTitle", "klkGroupBack", "klkGroupAvatar", "klkGroupSubtitle", "klkGroupMenuAction", "klkGroupCallAction"].map(id => [id, new Node(id)]));
   elements.get("klkGroupModal").hidden = true;
-  const watches = {group: [], list: [], messages: []}, notices = [], sounds = [], writes=[];
+  const watches = {group: [], list: [], messages: []}, notices = [], sounds = [], writes=[], calls=[];
   const authListeners=[],workerEvents={},historyChanges=[];let now = 1000000;
   class TestDate extends Date { static now() { return now; } }
   const auth = {currentUser: {uid: "member"}, onAuthStateChanged(fn) { authListeners.push(fn); }};
@@ -47,6 +47,8 @@ function setup(options={}) {
   const context = vm.createContext({
     document, auth, db, Date: TestDate, URLSearchParams, window: {
       klkPlayNotificationSound: () => sounds.push("notification"),
+      klkStartGroupAudio: async ids=>calls.push({ids:[...ids],mode:"audio"}),
+      klkStartGroupVideo: async ids=>calls.push({ids:[...ids],mode:"video"}),
       location:{hash:options.hash??"",pathname:"/klk-android/",search:""},
       history:{state:null,replaceState:(state,title,url)=>historyChanges.push(url)},
       navigator:{serviceWorker:{addEventListener:(name,callback)=>{workerEvents[name]=callback;}}},
@@ -57,13 +59,13 @@ function setup(options={}) {
     localStorage: {getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key)},
     requestAnimationFrame: callback => callback()
   });
-  vm.runInContext("(function() {\n" + source + "\nwindow.testGroup = {open, showChat, showList, close};\n})();", context);
+  vm.runInContext("(function() {\n" + source + "\nwindow.testGroup = {open, showChat, showList, close, groupBack};\n})();", context);
   const api = context.window.testGroup;
   api.open();
   const initial = {name: "Grupo", admin: "admin", members: ["member", "admin"]};
   api.showChat("g", initial);
   const snap = (data, metadata = {}) => ({exists: !!data, data: () => data, metadata});
-  return {api, elements, watches, notices, initial, snap, sounds, document, storage, writes, openNotice:context.window.klkOpenPendingGroupNotice,
+  return {api, elements, watches, notices, initial, snap, sounds, document, storage, writes, calls, openNotice:context.window.klkOpenPendingGroupNotice,
     advance(ms) { now += ms; }, changeAccount(uid) { auth.currentUser = {uid}; for(const listener of authListeners)listener(auth.currentUser); },
     webMessage(data){workerEvents.message({data});},historyChanges};
 }
@@ -284,4 +286,51 @@ test("expired background mute refreshes the action before making another change"
  await button.onclick();
  assert.equal(button.textContent,"Pausar avisos del grupo");
  assert.equal(s.writes.length,0);
+});
+
+test("group chat opens on conversation, menus and panels preserve the message draft",()=>{
+ const s=setup(),root=groupContent(s),menu=findNode(root,n=>n.className==="klkGroupMenu"),panel=findNode(root,n=>n.className==="klkGroupSettings"),chat=findNode(root,n=>n.className==="klkGroupConversation");
+ const input=footer(s)[0].children[0];input.value="en progreso";
+ assert.ok(menu.hidden&&panel.hidden&&!chat.hidden);
+ assert.equal(s.elements.get("klkGroupSubtitle").textContent,"2 participantes");
+ s.elements.get("klkGroupMenuAction").onclick();assert.equal(menu.hidden,false);
+ findNode(menu,n=>n.textContent==="Información y miembros").onclick();
+ assert.ok(menu.hidden&&!panel.hidden&&chat.hidden&&s.elements.get("klkGroupBottom").hidden);
+ assert.ok(findText(panel,"Participantes"));
+ assert.equal(s.api.groupBack(),true);
+ assert.ok(panel.hidden&&!chat.hidden&&!s.elements.get("klkGroupBottom").hidden);
+ assert.equal(input.value,"en progreso");
+ s.api.showList();assert.equal(s.elements.get("klkGroupMenuAction").hidden,true);
+});
+test("group style is device-local and scoped to group; search reads recent authorized messages",()=>{
+ const s=setup();confirmGroup(s);let root=groupContent(s);
+ s.elements.get("klkGroupMenuAction").onclick();findNode(root,n=>n.textContent==="Apariencia").onclick();
+ findNode(root,n=>n.textContent==="Lila claro").onclick();
+ assert.match(s.elements.get("klkGroupModal").className,/klkGroupLilac/);
+ s.api.showChat("another",s.initial);assert.doesNotMatch(s.elements.get("klkGroupModal").className,/klkGroupLilac/);
+ s.api.showChat("g",s.initial);assert.match(s.elements.get("klkGroupModal").className,/klkGroupLilac/);
+ deliver(s,[messageDoc("new","admin",100)]);
+ root=groupContent(s);s.elements.get("klkGroupMenuAction").onclick();findNode(root,n=>n.textContent==="Buscar mensajes").onclick();
+ const search=findNode(root,n=>n.className==="klkGroupSearchInput");search.value="test";
+ // Snapshot delivery also refreshes the live search.
+ deliver(s,[messageDoc("new","admin",100)]);
+ assert.ok(findText(root,"1 coincidencia(s) en mensajes recientes."));
+ assert.ok(findText(root,"test"));
+ last(s.watches.messages).failure({code:"permission-denied"});
+ assert.equal(s.elements.get("klkGroupMenuAction").hidden,true);
+ assert.ok(!findText(groupContent(s),"test"));
+});
+
+test("group calling is restricted to selected members and confirmed membership",async()=>{
+ const s=setup(),root=groupContent(s);
+ s.elements.get("klkGroupCallAction").onclick();
+ const panel=findNode(root,n=>n.className==="klkGroupCallMembers");
+ assert.equal(panel.children.length,1);
+ panel.children[0].onclick();
+ const call=findNode(root,n=>n.textContent==="Llamada de voz");
+ await call.onclick();assert.equal(s.calls.length,0);
+ confirmGroup(s);
+ await call.onclick();assert.equal(s.calls.length,1);assert.deepEqual(s.calls[0].ids,["admin"]);
+ last(s.watches.group).failure({code:"permission-denied"});
+ await call.onclick();assert.equal(s.calls.length,1);
 });
