@@ -13905,7 +13905,7 @@ if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",
   if(updateResult)updateResult.textContent=transferMessage();
   renderControls(updateDownload,settingsProgress,settingsCancel);
   if(notice){
-   notice.querySelector("p").textContent=transfer?transferMessage():"Hay una nueva versión oficial. Descárgala dentro de KLK e instálala conservando tu cuenta y tus datos.";
+   notice.querySelector("p").textContent=transfer?transferMessage():installHint||"Hay una nueva versión oficial. Descárgala dentro de KLK e instálala conservando tu cuenta y tus datos.";
    renderControls(notice.querySelector("a"),notice.querySelector("progress"),notice.querySelector("[data-cancel-update]"));
   }
  }
@@ -13975,11 +13975,12 @@ if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",
   finally{actionBusy=false;renderUpdate();managePolling();}
  }
  function busy(){
-  const callSelectors=['#callOverlay','#klkGroupOverlay'];
+  const callSelectors=['#callOverlay','#klkGroupOverlay','#klkStatusEditor.open','#klkVoiceRecording:not([hidden])'];
   const visible=el=>el&&getComputedStyle(el).display!=='none'&&getComputedStyle(el).visibility!=='hidden';
   if(callSelectors.some(s=>visible(document.querySelector(s))))return true;
   if([...document.querySelectorAll('video')].some(v=>v.srcObject&&v.srcObject.getTracks().some(t=>t.readyState==='live')))return true;
   if(window.klkCallActive===true||window.klkGroupCallActive===true)return true;
+  if(android&&((typeof voiceStartPending!=="undefined"&&voiceStartPending)||(typeof mediaRecorder!=="undefined"&&mediaRecorder?.state==="recording")))return true;
   const focused=document.activeElement;
   if(focused&&(focused.isContentEditable||/^(INPUT|TEXTAREA)$/.test(focused.tagName)))return true;
   return false;
