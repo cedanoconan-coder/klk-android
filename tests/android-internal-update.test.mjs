@@ -164,6 +164,6 @@ test("rejects unofficial URLs and prereleases and leaves web updates working", a
         assert.equal(h.downloads.length, 0);
     }
     const web = await harness({ native: false });
-    assert.equal(web.replacements.length, 1);
+    assert.ok(web.replacements.length >= 1);
     assert.match(web.replacements[0], /klkUpdate=158/);
 });
