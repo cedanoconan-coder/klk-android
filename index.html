@@ -12531,7 +12531,7 @@ body.klk-custom-accent #chat header,body.klk-custom-accent #chat .topbar,body.kl
 (function(){
  function plan(duration,start,end,maxSeconds=60){
   const limit=maxSeconds===90?90:60;
-  if(!Number.isFinite(duration)||duration<=0||!Number.isFinite(start)||!Number.isFinite(end)||start<0||end>duration+.02||end-start<.2||end-start>limit+.02)throw Error("Selecciona un fragmento de video de hasta "+limit+" segundos.");
+  if(!Number.isFinite(duration)||duration<=0||!Number.isFinite(start)||!Number.isFinite(end)||start<0||end>duration+.02||end-start<.2-1e-7||end-start>limit+.02)throw Error("Selecciona un fragmento de video de hasta "+limit+" segundos.");
   return {start,end:Math.min(end,duration)};
  }
  window.klkStatusVideoEditPlan=plan;
@@ -12556,8 +12556,12 @@ body.klk-custom-accent #chat header,body.klk-custom-accent #chat .topbar,body.kl
    paint(it,canvas,video,scale,true);
    stream=canvas.captureStream(30);
    const source=audio.createMediaElementSource(video),destination=audio.createMediaStreamDestination();
-   source.connect(destination);destination.stream.getAudioTracks().forEach(track=>stream.addTrack(track));
-   if(!stream.getAudioTracks().length)throw Error("No se pudo conservar el audio.");
+   if(!it.muted){
+    source.connect(destination);destination.stream.getAudioTracks().forEach(track=>stream.addTrack(track));
+    if(!stream.getAudioTracks().length)throw Error("No se pudo conservar el audio.");
+   }else{
+    destination.stream.getAudioTracks().forEach(track=>track.stop());
+   }
    recorder=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:2200000,audioBitsPerSecond:128000});
    const chunks=[];const result=new Promise((resolve,reject)=>{stopResolve=resolve;stopReject=reject});
    recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
@@ -12574,7 +12578,21 @@ body.klk-custom-accent #chat header,body.klk-custom-accent #chat .topbar,body.kl
  };
 })();
 </script>
-<template id="klk-status-editor-template"><div class="klkEditTop"><button type="button" id="klkEditClose" aria-label="Volver a Estados" title="Volver">←</button><div class="klkEditControls"><button type="button" data-edit="hd" aria-label="Calidad HD para fotos editadas" aria-pressed="false" title="Calidad HD">HD</button><button type="button" data-edit="rotate" aria-label="Girar 90 grados" title="Girar 90 grados"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10" width="10" height="10" rx="2" transform="rotate(-15 9 15)"/><path d="M10 4h5a5 5 0 0 1 5 5v2m-3-3 3 3 3-3"/></svg></button><button type="button" data-edit="crop" aria-label="Recortar" title="Recortar">⛶</button><button type="button" data-edit="draw" aria-label="Dibujar" aria-pressed="false" title="Dibujar">✐</button><button type="button" data-edit="filter" aria-label="Filtros" aria-pressed="false" title="Filtros">✣</button><button type="button" data-edit="text" aria-label="Añadir texto" title="Texto">Aa</button><button type="button" data-edit="emoji" aria-label="Añadir sticker de emoji" title="Stickers">☺</button><button type="button" data-edit="remove" aria-label="Quitar foto" title="Quitar foto">×</button></div></div><canvas class="klkEditPreview" aria-label="Foto del estado"></canvas><div class="klkEditStrip"></div><div class="klkEditOptions"><label class="klkNativeFilter">Filtro <select id="klkEditFilter"><option value="0">Original</option><option value="1">Blanco y negro</option><option value="2">Sepia</option><option value="3">Contraste</option><option value="4">Cálido</option><option value="5">Vivo</option></select></label><div class="klkFilterChips" role="group" aria-label="Filtros de imagen" hidden></div><div class="klkEmojiChips" role="group" aria-label="Stickers y emojis" hidden><input type="search" placeholder="Buscar stickers o emojis" aria-label="Buscar stickers o emojis"><div class="klkEditorStickerGrid"></div><p role="status" hidden></p></div><input id="klkEditOverlayText" hidden type="text" maxlength="80" placeholder="Texto sobre la imagen" aria-label="Texto sobre foto o video"><button type="button" id="klkEditReset" title="Restablecer ajustes">↶</button></div><div class="klkEditVideoTools" hidden><button type="button" id="klkEditPlay">Reproducir</button><label>Inicio <input id="klkEditStart" type="range" min="0" step="0.1" value="0"></label><label>Fin <input id="klkEditEnd" type="range" min="0" step="0.1"></label><span id="klkEditDuration" aria-live="polite"></span></div><p id="klkEditExportStatus" role="status" hidden></p><div class="klkEditBottom"><textarea id="klkEditText" rows="1" maxlength="500" placeholder="Añade un comentario..." aria-label="Descripción de la foto"></textarea><span id="klkEditCount" hidden></span><button type="button" id="klkEditDone" aria-label="Continuar a privacidad y publicación" title="Continuar"><svg width="23" height="23" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M2 3l20 9-20 9 3-8 10-1-10-1z"/></svg></button></div></template>
+<template id="klk-status-editor-template"><div class="klkEditTop"><button type="button" id="klkEditClose" aria-label="Volver a Estados" title="Volver">←</button><div class="klkEditControls"><button type="button" data-edit="hd" aria-label="Calidad HD para fotos editadas" aria-pressed="false" title="Calidad HD">HD</button><button type="button" data-edit="rotate" aria-label="Girar 90 grados" title="Girar 90 grados"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10" width="10" height="10" rx="2" transform="rotate(-15 9 15)"/><path d="M10 4h5a5 5 0 0 1 5 5v2m-3-3 3 3 3-3"/></svg></button><button type="button" data-edit="crop" aria-label="Recortar" title="Recortar">⛶</button><button type="button" data-edit="draw" aria-label="Dibujar" aria-pressed="false" title="Dibujar">✐</button><button type="button" data-edit="filter" aria-label="Filtros" aria-pressed="false" title="Filtros">✣</button><button type="button" data-edit="text" aria-label="Añadir texto" title="Texto">Aa</button><button type="button" data-edit="emoji" aria-label="Añadir sticker de emoji" title="Stickers">☺</button><button type="button" data-edit="remove" aria-label="Quitar foto" title="Quitar foto">×</button></div></div><div class="klkEditStage">
+  <canvas class="klkEditPreview" aria-label="Vista previa"></canvas>
+  <button type="button" id="klkEditPlay" aria-label="Reproducir fragmento" hidden>▶</button>
+</div><div class="klkEditStrip"></div><div class="klkEditOptions"><label class="klkNativeFilter">Filtro <select id="klkEditFilter"><option value="0">Original</option><option value="1">Blanco y negro</option><option value="2">Sepia</option><option value="3">Contraste</option><option value="4">Cálido</option><option value="5">Vivo</option></select></label><div class="klkFilterChips" role="group" aria-label="Filtros de imagen" hidden></div><div class="klkEmojiChips" role="group" aria-label="Stickers y emojis" hidden><input type="search" placeholder="Buscar stickers o emojis" aria-label="Buscar stickers o emojis"><div class="klkEditorStickerGrid"></div><p role="status" hidden></p></div><input id="klkEditOverlayText" hidden type="text" maxlength="80" placeholder="Texto sobre la imagen" aria-label="Texto sobre foto o video"><button type="button" id="klkEditReset" title="Restablecer ajustes">↶</button></div><div class="klkEditVideoTools" hidden>
+  <div class="klkVideoTimeline" role="group" aria-label="Recortar video">
+    <canvas width="576" height="72" aria-hidden="true"></canvas>
+    <div class="klkVideoSelection" aria-hidden="true"></div>
+    <button type="button" id="klkEditStart" role="slider" aria-label="Inicio del recorte"></button>
+    <button type="button" id="klkEditEnd" role="slider" aria-label="Fin del recorte"></button>
+  </div>
+  <div class="klkVideoMeta">
+    <button type="button" id="klkEditMute" aria-label="Silenciar video" aria-pressed="false">🔊</button>
+    <output id="klkEditDuration"></output>
+  </div>
+</div><p id="klkEditExportStatus" role="status" hidden></p><div class="klkEditBottom"><textarea id="klkEditText" rows="1" maxlength="500" placeholder="Añade un comentario..." aria-label="Descripción de la foto"></textarea><span id="klkEditCount" hidden></span><button type="button" id="klkEditDone" aria-label="Continuar a privacidad y publicación" title="Continuar"><svg width="23" height="23" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M2 3l20 9-20 9 3-8 10-1-10-1z"/></svg></button></div></template>
 <script id="klk-multi-status-js">(function(){function init(){const input=document.getElementById('statusPhoto'),publish=document.getElementById('publishStatus');if(!input||!publish)return;const modal=document.createElement('div');modal.id='klkStatusEditor';modal.append(document.getElementById('klk-status-editor-template').content.cloneNode(true));document.body.appendChild(modal);const canvas=modal.querySelector('canvas'),ctx=canvas.getContext('2d'),strip=modal.querySelector('.klkEditStrip');let items=[],active=0,drawing=false,previewFrame=0,selectionEpoch=0,chatSession=null,editorLoading=false;const editorLimit=()=>chatSession?90:60;const filters=['none','grayscale(1)','sepia(1)','contrast(1.3)','sepia(.23) saturate(1.15)','saturate(1.35) contrast(1.08)'];const stickerSize=(sticker,width)=>Math.max(24,width/9)*sticker.scale;const selectedSticker=it=>it?.stickers?.[it.selectedSticker];function paint(it,canvas,img,scale=1,even=false){const ctx=canvas.getContext('2d'),turn=it.turn%4,iw=img.videoWidth||img.naturalWidth||img.width,ih=img.videoHeight||img.naturalHeight||img.height;if(!iw||!ih)return;const w=turn%2?ih:iw,h=turn%2?iw:ih,dim=n=>even?Math.max(2,Math.round(n*scale/2)*2):Math.max(1,Math.round(n*scale));const cw=dim(it.crop?Math.min(w,h):w),ch=dim(it.crop?Math.min(w,h):h);if(canvas.width!==cw)canvas.width=cw;if(canvas.height!==ch)canvas.height=ch;ctx.clearRect(0,0,cw,ch);ctx.save();ctx.translate(canvas.width/2,canvas.height/2);ctx.rotate(turn*Math.PI/2);ctx.filter=filters[it.filter];ctx.translate((it.panX||0)*canvas.width,(it.panY||0)*canvas.height);ctx.scale((it.zoom||1)*scale,(it.zoom||1)*scale);ctx.drawImage(img,-iw/2,-ih/2,iw,ih);ctx.filter='none';ctx.restore();if(it.strokes){ctx.strokeStyle='#ffeb3b';ctx.lineWidth=Math.max(4,canvas.width/180);ctx.lineCap='round';ctx.lineJoin='round';for(const stroke of it.strokes){ctx.beginPath();stroke.forEach((p,i)=>{if(i)ctx.lineTo(p[0]*canvas.width,p[1]*canvas.height);else ctx.moveTo(p[0]*canvas.width,p[1]*canvas.height)});ctx.stroke()}}if(it.text){ctx.font='bold '+Math.max(22,canvas.width/18)+'px sans-serif';ctx.textAlign='center';ctx.lineWidth=5;ctx.strokeStyle='#000';ctx.fillStyle='#fff';ctx.strokeText(it.text,canvas.width*(it.textX??.5),canvas.height*(it.textY??.83),canvas.width*.9);ctx.fillText(it.text,canvas.width*(it.textX??.5),canvas.height*(it.textY??.83),canvas.width*.9)}for(const sticker of it.stickers||[])paintEditorSticker(ctx,sticker,canvas.width,canvas.height)}
 function paintEditorSticker(ctx,sticker,width,height){
  const size=stickerSize(sticker,width),x=width*sticker.x,y=height*sticker.y;
@@ -12796,9 +12814,162 @@ async function openStickerPicker(){
  }
 }
 function syncFilters(){for(const chip of filterChips.children)chip.setAttribute('aria-pressed',String(chip.dataset.value===filterSelect.value))}
-function stopPreview(){cancelAnimationFrame(previewFrame);items.forEach(it=>{if(it.video)it.img.pause()});modal.querySelector('#klkEditPlay').textContent='Reproducir'}
-function dispose(it){if(it.video&&it.img){it.img.pause();it.img.removeAttribute('src');it.img.replaceChildren();it.img.load()}URL.revokeObjectURL(it.url)}
-function trimUI(){const it=items[active];const tools=modal.querySelector('.klkEditVideoTools');tools.hidden=!it?.video;if(!it?.video)return;const start=modal.querySelector('#klkEditStart'),end=modal.querySelector('#klkEditEnd');start.max=end.max=String(it.img.duration);start.value=it.start;end.value=it.end;modal.querySelector('#klkEditDuration').textContent=it.start.toFixed(1)+' – '+it.end.toFixed(1)+' s · '+(it.end-it.start).toFixed(1)+' s'}
+const videoTools=modal.querySelector('.klkEditVideoTools');
+const timeline=videoTools.querySelector('.klkVideoTimeline');
+const filmstrip=timeline.querySelector('canvas');
+const startHandle=modal.querySelector('#klkEditStart'),endHandle=modal.querySelector('#klkEditEnd');
+const playButton=modal.querySelector('#klkEditPlay'), muteButton=modal.querySelector('#klkEditMute');
+let stripItem=null, stripController=null, trimDrag=null, playbackEpoch=0;
+function setPlaying(playing){
+ playButton.textContent=playing?'❚❚':'▶';
+ playButton.setAttribute('aria-label',playing?'Pausar fragmento':'Reproducir fragmento');
+}
+function stopPreview(){
+ ++playbackEpoch;
+ cancelAnimationFrame(previewFrame);
+ items.forEach(it=>{if(it.video)it.img.pause()});
+ setPlaying(false);
+}
+function dispose(it){
+ if(stripItem===it)showFilmstrip(null);
+ if(it.video&&it.img){
+  it.img.pause();
+  it.img.removeAttribute('src');
+  it.img.replaceChildren();
+  it.img.load();
+ }
+ URL.revokeObjectURL(it.url);
+}
+function showFilmstrip(it){
+ if(stripItem===it)return;
+ stripController?.abort();
+ stripItem=it;
+ const context=filmstrip.getContext('2d');
+ context.clearRect(0,0,filmstrip.width,filmstrip.height);
+ if(!it)return;
+ const count=8, width=filmstrip.width/count, height=filmstrip.height;
+ const drawFrame=(video,index)=>{
+  const size=Math.min(video.videoWidth,video.videoHeight);
+  if(size&&video.readyState>=2)context.drawImage(video,(video.videoWidth-size)/2,(video.videoHeight-size)/2,size,size,index*width,0,width,height);
+ };
+ for(let index=0;index<count;index++)drawFrame(it.img,index);
+ const controller=new AbortController(),{signal}=controller;
+ stripController=controller;
+ const sample=document.createElement('video');
+ sample.muted=true;
+ sample.preload='auto';
+ const read=(event,action)=>new Promise((resolve,reject)=>{
+  const finish=(callback)=>{
+   clearTimeout(timeout);
+   sample.removeEventListener(event,onReady);
+   sample.removeEventListener('error',onError);
+   signal.removeEventListener('abort',onError);
+   callback();
+  };
+  const onReady=()=>finish(resolve),onError=()=>finish(reject);
+  const timeout=setTimeout(onError,4000);
+  sample.addEventListener(event,onReady);
+  sample.addEventListener('error',onError);
+  signal.addEventListener('abort',onError);
+  action();
+ });
+ void (async()=>{
+  try{
+   await read('loadeddata',()=>{sample.src=it.url});
+   for(let index=0;index<count&&!signal.aborted;index++){
+    await read('seeked',()=>{sample.currentTime=sample.duration*(index+.5)/count});
+    if(!signal.aborted)drawFrame(sample,index);
+   }
+  }catch{
+   // The initial frames remain visible if the device cannot decode a second video.
+  }finally{
+   sample.removeAttribute('src');
+   sample.load();
+  }
+ })();
+}
+function trimUI(){
+ const it=items[active], video=!!it?.video;
+ videoTools.hidden=playButton.hidden=!video;
+ showFilmstrip(video?it:null);
+ if(!video)return;
+ const duration=it.img.duration;
+ timeline.style.setProperty('--cut-start',100*it.start/duration+'%');
+ timeline.style.setProperty('--cut-end',100*it.end/duration+'%');
+ for(const [handle,value,min,max] of [[startHandle,it.start,0,duration-.2],[endHandle,it.end,.2,duration]]){
+  handle.setAttribute('aria-valuemin',min.toFixed(2));
+  handle.setAttribute('aria-valuemax',max.toFixed(2));
+  handle.setAttribute('aria-valuenow',value.toFixed(2));
+  handle.setAttribute('aria-valuetext',value.toFixed(1)+' segundos');
+ }
+ const length=it.end-it.start;
+ const edited=it.start>0||it.end<duration||it.muted;
+ const estimate=edited?length*(it.muted?2200000:2328000)/8:it.file.size;
+ const size=estimate>=1e6?(estimate/1e6).toFixed(1)+' MB':Math.max(1,Math.round(estimate/1000))+' KB';
+ const seconds=Math.round(length*10)/10;
+ const time=seconds<1?seconds.toFixed(1)+' s':Math.floor(seconds/60)+':'+String(Math.floor(seconds%60)).padStart(2,'0');
+ modal.querySelector('#klkEditDuration').textContent=time+' · '+(edited?'≈ ':'')+size;
+ muteButton.setAttribute('aria-pressed',String(!!it.muted));
+ muteButton.textContent=it.muted?'🔇':'🔊';
+}
+function applyTrim(it,handle,time){
+ stopPreview();
+ const minimum=.2,limit=editorLimit(),duration=it.img.duration;
+ if(handle===startHandle){
+  it.start=Math.max(0,Math.min(duration-minimum,time));
+  it.end=Math.min(duration,Math.max(it.start+minimum,Math.min(it.end,it.start+limit)));
+ }else{
+  it.end=Math.min(duration,Math.max(minimum,time));
+  it.start=Math.min(it.end-minimum,Math.max(it.start,it.end-limit));
+ }
+ it.img.onseeked=()=>{if(items[active]===it)draw()};
+ const previewTime=handle===startHandle?it.start:Math.max(it.start,it.end-.025);
+ if(it.img.currentTime!==previewTime)it.img.currentTime=previewTime;
+ trimUI();
+}
+const timelineTime=(event,it)=>{
+ const bounds=timeline.getBoundingClientRect();
+ return (event.clientX-bounds.left)/bounds.width*it.img.duration;
+};
+timeline.addEventListener('pointerdown',event=>{
+ const it=items[active];
+ if(!it?.video||trimDrag||event.button!==0)return;
+ const time=timelineTime(event,it);
+ const handle=Math.abs(time-it.start)<Math.abs(time-it.end)?startHandle:endHandle;
+ const grabbingHandle=event.target===startHandle||event.target===endHandle;
+ event.preventDefault();
+ handle.focus({preventScroll:true});
+ timeline.setPointerCapture(event.pointerId);
+ const offset=grabbingHandle?time-(handle===startHandle?it.start:it.end):0;
+ trimDrag={id:event.pointerId,it,handle,offset};
+ if(!grabbingHandle)applyTrim(it,handle,time);
+});
+timeline.addEventListener('pointermove',event=>{
+ if(trimDrag?.id!==event.pointerId||items[active]!==trimDrag.it)return;
+ const {it,handle,offset}=trimDrag;
+ applyTrim(it,handle,timelineTime(event,it)-offset);
+});
+for(const name of ['pointerup','pointercancel','lostpointercapture']){
+ timeline.addEventListener(name,event=>{if(trimDrag?.id===event.pointerId)trimDrag=null});
+}
+for(const handle of [startHandle,endHandle]){
+ handle.addEventListener('keydown',event=>{
+  const it=items[active];
+  if(!it?.video)return;
+  const step=event.shiftKey?1:.1;
+  const value=handle===startHandle?it.start:it.end;
+  const values={ArrowLeft:value-step,ArrowDown:value-step,ArrowRight:value+step,ArrowUp:value+step,Home:0,End:it.img.duration};
+  if(!Object.hasOwn(values,event.key))return;
+  event.preventDefault();
+  applyTrim(it,handle,values[event.key]);
+ });
+}
+muteButton.onclick=()=>{
+ const it=items[active];
+ if(!it?.video)return;
+ it.img.muted=it.muted=!it.muted;
+ trimUI();
+};
 function resizeCaption(){const el=modal.querySelector('#klkEditText');el.style.height='auto';el.style.height=Math.min(112,Math.max(46,el.scrollHeight))+'px'}
 function render(rebuild=true){if(rebuild){strip.replaceChildren();items.forEach((it,i)=>{const b=document.createElement('button');b.type='button';b.className=i===active?'active':'';const im=document.createElement('img');const thumbnail=it.video?it.thumb:it.url;if(typeof thumbnail==='string'&&(thumbnail.startsWith('blob:')||thumbnail.startsWith('data:image/jpeg;base64,')))im.src=thumbnail;im.alt=it.video?'Video':'Foto';b.append(im);b.onclick=()=>{setEditorTool();stopPreview();active=i;render()};strip.append(b)});}if(!items.length){modal.classList.remove('open');return}modal.dataset.media=items[active].video?'video':'photo';modal.querySelector('#klkEditFilter').value=items[active].filter;modal.querySelector('#klkEditOverlayText').value=items[active].text;const hd=modal.querySelector('[data-edit="hd"]');hd.hidden=items[active].video;hd.setAttribute('aria-pressed',String(!!items[active].hd));syncFilters();trimUI();strip.hidden=items.length<2;modal.querySelector('[data-edit="remove"]').hidden=items.length<2;modal.querySelector('#klkEditText').value=items[active].caption||'';resizeCaption();modal.querySelector('#klkEditCount').textContent=(active+1)+' / '+items.length;draw()}
 async function loadEditor(files,session=null){if(!files.length)return;editorLoading=true;if(!session){window.klkStatusEditedFiles=[];window.klkStatusPhotoCaptions=null;}const epoch=++selectionEpoch;stopPreview();items.forEach(dispose);items=[];setEditorTool();for(const file of files.slice(0,20)){const video=file.type.startsWith('video/');if(!video&&!file.type.startsWith('image/'))continue;const url=URL.createObjectURL(file);let img;try{await new Promise((ok,fail)=>{const timer=setTimeout(()=>fail(Error('Tiempo de lectura agotado')),15000);const ready=()=>{clearTimeout(timer);ok()},bad=()=>{clearTimeout(timer);fail(Error('Archivo no disponible'))};
@@ -12820,9 +12991,28 @@ modal.querySelector('#klkEditClose').onclick=()=>{if(modal.querySelector('#klkEd
 modal.querySelector('#klkEditText').oninput=e=>{if(items[active])items[active].caption=e.target.value;resizeCaption()};
 modal.querySelector('#klkEditFilter').onchange=e=>{if(items[active]){items[active].filter=Number(e.target.value);syncFilters();queueDraw()}};
 modal.querySelector('#klkEditOverlayText').oninput=e=>{if(items[active]){items[active].text=e.target.value;queueDraw()}};
-modal.querySelector('#klkEditReset').onclick=()=>{const it=items[active];if(!it)return;setEditorTool();stopPreview();Object.assign(it,{turn:0,filter:0,text:'',stickers:[],selectedSticker:-1,textX:.5,textY:.83,hd:false,crop:false,strokes:[],zoom:1,panX:0,panY:0,start:0,end:it.video?Math.min(editorLimit(),it.img.duration):0});if(it.video)it.img.currentTime=0;render()};
-for(const key of ['Start','End'])modal.querySelector('#klkEdit'+key).oninput=e=>{const it=items[active];if(!it?.video)return;stopPreview();if(key==='Start')it.start=Math.max(0,Math.min(it.end-.2,Number(e.target.value)));else it.end=Math.min(it.img.duration,it.start+editorLimit(),Math.max(it.start+.2,Number(e.target.value)));it.img.currentTime=key==='Start'?it.start:Math.max(it.start,it.end-.05);it.img.onseeked=draw;trimUI()};
-modal.querySelector('#klkEditPlay').onclick=async()=>{const it=items[active];if(!it?.video)return;if(!it.img.paused){stopPreview();return}if(it.img.currentTime<it.start||it.img.currentTime>=it.end-.05)it.img.currentTime=it.start;try{await it.img.play();modal.querySelector('#klkEditPlay').textContent='Pausar';const tick=()=>{if(items[active]!==it||it.img.paused||it.img.ended||it.img.currentTime>=it.end){stopPreview();draw();return}draw();previewFrame=requestAnimationFrame(tick)};tick()}catch(e){stopPreview()}};
+modal.querySelector('#klkEditReset').onclick=()=>{const it=items[active];if(!it)return;setEditorTool();stopPreview();Object.assign(it,{turn:0,filter:0,text:'',stickers:[],selectedSticker:-1,textX:.5,textY:.83,hd:false,crop:false,strokes:[],zoom:1,panX:0,panY:0,start:0,end:it.video?Math.min(editorLimit(),it.img.duration):0});if(it.video){it.img.muted=it.muted=false;it.img.currentTime=0}render()};
+playButton.onclick=async()=>{
+ const it=items[active];
+ if(!it?.video)return;
+ if(!it.img.paused){stopPreview();return}
+ const epoch=++playbackEpoch;
+ if(it.img.currentTime<it.start||it.img.currentTime>=it.end-.05)it.img.currentTime=it.start;
+ try{
+  await it.img.play();
+  if(epoch!==playbackEpoch)return;
+  setPlaying(true);
+  const tick=()=>{
+   if(epoch!==playbackEpoch)return;
+   if(it.img.paused||it.img.ended||it.img.currentTime>=it.end){stopPreview();return}
+   draw();
+   previewFrame=requestAnimationFrame(tick);
+  };
+  tick();
+ }catch{
+  if(epoch===playbackEpoch)stopPreview();
+ }
+};
 modal.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>{const it=items[active];if(!it)return;const tool=b.dataset.edit;if(tool==='text'||tool==='emoji'||tool==='filter'){selectEditorTool(tool);return}if(tool==='draw'){setEditorTool(activeTool==='draw'?'':'draw',false);return}setEditorTool();if(b.dataset.edit==='rotate'){it.turn=(it.turn+1)%4;queueDraw();return}if(tool==='crop')it.crop=!it.crop;if(tool==='hd'){it.hd=!it.hd;b.setAttribute('aria-pressed',String(it.hd));return}if(tool==='remove'){stopPreview();dispose(it);items.splice(active,1);active=Math.max(0,Math.min(active,items.length-1))}render(tool==='remove')});canvas.style.touchAction='none';modal.addEventListener('klk-photo-cropped',async e=>{const {index,blob}=e.detail||{},it=items[index];if(!it||!blob)return;const url=URL.createObjectURL(blob),img=new Image();try{await new Promise((ok,fail)=>{img.onload=ok;img.onerror=fail;img.src=url});if(items[index]!==it){URL.revokeObjectURL(url);return}URL.revokeObjectURL(it.url);Object.assign(it,{url,img,turn:0,filter:0,crop:false,strokes:[],zoom:1,panX:0,panY:0,text:'',externalCrop:true});active=index;render()}catch(err){URL.revokeObjectURL(url)}});
 const touches=new Map();let pinchStart=null,dragStart=null;
 const pointerDistance=([a,b])=>Math.max(1,Math.hypot(a.x-b.x,a.y-b.y));
@@ -12885,7 +13075,7 @@ canvas.addEventListener('wheel',e=>{if(!items[active]||drawing)return;e.preventD
 function position(e){const r=canvas.getBoundingClientRect(),scale=Math.min(r.width/Math.max(1,canvas.width),r.height/Math.max(1,canvas.height)),w=Math.max(1,canvas.width*scale),h=Math.max(1,canvas.height*scale);return [Math.max(0,Math.min(1,(e.clientX-r.left-(r.width-w)/2)/w)),Math.max(0,Math.min(1,(e.clientY-r.top-(r.height-h)/2)/h))]}
 canvas.addEventListener('pointerdown',e=>{if(!drawing||!items[active]||strokePointer!==null)return;e.preventDefault();canvas.setPointerCapture(e.pointerId);strokePointer=e.pointerId;items[active].strokes.push([position(e)]);queueDraw()});
 canvas.addEventListener('pointermove',e=>{if(!drawing||strokePointer!==e.pointerId||!items[active]?.strokes.length)return;items[active].strokes.at(-1).push(position(e));queueDraw()});
-for(const name of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(name,e=>{if(strokePointer===e.pointerId)strokePointer=null;endZoom(e)});modal.querySelector('#klkEditDone').onclick=async()=>{const done=modal.querySelector('#klkEditDone');if(done.disabled||!items.length)return;done.disabled=true;cancelRemoveHold();hideRemoveMenu();stopPreview();modal.inert=true;const exportStatus=modal.querySelector('#klkEditExportStatus');const output=[],captions=new WeakMap(),previous=active;try{for(let i=0;i<items.length;i++){const it=items[i];let file=it.file;if(it.video){const changed=it.start>0||it.end<it.img.duration-.02||it.turn%4!==0||it.filter||it.crop||it.text||it.stickers?.length||it.strokes.length||it.zoom!==1||it.panX||it.panY;if(changed){done.title='Preparando video editado';exportStatus.hidden=false;exportStatus.textContent='Preparando video '+(i+1)+' de '+items.length+' con su audio…';file=await window.klkExportStatusVideo(it,paint,editorLimit())}output.push(file);captions.set(file,(it.caption||'').trim());continue}const unchanged=!it.externalCrop&&it.turn%4===0&&!it.filter&&!it.crop&&!it.externalCrop&&!it.text&&!it.stickers?.length&&!it.strokes?.length&&(it.zoom||1)===1&&!it.panX&&!it.panY;if(!unchanged){const outputCanvas=document.createElement('canvas');paint(it,outputCanvas,it.img,1);const blob=await new Promise(resolve=>outputCanvas.toBlob(resolve,'image/jpeg',it.hd ? .95 : .85));outputCanvas.width=outputCanvas.height=1;if(!blob)throw Error('No se pudo preparar la foto.');file=new File([blob],'estado-'+(i+1)+'.jpg',{type:'image/jpeg'})}output.push(file);captions.set(file,(it.caption||'').trim())}active=previous;if(chatSession){const session=chatSession,it=items[0];await session.send(output[0],captions.get(output[0]),it.video?it.end-it.start:null);chatSession=null;resetDestination();modal.classList.remove('open');items.forEach(dispose);items=[];return;}window.klkStatusEditedFiles=output;window.klkStatusPhotoCaptions=captions;modal.classList.remove('open');const feedback=document.getElementById('statusFeedback');if(feedback)feedback.textContent='';publish.click()}catch(error){active=previous;render();const feedback=document.getElementById('statusFeedback');if(!chatSession&&feedback)feedback.textContent=error.message;alert(error.message)}finally{done.disabled=false;modal.inert=false;exportStatus.hidden=true;done.title='Continuar'}};
+for(const name of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(name,e=>{if(strokePointer===e.pointerId)strokePointer=null;endZoom(e)});modal.querySelector('#klkEditDone').onclick=async()=>{const done=modal.querySelector('#klkEditDone');if(done.disabled||!items.length)return;done.disabled=true;cancelRemoveHold();hideRemoveMenu();stopPreview();modal.inert=true;const exportStatus=modal.querySelector('#klkEditExportStatus');const output=[],captions=new WeakMap(),previous=active;try{for(let i=0;i<items.length;i++){const it=items[i];let file=it.file;if(it.video){const changed=it.start>0||it.end<it.img.duration||it.muted||it.turn%4!==0||it.filter||it.crop||it.text||it.stickers?.length||it.strokes.length||it.zoom!==1||it.panX||it.panY;if(changed){done.title='Preparando video editado';exportStatus.hidden=false;exportStatus.textContent='Preparando video '+(i+1)+' de '+items.length+'…';file=await window.klkExportStatusVideo(it,paint,editorLimit())}output.push(file);captions.set(file,(it.caption||'').trim());continue}const unchanged=!it.externalCrop&&it.turn%4===0&&!it.filter&&!it.crop&&!it.externalCrop&&!it.text&&!it.stickers?.length&&!it.strokes?.length&&(it.zoom||1)===1&&!it.panX&&!it.panY;if(!unchanged){const outputCanvas=document.createElement('canvas');paint(it,outputCanvas,it.img,1);const blob=await new Promise(resolve=>outputCanvas.toBlob(resolve,'image/jpeg',it.hd ? .95 : .85));outputCanvas.width=outputCanvas.height=1;if(!blob)throw Error('No se pudo preparar la foto.');file=new File([blob],'estado-'+(i+1)+'.jpg',{type:'image/jpeg'})}output.push(file);captions.set(file,(it.caption||'').trim())}active=previous;if(chatSession){const session=chatSession,it=items[0];await session.send(output[0],captions.get(output[0]),it.video?it.end-it.start:null);chatSession=null;resetDestination();modal.classList.remove('open');items.forEach(dispose);items=[];return;}window.klkStatusEditedFiles=output;window.klkStatusPhotoCaptions=captions;modal.classList.remove('open');const feedback=document.getElementById('statusFeedback');if(feedback)feedback.textContent='';publish.click()}catch(error){active=previous;render();const feedback=document.getElementById('statusFeedback');if(!chatSession&&feedback)feedback.textContent=error.message;alert(error.message)}finally{done.disabled=false;modal.inert=false;exportStatus.hidden=true;done.title='Continuar'}};
 window.klkReopenStatusEditor=()=>{if(chatSession||!items.length)return;window.klkStatusEditedFiles=[];window.klkStatusPhotoCaptions=null;setEditorTool();modal.classList.add('open');render()};
 document.addEventListener('klk-status-published',()=>{if(chatSession)return;stopPreview();items.forEach(dispose);items=[]})}if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init()})();</script>
 <style id="klk-touch-crop-css">
@@ -15200,14 +15390,30 @@ html body #chat #stickersPanel .stickerChoice[data-sticker]:not([data-sticker^="
 #klkStatusEditor .klkEditControls button{touch-action:manipulation!important;-webkit-tap-highlight-color:transparent}
 #klkStatusEditor .klkEditControls button:active{transform:scale(.94)}
 #klkStatusEditor .klkEditBottom{position:relative;z-index:2;margin-top:auto!important;padding:8px 10px calc(8px + env(safe-area-inset-bottom,0px))!important;background:linear-gradient(transparent,#100a1de8)!important}
-#klkStatusEditor:not([data-destination="chat"]) .klkEditVideoTools label,#klkStatusEditor:not([data-destination="chat"]) #klkEditDuration{display:none}
 #klkStatusEditor .klkEditStrip,#klkStatusEditor .klkEditVideoTools,#klkStatusEditor #klkEditExportStatus{position:relative;z-index:2;margin:0 8px!important}
 #klkStatusEditor .klkEditStrip{margin-top:auto!important}
-#klkStatusEditor:has(.klkEditStrip[hidden]) .klkEditVideoTools:not([hidden]){margin-top:auto!important}
 #klkStatusEditor:has(.klkEditStrip:not([hidden]),.klkEditVideoTools:not([hidden])) .klkEditBottom{margin-top:0!important}
 #klkStatusEditor #klkEditDone{background:linear-gradient(145deg,#b17bff,#6925cf)!important}
 #klkStatusEditor #klkEditText{background:#160e22dd!important;border:1px solid #ae8ae48c!important}
 @media(max-width:420px){#klkStatusEditor .klkEditControls{gap:2px!important}#klkStatusEditor .klkEditControls button{width:36px!important;min-width:36px!important;height:40px!important;flex-basis:36px!important}}
+#klkStatusEditor .klkEditStage{display:contents}
+#klkStatusEditor[data-media=video] .klkEditTop{position:relative!important;inset:auto;padding-top:calc(6px + env(safe-area-inset-top,0px))!important}
+#klkStatusEditor[data-media=video] .klkEditStage{display:block;position:relative;order:1;flex:1 1 0;min-height:80px}
+#klkStatusEditor[data-media=video] .klkEditStrip{margin-top:0!important}
+#klkStatusEditor .klkEditVideoTools{order:0;display:block;padding:4px 18px 0;background:transparent}
+#klkStatusEditor .klkVideoTimeline{position:relative;height:58px;border-radius:9px;background:#261936;touch-action:none;user-select:none}
+#klkStatusEditor .klkVideoTimeline canvas{display:block;width:100%;height:100%;border-radius:inherit}
+#klkStatusEditor .klkVideoTimeline::after{content:"";position:absolute;inset:0;border-radius:inherit;background:linear-gradient(to right,#10091db3 var(--cut-start),transparent var(--cut-start) var(--cut-end),#10091db3 var(--cut-end));pointer-events:none}
+#klkStatusEditor .klkVideoSelection{z-index:1;position:absolute;inset:0 calc(100% - var(--cut-end)) 0 var(--cut-start);border:2px solid #d6b5ff;border-radius:6px;pointer-events:none}
+#klkStatusEditor .klkVideoTimeline button{position:absolute;z-index:2;top:0;width:36px;height:100%;transform:translateX(-50%);min-height:44px;padding:0;border:0;background:transparent;touch-action:none}
+#klkStatusEditor .klkVideoTimeline button::before{content:"";display:block;width:9px;height:34px;margin:auto;border-radius:5px;background:#e3caff;box-shadow:0 0 0 2px #3e2360}
+#klkStatusEditor .klkVideoTimeline button:focus-visible{outline:2px solid #fff;outline-offset:0}
+#klkEditStart{left:var(--cut-start)}
+#klkEditEnd{left:var(--cut-end)}
+#klkStatusEditor .klkVideoMeta{display:flex;align-items:center;gap:9px;color:#eee1ff;font:13px system-ui;font-variant-numeric:tabular-nums}
+#klkStatusEditor #klkEditMute{width:44px;min-height:44px;padding:0;border:0;background:transparent;font-size:17px}
+#klkStatusEditor #klkEditPlay{position:absolute;z-index:1;left:50%;top:50%;transform:translate(-50%,-50%);width:54px;height:54px;margin:0;padding:0;border:1px solid #ddbdff88;border-radius:50%;background:#281741bc;color:white;font-size:23px}
+#klkStatusEditor #klkEditPlay[hidden]{display:none!important}
 </style>
 
 <style id="klk-premium-chat-bubbles">
