@@ -49,6 +49,8 @@ jobs:
         run: node --check klk-backup-schedule.js && node --test tests/klk-backup-schedule.test.mjs
       - name: Verificar carpetas KLK Media y controles de archivos
         run: node --check klk-media-folders.mjs && node --test tests/klk-media-folders.test.mjs tests/room-media-controls.test.mjs
+      - name: Probar descarga e instalación de actualizaciones internas
+        run: node --test tests/android-internal-update.test.mjs
       - name: Asignar un versionCode monotónico entre flujos de APK
         run: |
           VERSION_CODE=$(( $(date -u +%s) - 1577836800 ))
@@ -144,6 +146,8 @@ jobs:
 
       - name: Registrar burbujas de chat Android
         run: python3 scripts/inject-chat-bubbles.py
+      - name: Registrar descargador de actualizaciones internas
+        run: python3 scripts/inject-android-update.py
       - name: Firmar con clave de publicación persistente
         env:
           KEYSTORE_B64: ${{ secrets.KLK_RELEASE_KEYSTORE_BASE64 }}
