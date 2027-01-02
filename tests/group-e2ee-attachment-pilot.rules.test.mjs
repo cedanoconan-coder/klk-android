@@ -14,6 +14,7 @@ before(async()=>{env=await initializeTestEnvironment({projectId:"demo-klk",fires
 after(async()=>{await env?.cleanup();});
 beforeEach(async()=>{await env.clearFirestore();await env.withSecurityRulesDisabled(async ctx=>{
  const admin=ctx.firestore(),g={name:"Closed test",members,admin:"alice",createdAt:Timestamp.now()};
+ for(const uid of [...members,"outsider"])await setDoc(doc(admin,"users/"+uid),{uid,displayName:uid});
  await setDoc(doc(admin,root),{...g,encryptionVersion:2});
  await setDoc(doc(admin,"securityConfig/groupE2EE"),{enabled:true,allowedMembers:members});
  await setDoc(marker(admin),{ready:true});
