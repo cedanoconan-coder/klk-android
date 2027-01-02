@@ -17,7 +17,7 @@ test("group callback scope rejects account, view, generation and hidden modal ch
 test("closing group clears private DOM and unsubscribes listeners",()=>{
  const code=html.match(/function close\(\)\{stopGroupWatch\(\);if\(stopMessages\)[\s\S]*?\n\}/)[0];
  let count=0,clears=0;
- const ctx={stopGroupWatch:()=>count++,stopMessages:()=>count++,stopList:()=>count++,modal:{hidden:false},currentGroup:"g",groupView:"chat",groupOwner:"a",groupEpoch:1,content:{replaceChildren:()=>clears++},bottom:{replaceChildren:()=>clears++},title:{textContent:"private"},document:{getElementById:()=>null}};
+ const ctx={resetGroupPresentation:()=>{},stopGroupWatch:()=>count++,stopMessages:()=>count++,stopList:()=>count++,modal:{hidden:false},currentGroup:"g",groupView:"chat",groupOwner:"a",groupEpoch:1,content:{replaceChildren:()=>clears++},bottom:{replaceChildren:()=>clears++},title:{textContent:"private"},document:{getElementById:()=>null}};
  vm.createContext(ctx);vm.runInContext(code+"\nclose()",ctx);
  assert.equal(count,3);assert.equal(clears,2);assert.equal(ctx.groupEpoch,2);assert.equal(ctx.groupOwner,null);assert.equal(ctx.modal.hidden,true);assert.equal(ctx.title.textContent,"Grupos KLK");
 });

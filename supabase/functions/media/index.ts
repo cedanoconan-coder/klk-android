@@ -156,7 +156,7 @@ Deno.serve(async (request) => {
   const authHeader = request.headers.get("Authorization") ?? "";
   const firebaseToken = authHeader.startsWith("Bearer ") ? authHeader.slice(7) : "";
 
-  let body: { action?: string; type?: string; size?: number; mimeType?: string; path?: string; conversationId?: string; statusId?: string; encrypted?: boolean; viewOnce?: boolean; messageId?: string; targetUid?: string };
+  let body: { action?: string; type?: string; size?: number; mimeType?: string; path?: string; conversationId?: string; statusId?: string; encrypted?: boolean; viewOnce?: boolean; messageId?: string; targetUid?: string; groupId?: string };
   try {
     body = await readJsonObject(request, 16 * 1024);
   } catch {
@@ -195,6 +195,41 @@ Deno.serve(async (request) => {
   if (body.action === "view-once-capability") return reply(200, { viewOnce: true, version: 1 });
 
   try {
+  // Group attachments are kept separate from E2EE direct-message objects.
+  // Every ticket uses the caller's Firestore token; only current members can
+  // upload to open legacy groups or read a specific published attachment.
+  if (body.action === "create-group-upload" || body.action === "create-group-download-url") {
+    const gid = body.groupId ?? "", mid = body.messageId ?? "";
+    if (typeof gid !== "string" || typeof mid !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(gid) || !/^[A-Za-z0-9_-]{1,128}$/.test(mid) || !/^[A-Za-z0-9_-]{1,128}$/.test(uid)) return reply(400, {error:"Identificador de grupo o mensaje inválido."});
+    const root = `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents/klkGroups/${gid}`;
+    const groupResponse = await mediaFirestoreFetch(root, firebaseToken);
+    if (!groupResponse.ok) return reply(403, {error:"No tienes acceso al grupo."});
+    const group = (await groupResponse.json())?.fields ?? {};
+    const members = group.members?.arrayValue?.values ?? [];
+    if (!Array.isArray(members) || !members.some((v: {stringValue?:string}) => v.stringValue === uid) || Object.hasOwn(group,"encryptionVersion")) return reply(403, {error:"Estos adjuntos solo están disponibles para miembros de grupos compatibles."});
+    if (body.action === "create-group-upload") {
+      if (group.closed?.booleanValue === true) return reply(403, {error:"El grupo está cerrado."});
+      if (!Number.isSafeInteger(body.size) || Number(body.size) <= 0 || Number(body.size) > MAX_FILE_BYTES) return reply(413, {error:"El archivo debe pesar entre 1 byte y 20 MB."});
+      if (!allowUploadTicket(uid)) return reply(429, {error:"Demasiadas solicitudes de carga."});
+      const budget = await distributedUploadBudget({enabled:DISTRIBUTED_UPLOAD_BUDGET,uid,rpc:(name:string,args:Record<string,string>)=>admin.rpc(name,args)});
+      if (budget !== "allowed") return reply(budget === "denied" ? 429 : 503, {error:"No se pudo autorizar la carga."});
+      const path = `groups/${gid}/${uid}/${mid}.bin`;
+      // Signed upload is non-overwriting by default, and the application sends
+      // a neutral content type. No arbitrary path is ever accepted.
+      const {data,error} = await admin.storage.from(BUCKET).createSignedUploadUrl(path,{upsert:false});
+      if (error || !data?.token) return reply(503, {error:"No se pudo preparar la carga del grupo."});
+      return reply(200, {path,token:data.token});
+    }
+    const messageResponse = await mediaFirestoreFetch(root + "/messages/" + mid, firebaseToken);
+    if (!messageResponse.ok) return reply(403, {error:"Mensaje no disponible."});
+    const message = (await messageResponse.json())?.fields ?? {};
+    const sender = message.uid?.stringValue;
+    const path = message.attachmentStoragePath?.stringValue;
+    if (message.type?.stringValue !== "attachment" || typeof sender !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(sender) || path !== `groups/${gid}/${sender}/${mid}.bin`) return reply(403, {error:"El archivo no pertenece a ese mensaje."});
+    const {data,error} = await admin.storage.from(BUCKET).createSignedUrl(path,60);
+    if (error || !data?.signedUrl) return reply(404, {error:"Archivo no disponible."});
+    return reply(200,{signedUrl:data.signedUrl,expiresIn:60});
+  }
   if (body.action === "create-upload") {
     if (!allowUploadTicket(uid)) return reply(429, { error: "Demasiadas solicitudes de carga. Inténtalo en un minuto." });
     const type = body.type;
