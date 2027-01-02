@@ -2632,7 +2632,7 @@ window.klkCreateE2EECryptoEngine = async function({storePassphrase, deviceId, lo
  try{
   const [transport, cryptoModule] = await Promise.all([
    window.klkGetE2EEKeyTransport(),
-   import("./e2ee-crypto-engine.js?v=200")
+   import("./e2ee-crypto-engine.js?v=201")
   ]);
   stage="abrir el almacén cifrado";
   engine=await cryptoModule.createKlkE2EECryptoEngine({
@@ -13507,7 +13507,7 @@ function showChat(id,data,draft=""){const uid=groupOwner,epoch=++groupEpoch;stop
 const active=()=>groupScopeValid(uid,epoch,"chat")&&currentGroup===id;
 const groupName=()=>title.textContent||"Grupo KLK";
 const syncIdentity=()=>{groupAvatar.textContent=Array.from(groupName().trim()).slice(0,2).join("").toLocaleUpperCase()||"KL";groupSubtitle.textContent=data.members.length+" participantes";};
-groupAvatar.hidden=false;groupSubtitle.hidden=false;groupMenuAction.hidden=false;groupCallAction.hidden=data.closed===true;syncIdentity();
+groupAvatar.hidden=false;groupSubtitle.hidden=false;groupMenuAction.hidden=false;groupCallAction.hidden=data.closed===true||Object.prototype.hasOwnProperty.call(data,"encryptionVersion");syncIdentity();
 const themeKey="klkGroupTheme:v1:"+JSON.stringify([uid,id]);
 let groupTheme="white";try{if(localStorage.getItem(themeKey)==="lilac")groupTheme="lilac";}catch(_){}
 const applyTheme=()=>{modal.className="klkGroupChatView"+(groupTheme==="lilac"?" klkGroupLilac":"");};
@@ -13770,16 +13770,40 @@ if(data.admin===uid&&!Object.prototype.hasOwnProperty.call(data,"encryptionVersi
  [...peopleCache.entries()].filter(([member])=>member!==uid&&!data.members.includes(member)).forEach(([member,person])=>{const option=el("option","",person.displayName||person.email||member);option.value=member;revokeSelect.append(option);});
  info.insertBefore(revokeSelect,revoke);
 }
-const privacy=el("p","klkGroupPrivacy","Solo miembros autorizados. Los mensajes de grupo todavía no tienen cifrado de extremo a extremo; tampoco sus archivos.");privacy.setAttribute("role","note");conversation.append(privacy);const messages=el("div","klkGroupMessages");conversation.append(messages);
+const encryptedPilot=data.encryptionVersion===2;
+const privacy=el("p","klkGroupPrivacy",encryptedPilot?"Grupo de prueba cerrado. Verifica los dispositivos antes de abrir o enviar mensajes cifrados.":Object.prototype.hasOwnProperty.call(data,"encryptionVersion")?"Este grupo cifrado todavía no es compatible con esta versión.":"Solo miembros autorizados. Los mensajes de grupo todavía no tienen cifrado de extremo a extremo; tampoco sus archivos.");privacy.setAttribute("role","note");conversation.append(privacy);const messages=el("div","klkGroupMessages");conversation.append(messages);
 if(data.closed===true||Object.prototype.hasOwnProperty.call(data,"encryptionVersion"))notifications.append(el("p","klkGroupPanelNote","Los controles de notificaciones no están disponibles para este grupo."));
 
 const compose=el("div","klkGroupCompose"),input=el("input");input.placeholder="Escribe al grupo…";input.setAttribute("aria-label","Mensaje al grupo");input.maxLength=2000;input.value=data.closed===true?"":draft;const send=el("button","","Enviar");compose.append(input,send);
 const legacyAttachments=!Object.prototype.hasOwnProperty.call(data,"encryptionVersion");
 const mediaPanel=el("div","klkGroupMediaPanel"),mediaStatus=el("p","klkGroupMediaStatus"),attach=el("button","klkGroupAttach","＋");
 attach.type="button";attach.setAttribute("aria-label","Adjuntar archivos");attach.setAttribute("aria-expanded","false");mediaPanel.hidden=true;mediaStatus.setAttribute("role","status");mediaStatus.hidden=true;
-let mediaBusy=false;
+let mediaBusy=false,pilotApproved=false,pilotControllerPromise=null;
 const groupMediaActive=()=>{const lock=document.getElementById("biometricLock");return groupScopeValid(uid,epoch,"chat")&&currentGroup===id&&auth.currentUser?.uid===uid&&(!lock||window.getComputedStyle(lock).display==="none");};
-const maySendGroupFile=()=>groupMediaActive()&&groupAccessConfirmed&&legacyAttachments&&data.closed!==true;
+const maySendGroupFile=()=>groupMediaActive()&&groupAccessConfirmed&&(legacyAttachments||(encryptedPilot&&pilotApproved))&&data.closed!==true;
+async function pilotController(){
+ if(!encryptedPilot||!groupMediaActive()||!groupAccessConfirmed||!navigator.onLine)throw Error("Conéctate y espera la confirmación del grupo piloto.");
+ if(!pilotControllerPromise)pilotControllerPromise=import("./group-e2ee-pilot.mjs?v=1").then(module=>module.createGroupE2EEPilot({
+  groupId:id,uid,members:data.members,version:data.encryptionVersion,
+  active:()=>groupMediaActive()&&groupAccessConfirmed&&navigator.onLine,
+  getEngine:()=>window.klkEnsureE2EEEngine(),groupRef:db.collection("klkGroups").doc(id),
+  serverTimestamp:()=>firebase.firestore.FieldValue.serverTimestamp(),
+  requestMedia:groupMediaRequest,
+  uploadCiphertext:async(path,token,blob)=>{const result=await getSupabaseClient().storage.from("Chat-media").uploadToSignedUrl(path,token,blob,{contentType:"application/octet-stream"});if(result.error)throw result.error;},
+  readCiphertext:klkReadAttachment
+ })).catch(error=>{pilotControllerPromise=null;throw error;});
+ const controller=await pilotControllerPromise;if(!groupMediaActive())throw Error("El grupo cambió.");return controller;
+}
+if(encryptedPilot&&data.closed!==true){
+ const verification=el("section","klkGroupPrivacy"),showCode=el("button","secondary","Mostrar código de seguridad"),code=el("p","",""),typed=el("input"),approve=el("button","secondary","Confirmar código comparado"),revoke=el("button","secondary","Retirar verificación"),status=el("p","","");
+ status.setAttribute("role","status");typed.placeholder="Código comparado fuera de KLK";typed.maxLength=39;typed.autocomplete="off";typed.setAttribute("aria-label","Código de seguridad comparado con los participantes");
+ const prompt=el("p","","Compara el código completo con todos los participantes por un medio independiente. Cada cuenta debe utilizar un único dispositivo activo durante el piloto.");
+ verification.append(prompt,showCode,code,typed,approve,revoke,status);conversation.insertBefore(verification,messages);
+ const run=async(fn)=>{if(!groupMediaActive()||showCode.disabled)return;showCode.disabled=approve.disabled=revoke.disabled=true;try{await fn(await pilotController());}catch(e){if(groupMediaActive())status.textContent=e?.message||"No se pudo verificar el grupo.";}finally{if(groupMediaActive())showCode.disabled=approve.disabled=revoke.disabled=false;}};
+ showCode.onclick=()=>void run(async controller=>{const result=await controller.getCode();if(groupMediaActive()){code.textContent=result;status.textContent="Compara el código con los demás participantes."; }});
+ approve.onclick=()=>void run(async controller=>{pilotApproved=false;await controller.verify(typed.value);if(groupMediaActive()){pilotApproved=true;typed.value="";status.textContent="Verificación local confirmada. Solo se enviará cuando los demás también confirmen.";}});
+ revoke.onclick=()=>void run(async controller=>{pilotApproved=false;clearGroupPreviews();messages.replaceChildren();recentMessages=[];renderSearch();await controller.revoke();if(groupMediaActive())status.textContent="Verificación retirada.";});
+}
 function mediaFeedback(message){if(groupMediaActive()){mediaStatus.textContent=message;mediaStatus.hidden=!message;}}
 function toggleMediaPanel(open){mediaPanel.hidden=!open;attach.setAttribute("aria-expanded",String(open));}
 async function groupMediaRequest(body){
@@ -13804,6 +13828,7 @@ async function sendGroupFiles(files){
    const fileName=String(original.name||"archivo").replace(/[\\/\u0000-\u001f\u202a-\u202e\u2066-\u2069]/g,"_").slice(0,200)||"archivo";
    if(!original.size||original.size>20*1024*1024)throw Error(fileName+": selecciona un archivo de hasta 20 MB.");
    if(!/^[a-z0-9][a-z0-9.+_-]*\/[a-z0-9][a-z0-9.+_-]*$/i.test(mime)||mime.length>128)throw Error("Formato de archivo no válido.");
+   if(encryptedPilot){mediaFeedback("Cifrando "+(count+1)+" de "+selection.length);const controller=await pilotController();await controller.sendFile(new File([original],fileName,{type:mime}));count++;continue;}
    const messageRef=db.collection("klkGroups").doc(id).collection("messages").doc();
    mediaFeedback("Enviando "+(count+1)+" de "+selection.length+" · "+fileName);
    const ticket=await groupMediaRequest({action:"create-group-upload",messageId:messageRef.id,size:original.size});
@@ -13841,7 +13866,7 @@ for(const [label,accept,kind,capture] of [["Galería","image/*,video/*","gallery
 }
 attach.onclick=()=>{if(!maySendGroupFile()){mediaFeedback("Espera a que se confirme tu acceso al grupo.");return;}if(!mediaBusy)toggleMediaPanel(mediaPanel.hidden);};
 if(data.closed===true){input.disabled=true;send.disabled=true;bottom.append(el("p","","Grupo cerrado. Historial disponible."));}
-else {if(legacyAttachments){compose.append(attach);bottom.append(compose,mediaPanel,mediaStatus);}else bottom.append(compose);}
+else {if(legacyAttachments||encryptedPilot){compose.append(attach);bottom.append(compose,mediaPanel,mediaStatus);}else {input.disabled=true;send.disabled=true;bottom.append(el("p","","Grupo cifrado no compatible con esta versión."));}}
 function groupAttachmentCard(msg,messageId){
  const mime=String(msg.mimeType||"").toLowerCase(),name=String(msg.fileName||"Archivo"),card=el("div","klkGroupAttachment"),details=el("div","klkGroupAttachmentDetails");
  const expectedPath="groups/"+id+"/"+msg.uid+"/"+messageId+".bin";
@@ -13857,7 +13882,11 @@ function groupAttachmentCard(msg,messageId){
  action("Guardar",async()=>{const {blob,url}=await read();if(guard())await klkDownloadAttachment(url,name,mime,guard,blob);});
  card.append(controls,preview,feedback);return card;
 }
-send.onclick=async()=>{if(!groupScopeValid(uid,epoch,"chat")||currentGroup!==id||send.disabled)return;const value=input.value.trim();if(!value)return;send.disabled=true;try{const created=await db.collection("klkGroups").doc(id).collection("messages").add({uid,text:value,createdAt:firebase.firestore.FieldValue.serverTimestamp()});if(auth?.currentUser?.uid===uid)void sendKlkPushForGroup(id,created.id,uid);if(groupScopeValid(uid,epoch,"chat")&&currentGroup===id&&input.value.trim()===value)input.value="";}catch(e){if(groupScopeValid(uid,epoch,"chat")&&currentGroup===id)alert("No se pudo enviar: "+e.message);}finally{if(groupScopeValid(uid,epoch,"chat")&&currentGroup===id)send.disabled=false;}};input.addEventListener("keydown",e=>{if(e.key==="Enter")send.click();});
+send.onclick=async()=>{if(!groupScopeValid(uid,epoch,"chat")||currentGroup!==id||send.disabled)return;if(!legacyAttachments&&!encryptedPilot)return;const value=input.value.trim();if(!value)return;send.disabled=true;try{
+ if(encryptedPilot){if(!pilotApproved)throw Error("Verifica el código del grupo antes de enviar.");await (await pilotController()).sendText(value);}
+ else {const created=await db.collection("klkGroups").doc(id).collection("messages").add({uid,text:value,createdAt:firebase.firestore.FieldValue.serverTimestamp()});if(auth?.currentUser?.uid===uid)void sendKlkPushForGroup(id,created.id,uid);}
+ if(groupScopeValid(uid,epoch,"chat")&&currentGroup===id&&input.value.trim()===value)input.value="";
+ }catch(e){if(groupScopeValid(uid,epoch,"chat")&&currentGroup===id)alert("No se pudo enviar: "+e.message);}finally{if(groupScopeValid(uid,epoch,"chat")&&currentGroup===id)send.disabled=false;}};input.addEventListener("keydown",e=>{if(e.key==="Enter")send.click();});
 // Keep active permissions and closure state synchronized; do not trust the list snapshot indefinitely.
 const groupRef=db.collection("klkGroups").doc(id);
 const groupSoundState={time:null,ids:new Set()};
@@ -13878,10 +13907,30 @@ stopGroup=groupRef.onSnapshot({includeMetadataChanges:true},snapshot=>{
 },accessLost);
 stopMessages=groupRef.collection("messages").orderBy("createdAt","desc").limit(100).onSnapshot(snap=>{if(!groupScopeValid(uid,epoch,"chat")||currentGroup!==id)return;const follow=layer!=="panel"&&(!messages.children.length||content.scrollHeight-content.clientHeight-content.scrollTop<80);const oldTop=content.scrollTop;clearGroupPreviews();messages.replaceChildren();recentMessages=[];let previousDay="";
  snap.docs.slice().reverse().forEach(doc=>{const msg=doc.data(),timestamp=msg.createdAt?.toMillis?.()||0;lastVisibleTimestamp=Math.max(lastVisibleTimestamp,timestamp);if(timestamp&&timestamp<=clearBefore)return;
- const mine=msg.uid===uid,bubble=el("div","klkGroupMessage"+(mine?" mine":"")),who=peopleCache.get(msg.uid),name=mine?"Tú":(who?.displayName||"Participante"),text=typeof msg.text==="string"?msg.text:"";
+ const mine=msg.uid===uid,bubble=el("div","klkGroupMessage"+(mine?" mine":"")),who=peopleCache.get(msg.uid),name=mine?"Tú":(who?.displayName||"Participante"),text=legacyAttachments&&typeof msg.text==="string"?msg.text:"";
  recentMessages.push({name,text});
  if(timestamp){const day=new Date(timestamp).toLocaleDateString("es-DO",{day:"numeric",month:"long",year:"numeric"});if(day!==previousDay){messages.append(el("div","klkGroupDate",day));previousDay=day;}}
- bubble.append(el("small","klkGroupSender",name));if(msg.type==="attachment")bubble.append(groupAttachmentCard(msg,doc.id));else bubble.append(el("span","",text));
+ bubble.append(el("small","klkGroupSender",name));
+ if(encryptedPilot){
+  if(msg.type!=="encrypted"){bubble.append(el("span","","Mensaje no compatible."));}
+  else{
+   const open=el("button","secondary",msg.attachmentStoragePath?"Abrir archivo cifrado":"Abrir mensaje cifrado"),output=el("div","");
+   const live=()=>groupMediaActive()&&groupAccessConfirmed&&pilotApproved&&bubble.isConnected;
+   open.onclick=async()=>{if(!live()||open.disabled)return;open.disabled=true;output.textContent="Abriendo…";
+    try{const controller=await pilotController();
+     if(msg.attachmentStoragePath){
+      const result=await controller.openFile(msg,doc.id);if(!live())return;
+      const filename=result.metadata.name,mime=result.metadata.mimeType,save=el("button","secondary","Guardar");
+      output.replaceChildren(el("strong","",filename),save);
+      if(!klkRiskyAttachment(filename,mime)&&/^(?:image\/(?:png|jpeg|webp|gif|avif)|audio\/(?:mpeg|mp4|aac|ogg|wav|webm|flac)|video\/(?:mp4|webm|quicktime))$/i.test(mime)){
+       const url=URL.createObjectURL(result.blob);groupPreviewUrls.add(url);const preview=el(mime.startsWith("image/")?"img":mime.startsWith("audio/")?"audio":"video");preview.src=url;preview.style.maxWidth="100%";preview.alt=filename;preview.controls=true;output.append(preview);
+      }
+      save.onclick=()=>{if(live())void klkDownloadAttachment("",filename,mime,live,result.blob).catch(e=>{if(live())output.append(el("p","",e?.message||"No se pudo guardar."));});};
+     }else{const value=await controller.openText(msg,doc.id);if(live())output.textContent=value;}
+    }catch(e){if(groupMediaActive()&&bubble.isConnected)output.textContent=e?.message||"No se pudo descifrar.";}finally{if(groupMediaActive()&&bubble.isConnected)open.disabled=false;}
+   };bubble.append(open,output);
+  }
+ }else if(legacyAttachments&&msg.type==="attachment")bubble.append(groupAttachmentCard(msg,doc.id));else bubble.append(el("span","",text||(!legacyAttachments?"Mensaje cifrado no compatible.":"")));
  if(timestamp)bubble.append(el("small","klkGroupTime",new Date(timestamp).toLocaleTimeString("es-DO",{hour:"numeric",minute:"2-digit"})));
  messages.append(bubble);});
  if(!recentMessages.length)messages.append(el("p","klkGroupEmpty","Todavía no hay mensajes."));
