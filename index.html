@@ -9865,8 +9865,12 @@ klkInstallJumpLatest();
    if(owner===uid)entry.paintPreview?.();
    klkPaintSeenCard(entry,uid);
   }
-  if(feed){
-   if(uid)klkPlaceStatusCards(uid);
+  if(feed?.querySelector(".klkStatusWorld")){
+   klkPlaceStatusCards(uid);
+  }else if(feed&&!feed.children.length&&uid){
+   const empty=document.createElement("p");empty.className="hint";
+   empty.textContent="Todavía no hay estados. ¡Sé el primero en compartir uno!";
+   feed.append(empty);
   }
   if(klkStatusFeedItems.length){
    const deadline=Math.min(...klkStatusFeedItems.map(item=>item.expiresAt.toMillis()));
