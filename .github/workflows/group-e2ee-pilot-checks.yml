@@ -25,4 +25,4 @@ jobs:
       - run: node --test tests/encrypted-media-group-client.test.mjs tests/encrypted-media-group-server.test.mjs tests/encrypted-media-group-pilot.test.mjs tests/encrypted-media-text-latency.test.mjs tests/e2ee-operation-queue.test.mjs
       - run: bash scripts/prepare-e2ee-prototype.sh
       - run: node --test tests/group-e2ee-wasm.integration.mjs
-      - run: npx --no-install firebase emulators:exec --only firestore --project demo-klk "node --test tests/group-e2ee-attachment-pilot.rules.test.mjs tests/group-administration.rules.test.mjs"
+      - run: npx --no-install firebase emulators:exec --only firestore --project demo-klk "node --test --test-concurrency=1 tests/group-e2ee-attachment-pilot.rules.test.mjs tests/group-administration.rules.test.mjs"
