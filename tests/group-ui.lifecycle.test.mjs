@@ -12,12 +12,13 @@ assert.ok(start >= 0 && end > start, "Group UI script not found");
 const source = html.slice(start, end);
 
 class Node {
-  constructor(tag) { this.tag = tag; this.children = []; this.textContent = ""; this.value = ""; this.hidden = false; }
+  constructor(tag) { this.tag = tag; this.children = []; this.textContent = ""; this.value = ""; this.hidden = false; this.listeners={}; this.isConnected=true; }
   append(...nodes) { this.children.push(...nodes); }
   replaceChildren(...nodes) { this.children = nodes; }
   insertBefore(node, before) { const index = this.children.indexOf(before); this.children.splice(index < 0 ? this.children.length : index, 0, node); }
   setAttribute() {}
-  addEventListener() {}
+  addEventListener(name, callback) {this.listeners[name]=callback;}
+  click(){this.clicked=true;}
 }
 function setup(options={}) {
   const elements = new Map(["klkGroupModal", "klkGroupContent", "klkGroupBottom", "klkGroupTitle", "klkGroupBack", "klkGroupAvatar", "klkGroupSubtitle", "klkGroupMenuAction", "klkGroupCallAction"].map(id => [id, new Node(id)]));
@@ -25,14 +26,16 @@ function setup(options={}) {
   const watches = {group: [], list: [], messages: []}, notices = [], sounds = [], writes=[], calls=[];
   const authListeners=[],workerEvents={},historyChanges=[];let now = 1000000;
   class TestDate extends Date { static now() { return now; } }
-  const auth = {currentUser: {uid: "member"}, onAuthStateChanged(fn) { authListeners.push(fn); }};
+  const auth = {currentUser: {uid: "member",getIdToken:async()=>"test-token"}, onAuthStateChanged(fn) { authListeners.push(fn); }};
   function watch(kind, options, callback, failure) {
     if (typeof options === "function") { failure = callback; callback = options; }
     const item = {callback, failure, stopped: false};
     watches[kind].push(item);
     return () => { item.stopped = true; };
   }
+  const sentFiles=[],mediaRequests=[],uploads=[];
   const messageRef = {
+    doc(){const id="file"+(sentFiles.length+1);return {id,async set(data){sentFiles.push(data);}};},
     orderBy() { return this; }, limit() { return this; },
     onSnapshot(...args) { return watch("messages", ...args); }
   };
@@ -45,7 +48,11 @@ function setup(options={}) {
   const document = {getElementById: id => elements.get(id) || null, createElement: tag => new Node(tag)};
   const storage = new Map();
   const context = vm.createContext({
-    document, auth, db, Date: TestDate, URLSearchParams, window: {
+    document, auth, db, Date: TestDate, URLSearchParams, URL, Blob, navigator:{onLine:true},
+    getMediaMimeType:file=>file.type||"application/octet-stream",klkRiskyAttachment:()=>false,
+    SUPABASE_URL:"https://test.invalid",SUPABASE_PUBLISHABLE_KEY:"test",sendKlkPushForGroup:async()=>{},
+    fetch:async(url,options)=>{const body=JSON.parse(options.body);mediaRequests.push(body);return {ok:true,json:async()=>({path:"groups/"+body.groupId+"/member/"+body.messageId+".bin",token:"ticket"})};},
+    getSupabaseClient:()=>({storage:{from:()=>({uploadToSignedUrl:async(path,token,blob)=>{uploads.push({path,token,blob});return {};}})}}),window: {
       klkPlayNotificationSound: () => sounds.push("notification"),
       klkStartGroupAudio: async ids=>calls.push({ids:[...ids],mode:"audio"}),
       klkStartGroupVideo: async ids=>calls.push({ids:[...ids],mode:"video"}),
@@ -65,7 +72,7 @@ function setup(options={}) {
   const initial = {name: "Grupo", admin: "admin", members: ["member", "admin"]};
   api.showChat("g", initial);
   const snap = (data, metadata = {}) => ({exists: !!data, data: () => data, metadata});
-  return {api, elements, watches, notices, initial, snap, sounds, document, storage, writes, calls, openNotice:context.window.klkOpenPendingGroupNotice,
+  return {api, elements, watches, notices, initial, snap, sounds, document, storage, writes, calls, sentFiles,mediaRequests,uploads,openNotice:context.window.klkOpenPendingGroupNotice,
     advance(ms) { now += ms; }, changeAccount(uid) { auth.currentUser = {uid}; for(const listener of authListeners)listener(auth.currentUser); },
     webMessage(data){workerEvents.message({data});},historyChanges};
 }
@@ -333,4 +340,38 @@ test("group calling is restricted to selected members and confirmed membership",
  await call.onclick();assert.equal(s.calls.length,1);assert.deepEqual(s.calls[0].ids,["admin"]);
  last(s.watches.group).failure({code:"permission-denied"});
  await call.onclick();assert.equal(s.calls.length,1);
+});
+
+test("group attachments: no picker before server confirmation and no late send after leaving",async()=>{
+ const s=setup(),attach=findNode(footer(s)[0],n=>n.className==="klkGroupAttach");
+ const panel=footer(s)[1];assert.ok(panel.hidden);
+ attach.onclick();assert.ok(panel.hidden);
+ confirmGroup(s);attach.onclick();assert.equal(panel.hidden,false);
+ const choice=findNode(panel,n=>n.textContent==="Galería"),picker=panel.children[1];
+ await choice.onclick();assert.ok(picker.clicked);
+ picker.files=[{name:"foto.jpg",type:"image/jpeg",size:5}];
+ s.api.showList();picker.listeners.change();await new Promise(r=>setImmediate(r));
+ assert.equal(s.mediaRequests.length,0);assert.equal(s.sentFiles.length,0);
+});
+test("group attachments: selected photo and document use group-bound tickets and neutral upload MIME",async()=>{
+ const s=setup();confirmGroup(s);
+ const panel=footer(s)[1],picker=panel.children[1],one=new Blob(["photo"],{type:"image/jpeg"}),two=new Blob(["doc"],{type:"application/pdf"});Object.defineProperty(one,"name",{value:"foto.jpg"});Object.defineProperty(two,"name",{value:"archivo.pdf"});
+ picker.files=[one,two];picker.listeners.change();await new Promise(r=>setImmediate(r));
+ assert.equal(s.sentFiles.length,2);assert.equal(s.mediaRequests.length,2);
+ assert.equal(s.sentFiles[0].attachmentStoragePath,"groups/g/member/file1.bin");
+ assert.equal(s.sentFiles[1].mimeType,"application/pdf");
+ assert.equal(s.uploads[0].blob.type,"application/octet-stream");
+ assert.equal(s.sentFiles[0].text,"Archivo: foto.jpg");
+});
+test("group attachments: invalid size rejected; closed and encrypted groups do not expose the attachment menu",async()=>{
+ const s=setup();confirmGroup(s);const picker=footer(s)[1].children[1];
+ picker.files=[{name:"huge.zip",size:21*1024*1024,type:"application/zip"}];picker.listeners.change();await new Promise(r=>setImmediate(r));assert.equal(s.sentFiles.length,0);assert.equal(s.mediaRequests.length,0);
+ s.api.showChat("g",{...s.initial,closed:true});assert.ok(!findNode(footer(s)[0],n=>n.className==="klkGroupAttach"));
+ s.api.showChat("g",{...s.initial,encryptionVersion:1});assert.ok(!findNode(footer(s)[0],n=>n.className==="klkGroupAttach"));
+});
+test("group attachments: received attachment is visible with file controls but invalid path cannot be opened",()=>{
+ const s=setup();confirmGroup(s);
+ const file=(id,path)=>({id,metadata:{},data:()=>({uid:"admin",type:"attachment",text:"Archivo: prueba.pdf",fileName:"prueba.pdf",mimeType:"application/pdf",size:5,attachmentStoragePath:path,createdAt:{toMillis:()=>100}})});
+ deliver(s,[file("doc","groups/g/admin/doc.bin")]);let root=groupContent(s);assert.ok(findText(root,"prueba.pdf"));assert.ok(findText(root,"Guardar"));
+ deliver(s,[file("doc","dm/other/admin/doc.bin")]);assert.ok(findText(root,"prueba.pdf"));assert.ok(!findText(root,"Guardar"));
 });

@@ -13321,12 +13321,14 @@ const modal=document.getElementById("klkGroupModal"),content=document.getElement
 let stopList=null,stopMessages=null,stopGroup=null,currentGroup=null,groupView="list",groupOwner=null,groupEpoch=0;
 const groupAvatar=document.getElementById("klkGroupAvatar"),groupSubtitle=document.getElementById("klkGroupSubtitle"),groupMenuAction=document.getElementById("klkGroupMenuAction"),groupCallAction=document.getElementById("klkGroupCallAction");
 let dismissGroupLayer=null;
+const groupPreviewUrls=new Set();
+function clearGroupPreviews(){for(const url of groupPreviewUrls)URL.revokeObjectURL(url);groupPreviewUrls.clear();}
 function resetGroupPresentation(){
  dismissGroupLayer=null;modal.className="";bottom.hidden=false;
  for(const node of [groupAvatar,groupSubtitle,groupMenuAction,groupCallAction]){node.hidden=true;node.onclick=null;}
  groupMenuAction.setAttribute("aria-expanded","false");groupAvatar.textContent="";groupSubtitle.textContent="";
 }
-function stopGroupWatch(){if(stopGroup){stopGroup();stopGroup=null;}}
+function stopGroupWatch(){clearGroupPreviews();if(stopGroup){stopGroup();stopGroup=null;}}
 function groupScopeValid(uid,epoch,view){return !!uid&&!modal.hidden&&groupOwner===uid&&auth?.currentUser?.uid===uid&&groupEpoch===epoch&&groupView===view;}
 const el=(tag,cls,text)=>{const node=document.createElement(tag);if(cls)node.className=cls;if(text!==undefined)node.textContent=text;return node;};
 function close(){stopGroupWatch();if(stopMessages){stopMessages();stopMessages=null;}if(stopList){stopList();stopList=null;}modal.hidden=true;currentGroup=null;groupView="list";groupOwner=null;groupEpoch++;content.replaceChildren();bottom.replaceChildren();title.textContent="Grupos KLK";resetGroupPresentation();
@@ -13768,10 +13770,93 @@ if(data.admin===uid&&!Object.prototype.hasOwnProperty.call(data,"encryptionVersi
  [...peopleCache.entries()].filter(([member])=>member!==uid&&!data.members.includes(member)).forEach(([member,person])=>{const option=el("option","",person.displayName||person.email||member);option.value=member;revokeSelect.append(option);});
  info.insertBefore(revokeSelect,revoke);
 }
-const privacy=el("p","klkGroupPrivacy","Solo miembros autorizados. Los mensajes de grupo todavía no tienen cifrado de extremo a extremo.");privacy.setAttribute("role","note");conversation.append(privacy);const messages=el("div","klkGroupMessages");conversation.append(messages);
+const privacy=el("p","klkGroupPrivacy","Solo miembros autorizados. Los mensajes de grupo todavía no tienen cifrado de extremo a extremo; tampoco sus archivos.");privacy.setAttribute("role","note");conversation.append(privacy);const messages=el("div","klkGroupMessages");conversation.append(messages);
 if(data.closed===true||Object.prototype.hasOwnProperty.call(data,"encryptionVersion"))notifications.append(el("p","klkGroupPanelNote","Los controles de notificaciones no están disponibles para este grupo."));
 
-const compose=el("div","klkGroupCompose"),input=el("input");input.placeholder="Escribe al grupo…";input.setAttribute("aria-label","Mensaje al grupo");input.maxLength=2000;input.value=data.closed===true?"":draft;const send=el("button","","Enviar");compose.append(input,send);if(data.closed===true){input.disabled=true;send.disabled=true;bottom.append(el("p","","Grupo cerrado. Historial disponible."));}else bottom.append(compose);
+const compose=el("div","klkGroupCompose"),input=el("input");input.placeholder="Escribe al grupo…";input.setAttribute("aria-label","Mensaje al grupo");input.maxLength=2000;input.value=data.closed===true?"":draft;const send=el("button","","Enviar");compose.append(input,send);
+const legacyAttachments=!Object.prototype.hasOwnProperty.call(data,"encryptionVersion");
+const mediaPanel=el("div","klkGroupMediaPanel"),mediaStatus=el("p","klkGroupMediaStatus"),attach=el("button","klkGroupAttach","＋");
+attach.type="button";attach.setAttribute("aria-label","Adjuntar archivos");attach.setAttribute("aria-expanded","false");mediaPanel.hidden=true;mediaStatus.setAttribute("role","status");mediaStatus.hidden=true;
+let mediaBusy=false;
+const groupMediaActive=()=>{const lock=document.getElementById("biometricLock");return groupScopeValid(uid,epoch,"chat")&&currentGroup===id&&auth.currentUser?.uid===uid&&(!lock||window.getComputedStyle(lock).display==="none");};
+const maySendGroupFile=()=>groupMediaActive()&&groupAccessConfirmed&&legacyAttachments&&data.closed!==true;
+function mediaFeedback(message){if(groupMediaActive()){mediaStatus.textContent=message;mediaStatus.hidden=!message;}}
+function toggleMediaPanel(open){mediaPanel.hidden=!open;attach.setAttribute("aria-expanded",String(open));}
+async function groupMediaRequest(body){
+ const user=auth.currentUser;if(!groupMediaActive()||!user)throw Error("La sesión o el grupo cambió.");
+ const token=await user.getIdToken();if(!groupMediaActive()||auth.currentUser!==user)throw Error("La sesión o el grupo cambió.");
+ const response=await fetch(SUPABASE_URL+"/functions/v1/media",{method:"POST",headers:{"Content-Type":"application/json","apikey":SUPABASE_PUBLISHABLE_KEY,"Authorization":"Bearer "+token},body:JSON.stringify({...body,groupId:id}),cache:"no-store"});
+ const result=await response.json().catch(()=>({}));if(!response.ok)throw Error(result.error||"No se pudo autorizar el archivo.");
+ if(!groupMediaActive()||auth.currentUser!==user)throw Error("La sesión o el grupo cambió.");
+ return result;
+}
+async function sendGroupFiles(files){
+ if(mediaBusy||!maySendGroupFile())return;
+ const selection=Array.from(files||[]);if(!selection.length)return;
+ if(selection.length>30){mediaFeedback("Selecciona hasta 30 archivos.");return;}
+ mediaBusy=true;attach.disabled=true;toggleMediaPanel(false);
+ let count=0;
+ try{
+  for(const original of selection){
+   if(!maySendGroupFile())throw Error("Cambió tu acceso al grupo.");
+   if(!navigator.onLine)throw Error("Se necesita conexión para enviar archivos al grupo.");
+   const mime=getMediaMimeType(original).split(";")[0]||"application/octet-stream";
+   const fileName=String(original.name||"archivo").replace(/[\\/\u0000-\u001f\u202a-\u202e\u2066-\u2069]/g,"_").slice(0,200)||"archivo";
+   if(!original.size||original.size>20*1024*1024)throw Error(fileName+": selecciona un archivo de hasta 20 MB.");
+   if(!/^[a-z0-9][a-z0-9.+_-]*\/[a-z0-9][a-z0-9.+_-]*$/i.test(mime)||mime.length>128)throw Error("Formato de archivo no válido.");
+   const messageRef=db.collection("klkGroups").doc(id).collection("messages").doc();
+   mediaFeedback("Enviando "+(count+1)+" de "+selection.length+" · "+fileName);
+   const ticket=await groupMediaRequest({action:"create-group-upload",messageId:messageRef.id,size:original.size});
+   const path="groups/"+id+"/"+uid+"/"+messageRef.id+".bin";
+   if(ticket.path!==path||typeof ticket.token!=="string"||!maySendGroupFile())throw Error("No se confirmó la autorización del archivo.");
+   const uploaded=await getSupabaseClient().storage.from("Chat-media").uploadToSignedUrl(path,ticket.token,new Blob([original],{type:"application/octet-stream"}),{contentType:"application/octet-stream"});
+   if(uploaded.error)throw uploaded.error;
+   if(!maySendGroupFile())throw Error("Cambió tu acceso al grupo. No se publicó el mensaje.");
+   await messageRef.set({uid,text:"Archivo: "+fileName,createdAt:firebase.firestore.FieldValue.serverTimestamp(),type:"attachment",attachmentStoragePath:path,fileName,mimeType:mime,size:original.size});
+   count++;
+   if(auth.currentUser?.uid===uid)void sendKlkPushForGroup(id,messageRef.id,uid);
+  }
+  mediaFeedback("");
+ }catch(error){mediaFeedback((count?count+" enviado(s). ":"")+(error?.message||"No se pudo enviar el archivo."));}
+ finally{mediaBusy=false;if(groupMediaActive())attach.disabled=false;}
+}
+for(const [label,accept,kind,capture] of [["Galería","image/*,video/*","gallery",""],["Cámara","image/*,video/*","camera","environment"],["Audio y música","audio/*","audio",""],["Documentos y archivos","*/*","document",""],["Stickers y GIF","image/webp,image/gif,image/png","sticker",""]]){
+ const choice=el("button","secondary",label),picker=el("input");choice.type="button";picker.type="file";picker.accept=accept;picker.hidden=true;picker.multiple=kind!=="camera";if(capture)picker.setAttribute("capture",capture);
+ choice.onclick=async()=>{
+  if(!maySendGroupFile()||mediaBusy){mediaFeedback("Espera a que se confirme tu acceso al grupo.");return;}
+  const cap=window.Capacitor;
+  if((kind==="audio"||kind==="document")&&cap?.isNativePlatform?.()&&cap.getPlatform?.()==="android"){
+   if(klkNativeAttachmentBusy)return;
+   const native=cap.registerPlugin?.("KlkShareReceiver")||cap.Plugins?.KlkShareReceiver;if(!native?.pickAttachment){mediaFeedback("Actualiza KLK para abrir el explorador.");return;}
+   klkNativeAttachmentBusy=true;let selected;
+   try{selected=await native.pickAttachment({kind});if(!selected?.id||selected.cancelled||!maySendGroupFile())return;
+    const chunks=[];let total=0;
+    for(;;){if(!maySendGroupFile())return;const chunk=await native.readPickedChunk({id:selected.id});if(chunk.data){const bytes=Uint8Array.from(atob(chunk.data),c=>c.charCodeAt(0));total+=bytes.length;if(total>20*1024*1024)throw Error("El archivo supera 20 MB.");chunks.push(bytes);}if(chunk.done)break;}
+    if(!total)throw Error("El archivo está vacío.");await sendGroupFiles([new File(chunks,selected.name||"archivo",{type:selected.mime||"application/octet-stream"})]);
+   }catch(e){mediaFeedback(e?.message||"No se pudo abrir el archivo.");}
+   finally{if(selected?.id)await native.closePickedAttachment({id:selected.id}).catch(()=>{});klkNativeAttachmentBusy=false;}
+  }else{picker.value="";picker.click();}
+ };
+ picker.addEventListener("change",()=>{const files=Array.from(picker.files||[]);picker.value="";void sendGroupFiles(files);});mediaPanel.append(choice,picker);
+}
+attach.onclick=()=>{if(!maySendGroupFile()){mediaFeedback("Espera a que se confirme tu acceso al grupo.");return;}if(!mediaBusy)toggleMediaPanel(mediaPanel.hidden);};
+if(data.closed===true){input.disabled=true;send.disabled=true;bottom.append(el("p","","Grupo cerrado. Historial disponible."));}
+else {if(legacyAttachments){compose.append(attach);bottom.append(compose,mediaPanel,mediaStatus);}else bottom.append(compose);}
+function groupAttachmentCard(msg,messageId){
+ const mime=String(msg.mimeType||"").toLowerCase(),name=String(msg.fileName||"Archivo"),card=el("div","klkGroupAttachment"),details=el("div","klkGroupAttachmentDetails");
+ const expectedPath="groups/"+id+"/"+msg.uid+"/"+messageId+".bin";
+ details.append(el("strong","",name),el("small","",Number(msg.size)>0?(msg.size/1048576).toFixed(2)+" MB":"Archivo"));card.append(details);
+ if(msg.attachmentStoragePath!==expectedPath)return card;
+ const safeImage=/^image\/(jpeg|png|webp|gif|avif|bmp)$/.test(mime),safeVideo=/^video\/(mp4|webm|quicktime|3gpp|x-m4v)$/.test(mime),safeAudio=/^audio\/(mpeg|mp4|aac|ogg|wav|webm|flac|opus|x-wav)$/.test(mime);
+ const preview=el("div","klkGroupAttachmentPreview"),controls=el("div","klkGroupAttachmentActions"),feedback=el("small","","");feedback.setAttribute("role","status");
+ const guard=()=>groupMediaActive()&&card.isConnected&&groupAccessConfirmed;
+ let busy=false,previewUrl=null;
+ const read=async()=>{if(!guard())throw Error("No se confirmó tu acceso al grupo.");const ticket=await groupMediaRequest({action:"create-group-download-url",messageId});if(!guard())throw Error("Cambió tu acceso al grupo.");const blob=await klkReadAttachment(ticket.signedUrl);if(!guard())throw Error("Cambió tu acceso al grupo.");if(blob.size!==msg.size)throw Error("El archivo no coincide con su tamaño registrado.");return {blob,url:ticket.signedUrl};};
+ const action=(label,run)=>{const button=el("button","secondary",label);button.type="button";button.onclick=async()=>{if(busy||!guard())return;busy=true;button.disabled=true;feedback.textContent="Cargando…";try{await run();if(guard())feedback.textContent="";}catch(e){if(guard())feedback.textContent=e?.message||"No se pudo abrir el archivo.";}finally{busy=false;button.disabled=false;}};controls.append(button);return button;};
+ if((safeImage||safeVideo||safeAudio)&&!klkRiskyAttachment(name,mime))action(safeImage?"Ver":"Reproducir",async()=>{const {blob}=await read();if(!guard())return;const local=URL.createObjectURL(new Blob([blob],{type:mime}));if(previewUrl){URL.revokeObjectURL(previewUrl);groupPreviewUrls.delete(previewUrl);}previewUrl=local;groupPreviewUrls.add(local);const media=el(safeImage?"img":safeVideo?"video":"audio");media.src=local;if(safeImage){media.alt=name;}else{media.controls=true;media.preload="metadata";media.playsInline=true;}preview.replaceChildren(media);});
+ action("Guardar",async()=>{const {blob,url}=await read();if(guard())await klkDownloadAttachment(url,name,mime,guard,blob);});
+ card.append(controls,preview,feedback);return card;
+}
 send.onclick=async()=>{if(!groupScopeValid(uid,epoch,"chat")||currentGroup!==id||send.disabled)return;const value=input.value.trim();if(!value)return;send.disabled=true;try{const created=await db.collection("klkGroups").doc(id).collection("messages").add({uid,text:value,createdAt:firebase.firestore.FieldValue.serverTimestamp()});if(auth?.currentUser?.uid===uid)void sendKlkPushForGroup(id,created.id,uid);if(groupScopeValid(uid,epoch,"chat")&&currentGroup===id&&input.value.trim()===value)input.value="";}catch(e){if(groupScopeValid(uid,epoch,"chat")&&currentGroup===id)alert("No se pudo enviar: "+e.message);}finally{if(groupScopeValid(uid,epoch,"chat")&&currentGroup===id)send.disabled=false;}};input.addEventListener("keydown",e=>{if(e.key==="Enter")send.click();});
 // Keep active permissions and closure state synchronized; do not trust the list snapshot indefinitely.
 const groupRef=db.collection("klkGroups").doc(id);
@@ -13791,12 +13876,12 @@ stopGroup=groupRef.onSnapshot({includeMetadataChanges:true},snapshot=>{
   title.textContent=fresh.name||"Grupo KLK";syncIdentity();
  }
 },accessLost);
-stopMessages=groupRef.collection("messages").orderBy("createdAt","desc").limit(100).onSnapshot(snap=>{if(!groupScopeValid(uid,epoch,"chat")||currentGroup!==id)return;const follow=layer!=="panel"&&(!messages.children.length||content.scrollHeight-content.clientHeight-content.scrollTop<80);const oldTop=content.scrollTop;messages.replaceChildren();recentMessages=[];let previousDay="";
+stopMessages=groupRef.collection("messages").orderBy("createdAt","desc").limit(100).onSnapshot(snap=>{if(!groupScopeValid(uid,epoch,"chat")||currentGroup!==id)return;const follow=layer!=="panel"&&(!messages.children.length||content.scrollHeight-content.clientHeight-content.scrollTop<80);const oldTop=content.scrollTop;clearGroupPreviews();messages.replaceChildren();recentMessages=[];let previousDay="";
  snap.docs.slice().reverse().forEach(doc=>{const msg=doc.data(),timestamp=msg.createdAt?.toMillis?.()||0;lastVisibleTimestamp=Math.max(lastVisibleTimestamp,timestamp);if(timestamp&&timestamp<=clearBefore)return;
  const mine=msg.uid===uid,bubble=el("div","klkGroupMessage"+(mine?" mine":"")),who=peopleCache.get(msg.uid),name=mine?"Tú":(who?.displayName||"Participante"),text=typeof msg.text==="string"?msg.text:"";
  recentMessages.push({name,text});
  if(timestamp){const day=new Date(timestamp).toLocaleDateString("es-DO",{day:"numeric",month:"long",year:"numeric"});if(day!==previousDay){messages.append(el("div","klkGroupDate",day));previousDay=day;}}
- bubble.append(el("small","klkGroupSender",name),el("span","",text));
+ bubble.append(el("small","klkGroupSender",name));if(msg.type==="attachment")bubble.append(groupAttachmentCard(msg,doc.id));else bubble.append(el("span","",text));
  if(timestamp)bubble.append(el("small","klkGroupTime",new Date(timestamp).toLocaleTimeString("es-DO",{hour:"numeric",minute:"2-digit"})));
  messages.append(bubble);});
  if(!recentMessages.length)messages.append(el("p","klkGroupEmpty","Todavía no hay mensajes."));
@@ -14808,6 +14893,18 @@ html[data-density="comfortable"] #chat:not(.room-open) #homeView #chatsList .cha
 #klkGroupModal .klkGroupCompose{display:flex;align-items:center;gap:8px;padding:0}
 #klkGroupModal .klkGroupCompose input{background:var(--group-surface);color:var(--group-ink);flex:1 1 0;min-width:0;width:0;padding:12px 15px;min-height:46px;font-size:16px;border-radius:22px;border:1px solid #b9a8ca;box-sizing:border-box}
 #klkGroupModal .klkGroupCompose button{flex:0 0 auto;width:auto;min-width:74px;min-height:46px;border:0;border-radius:18px;background:#7135a4!important;color:#fff!important;margin:0;padding:0 15px;font-size:14px;font-weight:700}
+#klkGroupModal .klkGroupCompose .klkGroupAttach{order:-1;min-width:42px;width:42px;padding:0;font-size:23px;border-radius:50%}
+#klkGroupModal .klkGroupMediaPanel{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding-top:10px}
+#klkGroupModal .klkGroupMediaPanel[hidden],#klkGroupModal .klkGroupMediaPanel input[hidden],#klkGroupModal .klkGroupMediaStatus[hidden]{display:none!important}
+#klkGroupModal .klkGroupMediaPanel button{background:var(--group-surface)!important;color:var(--group-ink)!important;border:1px solid #c8b6d8;margin:0;font-size:13px;min-height:42px}
+#klkGroupModal .klkGroupMediaStatus{margin:6px 0 0;font-size:12px;overflow-wrap:anywhere}
+#klkGroupModal .klkGroupAttachment{display:grid;gap:7px;min-width:0}
+#klkGroupModal .klkGroupAttachmentDetails strong{display:block;overflow-wrap:anywhere;font-size:14px}
+#klkGroupModal .klkGroupAttachmentActions{display:flex;gap:6px}
+#klkGroupModal .klkGroupAttachmentActions button{width:auto;margin:0;min-height:34px;padding:5px 10px;font-size:12px}
+#klkGroupModal .klkGroupAttachmentPreview:empty{display:none}
+#klkGroupModal .klkGroupAttachmentPreview img,#klkGroupModal .klkGroupAttachmentPreview video{display:block;width:100%;max-height:340px;object-fit:contain;border-radius:10px}
+#klkGroupModal .klkGroupAttachmentPreview audio{display:block;max-width:100%;width:240px}
 #klkGroupModal .klkGroupMenu{position:absolute;z-index:3;top:calc(env(safe-area-inset-top,0px) + 70px);right:10px;max-width:calc(100% - 20px);width:252px;max-height:calc(100% - 100px);overflow:auto;box-sizing:border-box;background:var(--group-surface);border:1px solid #c1abcd77;border-radius:16px;padding:6px;box-shadow:0 8px 30px #33204630}
 #klkGroupModal .klkGroupMenuItem{display:block;min-height:47px;width:100%;margin:0;padding:12px 13px;border:0;border-radius:10px;text-align:left;font-size:15px;font-weight:600;color:var(--group-ink)!important;background:transparent!important}
 #klkGroupModal .klkGroupMenuItem:active{background:var(--group-soft)!important;color:#532784!important}
