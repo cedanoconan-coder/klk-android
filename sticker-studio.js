@@ -147,7 +147,7 @@ async function loadForEditing(blob,scope){
 }
 window.klkOpenStickerEditor=async(blob,scope)=>{try{open();notice("Preparando sticker…");await loadForEditing(blob,scope);}catch(e){if(scoped()){notice(e.message||"No se pudo cargar el sticker.");}throw e;}};
 const soundGrid=document.createElement("div");soundGrid.className="klkSavedActions";soundGrid.style.cssText="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px";savedGrid.after(soundGrid);
-async function refreshSounds(){const name=$("klkPack").value,epoch=++packEpoch; soundGrid.replaceChildren();if(!scoped())return;try{const entries=await window.klkSoundPackList(name);if(!scoped()||epoch!==packEpoch||name!==$("klkPack").value)return;for(const entry of entries){const card=document.createElement("div"),edit=document.createElement("button"),remove=document.createElement("button");edit.type=remove.type="button";card.append(window.klkSoundStickers.render(entry.blob,true));edit.textContent="Seleccionar";edit.onclick=()=>{if(scoped())void loadForEditing(entry.blob,studioScope).catch(e=>notice(e.message));};remove.textContent="Quitar";remove.onclick=async()=>{try{if(!scoped()||!confirm("¿Quitar este sticker del paquete?"))return;await window.klkSoundPackRemove(entry,studioScope);await refreshSounds();}catch(e){notice(e.message);}};card.append(edit,remove);soundGrid.append(card);}}catch(e){if(scoped())notice("No se pudieron cargar los stickers con sonido.");}}
+async function refreshSounds(){const name=$("klkPack").value,epoch=++packEpoch; soundGrid.replaceChildren();if(!scoped())return;try{const entries=await window.klkSoundPackList(name);if(!scoped()||epoch!==packEpoch||name!==$("klkPack").value)return;for(const entry of entries){const card=document.createElement("div"),edit=document.createElement("button"),remove=document.createElement("button");edit.type=remove.type="button";if(entry.blob.type==="application/vnd.klk.sound-sticker")card.append(window.klkSoundStickers.render(entry.blob,true));else{const img=document.createElement("img"),url=URL.createObjectURL(entry.blob);img.alt="Sticker guardado";img.onload=img.onerror=()=>URL.revokeObjectURL(url);img.src=url;img.style.cssText="width:100%;height:80px;object-fit:contain";card.append(img);}edit.textContent="Seleccionar";edit.onclick=()=>{if(scoped())void loadForEditing(entry.blob,studioScope).catch(e=>notice(e.message));};remove.textContent="Quitar";remove.onclick=async()=>{try{if(!scoped()||!confirm("¿Quitar este sticker del paquete?"))return;await window.klkSoundPackRemove(entry,studioScope);await refreshSounds();}catch(e){notice(e.message);}};card.append(edit,remove);soundGrid.append(card);}}catch(e){if(scoped())notice("No se pudieron cargar los stickers con sonido.");}}
 async function soundFile(){if(!source&&!chosen)throw Error("Selecciona una imagen para el sticker.");const audio=soundEditor?.audio;const image=chosen?await (await fetch(chosen.data)).blob():sourceFile&&!erase&&!$("klkStickerText").value.trim()?sourceFile:await new Promise(resolve=>canvas.toBlob(resolve,"image/png"));if(!image)throw Error("No se pudo preparar la imagen.");return window.klkSoundStickers.pack(image,audio);}
 function refreshAll(){refresh();void refreshSounds();}
 launch.onclick=open;$("klkClose").onclick=close;modal.addEventListener("click",e=>{if(e.target===modal)close()});$("klkPack").onchange=refreshAll;clearSaved.onclick=()=>{const name=$("klkPack").value,items=packs[name]||[];if(!items.length){notice("Este paquete ya está vacío.");return}if(!confirm("¿Eliminar todos los stickers del paquete "+name+" solo de este dispositivo?"))return;const previousItems=items.slice();packs[name]=[];if(!persist()){packs[name]=previousItems;return}chosen=null;refresh();notice("Se quitaron "+previousItems.length+" stickers del paquete "+name+".")};
@@ -189,4 +189,185 @@ $("klkSend").onclick=()=>runStickerAction("send",async({current,check})=>{
  await window.klkSendCustomSticker(file,type);
  if(current())close();
 });
+})();
+
+/* KLK chat sticker card — short tap opens actions; long press stays message selection. */
+(()=>{
+ "use strict";
+ const messages=document.getElementById("messages"),chat=document.getElementById("chat");
+ if(!messages||!chat||typeof favoriteDescriptor!=="function")return;
+ const css=document.createElement("style");
+ css.textContent=`
+ #klkStickerActions{position:fixed;inset:auto 10px calc(10px + env(safe-area-inset-bottom,0px));margin:0 auto;width:min(480px,calc(100% - 20px));max-width:none;max-height:calc(100dvh - 32px);padding:0;border:1px solid #e2d3ef;border-radius:24px;background:#fff;color:#292033;box-sizing:border-box;overflow:auto;overscroll-behavior:contain;box-shadow:0 16px 40px #2b16432b;font:15px system-ui}
+ #klkStickerActions::backdrop{background:#24133365}
+ #klkStickerActions header{position:static;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;background:#f4eafa;color:#56268b;box-shadow:none}
+ #klkStickerActions h2{font-size:16px;margin:0;font-weight:750}
+ #klkStickerActions button{font:inherit;color:inherit;margin:0;border:0;cursor:pointer;min-height:44px;background:#f5effb;border-radius:14px;padding:10px;text-align:left;width:auto;box-shadow:none}
+ #klkStickerActions button:disabled{opacity:.45;cursor:default}
+ #klkStickerActions button:focus-visible,#klkStickerActions input:focus-visible,#klkStickerActions select:focus-visible{outline:2px solid #8c43c7;outline-offset:2px}
+ #klkStickerActions [data-dismiss]{background:#fff;text-align:center;width:44px;font-size:22px}
+ #klkStickerActions .klkStickerPreview{display:grid;place-items:center;height:150px;margin:12px 16px 4px;overflow:hidden;background:#faf7fe;border-radius:16px}
+ #klkStickerActions .klkStickerPreview>img,#klkStickerActions .klkStickerPreview .stickerMessage img{max-width:100%;max-height:142px;object-fit:contain}
+ #klkStickerActions .klkStickerPreview .stickerMessage{font-size:64px;margin:0;line-height:1.1;text-align:center;max-width:100%}
+ #klkStickerActions .klkCardLabel{margin:6px 16px 12px;text-align:center;font-size:13px;color:#64556e;overflow-wrap:anywhere}
+ #klkStickerActions .klkStickerActionGrid{padding:0 14px 12px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+ #klkStickerActions .klkStickerActionGrid button{display:flex;align-items:center;gap:8px;min-height:56px;font-size:14px;font-weight:650;line-height:1.3}
+ #klkStickerActions .klkStickerActionGrid button span:first-child{font-size:20px;color:#743bb0;flex:none}
+ #klkStickerActions .klkStickerActionGrid button:last-child{grid-column:1/-1}
+ #klkStickerActions .klkStickerDetails{padding:16px;display:grid;gap:9px}
+ #klkStickerActions .klkStickerDetails[hidden],#klkStickerActions [hidden]{display:none!important}
+ #klkStickerActions select,#klkStickerActions input{box-sizing:border-box;width:100%;min-height:44px;padding:8px;border:1px solid #d8c9e8;border-radius:12px;background:#fff;color:#292033;font:inherit}
+ #klkStickerActions .klkStickerPackGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(106px,1fr));gap:8px}
+ #klkStickerActions .klkStickerPackGrid article{min-width:0;background:#f7f2fb;border-radius:14px;padding:6px;display:grid;gap:4px}
+ #klkStickerActions .klkStickerPackGrid img{width:100%;height:86px;object-fit:contain}
+ #klkStickerActions .klkStickerPackGrid button{text-align:center;font-size:13px;padding:6px;background:white}
+ #klkStickerActions .klkStickerNotice{margin:0 16px 12px;color:#694192;font-size:13px;min-height:16px;overflow-wrap:anywhere}
+ @media(prefers-reduced-motion:no-preference){#klkStickerActions[open]{animation:klkStickerCardIn .16s ease-out}@keyframes klkStickerCardIn{from{transform:translateY(12px);opacity:0}to{transform:none;opacity:1}}}
+ html[data-theme=dark] #klkStickerActions{background:#251c30;color:#f6effc;border-color:#5e4772}
+ html[data-theme=dark] #klkStickerActions header,html[data-theme=dark] #klkStickerActions button,html[data-theme=dark] #klkStickerActions .klkStickerPreview,html[data-theme=dark] #klkStickerActions .klkStickerPackGrid article{background:#39294d;color:#f6effc}
+ html[data-theme=dark] #klkStickerActions .klkCardLabel,html[data-theme=dark] #klkStickerActions .klkStickerNotice{color:#dbc7ef}
+ `;document.head.append(css);
+ const dialog=document.createElement("dialog");dialog.id="klkStickerActions";dialog.setAttribute("aria-labelledby","klkStickerActionsTitle");
+ dialog.innerHTML='<header><h2 id="klkStickerActionsTitle">Sticker KLK</h2><button type="button" data-dismiss aria-label="Cerrar opciones del sticker">×</button></header><div class="klkStickerPreview"></div><p class="klkCardLabel"></p><div class="klkStickerActionGrid"></div><section class="klkStickerDetails" hidden></section><p class="klkStickerNotice" role="status" aria-live="polite"></p>';
+ document.body.append(dialog);
+ const preview=dialog.querySelector(".klkStickerPreview"),label=dialog.querySelector(".klkCardLabel"),grid=dialog.querySelector(".klkStickerActionGrid"),details=dialog.querySelector(".klkStickerDetails"),notice=dialog.querySelector(".klkStickerNotice");
+ let session=null,urls=[],busy=false;
+ const getScope=()=>window.klkStickerScope?.();
+ function valid(s){
+  const now=getScope(),live=s&&window.klkMessageRecords?.get(s.id),d=live?.data;
+  return !!(s&&session===s&&dialog.open&&now?.uid===s.uid&&now?.chat===s.chat&&klkRoomVisible(s.chat)&&klkDurableUnlocked()&&!klkIsPrivateChat(activeConversationPeerUid)&&live===s.record&&d&&!d.expiresAt&&!d.viewOnce&&!d.viewOnceOpenedAt&&!d.deletedFor?.includes(s.uid));
+ }
+ function check(s){if(!valid(s))throw Error("La conversación cambió.");}
+ function release(){for(const url of urls)URL.revokeObjectURL(url);urls=[];}
+ function reset(){session=null;busy=false;dialog.removeAttribute("aria-busy");release();preview.replaceChildren();grid.replaceChildren();details.replaceChildren();details.hidden=true;notice.textContent="";}
+ function close(){if(dialog.open)dialog.close();reset();}
+ dialog.querySelector("[data-dismiss]").onclick=close;
+ dialog.addEventListener("cancel",e=>{e.preventDefault();close();});
+ dialog.addEventListener("click",e=>{if(e.target===dialog)close();});
+ document.addEventListener("visibilitychange",()=>{if(document.hidden)close();});
+ auth?.onAuthStateChanged(()=>{if(session&&!valid(session))close();});
+ const observer=new MutationObserver(()=>{if(session&&!valid(session))close();});
+ observer.observe(chat,{attributes:true,attributeFilter:["class","style"]});
+ observer.observe(messages,{childList:true});
+ const lock=document.getElementById("biometricLock");if(lock)observer.observe(lock,{attributes:true,attributeFilter:["style","class"]});
+ function button(parent,text,fn,icon=""){
+  const b=document.createElement("button");b.type="button";
+  if(icon){const i=document.createElement("span");i.setAttribute("aria-hidden","true");i.textContent=icon;b.append(i);}
+  const t=document.createElement("span");t.textContent=text;b.append(t);b.onclick=fn;parent.append(b);return b;
+ }
+ function image(blob,parent){const img=document.createElement("img"),url=URL.createObjectURL(blob);urls.push(url);img.src=url;img.alt="Sticker";parent.append(img);}
+ function thumb(blob,parent,audible=false){if(blob.type==="application/vnd.klk.sound-sticker")parent.append(window.klkSoundStickers.render(blob,!audible));else image(blob,parent);}
+ async function hash(blob){return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",await blob.arrayBuffer())),x=>x.toString(16).padStart(2,"0")).join("");}
+ function catalogChoice(value){return [...stickerItemsGrid.querySelectorAll("[data-sticker]")].find(b=>b.dataset.sticker===value);}
+ function descriptor(record,target){
+  if(record?.conversationId!==getScope()?.chat)return null;
+  const base=favoriteDescriptor(record);if(base)return base;
+  const d=record?.data;
+  if(!d||!klkIsStickerMedia(d)||d.expiresAt||d.viewOnce||d.viewOnceOpenedAt)return null;
+  const url=target?.currentSrc||target?.src;
+  // Legacy cached images may have a locally generated object URL rather than localMediaUrl.
+  if(typeof url==="string"&&url.startsWith("blob:")&&new URL(url).origin===location.origin)return {url};
+  return null;
+ }
+ async function prepare(s){
+  const desc=descriptor(s.record,s.target);if(!desc)throw Error("El sticker no está disponible todavía.");
+  let blob;
+  if(desc.url){
+   const response=await fetch(desc.url);if(!response.ok)throw Error("No se pudo abrir el sticker.");blob=await response.blob();
+  }else{
+   // Catalog assets are bundled locally. A basic emoji/label can be edited as a new image.
+   const img=s.target.querySelector("img");
+   if(img&&img.getAttribute("src")){
+    const src=new URL(img.getAttribute("src"),location.href);
+    if(src.origin!==location.origin||!src.pathname.includes("/assets/"))throw Error("Imagen de catálogo no disponible.");
+    const response=await fetch(src.href);if(!response.ok)throw Error("No se pudo cargar el diseño.");blob=await response.blob();
+   }else{
+    const canvas=document.createElement("canvas");canvas.width=canvas.height=512;
+    const c=canvas.getContext("2d"),value=s.target.textContent.trim()||desc.value;
+    c.textAlign="center";c.textBaseline="middle";c.fillStyle="#743bb0";c.font=(value.length<=4?"240":"80")+"px system-ui";c.fillText(value,256,256,480);
+    blob=await new Promise(resolve=>canvas.toBlob(resolve,"image/png"));
+   }
+  }
+  check(s);
+  if(!blob||!favoriteMime.test(blob.type)||!blob.size||blob.size>5*1024*1024)throw Error("Sticker no compatible o mayor de 5 MB.");
+  if(blob.type==="application/vnd.klk.sound-sticker")await window.klkSoundStickers.unpack(blob);
+  const digest=await hash(blob);check(s);
+  return {blob,digest,entry:desc.key?{key:desc.key,value:desc.value}:{key:"media:"+digest,blob},catalog:desc.value};
+ }
+ async function run(s,fn){
+  if(!valid(s)||busy)return;busy=true;notice.textContent="";dialog.setAttribute("aria-busy","true");
+  try{await fn();}catch(e){if(valid(s))notice.textContent=e.message||"No se pudo completar la acción.";}
+  finally{if(session===s){busy=false;dialog.removeAttribute("aria-busy");}}
+ }
+ function packNames(entries){return [...new Set(["Mis stickers",...entries.filter(x=>x.soundPack).map(x=>x.soundPack)])];}
+ async function showPacks(s,add){
+  const entries=await readFavoriteItems(s.uid);check(s);
+  grid.hidden=true;details.hidden=false;details.replaceChildren();
+  button(details,"‹ Volver",()=>{details.hidden=true;grid.hidden=false;notice.textContent="";});
+  const heading=document.createElement("strong");heading.textContent=add?"Añadir a paquete":"Mis paquetes de stickers";details.append(heading);
+  const select=document.createElement("select");select.setAttribute("aria-label","Paquete de stickers");for(const name of packNames(entries)){const o=document.createElement("option");o.value=o.textContent=name;select.append(o);}details.append(select);
+  const containing=entries.find(x=>x.soundPack&&x.key==="pack:"+x.soundPack+":"+s.prepared.digest);if(containing)select.value=containing.soundPack;
+  if(add){
+   const input=document.createElement("input");input.maxLength=30;input.placeholder="O escribe un paquete nuevo";input.setAttribute("aria-label","Nombre de paquete nuevo");details.append(input);
+   button(details,"Guardar en paquete",()=>void run(s,async()=>{
+    check(s);const name=input.value.trim()||select.value,p=s.prepared;
+    await writeFavorite(s.uid,{key:"pack:"+name+":"+p.digest,soundPack:name,blob:p.blob});
+    check(s);notice.textContent="Sticker guardado en "+name+".";details.hidden=true;grid.hidden=false;
+   }),"＋");
+  }else{
+   const list=document.createElement("div");list.className="klkStickerPackGrid";details.append(list);
+   const refresh=()=>{
+    list.replaceChildren();const items=entries.filter(x=>x.soundPack===select.value&&x.blob);
+    if(!items.length){const p=document.createElement("p");p.textContent="Este paquete está vacío.";list.append(p);}
+    for(const item of items){
+     const card=document.createElement("article");thumb(item.blob,card);list.append(card);
+     button(card,"Enviar",()=>void run(s,async()=>{check(s);const sound=item.blob.type==="application/vnd.klk.sound-sticker",ext=sound?"klks":item.blob.type.split("/")[1].replace("jpeg","jpg");await window.klkSendCustomSticker(new File([item.blob],"sticker-klk."+ext,{type:item.blob.type}),sound?"file":"image");if(valid(s))close();}));
+     button(card,"Quitar",()=>void run(s,async()=>{check(s);await writeFavorite(s.uid,item,true);check(s);entries.splice(entries.indexOf(item),1);refresh();}));
+    }
+   };select.onchange=refresh;refresh();
+  }
+ }
+ function showCatalog(s){
+  const choice=catalogChoice(s.prepared.catalog);if(!choice)return false;
+  const pack=choice.dataset.klkStickerPack||(s.prepared.catalog.startsWith("KLK:B")?"animados":s.prepared.catalog.startsWith("KLK:")?"all":"basicos");
+  close();
+  if(!stickersPanel.classList.contains("open"))stickersToggle.click();
+  activeStickerPack=pack;activeStickerMode="sticker";activeStickerCategory="recent";if(stickerSearch)stickerSearch.value="";updateStickerPicker();return true;
+ }
+ function createActions(s){
+  grid.hidden=false;grid.replaceChildren();
+  const p=s.prepared,fav=button(grid,"Añadir a favoritos",()=>void run(s,async()=>{
+   const entries=await readFavoriteItems(s.uid);check(s);const remove=entries.some(x=>x.key===p.entry.key);
+   await writeFavorite(s.uid,p.entry,remove);check(s);await loadFavoriteItems();check(s);
+   fav.lastElementChild.textContent=remove?"Añadir a favoritos":"Quitar de favoritos";notice.textContent=remove?"Sticker quitado de favoritos.":"Sticker añadido a favoritos.";
+  }),"☆");
+  button(grid,"Añadir al paquete",()=>void run(s,()=>showPacks(s,true)),"＋");
+  button(grid,"Editar sticker",()=>void run(s,async()=>{check(s);const scope={uid:s.uid,chat:s.chat};close();await window.klkOpenStickerEditor(p.blob,scope);}),"✎");
+  button(grid,"Crear el tuyo",()=>{if(valid(s)){close();document.querySelector("#stickersPanel .stickerContentArea > .stickerChoice")?.click();}},"✦");
+  button(grid,"Ver paquete de stickers",()=>void run(s,async()=>{if(!showCatalog(s))await showPacks(s,false);}),"▦");
+  return fav;
+ }
+ messages.addEventListener("click",e=>{
+  if(e.defaultPrevented||dialog.open||document.querySelector(".klkMessageSelectionBar:not([hidden])"))return;
+  const target=e.target.closest?.(".messageStickerImage,.stickerMessage,.klkSoundSticker"),node=target?.closest(".msg[data-message-id]");
+  if(!node||!messages.contains(node)||target.closest(".klkQuotedMessage"))return;
+  const id=node.dataset.messageId,record=window.klkMessageRecords?.get(id),scope=getScope();
+  if(!scope?.uid||!scope.chat||!record||record.data?.expiresAt||record.data?.viewOnce||record.data?.viewOnceOpenedAt||record.data?.deletedFor?.includes(scope.uid)||!descriptor(record,target)||!klkDurableUnlocked()||!klkRoomVisible(scope.chat)||klkIsPrivateChat(activeConversationPeerUid))return;
+  e.preventDefault();e.stopImmediatePropagation();
+  reset();grid.hidden=false;
+  const s=session={...scope,id,record,target};
+  const copy=target.cloneNode(true);copy.removeAttribute("id");copy.removeAttribute("tabindex");
+  if(copy.classList.contains("klkSoundSticker"))preview.textContent="♪";else preview.append(copy);
+  label.textContent=record.data.fileName||"Sticker de KLK Familia";notice.textContent="Preparando opciones…";
+  button(grid,"Crear el tuyo",()=>{if(valid(s)){close();document.querySelector("#stickersPanel .stickerContentArea > .stickerChoice")?.click();}},"✦");
+  dialog.showModal();dialog.querySelector("[data-dismiss]").focus();
+  void (async()=>{
+   try{
+    const prepared=await prepare(s);check(s);s.prepared=prepared;
+    if(prepared.blob.type==="application/vnd.klk.sound-sticker"){preview.replaceChildren();thumb(prepared.blob,preview,true);}
+    const fav=createActions(s);const items=await readFavoriteItems(s.uid);check(s);
+    fav.lastElementChild.textContent=items.some(x=>x.key===prepared.entry.key)?"Quitar de favoritos":"Añadir a favoritos";notice.textContent="";
+   }catch(error){if(valid(s))notice.textContent=error.message||"No se pudo preparar el sticker.";}
+  })();
+ },true);
 })();

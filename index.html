@@ -2439,7 +2439,7 @@ html body #chat.room-open #klkRoomMorePanel button:is([data-room-action="clear"]
 <dialog id="biometricLock" role="dialog" aria-modal="true" aria-label="Desbloquear Klk" style="display:none;position:fixed;z-index:2147483647;inset:0;width:100%;height:100%;max-width:none;max-height:none;box-sizing:border-box;margin:0;border:0;background:#f7faf8;color:#15211d;align-items:center;justify-content:center;padding:24px;text-align:center"><div style="width:min(100%,360px);padding:26px;background:#fff;border-radius:22px;box-shadow:0 12px 40px #0002"><div style="font-size:48px">🔐</div><h2>Klk está bloqueado</h2><p class="hint">Confirma tu identidad con la huella, rostro o método seguro configurado en tu teléfono.</p><button id="unlockBiometric" type="button">Desbloquear Klk</button><p id="biometricLockStatus" class="hint" role="status" aria-live="polite"></p></div></dialog>
 <div id="statusViewer" class="statusViewer" role="dialog" aria-modal="true" aria-label="Ver estado"><div class="klkCubeFace" data-klk-live-face><div id="statusViewerMeta"></div><div id="statusViewerContent"></div><button id="closeStatusViewer" type="button">Cerrar</button></div></div>
 <script src="./navigation.js"></script>
-<script src="./android-back-navigation.js?v=13"></script>
+<script src="./android-back-navigation.js?v=14"></script>
 
 <script>
 /* Diagnóstico temporal visible: identifica errores que detienen los controles de KLK. */
@@ -12394,7 +12394,7 @@ async function klkForwardEncrypted(items,status,onSuccess,options={}){
 let photos=[],index=0,startX=0,startY=0;
 const root=document.createElement('div');root.id='klkGallery';root.setAttribute('role','dialog');root.setAttribute('aria-modal','true');root.setAttribute('aria-label','Fotos de la conversación');
 root.innerHTML='<div class="galleryTop"><button type="button" id="klkGalleryClose" aria-label="Cerrar">×</button><span id="klkGalleryCount"></span></div><button type="button" class="galleryArrow prev" id="klkGalleryPrev" aria-label="Foto anterior">‹</button><img id="klkGalleryPhoto" alt="Imagen de la conversación"><button type="button" class="galleryArrow next" id="klkGalleryNext" aria-label="Foto siguiente">›</button>';
-function getPhotos(){const area=document.getElementById('messages');if(!area)return [];return Array.from(area.querySelectorAll('img')).filter(el=>!el.closest('button,.voiceMessageAvatar,.profileButton')&&el.getAttribute('src')&&el.getBoundingClientRect().width>35&&el.getBoundingClientRect().height>35)}
+function getPhotos(){const area=document.getElementById('messages');if(!area)return [];return Array.from(area.querySelectorAll('img')).filter(el=>!el.closest('button,.voiceMessageAvatar,.profileButton,.stickerMedia,.stickerMessage')&&el.getAttribute('src')&&el.getBoundingClientRect().width>35&&el.getBoundingClientRect().height>35)}
 function render(){root.querySelector('#klkGalleryPhoto').style.transform='';if(!photos.length)return;index=(index+photos.length)%photos.length;root.querySelector('#klkGalleryPhoto').src=photos[index].currentSrc||photos[index].src;root.querySelector('#klkGalleryCount').textContent=(index+1)+' / '+photos.length;root.querySelector('#klkGalleryPrev').hidden=photos.length<2;root.querySelector('#klkGalleryNext').hidden=photos.length<2}
 function close(){root.classList.remove('open');root.querySelector('#klkGalleryPhoto').removeAttribute('src');document.body.style.removeProperty('overflow')}
 function move(n){index+=n;render()}
@@ -14100,11 +14100,11 @@ if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",
  window.addEventListener('popstate',()=>{if(overlay.style.display!=='none')hide()});
  overlay.addEventListener('click',e=>{if(e.target===overlay)requestClose()});
  document.addEventListener('keydown',e=>{if(overlay.style.display==='none')return;if(e.key==='Escape'){e.preventDefault();requestClose()}else if(e.key==='ArrowLeft')showAdjacent(-1);else if(e.key==='ArrowRight')showAdjacent(1)});
- function getPhotos(){return [...document.querySelectorAll('#messages img, #roomMediaGrid img')].filter(img=>img.src&&!img.closest('button,.messageAvatar,.avatar,.profilePhoto')&&!img.classList.contains('avatar')&&img.getBoundingClientRect().width>35)}
+ function getPhotos(){return [...document.querySelectorAll('#messages img, #roomMediaGrid img')].filter(img=>img.src&&!img.closest('button,.messageAvatar,.avatar,.profilePhoto,.stickerMedia,.stickerMessage')&&!img.classList.contains('avatar')&&img.getBoundingClientRect().width>35)}
  function showAdjacent(step){if(scale>1||photos.length<2)return;index=(index+step+photos.length)%photos.length;photo.src=photos[index].currentSrc||photos[index].src;reset()}
  document.addEventListener('click',e=>{
   const img=e.target.closest&&e.target.closest('#messages img, #roomMediaGrid img');
-  if(!img||!img.src||img.closest('button')||img.classList.contains('avatar')||img.closest('.messageAvatar,.avatar,.profilePhoto'))return;
+  if(!img||!img.src||img.closest('button')||img.classList.contains('avatar')||img.closest('.messageAvatar,.avatar,.profilePhoto,.stickerMedia,.stickerMessage'))return;
   e.preventDefault();e.stopImmediatePropagation();photos=getPhotos();index=photos.indexOf(img);if(index<0){photos=[img];index=0}
   photo.src=img.currentSrc||img.src;reset();overlay.style.display='flex';history.pushState({klkPhotoViewer:true},'');photoHistoryOpen=true;
  },true);
@@ -14401,7 +14401,7 @@ html body #chat.room-open .chatTop .muted,html body #chat.room-open .chatTop .kl
 <style>.klkQuotedMessage{cursor:pointer}.klk-reply-highlight{outline:2px solid #9854c9;outline-offset:3px;transition:outline .2s}</style>
 <style>#callsPanel .klk-group-join-slot{position:static!important;margin:12px 0 18px;z-index:auto}#callsPanel .klk-group-join-slot button{position:static!important;inset:auto!important;transform:none!important;max-width:100%;box-shadow:0 3px 12px #0002}#homeView:not([data-klk-tab="calls"]) .klk-group-join-slot{display:none!important}</style>
 <script>(()=>{const calls=document.getElementById('callsPanel');if(!calls)return;const slot=document.createElement('div');slot.className='klk-group-join-slot';slot.hidden=true;(calls.querySelector('.klkCallsHeading')||calls).insertAdjacentElement('afterend',slot);function relocate(){for(const el of document.querySelectorAll('button,[role="button"]')){if(slot.contains(el)||el.closest('#callsPanel'))continue;const label=(el.textContent||'').replace(/\s+/g,' ').trim().toLowerCase();if(!label.includes('unirse a video grupal'))continue;slot.appendChild(el);slot.hidden=false;}}relocate();new MutationObserver(relocate).observe(document.body,{childList:true,subtree:true});})();</script>
-<script>window.klkSendCustomSticker=(file,type)=>uploadMedia(file,type,null,{isSticker:true});</script><script src="./klk-sound-stickers.js?v=4"></script><script src="./sticker-studio.js?v=7"></script>
+<script>window.klkSendCustomSticker=(file,type)=>uploadMedia(file,type,null,{isSticker:true});</script><script src="./klk-sound-stickers.js?v=4"></script><script src="./sticker-studio.js?v=8"></script>
 <link rel="stylesheet" href="./ui-cleanup-v432.css?v=432">
 <link rel="stylesheet" href="./status-photo-editor-v433.css?v=433">
 <link rel="stylesheet" href="./status-preview-design.css?v=442">
