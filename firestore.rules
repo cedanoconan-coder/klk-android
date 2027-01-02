@@ -508,7 +508,7 @@ service cloud.firestore {
         return get(/databases/$(database)/documents/klkGroups/$(groupId)).data;
       }
       function attachmentPilotConfigAllows(members) {
-        let cfg = get(/databases/$(database)/documents/securityConfig/groupE2EE).data;
+        let cfg = get(/databases/$(database)/documents/securityConfig/groupE2EEAttachmentsV2).data;
         return cfg.get('enabled', false) == true
           && cfg.get('allowedMembers', []) is list && cfg.get('allowedMembers', []).hasAll(members);
       }
