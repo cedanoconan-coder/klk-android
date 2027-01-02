@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: ["main"]
   push:
-    branches: ["build/klk-cache-automatico-android", "codex/optimizar-consultas-medios-3316", "fix/recuperacion-sesion-20261226", "build/klk-respaldo-integrado-20261226", "feature/account-deletion-controls", "build/contactos-bloqueados-apk-prueba-20261217", "build/recepcion-voz-lecturas-20261216", "build/firestore-lecturas-20261216", "main", "market-readiness", "integrar-supabase-storage", "features/notificaciones-ajustes", "build/klk-ajustes-apk", "feature/complete-interface-settings", "feature/invitation-only-registration", "fix/integral-klk-reliability", "fix/remove-klk-puente", "fix/android-back-button", "fix/call-captions-remote-audio", "fix/three-session-presence-chat-adjustments-20261209", "klk/google-auth-no-sms"]
+    branches: ["codex/actualizacion-interna-klk", "build/klk-cache-automatico-android", "codex/optimizar-consultas-medios-3316", "fix/recuperacion-sesion-20261226", "build/klk-respaldo-integrado-20261226", "feature/account-deletion-controls", "build/contactos-bloqueados-apk-prueba-20261217", "build/recepcion-voz-lecturas-20261216", "build/firestore-lecturas-20261216", "main", "market-readiness", "integrar-supabase-storage", "features/notificaciones-ajustes", "build/klk-ajustes-apk", "feature/complete-interface-settings", "feature/invitation-only-registration", "fix/integral-klk-reliability", "fix/remove-klk-puente", "fix/android-back-button", "fix/call-captions-remote-audio", "fix/three-session-presence-chat-adjustments-20261209", "klk/google-auth-no-sms"]
   workflow_dispatch:
     inputs:
       publish_update:
@@ -127,6 +127,9 @@ jobs:
         run: node --check klk-media-folders.mjs && node --test tests/klk-media-folders.test.mjs tests/room-media-controls.test.mjs
       - name: Test QR contact registration
         run: node --check qr-contacts.js && node --test tests/qr-contacts-client.test.mjs
+
+      - name: Probar descarga e instalación de actualizaciones internas
+        run: node --test tests/android-internal-update.test.mjs
 
       - name: Validar scripts de actualización Android
         run: bash -n scripts/verify-upgrade-pair.sh && bash -n scripts/test-android-upgrade.sh && bash -n scripts/gradle-download-retry.sh && bash -n scripts/run-android-upgrade-emulator.sh && bash scripts/test-android-sdk-discovery.sh
@@ -312,6 +315,9 @@ jobs:
 
       - name: Registrar burbujas de chat Android
         run: python3 scripts/inject-chat-bubbles.py
+
+      - name: Registrar descargador de actualizaciones internas
+        run: python3 scripts/inject-android-update.py
 
       - name: Registrar canal de actualizaciones oficiales
         run: python3 scripts/inject-official-update-topic.py
