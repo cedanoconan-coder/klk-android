@@ -10203,6 +10203,12 @@ klkInstallJumpLatest();
    toggle.onclick=()=>setMenu(ownOptions.hidden);
    header.addEventListener("keydown",e=>{if(e.key==="Escape"&&!ownOptions.hidden){e.preventDefault();e.stopPropagation();setMenu(false);}});
    header.append(toggle,ownOptions);
+   const manage=document.createElement("button");manage.type="button";manage.textContent="Administrar mis estados";
+   manage.onclick=()=>{
+    $("closeStatusViewer").click();
+    showMyStatuses(klkStatusFeedItems.filter(status=>status.uid===item.uid));
+   };
+   ownOptions.append(manage);
    if(item.type==="image"){
     const change=document.createElement("button");change.type="button";change.textContent="Cambiar foto";
     change.onclick=()=>beginStatusPhotoReplacement(item);
@@ -10883,7 +10889,7 @@ function klkConfirmDeleteStatus(){
    else void (async()=>{try{let profile=cachedProfile;if(!profile?.photoPath)profile=await klkReadContactProfile(item.uid,user.uid);if(!current())return;const url=profile&&(profile.photoURL||profile.photoUrl||profile.avatarUrl)||(profile?.photoPath?await klkGetProfileImage(profile.photoPath):"");paintAvatar(url);}catch(e){console.debug("Foto de perfil de estado no disponible",e);}})();
    const body=document.createElement("div");body.className="statusCardBody";const title=document.createElement("strong");title.textContent=(item.uid===user.uid?"Mi estado":item.displayName||"Contacto");
    const desc=document.createElement("p");desc.textContent=age(preview.createdAt)+(group.length>1?" · "+group.length+" estados":"");body.append(title,desc);card.append(avatar,body);
-   card.setAttribute("role","button");card.tabIndex=0;card.setAttribute("aria-label","Ver estados de "+title.textContent);const firstToView=()=>{const live=group.filter(klkStatusLive);return item.uid===user.uid?live[0]:klkFirstUnseenStatus(live,user.uid);};const openCard=()=>item.uid===user.uid?showMyStatuses(group):void view(firstToView());card.onclick=openCard;card.onkeydown=e=>{if(e.target===card&&(e.key==="Enter"||e.key===" ")){e.preventDefault();openCard();}};const entry={group,avatar,desc,card,title,baseDesc:desc.textContent,paintPreview};nextCards.set(item.uid,entry);klkPaintSeenCard(entry,user.uid);
+   card.setAttribute("role","button");card.tabIndex=0;card.setAttribute("aria-label","Ver estados de "+title.textContent);const firstToView=()=>{const live=group.filter(klkStatusLive);return item.uid===user.uid?live[0]:klkFirstUnseenStatus(live,user.uid);};const openCard=()=>{const first=firstToView();if(first)void view(first);};card.onclick=openCard;card.onkeydown=e=>{if(e.target===card&&(e.key==="Enter"||e.key===" ")){e.preventDefault();openCard();}};const entry={group,avatar,desc,card,title,baseDesc:desc.textContent,paintPreview};nextCards.set(item.uid,entry);klkPaintSeenCard(entry,user.uid);
    nextFeed.append(card);
   }
   if(!current())return;
