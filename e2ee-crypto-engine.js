@@ -1157,6 +1157,7 @@ export async function createKlkE2EECryptoEngine({
   return Object.freeze({
     userId: account,
     deviceId,
+    groupVerificationVersion: 1,
     identity: wrap(identity),
     publishInitialKeys: wrap(publishInitialKeys),
     flushOutgoingRequests: wrap(scope => flushOutgoingRequests(scope)),
