@@ -720,8 +720,11 @@ service cloud.firestore {
         allow create: if member()
           && groupData().get('closed', false) == false
           // A batch that leaves or closes a group must not also create a message.
-          && groupDataAfter().get('closed', false) == false
-          && request.auth.uid in groupDataAfter().members
+          // Version 2 is backend-provisioned and clients cannot change its parent.
+          // Avoid a redundant getAfter for its fixed membership (five consent reads).
+          && (groupData().get('encryptionVersion', 0) == 2
+            || (groupDataAfter().get('closed', false) == false
+              && request.auth.uid in groupDataAfter().members))
           && request.resource.data.uid == request.auth.uid
           && request.resource.data.createdAt == request.time
           && ((!groupData().keys().hasAny(['encryptionVersion']) && (legacyMessage(request.resource.data) || legacyAttachment(request.resource.data)))
