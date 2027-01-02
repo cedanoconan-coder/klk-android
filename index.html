@@ -10203,19 +10203,19 @@ klkInstallJumpLatest();
    toggle.onclick=()=>setMenu(ownOptions.hidden);
    header.addEventListener("keydown",e=>{if(e.key==="Escape"&&!ownOptions.hidden){e.preventDefault();e.stopPropagation();setMenu(false);}});
    header.append(toggle,ownOptions);
+   if(item.type==="image"){
+    const change=document.createElement("button");change.type="button";change.textContent="Editar";change.setAttribute("aria-label","Editar foto del estado");
+    change.onclick=()=>beginStatusPhotoReplacement(item);
+    ownOptions.append(change);
+   }
+   const deleteButton=document.createElement("button");deleteButton.type="button";deleteButton.className="klkDeleteSingleStatus";deleteButton.textContent="Quitar";
+   deleteButton.setAttribute("aria-label","Eliminar únicamente este estado");
    const manage=document.createElement("button");manage.type="button";manage.textContent="Administrar mis estados";
    manage.onclick=()=>{
     $("closeStatusViewer").click();
     showMyStatuses(klkStatusFeedItems.filter(status=>status.uid===item.uid));
    };
    ownOptions.append(manage);
-   if(item.type==="image"){
-    const change=document.createElement("button");change.type="button";change.textContent="Cambiar foto";
-    change.onclick=()=>beginStatusPhotoReplacement(item);
-    ownOptions.append(change);
-   }
-   const deleteButton=document.createElement("button");deleteButton.type="button";deleteButton.className="klkDeleteSingleStatus";deleteButton.textContent="Quitar estado";
-   deleteButton.setAttribute("aria-label","Eliminar únicamente este estado");
 function klkConfirmDeleteStatus(){
  return new Promise(resolve=>{
   const overlay=document.createElement("div");overlay.style.cssText="position:fixed;inset:0;z-index:1000000;background:#0009;display:flex;align-items:center;justify-content:center;padding:18px";
