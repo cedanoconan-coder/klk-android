@@ -614,6 +614,19 @@ service cloud.firestore {
             && d.keys().hasAll(['uid','text','createdAt'])
             && d.text is string && d.text.size() >= 1 && d.text.size() <= 2000;
         }
+        function legacyAttachment(d) {
+          return d.keys().hasOnly(['uid','text','createdAt','type','attachmentStoragePath','fileName','mimeType','size'])
+            && d.keys().hasAll(['uid','text','createdAt','type','attachmentStoragePath','fileName','mimeType','size'])
+            && d.type == 'attachment'
+            && d.uid is string && d.uid.matches('[A-Za-z0-9_-]{1,128}')
+            && groupId.matches('[A-Za-z0-9_-]{1,128}') && messageId.matches('[A-Za-z0-9_-]{1,128}')
+            && d.attachmentStoragePath == 'groups/' + groupId + '/' + d.uid + '/' + messageId + '.bin'
+            && d.fileName is string && d.fileName.size() > 0 && d.fileName.size() <= 200
+            && d.text == 'Archivo: ' + d.fileName
+            && d.mimeType is string && d.mimeType.size() <= 128
+            && d.mimeType.matches('[A-Za-z0-9][A-Za-z0-9.+_-]*/[A-Za-z0-9][A-Za-z0-9.+_-]*')
+            && d.size is int && d.size > 0 && d.size <= 20 * 1024 * 1024;
+        }
         function validMegolm(c, deviceId) {
           return c is map
             && c.keys().hasOnly(['algorithm','ciphertext','sender_key','session_id','device_id'])
@@ -646,7 +659,7 @@ service cloud.firestore {
           && request.auth.uid in groupDataAfter().members
           && request.resource.data.uid == request.auth.uid
           && request.resource.data.createdAt == request.time
-          && ((!groupData().keys().hasAny(['encryptionVersion']) && legacyMessage(request.resource.data))
+          && ((!groupData().keys().hasAny(['encryptionVersion']) && (legacyMessage(request.resource.data) || legacyAttachment(request.resource.data)))
             || (groupData().get('encryptionVersion', 0) == 1
               && pilotAllowed(groupData().members)
               && encryptedMessage(request.resource.data)));

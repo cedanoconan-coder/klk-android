@@ -176,3 +176,19 @@ test("group push preference is private, member-only, and bounded; legacy push to
   await assertSucceeds(setDoc(token,{...tokenData("web"),groupPushV1:true}));
   await assertFails(setDoc(token,{...tokenData("android"),groupPushV1:"yes"}));
 });
+
+test("group attachment messages are member-only and bound to their sender, group and message id", async()=>{
+ const member=db("member"),admin=db("admin"),outsider=db("outsider");
+ const file=(id,overrides={})=>({uid:"member",text:"Archivo: foto.jpg",createdAt:serverTimestamp(),type:"attachment",attachmentStoragePath:"groups/admin-permissions/member/"+id+".bin",fileName:"foto.jpg",mimeType:"image/jpeg",size:100,...overrides});
+ await assertSucceeds(setDoc(message(member,"file"),file("file")));
+ await assertSucceeds(getDoc(message(admin,"file")));
+ await assertFails(getDoc(message(outsider,"file")));
+ await assertFails(setDoc(message(outsider,"outside"),file("outside",{uid:"outsider",attachmentStoragePath:"groups/admin-permissions/outsider/outside.bin"})));
+ await assertFails(setDoc(message(member,"forged"),file("forged",{attachmentStoragePath:"groups/admin-permissions/admin/forged.bin"})));
+ await assertFails(setDoc(message(member,"wrong-group"),file("wrong-group",{attachmentStoragePath:"groups/other/member/wrong-group.bin"})));
+ await assertFails(setDoc(message(member,"large"),file("large",{size:20*1024*1024+1})));
+ await assertFails(setDoc(message(member,"extra"),file("extra",{url:"https://example.com"})));
+ await assertSucceeds(updateDoc(group(admin),{closed:true}));
+ await assertFails(setDoc(message(member,"closed"),file("closed")));
+ await assertSucceeds(getDoc(message(member,"file")));
+});
