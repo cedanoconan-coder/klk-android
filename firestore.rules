@@ -502,6 +502,54 @@ service cloud.firestore {
           && members.size() <= 5
           && get(path).data.get('allowedMembers', []).hasAll(members);
       }
+      // Version 2 attachment pilot groups are provisioned only by the backend.
+      // Existing client-created version 1 groups and all legacy groups are unchanged.
+      function pilotGroupData() {
+        return get(/databases/$(database)/documents/klkGroups/$(groupId)).data;
+      }
+      function attachmentPilotEnabled() {
+        let g = pilotGroupData();
+        return signedIn() && request.auth.uid in g.members
+          && g.get('encryptionVersion', 0) == 2 && g.get('closed', false) == false
+          && g.members.size() >= 2 && pilotAllowed(g.members);
+      }
+      function pilotConsentPath(uid) {
+        return /databases/$(database)/documents/klkGroups/$(groupId)/pilotConsents/$(uid);
+      }
+      function validPilotConsent(d) {
+        return d.keys().hasOnly(['deviceId','deviceSetCode','consentedAt'])
+          && d.keys().hasAll(['deviceId','deviceSetCode','consentedAt'])
+          && d.deviceId is string && d.deviceId.matches('[A-Za-z0-9._=:-]{1,128}')
+          && d.deviceSetCode is string && d.deviceSetCode.matches('[A-F0-9]{32}')
+          && d.consentedAt == request.time;
+      }
+      function pilotConsented(uid, code) {
+        return exists(pilotConsentPath(uid)) && get(pilotConsentPath(uid)).data.deviceSetCode == code;
+      }
+      function pilotAllConsented(members, code) {
+        return code is string && code.matches('[A-F0-9]{32}')
+          && pilotConsented(members[0], code) && pilotConsented(members[1], code)
+          && (members.size() < 3 || pilotConsented(members[2], code))
+          && (members.size() < 4 || pilotConsented(members[3], code))
+          && (members.size() < 5 || pilotConsented(members[4], code));
+      }
+      function pilotReady() {
+        return attachmentPilotEnabled() && exists(pilotConsentPath(request.auth.uid))
+          && pilotAllConsented(pilotGroupData().members, get(pilotConsentPath(request.auth.uid)).data.deviceSetCode);
+      }
+      match /pilotConsents/{memberUid} {
+        allow get: if attachmentPilotEnabled() && memberUid == request.auth.uid;
+        allow list: if false;
+        allow create, update: if attachmentPilotEnabled() && memberUid == request.auth.uid
+          && validPilotConsent(request.resource.data);
+        allow delete: if signedIn() && memberUid == request.auth.uid && request.auth.uid in pilotGroupData().members;
+      }
+      match /pilotAccess/{marker} {
+        // An admin must provision the 'ready' marker in the isolated pilot.
+        // A caller cannot read it unless every current member consented to the same code.
+        allow get: if marker == 'ready' && pilotReady();
+        allow list, write: if false;
+      }
       allow get, list: if groupMember();
       allow create: if signedIn()
         && request.resource.data.keys().hasOnly(['name','members','admin','createdAt','encryptionVersion'])
@@ -651,6 +699,23 @@ service cloud.firestore {
             && d.encryptedContent.room_id.matches('!klk_[a-f0-9]{64}:klk[.]local')
             && validMegolm(d.encryptedContent.content, d.deviceId);
         }
+        function encryptedPilotAttachment(d) {
+          return d.keys().hasOnly(['uid','createdAt','type','encryptionVersion','encryptedContent','deviceId','attachmentStoragePath'])
+            && d.keys().hasAll(['uid','createdAt','type','encryptionVersion','encryptedContent','deviceId','attachmentStoragePath'])
+            && d.type == 'encrypted' && d.encryptionVersion == 1
+            && d.deviceId is string && d.deviceId.matches('[A-Za-z0-9._=:-]{1,128}')
+            && d.encryptedContent is map
+            && d.encryptedContent.keys().hasOnly(['protocol','room_id','event_type','content'])
+            && d.encryptedContent.keys().hasAll(['protocol','room_id','event_type','content'])
+            && d.encryptedContent.protocol == 'klk-e2ee-v1'
+            && d.encryptedContent.event_type == 'm.room.encrypted'
+            && d.encryptedContent.room_id is string
+            && d.encryptedContent.room_id.matches('!klk_[a-f0-9]{64}:klk[.]local')
+            && validMegolm(d.encryptedContent.content, d.deviceId)
+            && groupId.matches('[A-Za-z0-9_-]{1,128}') && messageId.matches('[A-Za-z0-9_-]{1,128}')
+            && d.uid is string && d.uid.matches('[A-Za-z0-9_-]{1,128}')
+            && d.attachmentStoragePath == 'group-e2ee/' + groupId + '/' + d.uid + '/' + messageId + '.bin';
+        }
         allow read: if member();
         allow create: if member()
           && groupData().get('closed', false) == false
@@ -662,7 +727,14 @@ service cloud.firestore {
           && ((!groupData().keys().hasAny(['encryptionVersion']) && (legacyMessage(request.resource.data) || legacyAttachment(request.resource.data)))
             || (groupData().get('encryptionVersion', 0) == 1
               && pilotAllowed(groupData().members)
-              && encryptedMessage(request.resource.data)));
+              && encryptedMessage(request.resource.data))
+            || (groupData().get('encryptionVersion', 0) == 2
+              && pilotReady()
+              && exists(/databases/$(database)/documents/klkGroups/$(groupId)/pilotAccess/ready)
+              && request.resource.data.deviceId == get(pilotConsentPath(request.auth.uid)).data.deviceId
+              && getAfter(pilotConsentPath(request.auth.uid)).data.deviceId == request.resource.data.deviceId
+              && getAfter(pilotConsentPath(request.auth.uid)).data.deviceSetCode == get(pilotConsentPath(request.auth.uid)).data.deviceSetCode
+              && (encryptedMessage(request.resource.data) || encryptedPilotAttachment(request.resource.data))));
         allow update, delete: if false;
       }
     }
