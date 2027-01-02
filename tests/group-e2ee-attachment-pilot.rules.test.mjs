@@ -16,7 +16,8 @@ beforeEach(async()=>{await env.clearFirestore();await env.withSecurityRulesDisab
  const admin=ctx.firestore(),g={name:"Closed test",members,admin:"alice",createdAt:Timestamp.now()};
  for(const uid of [...members,"outsider"])await setDoc(doc(admin,"users/"+uid),{uid,displayName:uid});
  await setDoc(doc(admin,root),{...g,encryptionVersion:2});
- await setDoc(doc(admin,"securityConfig/groupE2EE"),{enabled:true,allowedMembers:members});
+ await setDoc(doc(admin,"securityConfig/groupE2EEAttachmentsV2"),{enabled:true,allowedMembers:members});
+ await setDoc(doc(admin,"securityConfig/groupE2EE"),{enabled:false,allowedMembers:[]});
  await setDoc(marker(admin),{ready:true});
  await setDoc(doc(admin,"klkGroups/legacy"),g);
 });});
@@ -24,6 +25,7 @@ async function approveAll(){for(const uid of members)await assertSucceeds(setDoc
 test("only admin-provisioned v2, private consent and matching approval of all five members permit marker and attachment",async()=>{
  const alice=db("alice"),bob=db("bob"),outsider=db("outsider");
  await assertFails(setDoc(doc(alice,"klkGroups/client-created"),{name:"no",admin:"alice",members:["alice","bob"],createdAt:serverTimestamp(),encryptionVersion:2}));
+ await assertFails(setDoc(doc(alice,"klkGroups/v1-test"),{name:"no",admin:"alice",members:["alice","bob"],createdAt:serverTimestamp(),encryptionVersion:1}));
  await assertFails(setDoc(marker(alice),{ready:true}));
  await assertFails(setDoc(consent(alice,"bob"),consentData("bob")));
  await assertFails(setDoc(consent(outsider,"outsider"),consentData("outsider")));
@@ -44,6 +46,6 @@ test("mismatch, revocation, disabled pilot and same-batch revocation fail closed
  const batch=writeBatch(alice);batch.delete(consent(alice,"alice"));batch.set(message(alice,"b"),encrypted("alice","b"));await assertFails(batch.commit());
  await assertSucceeds(deleteDoc(consent(bob,"bob")));await assertFails(getDoc(marker(alice)));await assertFails(setDoc(message(alice,"a"),encrypted("alice","a")));
  await assertSucceeds(setDoc(consent(bob,"bob"),consentData("bob")));
- await env.withSecurityRulesDisabled(ctx=>setDoc(doc(ctx.firestore(),"securityConfig/groupE2EE"),{enabled:false,allowedMembers:members}));
+ await env.withSecurityRulesDisabled(ctx=>setDoc(doc(ctx.firestore(),"securityConfig/groupE2EEAttachmentsV2"),{enabled:false,allowedMembers:members}));
  await assertFails(getDoc(marker(alice)));await assertFails(setDoc(message(alice,"a"),encrypted("alice","a")));
 });
