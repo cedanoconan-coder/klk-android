@@ -74,7 +74,7 @@ test("sticker studio initializes and opens an existing GIF in real Chromium",asy
 test("sticker buttons serialize actions, roll back storage failures and keep sound payloads",async()=>{
  const studio=readFileSync(new URL("../sticker-studio.js",import.meta.url),"utf8");
  const a=studio.slice(studio.indexOf("function resetStickerAction(){"),studio.indexOf("const scoped=()=>"));
- const b=studio.slice(studio.indexOf('$("klkSave").onclick=()=>runStickerAction'),studio.lastIndexOf("\n})();"));
+ const b=studio.slice(studio.indexOf('$("klkSave").onclick=()=>runStickerAction'),studio.indexOf("\n})();",studio.indexOf('$("klkSave").onclick=()=>runStickerAction')));
  assert.ok(a.includes("runStickerAction")&&b.includes("klkSendCustomSticker"));
  const state=new Function("Blob",`
  let stickerAction=null,imageLoading=false,studioEpoch=1,studioScope={uid:"owner",chat:"chat"},source={},chosen=null,sourceFile={type:"image/gif"},erase=false,packs={Pack:[]};
@@ -99,4 +99,57 @@ test("sticker buttons serialize actions, roll back storage failures and keep sou
  const first=state.els.klkSend.onclick();await Promise.resolve();await Promise.resolve();
  await state.els.klkSend.onclick();assert.equal(state.sent.length,1);assert.equal(state.els.klkSend.disabled,true);
  state.finish();await first;assert.equal(state.closed,1);assert.equal(state.sent[0][1],"file");
+});
+
+test("chat sticker card opens only for available stickers and keeps account-scoped favorites and packs",async()=>{
+ const studio=readFileSync(new URL("../sticker-studio.js",import.meta.url),"utf8");
+ const code=studio.slice(studio.indexOf("/* KLK chat sticker card"));
+ class Element{
+  constructor(){this.children=[];this.handlers={};this.attrs={};this.hidden=false;this.textContent="";this.classList={contains:()=>false};}
+  append(...children){this.children.push(...children);}
+  replaceChildren(...children){this.children=children;}
+  get lastElementChild(){return this.children.at(-1);}
+  setAttribute(k,v){this.attrs[k]=v;}
+  removeAttribute(k){delete this.attrs[k];}
+  addEventListener(k,fn){this.handlers[k]=fn;}
+  querySelector(s){return this.parts?.[s]||null;}
+  closest(){return null;}
+  cloneNode(){return new Element();}
+  focus(){}
+  showModal(){this.open=true;}
+  close(){this.open=false;}
+ }
+ const dialog=new Element(),preview=new Element(),label=new Element(),grid=new Element(),details=new Element(),notice=new Element(),dismiss=new Element(),messages=new Element();
+ dialog.parts={".klkStickerPreview":preview,".klkCardLabel":label,".klkStickerActionGrid":grid,".klkStickerDetails":details,".klkStickerNotice":notice,"[data-dismiss]":dismiss};
+ const blob=new Blob(["fixture"],{type:"image/webp"}),record={conversationId:"room",data:{type:"image",fileName:"sticker.webp"}},records=new Map([["message",record]]),entries=[];
+ let uid="owner",selected=false,locked=false,privateChat=false,edited=0,scopeCallback,observerCallback;
+ const node=new Element();node.dataset={messageId:"message"};messages.contains=()=>true;
+ const sticker=new Element();sticker.closest=s=>s===".msg[data-message-id]"?node:s.startsWith(".messageStickerImage")?sticker:null;
+ const doc={head:new Element(),body:new Element(),createElement:name=>name==="dialog"?dialog:new Element(),getElementById:id=>id==="messages"?messages:new Element(),querySelector:s=>s.includes("SelectionBar")&&selected?{}:null,addEventListener(){}};
+ const win={klkStickerScope:()=>({uid,chat:"room"}),klkMessageRecords:records,klkOpenStickerEditor:async()=>{edited++;},klkSendCustomSticker:async()=>{}};
+ runInNewContext(code,{window:win,document:doc,auth:{onAuthStateChanged:fn=>{scopeCallback=fn;}},MutationObserver:class{constructor(fn){observerCallback=fn}observe(){}},favoriteDescriptor:()=>({url:"blob:fixture"}),favoriteMime:/^image\//,crypto,fetch:async()=>({ok:true,blob:async()=>blob}),URL,Blob,File,klkRoomVisible:()=>true,klkDurableUnlocked:()=>!locked,klkIsPrivateChat:()=>privateChat,activeConversationPeerUid:"peer",readFavoriteItems:async owner=>{assert.equal(owner,"owner");return entries.slice();},writeFavorite:async(owner,entry,remove)=>{assert.equal(owner,"owner");if(remove)entries.splice(entries.findIndex(x=>x.key===entry.key),1);else entries.push(entry);},loadFavoriteItems:async()=>{}});
+ const settle=()=>new Promise(r=>setTimeout(r,20));
+ const tap=target=>{const event={target,defaultPrevented:false,preventDefault(){this.defaultPrevented=true;},stopImmediatePropagation(){}};messages.handlers.click(event);return event;};
+ const control=(parent,text)=>parent.children.find(b=>b.lastElementChild?.textContent===text);
+ selected=true;assert.equal(tap(sticker).defaultPrevented,false);selected=false;
+ locked=true;assert.equal(tap(sticker).defaultPrevented,false);locked=false;
+ privateChat=true;assert.equal(tap(sticker).defaultPrevented,false);privateChat=false;
+ assert.equal(tap(new Element()).defaultPrevented,false);
+ assert.equal(tap(sticker).defaultPrevented,true);await settle();assert.equal(dialog.open,true);
+ assert.equal(grid.children.length,5);
+ control(grid,"Añadir a favoritos").onclick();await settle();assert.equal(entries.length,1);
+ control(grid,"Quitar de favoritos").onclick();await settle();assert.equal(entries.length,0);
+ control(grid,"Añadir al paquete").onclick();await settle();const select=details.children[2],input=details.children[3];select.value="Mis stickers";input.value="Dominicanos";
+ control(details,"Guardar en paquete").onclick();await settle();assert.equal(entries[0].soundPack,"Dominicanos");assert.equal(entries[0].blob,blob);
+ control(grid,"Editar sticker").onclick();await settle();assert.equal(edited,1);assert.equal(dialog.open,false);
+ tap(sticker);await settle();uid="different";scopeCallback();assert.equal(dialog.open,false);
+ uid="owner";tap(sticker);await settle();locked=true;observerCallback();assert.equal(dialog.open,false);
+});
+
+test("photo viewers exclude sticker artwork and Android back closes its card first",()=>{
+ const html=readFileSync(new URL("../index.html",import.meta.url),"utf8"),back=readFileSync(new URL("../android-back-navigation.js",import.meta.url),"utf8"),sw=readFileSync(new URL("../sw.js",import.meta.url),"utf8");
+ assert.match(html,/img\.closest\('\.messageAvatar,\.avatar,\.profilePhoto,\.stickerMedia,\.stickerMessage'\)/);
+ assert.match(html,/el\.closest\('button,\.voiceMessageAvatar,\.profileButton,\.stickerMedia,\.stickerMessage'\)/);
+ assert.ok(back.includes('#klkStickerActions[open] [data-dismiss]'));
+ for(const file of ["sticker-studio.js?v=8","android-back-navigation.js?v=14"]){assert.ok(html.includes(file));assert.ok(sw.includes(file));}
 });
