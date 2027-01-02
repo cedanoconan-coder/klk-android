@@ -230,6 +230,43 @@ Deno.serve(async (request) => {
     if (error || !data?.signedUrl) return reply(404, {error:"Archivo no disponible."});
     return reply(200,{signedUrl:data.signedUrl,expiresIn:60});
   }
+  // Isolated version 2 pilot. Never accept a legacy path or client-supplied URL.
+  if (body.action === "create-encrypted-group-upload" || body.action === "create-encrypted-group-download-url") {
+    const gid = body.groupId ?? "", mid = body.messageId ?? "";
+    if (typeof gid !== "string" || typeof mid !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(gid) || !/^[A-Za-z0-9_-]{1,128}$/.test(mid) || !/^[A-Za-z0-9_-]{1,128}$/.test(uid)) return reply(400,{error:"Identificador inválido."});
+    const root = `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/(default)/documents/klkGroups/${gid}`;
+    const parent = await mediaFirestoreFetch(root,firebaseToken);
+    if (!parent.ok) return reply(403,{error:"No tienes acceso al grupo piloto."});
+    const group = (await parent.json())?.fields ?? {};
+    const members = group.members?.arrayValue?.values ?? [];
+    if (group.encryptionVersion?.integerValue !== "2" || group.closed?.booleanValue === true || !Array.isArray(members) || members.length < 2 || members.length > 5 || !members.some((v:{stringValue?:string})=>v.stringValue===uid)) return reply(403,{error:"Grupo piloto no autorizado."});
+    // Firestore rules evaluate the private pilot allowlist and all participants'
+    // matching consents on this read. Missing marker or denied read fails closed.
+    const access = await mediaFirestoreFetch(root+"/pilotAccess/ready",firebaseToken);
+    if (!access.ok) return reply(403,{error:"El piloto no está habilitado o faltan verificaciones."});
+    if (body.action === "create-encrypted-group-upload") {
+      const consent = await mediaFirestoreFetch(root+"/pilotConsents/"+uid,firebaseToken);
+      if (!consent.ok) return reply(403,{error:"Falta la verificación del dispositivo."});
+      const approved = (await consent.json())?.fields?.deviceId?.stringValue;
+      if (typeof body.deviceId !== "string" || !/^[A-Za-z0-9._=:-]{1,128}$/.test(body.deviceId) || approved !== body.deviceId) return reply(403,{error:"Dispositivo no verificado."});
+      // AES-GCM 16-byte tag, maximum includes ciphertext overhead.
+      if (!Number.isSafeInteger(body.size) || Number(body.size) <= 16 || Number(body.size) > MAX_FILE_BYTES) return reply(413,{error:"Tamaño cifrado incorrecto."});
+      if (!allowUploadTicket(uid)) return reply(429,{error:"Demasiadas solicitudes de carga."});
+      const budget = await distributedUploadBudget({enabled:DISTRIBUTED_UPLOAD_BUDGET,uid,rpc:(name:string,args:Record<string,string>)=>admin.rpc(name,args)});
+      if (budget !== "allowed") return reply(budget === "denied" ? 429 : 503,{error:"No se pudo autorizar la carga."});
+      const path = `group-e2ee/${gid}/${uid}/${mid}.bin`;
+      const {data,error}=await admin.storage.from(BUCKET).createSignedUploadUrl(path,{upsert:false});
+      if(error||!data?.token)return reply(503,{error:"No se pudo preparar la carga cifrada."});
+      return reply(200,{path,token:data.token});
+    }
+    const published = await mediaFirestoreFetch(root+"/messages/"+mid,firebaseToken);
+    if (!published.ok) return reply(403,{error:"Mensaje no disponible."});
+    const message=(await published.json())?.fields??{}, sender=message.uid?.stringValue,path=message.attachmentStoragePath?.stringValue;
+    if (message.type?.stringValue !== "encrypted" || message.encryptionVersion?.integerValue !== "1" || message.encryptedContent?.mapValue?.fields?.protocol?.stringValue !== "klk-e2ee-v1" || typeof sender !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(sender) || path !== `group-e2ee/${gid}/${sender}/${mid}.bin`) return reply(403,{error:"Archivo no vinculado al mensaje cifrado."});
+    const {data,error}=await admin.storage.from(BUCKET).createSignedUrl(path,60);
+    if(error||!data?.signedUrl)return reply(404,{error:"Archivo no disponible."});
+    return reply(200,{signedUrl:data.signedUrl,expiresIn:60});
+  }
   if (body.action === "create-upload") {
     if (!allowUploadTicket(uid)) return reply(429, { error: "Demasiadas solicitudes de carga. Inténtalo en un minuto." });
     const type = body.type;

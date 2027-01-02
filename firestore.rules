@@ -502,6 +502,73 @@ service cloud.firestore {
           && members.size() <= 5
           && get(path).data.get('allowedMembers', []).hasAll(members);
       }
+      // Version 2 attachment pilot groups are provisioned only by the backend.
+      // Existing client-created version 1 groups and all legacy groups are unchanged.
+      function pilotGroupData() {
+        return get(/databases/$(database)/documents/klkGroups/$(groupId)).data;
+      }
+      function attachmentPilotConfigAllows(members) {
+        let cfg = get(/databases/$(database)/documents/securityConfig/groupE2EEAttachmentsV2).data;
+        return cfg.get('enabled', false) == true
+          && cfg.get('allowedMembers', []) is list && cfg.get('allowedMembers', []).hasAll(members);
+      }
+      function attachmentPilotEnabled(g) {
+        return signedIn() && request.auth.uid in g.members
+          && g.get('encryptionVersion', 0) == 2 && g.get('closed', false) == false
+          && g.members.size() >= 2 && g.members.size() <= 5
+          && g.members.toSet().size() == g.members.size() && attachmentPilotConfigAllows(g.members);
+      }
+      function pilotConsentPath(uid) {
+        return /databases/$(database)/documents/klkGroups/$(groupId)/pilotConsents/$(uid);
+      }
+      function validPilotConsent(d) {
+        return d.keys().hasOnly(['deviceId','deviceSetCode','consentedAt'])
+          && d.keys().hasAll(['deviceId','deviceSetCode','consentedAt'])
+          && d.deviceId is string && d.deviceId.matches('[A-Za-z0-9._=:-]{1,128}')
+          && d.deviceSetCode is string && d.deviceSetCode.matches('[A-F0-9]{32}')
+          && d.consentedAt == request.time;
+      }
+      function otherPilotConsented(uid, code) {
+        // The caller's own consent was already loaded and checked by pilotReady.
+        // One read per other participant is sufficient; a missing doc fails closed.
+        return uid == request.auth.uid || get(pilotConsentPath(uid)).data.deviceSetCode == code;
+      }
+      function pilotAllConsented(members, code) {
+        return code is string && code.matches('[A-F0-9]{32}')
+          && otherPilotConsented(members[0], code) && otherPilotConsented(members[1], code)
+          && (members.size() < 3 || otherPilotConsented(members[2], code))
+          && (members.size() < 4 || otherPilotConsented(members[3], code))
+          && (members.size() < 5 || otherPilotConsented(members[4], code));
+      }
+      function pilotReady(g, own) {
+        return attachmentPilotEnabled(g) && pilotAllConsented(g.members, own.deviceSetCode);
+      }
+      function pilotReadyForMarker() {
+        let g = pilotGroupData();
+        let own = get(pilotConsentPath(request.auth.uid)).data;
+        return pilotReady(g, own);
+      }
+      function pilotReadyForWrite(g, d) {
+        let own = get(pilotConsentPath(request.auth.uid)).data;
+        let afterConsent = getAfter(pilotConsentPath(request.auth.uid)).data;
+        return pilotReady(g, own)
+          && exists(/databases/$(database)/documents/klkGroups/$(groupId)/pilotAccess/ready)
+          && d.deviceId == own.deviceId && afterConsent.deviceId == own.deviceId
+          && afterConsent.deviceSetCode == own.deviceSetCode;
+      }
+      match /pilotConsents/{memberUid} {
+        allow get: if attachmentPilotEnabled(pilotGroupData()) && memberUid == request.auth.uid;
+        allow list: if false;
+        allow create, update: if attachmentPilotEnabled(pilotGroupData()) && memberUid == request.auth.uid
+          && validPilotConsent(request.resource.data);
+        allow delete: if signedIn() && memberUid == request.auth.uid && request.auth.uid in pilotGroupData().members;
+      }
+      match /pilotAccess/{marker} {
+        // An admin must provision the 'ready' marker in the isolated pilot.
+        // A caller cannot read it unless every current member consented to the same code.
+        allow get: if marker == 'ready' && pilotReadyForMarker();
+        allow list, write: if false;
+      }
       allow get, list: if groupMember();
       allow create: if signedIn()
         && request.resource.data.keys().hasOnly(['name','members','admin','createdAt','encryptionVersion'])
@@ -651,18 +718,39 @@ service cloud.firestore {
             && d.encryptedContent.room_id.matches('!klk_[a-f0-9]{64}:klk[.]local')
             && validMegolm(d.encryptedContent.content, d.deviceId);
         }
+        function encryptedPilotAttachment(d) {
+          return d.keys().hasOnly(['uid','createdAt','type','encryptionVersion','encryptedContent','deviceId','attachmentStoragePath'])
+            && d.keys().hasAll(['uid','createdAt','type','encryptionVersion','encryptedContent','deviceId','attachmentStoragePath'])
+            && d.type == 'encrypted' && d.encryptionVersion == 1
+            && d.deviceId is string && d.deviceId.matches('[A-Za-z0-9._=:-]{1,128}')
+            && d.encryptedContent is map
+            && d.encryptedContent.keys().hasOnly(['protocol','room_id','event_type','content'])
+            && d.encryptedContent.keys().hasAll(['protocol','room_id','event_type','content'])
+            && d.encryptedContent.protocol == 'klk-e2ee-v1'
+            && d.encryptedContent.event_type == 'm.room.encrypted'
+            && d.encryptedContent.room_id is string
+            && d.encryptedContent.room_id.matches('!klk_[a-f0-9]{64}:klk[.]local')
+            && validMegolm(d.encryptedContent.content, d.deviceId)
+            && groupId.matches('[A-Za-z0-9_-]{1,128}') && messageId.matches('[A-Za-z0-9_-]{1,128}')
+            && d.uid is string && d.uid.matches('[A-Za-z0-9_-]{1,128}')
+            && d.attachmentStoragePath == 'group-e2ee/' + groupId + '/' + d.uid + '/' + messageId + '.bin';
+        }
+        function legacyOrV1Message(g,d) {
+          let future = groupDataAfter();
+          return signedIn() && request.auth.uid in g.members && g.get('closed', false) == false
+            && future.get('closed', false) == false && request.auth.uid in future.members
+            && ((!g.keys().hasAny(['encryptionVersion']) && (legacyMessage(d) || legacyAttachment(d)))
+              || (g.get('encryptionVersion', 0) == 1 && pilotAllowed(g.members) && encryptedMessage(d)));
+        }
+        function validGroupCreate(d) {
+          let g = groupData();
+          return d.uid == request.auth.uid && d.createdAt == request.time
+            && ((g.get('encryptionVersion', 0) == 2
+              && pilotReadyForWrite(g,d) && (encryptedMessage(d) || encryptedPilotAttachment(d)))
+              || (g.get('encryptionVersion', 0) != 2 && legacyOrV1Message(g,d)));
+        }
         allow read: if member();
-        allow create: if member()
-          && groupData().get('closed', false) == false
-          // A batch that leaves or closes a group must not also create a message.
-          && groupDataAfter().get('closed', false) == false
-          && request.auth.uid in groupDataAfter().members
-          && request.resource.data.uid == request.auth.uid
-          && request.resource.data.createdAt == request.time
-          && ((!groupData().keys().hasAny(['encryptionVersion']) && (legacyMessage(request.resource.data) || legacyAttachment(request.resource.data)))
-            || (groupData().get('encryptionVersion', 0) == 1
-              && pilotAllowed(groupData().members)
-              && encryptedMessage(request.resource.data)));
+        allow create: if validGroupCreate(request.resource.data);
         allow update, delete: if false;
       }
     }

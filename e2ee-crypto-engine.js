@@ -217,7 +217,7 @@ export async function createKlkE2EECryptoEngine({
     return { one_time_keys: oneTimeKeys };
   }
 
-  async function processToDevice(request, scope) {
+  async function processToDevice(request, scope, allowedGroupRecipients) {
     requireValue(scope && (scope.scopeType === "dm" || scope.scopeType === "group") && scope.scopeId,
       "El envío entre dispositivos necesita el chat o grupo activo.");
     // KLK intentionally keeps new messages encrypted but does not recover old room
@@ -227,6 +227,16 @@ export async function createKlkE2EECryptoEngine({
     const payload = parseJson(request.body, "El sobre entre dispositivos no es válido.");
     const jobs = [];
     const recipients = payload.messages || {};
+    if (scope.scopeType === "group") {
+      requireValue(allowedGroupRecipients instanceof Set, "No se verificaron los destinatarios de las claves del grupo.");
+      for (const [matrixId, devices] of Object.entries(recipients)) {
+        const uid = firebaseUidFromMatrixUserId(matrixId);
+        for (const recipientDeviceId of Object.keys(devices || {})) {
+          requireValue(allowedGroupRecipients.has(uid + ":" + recipientDeviceId),
+            "El motor intentó compartir una clave con un dispositivo de grupo no verificado.");
+        }
+      }
+    }
     for (const [matrixId, devices] of Object.entries(recipients)) {
       const recipientUid = firebaseUidFromMatrixUserId(matrixId);
       for (const [recipientDeviceId, encryptedContent] of Object.entries(devices || {})) {
@@ -247,7 +257,7 @@ export async function createKlkE2EECryptoEngine({
     return {};
   }
 
-  async function dispatchRequest(request, scope, directory) {
+  async function dispatchRequest(request, scope, directory, allowedGroupRecipients) {
     let response;
     switch (request.type) {
       case RequestType.KeysUpload:
@@ -260,7 +270,7 @@ export async function createKlkE2EECryptoEngine({
         response = await processKeysClaim(request, scope);
         break;
       case RequestType.ToDevice:
-        response = await processToDevice(request, scope);
+        response = await processToDevice(request, scope, allowedGroupRecipients);
         break;
       default:
         throw new Error("El motor generó una operación aún no implementada; se detuvo sin descartarla.");
@@ -435,7 +445,8 @@ export async function createKlkE2EECryptoEngine({
       "La lista de participantes del chat cambió. Actualiza la conversación antes de verificar.");
     const trackedUsers = members.map((uid) => new UserId(matrixUserId(uid)));
     await machine.updateTrackedUsers(trackedUsers);
-    await flushOutgoingRequests(scope);
+    if (scope.scopeType === "group") await flushOutgoingRequests(null);
+    else await flushOutgoingRequests(scope);
     const queryUsers = members.map((uid) => new UserId(matrixUserId(uid)));
     const query = machine.queryKeysForUsers(queryUsers);
     try {
@@ -443,6 +454,10 @@ export async function createKlkE2EECryptoEngine({
     } finally {
       if (typeof query.free === "function") query.free();
     }
+    return await snapshotConversationDevices(members);
+  }
+
+  async function snapshotConversationDevices(members) {
     const result = [];
     try {
       for (const uid of members) {
@@ -491,12 +506,13 @@ export async function createKlkE2EECryptoEngine({
     }
   }
 
-  function verificationCodeForDevices(devices) {
+  function verificationCodeForDevices(devices, scope) {
     const canonical = devices
       .map(({ uid, deviceId, curve25519, ed25519 }) => [uid, deviceId, curve25519, ed25519].join("|"))
       .sort()
       .join("\n");
-    return crypto.subtle.digest("SHA-256", new TextEncoder().encode("klk-device-verification-v1\n" + canonical))
+    const domain = scope?.scopeType === "group" ? "klk-group-device-verification-v1\n" + JSON.stringify(scope.scopeId) + "\n" : "klk-device-verification-v1\n";
+    return crypto.subtle.digest("SHA-256", new TextEncoder().encode(domain + canonical))
       .then((digest) => Array.from(new Uint8Array(digest).slice(0, 16),
         (byte) => byte.toString(16).padStart(2, "0").toUpperCase()).join("").match(/.{4}/g).join(" "));
   }
@@ -505,7 +521,7 @@ export async function createKlkE2EECryptoEngine({
     ensureOpen();
     const devices = await collectConversationDevices(scope, memberUids);
     try {
-      return await verificationCodeForDevices(devices);
+      return await verificationCodeForDevices(devices, scope);
     } finally {
       // Entries contain only copied key strings, never WASM object handles.
     }
@@ -516,6 +532,7 @@ export async function createKlkE2EECryptoEngine({
     requireValue(typeof expectedCode === "string", "Confirma el código que comparaste con el otro teléfono.");
     const members = normalizeMembers(scope, memberUids);
     const devices = await collectConversationDevices(scope, members);
+    if (scope.scopeType === "group") return verifyGroupDevices(scope, members, devices, expectedCode);
     const actual = await verificationCodeForDevices(devices);
     const normalize = (value) => value.replace(/[^a-f0-9]/gi, "").toUpperCase();
     requireValue(normalize(expectedCode) === normalize(actual),
@@ -576,9 +593,103 @@ export async function createKlkE2EECryptoEngine({
     return { verifiedCount, code: actual };
   }
 
-  async function prepareRoom({ scope, memberUids, rotate = false, forceRefresh = false }) {
+  function normalizeGroupCode(code) {
+    return typeof code === "string" ? code.replace(/ /g, "").toUpperCase() : "";
+  }
+  function groupVerificationStorageKey(scope) {
+    return "klk-e2ee-group-verified-v1:" + firebaseUid + ":" + deviceId + ":" + scope.scopeId;
+  }
+  function readGroupVerification(scope) {
+    try {
+      const saved = JSON.parse(localStorage.getItem(groupVerificationStorageKey(scope)));
+      return /^[A-F0-9]{32}$/.test(saved?.code) && Array.isArray(saved.devices) ? saved : null;
+    } catch { return null; }
+  }
+  function requireGroupVerification(scope, approvedDeviceCode) {
+    const code = normalizeGroupCode(approvedDeviceCode);
+    requireValue(/^[A-F0-9]{32}$/.test(code) && readGroupVerification(scope)?.code === code,
+      "Compara y verifica el código de todos los dispositivos del grupo antes de enviar.");
+    return code;
+  }
+  async function verifyGroupDevices(scope, members, devices, expectedCode) {
+    const code = normalizeGroupCode(expectedCode);
+    requireValue(/^[A-F0-9]{32}$/.test(code) && code === normalizeGroupCode(await verificationCodeForDevices(devices, scope)),
+      "El código del grupo no coincide; no se confió en ningún dispositivo nuevo.");
+    // Trust only IDs AND public keys from the reviewed snapshot, not a freshly
+    // enumerated set. A different key on the same ID must never be trusted.
+    const set = [];
+    try {
+      for (const expected of devices) {
+        const u = new UserId(matrixUserId(expected.uid)), id = new DeviceId(expected.deviceId);
+        let device, curve, ed;
+        try {
+          device = await machine.getDevice(u, id);
+          requireValue(device && !device.isDeleted(), "Cambió un dispositivo del grupo.");
+          curve = device.curve25519Key; ed = device.ed25519Key;
+          requireValue(curve?.toBase64() === expected.curve25519 && ed?.toBase64() === expected.ed25519,
+            "Cambió la identidad de un dispositivo del grupo.");
+          set.push(expected);
+        } finally { curve?.free(); ed?.free(); device?.free(); id.free(); u.free(); }
+      }
+      requireValue(code === normalizeGroupCode(await verificationCodeForDevices(await snapshotConversationDevices(members), scope)),
+        "Cambió la lista de dispositivos del grupo.");
+      for (const expected of set) {
+        const u = new UserId(matrixUserId(expected.uid)), id = new DeviceId(expected.deviceId);
+        let device, curve, ed;
+        try {
+          device = await machine.getDevice(u, id);
+          requireValue(device && !device.isDeleted(), "Cambió un dispositivo del grupo.");
+          curve = device.curve25519Key; ed = device.ed25519Key;
+          requireValue(curve?.toBase64() === expected.curve25519 && ed?.toBase64() === expected.ed25519,
+            "Cambió la identidad de un dispositivo del grupo.");
+          if (!(expected.uid === firebaseUid && expected.deviceId === deviceId)) await device.setLocalTrust(LocalTrust.Verified);
+        } finally { curve?.free(); ed?.free(); device?.free(); id.free(); u.free(); }
+      }
+      requireValue(code === normalizeGroupCode(await verificationCodeForDevices(await snapshotConversationDevices(members), scope)),
+        "Cambió la lista de dispositivos del grupo.");
+      localStorage.setItem(groupVerificationStorageKey(scope), JSON.stringify({ code, devices: set }));
+      return { verifiedCount: set.length, code: expectedCode };
+    } catch (error) {
+      localStorage.removeItem(groupVerificationStorageKey(scope));
+      throw error;
+    }
+  }
+  async function assertGroupDevicesCurrent(scope, members, directory, approvedDeviceCode) {
+    const code = requireGroupVerification(scope, approvedDeviceCode);
+    // Do not use cached trust or depend on the server to judge the cryptography.
+    const devices = await snapshotConversationDevices(members);
+    requireValue(code === normalizeGroupCode(await verificationCodeForDevices(devices, scope)),
+      "Cambió la lista de dispositivos del grupo. Verifica el nuevo código.");
+    const recipients = new Set();
+    for (const expected of devices) {
+      const published = directory.device_keys?.[expected.uid]?.[expected.deviceId];
+      requireValue(published?.keys?.["curve25519:" + expected.deviceId] === expected.curve25519 &&
+        published?.keys?.["ed25519:" + expected.deviceId] === expected.ed25519,
+        "No coinciden las claves del dispositivo con el directorio del grupo.");
+      const u = new UserId(matrixUserId(expected.uid)), id = new DeviceId(expected.deviceId);
+      let device, curve, ed;
+      try {
+        device = await machine.getDevice(u, id);
+        requireValue(device && !device.isDeleted(), "Falta un dispositivo del grupo.");
+        curve = device.curve25519Key; ed = device.ed25519Key;
+        requireValue(curve?.toBase64() === expected.curve25519 && ed?.toBase64() === expected.ed25519 &&
+          ((expected.uid === firebaseUid && expected.deviceId === deviceId) || device.isLocallyTrusted()),
+          "Un dispositivo del grupo no fue verificado.");
+      } finally { curve?.free(); ed?.free(); device?.free(); id.free(); u.free(); }
+      recipients.add(expected.uid + ":" + expected.deviceId);
+    }
+    for (const uid of members) {
+      const ids = Object.keys(directory.device_keys?.[uid] || {});
+      requireValue(ids.length === devices.filter(item => item.uid === uid).length &&
+        ids.every(id => recipients.has(uid + ":" + id)), "Cambió el directorio de dispositivos del grupo.");
+    }
+    return recipients;
+  }
+  async function prepareRoom({ scope, memberUids, rotate = false, forceRefresh = false, approvedDeviceCode }) {
     ensureOpen();
     const members = normalizeMembers(scope, memberUids);
+    const group = scope.scopeType === "group";
+    if (group) { requireGroupVerification(scope, approvedDeviceCode); rotate = true; forceRefresh = true; }
     const room = await createRoomId(scope);
     const roomKey = String(room);
     return await withRoomLock(roomKey, async () => {
@@ -605,7 +716,8 @@ export async function createKlkE2EECryptoEngine({
         stage = "publicar solicitudes de claves pendientes";
         // The relay returns both members and device keys. Use this verified
         // response only for this preparation, never across rooms or retries.
-        await flushOutgoingRequests(scope, membership);
+        if (group) await flushOutgoingRequests(null);
+        else await flushOutgoingRequests(scope, membership);
 
         stage = "consultar las claves de los dispositivos";
         const queryUsers = members.map((uid) => new UserId(matrixUserId(uid)));
@@ -629,6 +741,7 @@ export async function createKlkE2EECryptoEngine({
 
         stage = "comprobar dispositivos confiables";
         await assertTrustedParticipants(members);
+        const allowedGroupRecipients = group ? await assertGroupDevicesCurrent(scope, members, membership, approvedDeviceCode) : null;
 
         const shareUsers = members.map((uid) => new UserId(matrixUserId(uid)));
         const settings = new EncryptionSettings();
@@ -636,7 +749,7 @@ export async function createKlkE2EECryptoEngine({
           settings.algorithm = EncryptionAlgorithm.MegolmV1AesSha2;
           // The settings object owns the strategy after assignment. Do not free
           // a second wrapper here; wasm-bindgen may have moved it into settings.
-          settings.sharingStrategy = CollectStrategy.allDevices();
+          settings.sharingStrategy = group ? CollectStrategy.onlyTrustedDevices() : CollectStrategy.allDevices();
 
           stage = "compartir la clave de la conversación";
           const requests = await machine.shareRoomKey(room, shareUsers, settings);
@@ -644,7 +757,7 @@ export async function createKlkE2EECryptoEngine({
             for (const request of requests) {
               try {
                 stage = "enviar una clave cifrada al dispositivo";
-                await dispatchRequest(request, scope);
+                await dispatchRequest(request, scope, undefined, allowedGroupRecipients);
               } finally {
                 if (typeof request.free === "function") request.free();
               }
@@ -676,13 +789,14 @@ export async function createKlkE2EECryptoEngine({
     });
   }
 
-  // Rotate before every outgoing event and share the new room key to all active devices. This lets a newly provisioned phone receive new messages even when it lacks an older room key; older history still needs its original key.
-  async function encryptRoomContent({ scope, memberUids, eventType = "com.klk.message", content, rotate = true }) {
+  // Rotate before each outgoing event. DMs retain the existing device policy;
+  // pilot groups share exclusively with the manually verified device set.
+  async function encryptRoomContent({ scope, memberUids, eventType = "com.klk.message", content, rotate = true, approvedDeviceCode }) {
     requireValue(typeof eventType === "string" && /^[A-Za-z0-9._-]{1,128}$/.test(eventType), "Tipo de contenido no válido.");
     requireValue(content && typeof content === "object" && !Array.isArray(content), "El contenido del mensaje no es válido.");
     const plaintext = JSON.stringify(content);
     requireValue(plaintext.length <= 256 * 1024, "El contenido cifrado supera el límite permitido.");
-    await prepareRoom({ scope, memberUids, rotate });
+    await prepareRoom({ scope, memberUids, rotate, approvedDeviceCode });
     const room = await createRoomId(scope);
     try {
       const encrypted = await machine.encryptRoomEvent(room, eventType, plaintext);
@@ -737,12 +851,13 @@ export async function createKlkE2EECryptoEngine({
       return thumbnail.length<=9000&&thumbnail.startsWith("data:image/jpeg;base64,")?thumbnail:"";
     }catch{return "";}finally{clearTimeout(timer);if(video){video.onloadeddata=null;video.onerror=null;video.removeAttribute("src");try{video.load();}catch{}}if(url)URL.revokeObjectURL(url);}
   }
-  async function encryptAttachment({ scope, memberUids, file, metadata = {}, rotate = false }) {
+  async function encryptAttachment({ scope, memberUids, file, metadata = {}, rotate = false, approvedDeviceCode }) {
     ensureOpen();
     requireValue(file && typeof file.arrayBuffer === "function" && Number.isSafeInteger(file.size),
       "El archivo seleccionado no es válido.");
     requireValue(file.size > 0 && file.size <= 20 * 1024 * 1024,
       "El archivo cifrado debe pesar entre 1 byte y 20 MB.");
+    if (scope?.scopeType === "group") requireGroupVerification(scope, approvedDeviceCode);
     const plaintext = new Uint8Array(await file.arrayBuffer());
     const keyBytes = crypto.getRandomValues(new Uint8Array(32));
     const iv = crypto.getRandomValues(new Uint8Array(12));
@@ -771,7 +886,8 @@ export async function createKlkE2EECryptoEngine({
           ...safeMetadata,
           ...(thumbnail?{thumbnail}:{})
         },
-        rotate
+        rotate,
+        approvedDeviceCode
       });
       return {
         blob: new Blob([ciphertext], { type: "application/octet-stream" }),
@@ -869,6 +985,14 @@ export async function createKlkE2EECryptoEngine({
         senderDeviceObject = await machine.getDevice(senderUser, senderDevice);
         requireValue(senderDeviceObject && !senderDeviceObject.isDeleted(),
           "El mensaje procede de un dispositivo que ya no está registrado.");
+        if (scope.scopeType === "group") {
+          const verified = readGroupVerification(scope);
+          requireValue(verified && verified.code === normalizeGroupCode(await verificationCodeForDevices(verified.devices, scope)) &&
+            verified.devices.some(item => item.uid === senderUid && item.deviceId === String(senderDevice) &&
+              item.curve25519 === decrypted.senderCurve25519Key && item.ed25519 === decrypted.senderClaimedEd25519Key) &&
+            ((senderUid === firebaseUid && String(senderDevice) === deviceId) || senderDeviceObject.isLocallyTrusted()),
+            "El dispositivo emisor no fue verificado para este grupo.");
+        }
         stage = "comparar las claves de identidad del emisor";
         const curveKey = senderDeviceObject.curve25519Key;
         const edKey = senderDeviceObject.ed25519Key;
@@ -1033,6 +1157,7 @@ export async function createKlkE2EECryptoEngine({
   return Object.freeze({
     userId: account,
     deviceId,
+    groupVerificationVersion: 1,
     identity: wrap(identity),
     publishInitialKeys: wrap(publishInitialKeys),
     flushOutgoingRequests: wrap(scope => flushOutgoingRequests(scope)),
